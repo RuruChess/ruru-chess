@@ -12,9 +12,9 @@ const { spawn } = require('node:child_process');
 const { app, BrowserWindow, Menu, dialog, session, shell } = require('electron');
 
 const ROOT = path.resolve(__dirname, '..');
-const ICON_PATH = path.join(ROOT, 'Ruru.ico');
+const ICON_PATH = process.platform === 'darwin' ? path.join(ROOT, 'public', 'icon.png') : path.join(ROOT, 'Ruru.ico');
 const LAUNCHER_EXE = path.join(ROOT, 'Ruru.exe');
-const BUNDLED_NODE = path.join(ROOT, 'node', 'node.exe');
+const BUNDLED_NODE = path.join(ROOT, 'node', process.platform === 'win32' ? 'node.exe' : 'node');
 const SERVER_ENTRY = path.join(ROOT, 'src', 'server', 'main.ts');
 const DEFAULT_PORT = Number(process.env.KNIGHTBASE_PORT || 4747);
 const APP_TITLE = 'Ruru Chess';
@@ -139,6 +139,7 @@ function handleServerMessage(msg) {
  * μπαίνει όταν την κλείσει. (Το app.quit() εδώ θα σταματούσε τον server πριν από την ερώτηση.)
  */
 function runUpdate(file, args) {
+  if (process.platform !== 'win32') return;
   if (!/^Ruru-Chess-Setup-\d+\.\d+\.\d+\.exe$/.test(path.basename(file)) || !fs.existsSync(file)) return;
   const flags = (Array.isArray(args) ? args : []).filter((a) => a === '/SILENT' || a === '/CLOSEAPPLICATIONS');
   pendingUpdate = { file, flags };
@@ -236,7 +237,7 @@ async function startOrConnectServer() {
   child.on('exit', (code, signal) => {
     if (!serverUrl) {
       if (code === 0 && !signal) exitedCleanly = true;
-      else if (!earlyError) earlyError = new Error(`Ο τοπικός server τερμάτισε πρόωρα (code=${code}, signal=${signal}).`);
+      else if (!earlyError) earlyError = new Error(`The local server exited early (code=${code}, signal=${signal}).`);
     }
     if (serverProc === child) serverProc = null;
   });
@@ -254,7 +255,7 @@ async function startOrConnectServer() {
         connectWindowHost(fallback.url);
         return fallback.url;
       }
-      throw new Error('Ο τοπικός server τερμάτισε χωρίς να ακούει σε θύρα.');
+      throw new Error('The local server exited without listening on a port.');
     }
     const candidatePort = detectedUrl ? Number(new URL(detectedUrl).port) : DEFAULT_PORT;
     const ready = await probeServer(candidatePort);
@@ -267,7 +268,7 @@ async function startOrConnectServer() {
     }
     await new Promise((r) => setTimeout(r, 150));
   }
-  throw new Error('Ο τοπικός server του Ruru δεν απάντησε έγκαιρα.');
+  throw new Error('The local Ruru server did not respond in time.');
 }
 
 async function stopServer() {

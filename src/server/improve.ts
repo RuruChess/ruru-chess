@@ -62,7 +62,7 @@ export async function planRenames(target: GameDatabase, ref: GameDatabase | null
     const counts = new Map<number, number>();
     const names = [...new Set(list.map((n) => first.get(n.name) ?? n.name))];
     for (let i = 0; i < names.length; i++) {
-      if (i % 500 === 0) await tick(i, names.length, 'Ονόματα: σύγκριση με τη βάση αναφοράς');
+      if (i % 500 === 0) await tick(i, names.length, 'Names: comparing with reference database');
       const name = names[i];
       const p = parseName(name);
       if (!p) continue;
@@ -157,7 +157,7 @@ export async function computeFills(
     const lacking = new Map<string, Array<{ id: number; side: 'w' | 'b' }>>();
     let i = 0;
     for (const g of target.fideTags()) {
-      if (i++ % 5000 === 0) await tick(i, 0, 'FIDE ID: ετικέτες της βάσης');
+      if (i++ % 5000 === 0) await tick(i, 0, 'FIDE ID: database tags');
       for (const [pid, v, side] of [
         [g.white, g.wf, 'w'],
         [g.black, g.bf, 'b'],

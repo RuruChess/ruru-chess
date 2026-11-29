@@ -82,12 +82,12 @@ export function registerTraining(r: Router, lib: Library): void {
     try {
       Position.fromFen(fen);
     } catch {
-      throw new HttpError(400, 'Άκυρη θέση (FEN)');
+      throw new HttpError(400, 'Invalid position (FEN)');
     }
     const depth = Math.max(2, Math.min(80, Math.round(Number(req.body?.depth) || 20)));
     const count = h.db.count();
     if (count > SMALL_DB) {
-      if (!h.index) throw new HttpError(409, 'Η βάση είναι μεγάλη και δεν έχει ευρετήριο θέσεων');
+      if (!h.index) throw new HttpError(409, 'This large database has no position index');
       return indexTree(h.index, fen, req.body?.color !== 'black', depth, 5000, count);
     }
     // λίγες ημικινήσεις παραπάνω για μεταθέσεις με μακρύτερη σειρά κινήσεων
@@ -118,7 +118,7 @@ export function registerTraining(r: Router, lib: Library): void {
   r.put('/api/training/stats', (req) => {
     const file = statsFile(String(req.body?.db ?? ''), req.body?.color);
     const stats = req.body?.stats as CardStats | undefined;
-    if (!stats || typeof stats !== 'object') throw new HttpError(400, 'Λείπουν τα στατιστικά');
+    if (!stats || typeof stats !== 'object') throw new HttpError(400, 'Statistics are missing');
     fs.mkdirSync(STATS_DIR, { recursive: true });
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(stats));
     fs.renameSync(`${file}.tmp`, file);

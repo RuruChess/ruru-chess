@@ -136,7 +136,7 @@ describe('εισαγωγή Lichess (συνθετικό pzstd)', () => {
         if (p.phase === 'import' && (p.done ?? 0) >= 2) abort.abort();
       },
     };
-    await expect(importLichess(env.t, ctx, { file, quality: 'all', workers: 2 })).rejects.toThrow('Ακυρώθηκε');
+    await expect(importLichess(env.t, ctx, { file, quality: 'all', workers: 2 })).rejects.toThrow('Cancelled');
     // η κατάσταση γράφτηκε μαζί με τα δύο πρώτα frames· τα ευρετήρια ξαναφτιάχτηκαν (η επιλογή δεν σαρώνει όλο τον πίνακα)
     const st = interruptedLichess(env.t);
     expect(st?.frames).toBe(2);

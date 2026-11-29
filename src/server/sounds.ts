@@ -15,7 +15,7 @@ const MAX = 2 * 1024 * 1024;
 const DIR = path.join(APP_DIR, 'sounds');
 
 function kindOf(k: string): string {
-  if (!KINDS.has(k)) throw new HttpError(404, 'Άγνωστος ήχος');
+  if (!KINDS.has(k)) throw new HttpError(404, 'Unknown sound');
   return k;
 }
 
@@ -26,8 +26,8 @@ export function registerSounds(r: Router): void {
       const kind = kindOf(req.params.kind);
       // μόνο audio/*: ένα αίτημα από ξένη σελίδα με text/plain δεν περνά
       const type = String(req.raw.headers['content-type'] ?? '');
-      if (!/^audio\/[\w.+-]+$/i.test(type)) throw new HttpError(415, 'Χρειάζεται αρχείο ήχου (mp3, wav, ogg)');
-      const tooBig = () => new HttpError(413, `Το αρχείο ήχου είναι πολύ μεγάλο (το όριο είναι ${MAX / 1024 / 1024} MB)`);
+      if (!/^audio\/[\w.+-]+$/i.test(type)) throw new HttpError(415, 'An audio file is required (mp3, wav, ogg)');
+      const tooBig = () => new HttpError(413, `The audio file is too large (limit: ${MAX / 1024 / 1024} MB)`);
       if (Number(req.raw.headers['content-length'] ?? 0) > MAX) throw tooBig();
       fs.mkdirSync(DIR, { recursive: true });
       const tmp = path.join(DIR, `${kind}.tmp`);
@@ -46,11 +46,11 @@ export function registerSounds(r: Router): void {
       } catch (e) {
         fs.rmSync(tmp, { force: true });
         if (e instanceof HttpError) throw e;
-        throw new HttpError(400, 'Το ανέβασμα του ήχου διακόπηκε');
+        throw new HttpError(400, 'The audio upload was interrupted');
       }
       if (!size) {
         fs.rmSync(tmp, { force: true });
-        throw new HttpError(400, 'Το αρχείο ήχου είναι άδειο');
+        throw new HttpError(400, 'The audio file is empty');
       }
       fs.renameSync(tmp, path.join(DIR, `${kind}.bin`));
       fs.writeFileSync(path.join(DIR, `${kind}.type`), type);
@@ -62,7 +62,7 @@ export function registerSounds(r: Router): void {
   r.get('/api/sounds/custom/:kind', (req) => {
     const kind = kindOf(req.params.kind);
     const file = path.join(DIR, `${kind}.bin`);
-    if (!fs.existsSync(file)) throw new HttpError(404, 'Δεν υπάρχει ήχος');
+    if (!fs.existsSync(file)) throw new HttpError(404, 'Sound not found');
     let type = 'application/octet-stream';
     try {
       type = fs.readFileSync(path.join(DIR, `${kind}.type`), 'utf8').trim() || type;

@@ -32,13 +32,13 @@ export function frameLength(read: ByteReader, pos: number, size: number): { leng
     const len = u32(head, 4);
     return { length: pos + 8 + len > size ? -1 : 8 + len, skippable: true };
   }
-  if (magic !== ZSTD_MAGIC) throw new Error(`Άκυρο αρχείο zstd: άγνωστο frame στη θέση ${pos}`);
+  if (magic !== ZSTD_MAGIC) throw new Error(`Invalid zstd file: unknown frame at ${pos}`);
   const fhd = head[4];
   const fcsFlag = fhd >> 6;
   const single = (fhd >> 5) & 1;
   const checksum = (fhd >> 2) & 1;
   const didFlag = fhd & 3;
-  if ((fhd >> 3) & 1) throw new Error('Άκυρο αρχείο zstd: δεσμευμένο bit στην κεφαλίδα');
+  if ((fhd >> 3) & 1) throw new Error('Invalid zstd file: reserved header bit');
   const headerSize = 1 + (single ? 0 : 1) + [0, 1, 2, 4][didFlag] + [single ? 1 : 0, 2, 4, 8][fcsFlag];
   let p = pos + 4 + headerSize;
   for (;;) {
@@ -48,7 +48,7 @@ export function frameLength(read: ByteReader, pos: number, size: number): { leng
     const last = h & 1;
     const type = (h >> 1) & 3;
     const bsize = h >>> 3;
-    if (type === 3) throw new Error('Άκυρο αρχείο zstd: δεσμευμένος τύπος block');
+    if (type === 3) throw new Error('Invalid zstd file: reserved block type');
     p += 3 + (type === 1 ? 1 : bsize);
     if (last) break;
   }
@@ -64,7 +64,7 @@ export function splitFrames(buf: Uint8Array): FrameInfo[] {
   let pos = 0;
   while (pos < buf.length) {
     const f = frameLength(read, pos, buf.length);
-    if (f.length < 0) throw new Error(`Κομμένο frame zstd στη θέση ${pos}`);
+    if (f.length < 0) throw new Error(`Truncated zstd frame at ${pos}`);
     out.push({ offset: pos, length: f.length, skippable: f.skippable });
     pos += f.length;
   }
@@ -105,7 +105,7 @@ export function* fileFrames(file: string, start = 0): Generator<FrameInfo> {
         continue;
       }
       const f = frameLength(read, pos, size);
-      if (f.length < 0) throw new Error(`Κομμένο αρχείο zstd (θέση ${pos} από ${size})`);
+      if (f.length < 0) throw new Error(`Truncated zstd file (offset ${pos} of ${size})`);
       if (!f.skippable) yield { offset: pos, length: f.length, skippable: false };
       hint = f.skippable && f.length === 12 && magicAt(pos) === SKIP_MIN ? u32(read(pos, 12), 8) : -1;
       pos += f.length;
@@ -123,7 +123,7 @@ export function readFrame(file: string, f: Pick<FrameInfo, 'offset' | 'length'>)
     let got = 0;
     while (got < f.length) {
       const n = fs.readSync(fd, b, got, f.length - got, f.offset + got);
-      if (n <= 0) throw new Error('Απρόσμενο τέλος αρχείου zstd');
+      if (n <= 0) throw new Error('Unexpected end of zstd file');
       got += n;
     }
     return b;

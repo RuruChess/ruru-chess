@@ -17,6 +17,7 @@ import { validHistory, type AnalysisManager } from './analysis.ts';
 import { UciEngine } from './engine.ts';
 import { download } from './downloads.ts';
 import { sevenZipPath } from './db/importer.ts';
+import { APP_ROOT } from './paths.ts';
 
 /** Το Lc0 για Windows (CPU, oneDNN), καρφωμένο με μέγεθος και sha256 (το `digest` της έκδοσης στο GitHub). */
 export const LC0 = {
@@ -101,14 +102,14 @@ export function nearestMaia(engines: EngineConfig[], elo: number): EngineConfig 
 
 /** Το Lc0 ξεκινά με τα βάρη και δίνει κίνηση σε έναν κόμβο· επιστρέφει τα ονόματα των επιλογών του. */
 async function checkLc0(exe: string, rel: string): Promise<Set<string>> {
-  const e = new UciEngine(exe, [`--weights=${rel}`]);
+  const e = new UciEngine(exe, [`--weights=${rel}`, ...(process.platform === 'darwin' ? ['--backend=blas'] : [])]);
   try {
     const idn = await e.start();
-    if (!idn.options.some((o) => o.name.toLowerCase() === 'weightsfile')) throw new Error(`Το ${path.basename(exe)} δεν είναι το Lc0 (λείπει η επιλογή WeightsFile)`);
+    if (!idn.options.some((o) => o.name.toLowerCase() === 'weightsfile')) throw new Error(`${path.basename(exe)} is not Lc0 (WeightsFile option missing)`);
     e.setOption('WeightsFile', rel);
     e.setOption('Threads', 1);
     const u = await e.analyse('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', { nodes: 1 }, 1, () => {});
-    if (!u.bestmove) throw new Error(`Το Lc0 δεν έδωσε κίνηση με τα βάρη ${path.basename(rel)}`);
+    if (!u.bestmove) throw new Error(`Lc0 returned no move using weights ${path.basename(rel)}`);
     return new Set(idn.options.map((o) => o.name));
   } finally {
     e.quit();
@@ -119,9 +120,9 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
   let state: Lc0State | null = null;
   let abort: AbortController | null = null;
   const paths = () => {
-    const root = path.join(lib.settings.databasesDir, 'engines', 'Lc0');
+    const root = path.join(lib.settings.databasesDir, 'engines', process.platform === 'darwin' ? 'Ruru-Lc0-macOS' : 'Lc0');
     const bin = path.join(root, LC0.version);
-    return { root, bin, exe: path.join(bin, 'lc0.exe'), nets: path.join(root, 'nets'), maia: path.join(root, 'maia'), tmp: path.join(root, '_tmp'), dl: path.join(root, '_downloads') };
+    return { root, bin, exe: path.join(bin, process.platform === 'darwin' ? 'lc0' : 'lc0.exe'), nets: path.join(root, 'nets'), maia: path.join(root, 'maia'), tmp: path.join(root, '_tmp'), dl: path.join(root, '_downloads') };
   };
   const status = () => {
     const engines = lc0Engines(lib.settings.engines).filter((e) => fs.existsSync(e.path));
@@ -157,12 +158,19 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
       try {
         fs.mkdirSync(p.dl, { recursive: true });
         // 1. Lc0: μέγεθος και sha256, αποσυμπίεση σε προσωρινό φάκελο και μετά στη θέση του (ποτέ μισή εγκατάσταση)
+        if (!fs.existsSync(p.exe) && process.platform === 'darwin') {
+          const bundled = path.join(APP_ROOT, 'engines', 'lc0', 'lc0');
+          if (!fs.existsSync(bundled)) throw new Error('Native Lc0 is missing. Build the macOS application with npm run build:mac.');
+          fs.mkdirSync(p.bin, { recursive: true });
+          fs.cpSync(path.dirname(bundled), p.bin, { recursive: true });
+          fs.chmodSync(p.exe, 0o755);
+        }
         if (!fs.existsSync(p.exe)) {
           const zip = path.join(p.dl, LC0.file);
           await download(LC0.url, zip, ac.signal, progress);
           if (fs.statSync(zip).size !== LC0.bytes || sha256Of(zip) !== LC0.sha256) {
             fs.rmSync(zip, { force: true });
-            throw new Error('Το αρχείο του Lc0 δεν ταιριάζει με την επίσημη έκδοση (έλεγχος sha256)');
+            throw new Error('Lc0 archive checksum does not match the official release');
           }
           st.status = 'installing';
           emit();
@@ -171,7 +179,7 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
           execFileSync(sevenZipPath(), ['x', '-y', `-o${p.tmp}`, zip], { stdio: 'ignore', windowsHide: true });
           fs.rmSync(zip, { force: true });
           const inner = fs.existsSync(path.join(p.tmp, 'lc0.exe')) ? p.tmp : fs.readdirSync(p.tmp, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(p.tmp, d.name)).find((d) => fs.existsSync(path.join(d, 'lc0.exe')));
-          if (!inner) throw new Error('Το αρχείο του Lc0 δεν περιέχει lc0.exe');
+          if (!inner) throw new Error('The Lc0 archive does not contain lc0.exe');
           fs.rmSync(p.bin, { recursive: true, force: true });
           fs.cpSync(inner, p.bin, { recursive: true });
           fs.rmSync(p.tmp, { recursive: true, force: true });
@@ -187,7 +195,7 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
           await download(LEELA_NET.url, net, ac.signal, progress);
           if ((LEELA_NET.bytes && fs.statSync(net).size !== LEELA_NET.bytes) || (LEELA_NET.sha256 && sha256Of(net) !== LEELA_NET.sha256)) {
             fs.rmSync(net, { force: true });
-            throw new Error('Το δίκτυο της Leela δεν ταιριάζει με το επίσημο αρχείο (έλεγχος sha256)');
+            throw new Error('Leela network checksum does not match the official file');
           }
         }
         done += LEELA_NET.bytes || fs.statSync(net).size;
@@ -203,7 +211,7 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
             await download(maiaUrl(elo), dest, ac.signal, progress);
             if (gitBlobSha1(dest) !== w.gitSha1) {
               fs.rmSync(dest, { force: true });
-              throw new Error(`Τα βάρη maia-${elo} δεν ταιριάζουν με το αποθετήριο της Maia (έλεγχος SHA-1)`);
+              throw new Error(`Maia ${elo} weights failed SHA-1 verification`);
             }
           }
           done += w.bytes;
@@ -217,15 +225,19 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
         await checkLc0(p.exe, lc0Rel(p.exe, path.join(p.maia, 'maia-1500.pb.gz')));
         // 5. οι μηχανές στις ρυθμίσεις (η προεπιλογή ανάλυσης δεν αλλάζει)
         st.step = 'register';
-        const keep = lib.settings.engines.filter((e) => !e.leela && !e.human);
+        const managed = (e: EngineConfig) => process.platform === 'darwin'
+          ? path.resolve(e.path).startsWith(path.resolve(p.root) + path.sep)
+          : Boolean(e.leela || e.human);
+        const keep = lib.settings.engines.filter((e) => !managed(e));
         const contempt = Object.fromEntries(Object.entries(LEELA_PLAY_OPTIONS).filter(([k]) => names.has(k)));
-        const leela: EngineConfig = { id: 'leela', name: `Leela (${LEELA_NET.name})`, path: p.exe, args: [`--weights=${netRel}`], options: { WeightsFile: netRel, Threads: leelaThreads(), ...contempt }, leela: true };
+        const leela: EngineConfig = { id: 'leela', name: `Leela (${LEELA_NET.name})`, path: p.exe, args: [`--weights=${netRel}`, ...(process.platform === 'darwin' ? ['--backend=blas'] : [])], options: { WeightsFile: netRel, Threads: leelaThreads(), ...contempt }, leela: true };
         const maias: EngineConfig[] = MAIA_LEVELS.map((elo) => {
           const rel = lc0Rel(p.exe, path.join(p.maia, `maia-${elo}.pb.gz`));
-          return { id: `maia-${elo}`, name: `Maia ${elo}`, path: p.exe, args: [`--weights=${rel}`], options: { WeightsFile: rel, Threads: 1 }, human: { elo } };
+          return { id: `maia-${elo}`, name: `Maia ${elo}`, path: p.exe, args: [`--weights=${rel}`, ...(process.platform === 'darwin' ? ['--backend=blas'] : [])], options: { WeightsFile: rel, Threads: 1 }, human: { elo } };
         });
         const def = lib.settings.defaultEngine;
-        lib.saveSettings({ engines: [...keep, leela, ...maias], defaultEngine: def && keep.some((e) => e.id === def) ? def : (keep[0]?.id ?? 'leela') });
+        const additions = [leela, ...maias].filter((e) => !keep.some((existing) => existing.id === e.id));
+        lib.saveSettings({ engines: [...keep, ...additions], defaultEngine: def ?? (keep[0]?.id ?? 'leela') });
         st.status = 'done';
         st.got = st.total;
       } catch (e) {
@@ -242,13 +254,15 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
   };
 
   const uninstall = () => {
-    if (state && (state.status === 'downloading' || state.status === 'installing')) throw new HttpError(409, 'Η λήψη του Lc0 τρέχει ακόμη');
-    const engines = lib.settings.engines.filter((e) => !e.leela && !e.human);
+    if (state && (state.status === 'downloading' || state.status === 'installing')) throw new HttpError(409, 'Lc0 download is still running');
+    const { root } = paths();
+    const engines = lib.settings.engines.filter((e) => process.platform === 'darwin'
+      ? !path.resolve(e.path).startsWith(path.resolve(root) + path.sep)
+      : !e.leela && !e.human);
     const def = lib.settings.defaultEngine;
     lib.saveSettings({ engines, defaultEngine: def && engines.some((e) => e.id === def) ? def : (engines[0]?.id ?? null) });
-    const { root } = paths();
     // μόνο ο δικός μας φάκελος (…\engines\Lc0)
-    if (path.basename(root) === 'Lc0' && path.basename(path.dirname(root)) === 'engines') fs.rmSync(root, { recursive: true, force: true });
+    if (path.basename(root) === (process.platform === 'darwin' ? 'Ruru-Lc0-macOS' : 'Lc0') && path.basename(path.dirname(root)) === 'engines') fs.rmSync(root, { recursive: true, force: true });
     state = null;
     return status();
   };
@@ -269,7 +283,7 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
     const engines = lib.settings.engines;
     const wanted = typeof req.body?.engineId === 'string' ? engines.find((e) => e.id === req.body.engineId && e.human) : null;
     const cfg = wanted ?? nearestMaia(engines, Number(req.body?.elo) || 1500);
-    if (!cfg) throw new HttpError(404, 'Δεν υπάρχει μηχανή Maia: κατέβασέ την από τις Ρυθμίσεις → Μηχανές');
+    if (!cfg) throw new HttpError(404, 'Maia is not installed: install it in Settings → Engines');
     const out = await analysis.humanMoves(cfg.id, fen, validHistory(req.body?.startFen, req.body?.moves, fen));
     return { engineId: cfg.id, elo: cfg.human!.elo, ...out };
   });

@@ -67,8 +67,8 @@ router.post('/api/window/main', () => {
 // νεότερη έκδοση που ξεκινά ζητά από αυτόν τον server να κλείσει. Η κεφαλίδα αναγκάζει τους browsers σε
 // έλεγχο CORS (που δεν περνά), άρα δεν μπορεί να το ζητήσει καμία ιστοσελίδα· όχι ενώ τρέχει εισαγωγή.
 router.post('/api/quit', (req) => {
-  if (req.raw.headers['x-knightbase'] !== 'quit') throw new HttpError(403, 'Μη αποδεκτό αίτημα');
-  if ([...lib.jobs.values()].some((j) => j.status === 'running')) throw new HttpError(409, 'Τρέχει εργασία');
+  if (req.raw.headers['x-knightbase'] !== 'quit') throw new HttpError(403, 'Request not allowed');
+  if ([...lib.jobs.values()].some((j) => j.status === 'running')) throw new HttpError(409, 'A task is still running');
   setTimeout(shutdown, 150);
   return { ok: true };
 });

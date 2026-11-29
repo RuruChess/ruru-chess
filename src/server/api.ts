@@ -5,6 +5,7 @@ import os from 'node:os';
 import { once } from 'node:events';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { Position, START_FEN } from '../core/chess.ts';
 import { GF_COMMENTS, GF_NAGS, GF_SHAPES, GF_VARIATIONS, decodeGame, encodeGame, replayMainline, tokenToMove } from '../core/codec.ts';
@@ -167,22 +168,22 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     const scans: ScanSpec[] = [];
     if (material) {
       const m = parseMaterial(material);
-      if (!m) throw new HttpError(400, 'Άκυρο υλικό — π.χ. KRP-KR ή R*-R*');
+      if (!m) throw new HttpError(400, 'Invalid material — e.g. KRP-KR or R*-R*');
       scans.push({ kind: 'material', material: m, anyColor: Boolean(materialAnyColor) });
     }
     if (maneuver) {
       const m = parseManeuver(maneuver, maneuverSide === 0 || maneuverSide === 1 ? maneuverSide : -1);
-      if (!m) throw new HttpError(400, 'Άκυρος ελιγμός — π.χ. «Nd2 Nf1 Ng3»');
+      if (!m) throw new HttpError(400, 'Invalid maneuver — e.g. Nd2 Nf1 Ng3');
       scans.push({ kind: 'maneuver', maneuver: m });
     }
     if (pawns) {
       const p = parsePawns(pawns, (pawnsMode ?? 'exact') as PawnMode);
-      if (!p) throw new HttpError(400, 'Άκυρη δομή πιονιών — χρειάζεται FEN');
+      if (!p) throw new HttpError(400, 'Invalid pawn structure — FEN required');
       scans.push({ kind: 'pawns', pawns: p });
     }
     const mat = scans.length > 0;
     // θέλουν το ευρετήριο θέσεων ή σάρωση όλων των κινήσεων: μετά την εισαγωγή
-    if ((spec.fen || mat) && gdb.growing) throw new HttpError(409, 'Η αναζήτηση θέσης, υλικού, ελιγμού ή δομής πιονιών γίνεται μόλις τελειώσει η εισαγωγή της βάσης.');
+    if ((spec.fen || mat) && gdb.growing) throw new HttpError(409, 'Position, material, maneuver and pawn structure searches become available after database import finishes.');
     let hasFilter = Object.values(filter).some((v) => v !== undefined && v !== '' && v !== false && !(Array.isArray(v) && !v.length));
     // βασική λίστα χωρίς φίλτρο: αν τα id είναι συνεχόμενα, δεν χρειάζεται καμία ανάγνωση
     if (!spec.fen && !hasFilter && !mat && (!spec.sort || spec.sort.col === 'id')) {
@@ -241,7 +242,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
   function getView(req: Req, key: string): CachedView {
     const v = views.get(key);
-    if (!v) throw new HttpError(410, 'Η λίστα έληξε — ανανέωση');
+    if (!v) throw new HttpError(410, 'The list expired — refresh');
     v.at = Date.now();
     return v;
   }
@@ -349,7 +350,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
           onProgress: id ? (done, total) => r.broadcast('scan', { id, label, done, total }) : undefined,
         }));
       } catch (e) {
-        if (ac.signal.aborted) throw new HttpError(499, 'Η αναζήτηση ακυρώθηκε');
+        if (ac.signal.aborted) throw new HttpError(499, 'Search cancelled');
         throw e;
       } finally {
         if (id) scansRunning.delete(id);
@@ -383,7 +384,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
   r.get('/api/db/:id/game/:gid', (req) => {
     const g = rdb(req).getGame(num(req.params.gid));
-    if (!g) throw new HttpError(404, 'Δεν βρέθηκε η παρτίδα');
+    if (!g) throw new HttpError(404, 'Game not found');
     const game = decodeGame(g.tokens, g.comments, g.fen ?? START_FEN);
     game.headers = { ...game.headers, ...g.headers };
     return { id: g.row.id, row: g.row, pgn: writeGame(game, { maxLine: 0 }) };
@@ -391,7 +392,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
   function gameFromPgn(pgn: string) {
     const parsed = parseGames(pgn);
-    if (!parsed.length) throw new HttpError(400, 'Δεν βρέθηκε παρτίδα στο PGN');
+    if (!parsed.length) throw new HttpError(400, 'No game found in PGN');
     return parsed.map(({ game, error }) => {
       const enc = encodeGame(game);
       return {
@@ -460,7 +461,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   function idsFromBody(req: Req): number[] {
     if (Array.isArray(req.body?.ids)) return req.body.ids.map(Number);
     if (req.body?.key) return Array.from(getView(req, String(req.body.key)).ids);
-    throw new HttpError(400, 'Δεν δόθηκαν παρτίδες');
+    throw new HttpError(400, 'No games supplied');
   }
 
   r.post('/api/db/:id/copy', (req) => {
@@ -503,7 +504,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   r.post('/api/db/:id/export', (req) => {
     const ids = idsFromBody(req);
     const file = String(req.body?.path ?? '');
-    if (!file) throw new HttpError(400, 'Δεν δόθηκε αρχείο');
+    if (!file) throw new HttpError(400, 'No file supplied');
     const fd = fs.openSync(file, 'w');
     try {
       const n = writePgnTo(db(req), ids, (s) => fs.writeSync(fd, s));
@@ -531,7 +532,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     const gdb = db(req);
     const ids = Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(Number) : Array.from(gdb.search({ deleted: false }));
     const stripClocks = req.body?.stripClocks === true;
-    if (ids.length > FILE_MAX_GAMES) throw new HttpError(413, 'Δεν χωρούν στο 1 MB της αποστολής: διάλεξε λιγότερες παρτίδες');
+    if (ids.length > FILE_MAX_GAMES) throw new HttpError(413, 'The upload exceeds 1 MB: select fewer games');
     const res = req.res;
     res.writeHead(200, { 'Content-Type': 'application/x-chess-pgn; charset=utf-8', 'Cache-Control': 'no-store' });
     let closed = false;
@@ -550,12 +551,12 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
   // Φίλοι: παρτίδες που έστειλε ένας φίλος (μόνο PGN σε απλό κείμενο, έως 1 MB) → νέα βάση με εισαγωγή
   r.post('/api/library/receive', async (req) => {
-    if (typeof req.body?.pgn !== 'string') throw new HttpError(400, 'Δεν είναι PGN');
+    if (typeof req.body?.pgn !== 'string') throw new HttpError(400, 'Not PGN');
     const data = Buffer.from(req.body.pgn, 'utf8');
     const checked = checkPgnFile(data);
     if ('error' in checked) {
-      if (checked.error === 'large') throw new HttpError(413, 'Το αρχείο ξεπερνά το 1 MB');
-      throw new HttpError(400, 'Το αρχείο δεν είναι καθαρό PGN');
+      if (checked.error === 'large') throw new HttpError(413, 'The file exceeds 1 MB');
+      throw new HttpError(400, 'The file is not valid PGN');
     }
     const name =
       String(req.body?.name ?? '')
@@ -652,7 +653,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   r.post('/api/db/:id/book', async (req) => {
     const h = lib.handle(req.params.id);
     const file = String(req.body?.path ?? '');
-    if (!file) throw new HttpError(400, 'Δεν δόθηκε αρχείο');
+    if (!file) throw new HttpError(400, 'No file supplied');
     const maxPly = Math.max(1, Math.min(60, num(req.body?.maxPly, 30)));
     const minGames = Math.max(1, num(req.body?.minGames, 3));
     const agg = new Map<string, { key: bigint; move: number; white: boolean; w: number; d: number; l: number; n: number }>();
@@ -795,7 +796,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     const gdb = db(req);
     const name = req.query.get('name') ?? '';
     const pid = gdb.playerIdByName(name);
-    if (pid === null) throw new HttpError(404, 'Δεν βρέθηκε ο παίκτης');
+    if (pid === null) throw new HttpError(404, 'Player not found');
     const rows = gdb.db
       .prepare('SELECT id, white, black, welo, belo, date, result, eco, event FROM games WHERE white = ? OR black = ? ORDER BY date')
       .all(pid, pid) as Array<{ id: number; white: number; black: number; welo: number; belo: number; date: number; result: number; eco: string; event: number }>;
@@ -927,7 +928,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   r.post('/api/db/:id/unannotate', (req) => {
     const opts = { variations: Boolean(req.body?.variations), comments: Boolean(req.body?.comments), nags: Boolean(req.body?.nags), shapes: Boolean(req.body?.shapes) };
     const mask = (opts.variations ? GF_VARIATIONS : 0) | (opts.comments ? GF_COMMENTS : 0) | (opts.nags ? GF_NAGS : 0) | (opts.shapes ? GF_SHAPES : 0);
-    if (!mask) throw new HttpError(400, 'Δεν επιλέχθηκε τι θα αφαιρεθεί');
+    if (!mask) throw new HttpError(400, 'Select what to remove');
     const dbId = req.params.id;
     const job = lib.runJob(dbId, 'Αφαίρεση σχολιασμού', async (gdb, j, progress) => {
       const ids = gdb.idsWithFlags(mask);
@@ -1009,7 +1010,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
       // πρόοδος χωρίς label: το παράθυρο κρατά το δικό του («Διπλές παρτίδες…», και στα αγγλικά)
       dups = [...(await workerRequest({ file: gdb.file, op: 'doubles' }, ac.signal, id ? (done, total) => r.broadcast('scan', { id, done, total }) : undefined))];
     } catch (e) {
-      if (ac.signal.aborted) throw new HttpError(499, 'Η αναζήτηση ακυρώθηκε');
+      if (ac.signal.aborted) throw new HttpError(499, 'Search cancelled');
       throw e;
     } finally {
       if (id) scansRunning.delete(id);
@@ -1029,9 +1030,9 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     try {
       origin = new URL(String(value ?? ''));
     } catch {
-      throw new HttpError(400, 'Άκυρη διεύθυνση παραθύρου');
+      throw new HttpError(400, 'Invalid window URL');
     }
-    if (origin.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(origin.hostname)) throw new HttpError(400, 'Μόνο τοπικά παράθυρα');
+    if (origin.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(origin.hostname)) throw new HttpError(400, 'Only local windows are allowed');
     return origin;
   };
 
@@ -1044,7 +1045,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     const origin = localOrigin(req.body?.origin);
     const key = String(req.body?.key ?? '');
     const tab = req.body?.tab;
-    if (!tab || tab.kind !== 'game' || typeof tab.pgn !== 'string') throw new HttpError(400, 'Άκυρη παρτίδα');
+    if (!tab || tab.kind !== 'game' || typeof tab.pgn !== 'string') throw new HttpError(400, 'Invalid game');
     const b = req.body?.bounds as { x: number; y: number; w: number; h: number } | undefined;
     // open: false → μόνο το κλειδί της ερώτησης, χωρίς παράθυρο (για δοκιμές)
     if (req.body?.open === false) {
@@ -1065,7 +1066,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     return { ok: true };
   });
   r.get('/api/closeprompt/:pk', (req) => {
-    if (!prompts.has(req.params.pk)) throw new HttpError(404, 'Η ερώτηση δεν βρέθηκε');
+    if (!prompts.has(req.params.pk)) throw new HttpError(404, 'Prompt not found');
     return { tab: prompts.get(req.params.pk) };
   });
   r.post('/api/closeprompt/:pk/done', (req) => {
@@ -1100,7 +1101,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   });
   // Electron host: δέχεται αιτήματα νέου παραθύρου όταν συνδέεται σε server που τρέχει ήδη
   r.get('/api/window/host', (req) => {
-    if (req.raw.headers['x-knightbase'] !== 'electron') throw new HttpError(403, 'Μη αποδεκτό αίτημα');
+    if (req.raw.headers['x-knightbase'] !== 'electron') throw new HttpError(403, 'Request not allowed');
     const res = req.res;
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
     res.flushHeaders();
@@ -1120,7 +1121,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
       windowTabs.set(req.params.key, pending.tab);
       return { tab: pending.tab };
     }
-    if (!windowTabs.has(req.params.key)) throw new HttpError(404, 'Το παράθυρο δεν βρέθηκε');
+    if (!windowTabs.has(req.params.key)) throw new HttpError(404, 'Window not found');
     return { tab: windowTabs.get(req.params.key) };
   });
 
@@ -1140,9 +1141,9 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   r.post('/api/db/:id/improve', (req) => {
     const dbId = req.params.id;
     const refId = req.body?.reference ? String(req.body.reference) : null;
-    if (refId === dbId) throw new HttpError(400, 'Η βάση αναφοράς πρέπει να είναι άλλη');
+    if (refId === dbId) throw new HttpError(400, 'Choose a different reference database');
     const opts: ImproveOptions = { names: req.body?.names !== false, elo: req.body?.elo !== false, fide: req.body?.fide !== false };
-    if (db(req).count() > 1_000_000) throw new HttpError(413, 'Πολύ μεγάλη βάση για βελτίωση (όριο 1.000.000 παρτίδες)');
+    if (db(req).count() > 1_000_000) throw new HttpError(413, 'Database too large to improve (limit: 1,000,000 games)');
     const ref = refId ? lib.handle(refId).db : null;
     const job = lib.runJob(dbId, 'Βελτίωση βάσης: ανάλυση', async (gdb, j, progress) => {
       const tick = ticker(j, progress);
@@ -1160,7 +1161,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
   r.get('/api/improve/:job', (req) => {
     const p = improvePlans.get(req.params.job);
-    if (!p) throw new HttpError(404, 'Δεν βρέθηκε η ανάλυση');
+    if (!p) throw new HttpError(404, 'Analysis not found');
     const fromRef = p.fills.elo.filter((e) => e.source === 'ref').length;
     return {
       renames: p.renames,
@@ -1177,7 +1178,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   /** Εφαρμογή: οι μετονομασίες που κράτησε ο χρήστης ({renames: [from…]}), μετά Elo / FIDE ID από την αρχή. */
   r.post('/api/improve/:job/apply', (req) => {
     const p = improvePlans.get(req.params.job);
-    if (!p) throw new HttpError(404, 'Δεν βρέθηκε η ανάλυση');
+    if (!p) throw new HttpError(404, 'Analysis not found');
     const accept = new Set<string>(Array.isArray(req.body?.renames) ? req.body.renames.map(String) : []);
     const ref = p.ref ? lib.handle(p.ref).db : null;
     const job = lib.runJob(p.dbId, 'Βελτίωση βάσης: εφαρμογή', async (gdb, j, progress) => {
@@ -1218,7 +1219,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   r.post('/api/repertoire/report', (req) => {
     const rep = lib.handle(String(req.body?.repertoire)).db;
     const ref = lib.handle(String(req.body?.reference));
-    if (!ref.index) throw new HttpError(409, 'Η βάση αναφοράς δεν έχει ευρετήριο θέσεων');
+    if (!ref.index) throw new HttpError(409, 'Reference database has no position index');
     const minPly = Math.max(1, num(req.body?.minPly, 6));
     const perLine = Math.min(20, Math.max(1, num(req.body?.perLine, 5)));
     const leaves = new Map<string, { fen: string; line: string; ply: number; hi: number; lo: number; repGame: number }>();
@@ -1270,7 +1271,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
   r.post('/api/engines', async (req) => {
     const exe = String(req.body?.path ?? '');
-    if (!fs.existsSync(exe)) throw new HttpError(400, 'Δεν βρέθηκε το εκτελέσιμο της μηχανής');
+    if (!fs.existsSync(exe)) throw new HttpError(400, 'Engine executable not found');
     return addEngine(lib, exe);
   });
 
@@ -1290,7 +1291,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
   r.get('/api/engines/:eid/options', async (req) => {
     const cfg = lib.settings.engines.find((e) => e.id === req.params.eid);
-    if (!cfg) throw new HttpError(404, 'Δεν βρέθηκε η μηχανή');
+    if (!cfg) throw new HttpError(404, 'Engine not found');
     return probeEngine(cfg.path);
   });
 
@@ -1337,7 +1338,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     try {
       Position.fromFen(fen);
     } catch {
-      throw new HttpError(400, 'Άκυρη θέση (FEN)');
+      throw new HttpError(400, 'Invalid position (FEN)');
     }
     const movetime = Math.max(300, Math.min(10_000, num(req.body?.movetime, 2000)));
     return pressureMove(analysis, engineId, fen, validHistory(req.body?.startFen, req.body?.moves, fen), movetime);
@@ -1351,7 +1352,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   });
   r.get('/api/analysis/game/:job', (req) => {
     const j = analysis.jobs.get(req.params.job);
-    if (!j) throw new HttpError(404, 'Δεν βρέθηκε η εργασία');
+    if (!j) throw new HttpError(404, 'Task not found');
     return j;
   });
   r.post('/api/analysis/game/:job/cancel', (req) => {
@@ -1364,12 +1365,12 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
   const onlineCache = new Map<string, unknown>();
   async function cachedFetch(url: string): Promise<unknown> {
-    if (!lib.settings.onlineLookups) throw new HttpError(403, 'Οι online αναζητήσεις είναι απενεργοποιημένες στις ρυθμίσεις');
+    if (!lib.settings.onlineLookups) throw new HttpError(403, 'Online lookups are disabled in Settings');
     const hit = onlineCache.get(url);
     if (hit) return hit;
     const res = await fetch(url, { headers: { 'User-Agent': `RuruChess/${VERSION} (local chess app)` }, signal: AbortSignal.timeout(10000) });
     if (res.status === 404) return null;
-    if (!res.ok) throw new HttpError(502, `Η υπηρεσία απάντησε ${res.status}`);
+    if (!res.ok) throw new HttpError(502, `Service responded ${res.status}`);
     const data = await res.json();
     onlineCache.set(url, data);
     if (onlineCache.size > 2000) onlineCache.delete(onlineCache.keys().next().value!);
@@ -1478,11 +1479,14 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   r.post('/api/dialog/exe', async () => ({ paths: await nativeDialog('exe', '', '') }));
   r.post('/api/dialog/book', async () => ({ paths: await nativeDialog('book', '', '') }));
   r.post('/api/dialog/savebook', async (req) => ({ paths: await nativeDialog('savebook', '', String(req.body?.name ?? 'book.bin')) }));
-  r.post('/api/dialog/savedb', async (req) => ({ paths: await nativeDialog('savedb', String(req.body?.initialDir ?? ''), String(req.body?.name ?? 'Νέα βάση.kbdb')) }));
+  r.post('/api/dialog/savedb', async (req) => ({ paths: await nativeDialog('savedb', String(req.body?.initialDir ?? ''), String(req.body?.name ?? 'New database.kbdb')) }));
 
   r.post('/api/open-folder', (req) => {
     const p = String(req.body?.path ?? '');
-    if (p && fs.existsSync(p)) spawn('explorer.exe', [fs.statSync(p).isDirectory() ? p : `/select,${p}`], { detached: true, windowsHide: false });
+    if (p && fs.existsSync(p)) {
+      if (process.platform === 'darwin') spawn('/usr/bin/open', fs.statSync(p).isDirectory() ? [p] : ['-R', p], { detached: true });
+      else spawn('explorer.exe', [fs.statSync(p).isDirectory() ? p : `/select,${p}`], { detached: true, windowsHide: false });
+    }
     return { ok: true };
   });
 
@@ -1491,16 +1495,27 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
 /** Διάλογος αρχείων των Windows (μέσω PowerShell). */
 function nativeDialog(kind: 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'book', initialDir: string, name: string): Promise<string[]> {
+  if (process.platform === 'darwin') return new Promise((resolve, reject) => {
+    const p = spawn('/usr/bin/osascript', ['-l', 'JavaScript', fileURLToPath(new URL('./macos-dialog.cjs', import.meta.url)), kind, initialDir, name]);
+    let out = ''; let err = '';
+    p.stdout.on('data', (d: Buffer) => out += d.toString('utf8'));
+    p.stderr.on('data', (d: Buffer) => err += d.toString('utf8'));
+    p.on('error', reject);
+    p.on('close', (code) => {
+      if (code !== 0) return reject(new Error(`File dialog failed: ${err.trim()}`));
+      try { resolve(JSON.parse(out)); } catch { reject(new Error('Invalid file dialog response')); }
+    });
+  });
   const filter =
     kind === 'savedb'
-      ? 'Βάση Ruru (*.kbdb)|*.kbdb'
+      ? 'Ruru database (*.kbdb)|*.kbdb'
       : kind === 'book' || kind === 'savebook'
-      ? 'Βιβλία Polyglot (*.bin)|*.bin|Όλα τα αρχεία (*.*)|*.*'
+      ? 'Polyglot books (*.bin)|*.bin|All files (*.*)|*.*'
       : kind === 'exe'
-      ? 'Μηχανές UCI (*.exe)|*.exe|Όλα τα αρχεία (*.*)|*.*'
+      ? 'UCI engines (*.exe)|*.exe|All files (*.*)|*.*'
       : kind === 'save'
         ? 'PGN (*.pgn)|*.pgn'
-        : 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.kbdb;*.7z;*.zip)|*.pgn;*.cbh;*.cbv;*.si4;*.kbdb;*.skdb;*.7z;*.zip|PGN (*.pgn)|*.pgn|ChessBase (*.cbh;*.cbv)|*.cbh;*.cbv|Scid (*.si4)|*.si4|Αρχειοθήκες (*.7z;*.zip)|*.7z;*.zip|Όλα τα αρχεία (*.*)|*.*';
+        : 'Chess databases (*.pgn;*.cbh;*.cbv;*.si4;*.kbdb;*.7z;*.zip)|*.pgn;*.cbh;*.cbv;*.si4;*.kbdb;*.skdb;*.7z;*.zip|PGN (*.pgn)|*.pgn|ChessBase (*.cbh;*.cbv)|*.cbh;*.cbv|Scid (*.si4)|*.si4|Archives (*.7z;*.zip)|*.7z;*.zip|All files (*.*)|*.*';
   const script = [
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
     'Add-Type -AssemblyName System.Windows.Forms',

@@ -298,7 +298,7 @@ class TagDict {
     let n = 0;
     let mul = 1;
     for (;;) {
-      if (this.pos >= b.length) throw new Error('Χαλασμένες ετικέτες');
+      if (this.pos >= b.length) throw new Error('Corrupt tags');
       const x = b[this.pos++];
       n += (x & 0x7f) * mul;
       if (x < 0x80) return n;
@@ -310,7 +310,7 @@ class TagDict {
     let name = this.keyNames.get(id);
     if (name === undefined) {
       name = (this.prep('SELECT name FROM tagkeys WHERE id = ?').get(id) as { name: string } | undefined)?.name;
-      if (name === undefined) throw new Error('Χαλασμένες ετικέτες');
+      if (name === undefined) throw new Error('Corrupt tags');
       this.keyNames.set(id, name);
     }
     return name;
@@ -320,7 +320,7 @@ class TagDict {
     let v = this.texts.get(id);
     if (v === undefined) {
       v = (this.prep('SELECT value FROM tagvals WHERE id = ?').get(id) as { value: string } | undefined)?.value;
-      if (v === undefined) throw new Error('Χαλασμένες ετικέτες');
+      if (v === undefined) throw new Error('Corrupt tags');
       this.texts.set(id, v);
     }
     return v;
@@ -334,7 +334,7 @@ class TagDict {
       const v = this.varint(b);
       if (v % 2) {
         const len = (v - 1) / 2;
-        if (this.pos + len > b.length) throw new Error('Χαλασμένες ετικέτες');
+        if (this.pos + len > b.length) throw new Error('Corrupt tags');
         h[key] = Buffer.from(b.buffer, b.byteOffset + this.pos, len).toString('utf8');
         this.pos += len;
       } else h[key] = this.text(v / 2);
@@ -371,7 +371,7 @@ export class GameDatabase {
 
   /** `format`: μόνο για νέο αρχείο (π.χ. 1 στα τεστ, για βάση όπως της 2.2.0). */
   constructor(file: string, opts: { create?: boolean; reader?: boolean; format?: number } = {}) {
-    if (!opts.create && !fs.existsSync(file)) throw new Error(`Δεν βρέθηκε η βάση ${file}`);
+    if (!opts.create && !fs.existsSync(file)) throw new Error(`Database not found ${file}`);
     this.file = file;
     this.reader = Boolean(opts.reader);
     this.db = new DatabaseSync(file);
@@ -381,7 +381,7 @@ export class GameDatabase {
     const format = storedFormat(this.db);
     if (format > DB_FORMAT) {
       this.db.close();
-      throw new DbFormatError(`Η βάση «${path.basename(file)}» είναι από νεότερη έκδοση του Ruru (μορφή ${format}). Ενημέρωσε το Ruru για να την ανοίξεις.`);
+      throw new DbFormatError(`Database ${path.basename(file)} uses a newer Ruru format (${format}). Update Ruru to open it.`);
     }
     this.format = format || Math.min(DB_FORMAT, Math.max(1, opts.format ?? DB_FORMAT));
     this.tagCol = this.format >= 2 ? 'tagdata' : 'tags';
@@ -1384,9 +1384,9 @@ export class GameDatabase {
     const src = new GameDatabase(file);
     let dst: GameDatabase | null = null;
     try {
-      if (src.format >= DB_FORMAT) throw new Error('Η βάση έχει ήδη τη νέα μορφή');
+      if (src.format >= DB_FORMAT) throw new Error('Database already uses the new format');
       const free = fs.statfsSync(path.dirname(file));
-      if (free.bavail * free.bsize < before + 256 * 1024 * 1024) throw new Error(`Δεν υπάρχει αρκετός ελεύθερος χώρος στον δίσκο (χρειάζονται έως ${Math.ceil(before / 1024 ** 2)} MB).`);
+      if (free.bavail * free.bsize < before + 256 * 1024 * 1024) throw new Error(`Insufficient disk space (up to ${Math.ceil(before / 1024 ** 2)} MB required).`);
       const total = (src.prep('SELECT count(*) AS n FROM games').get() as { n: number }).n;
       const span = src.prep('SELECT ifnull(min(id), 1) AS lo, ifnull(max(id), 0) AS hi FROM games').get() as { lo: number; hi: number };
       const d = (dst = new GameDatabase(tmp, { create: true }));
@@ -1424,7 +1424,7 @@ export class GameDatabase {
       d.db.exec('PRAGMA synchronous=NORMAL');
       const count = (sql: string) => (d.db.prepare(sql).get() as { n: number }).n;
       if (count('SELECT count(*) AS n FROM main.games') !== total || count('SELECT count(*) AS n FROM main.moves') !== count('SELECT count(*) AS n FROM v1.moves')) {
-        throw new Error('Η μετατροπή δεν βγήκε πλήρης· η βάση έμεινε όπως ήταν.');
+        throw new Error('Conversion was incomplete; the database was left unchanged.');
       }
       d.db.exec('DETACH DATABASE v1');
       d.createIndexes();
@@ -1443,7 +1443,7 @@ export class GameDatabase {
     const wal = `${file}-wal`;
     if (fs.existsSync(wal) && fs.statSync(wal).size > 0) {
       clean();
-      throw new Error('Η βάση είναι ανοιχτή και αλλού (π.χ. σε άλλο παράθυρο του Ruru)· κλείσ\' την και ξαναδοκίμασε.');
+      throw new Error('Database is open elsewhere. Close it and try again.');
     }
     let backup = `${file}.bak`;
     for (let i = 2; fs.existsSync(backup); i++) backup = `${file}.${i}.bak`;
@@ -1451,7 +1451,7 @@ export class GameDatabase {
       fs.renameSync(file, backup);
     } catch (e) {
       clean();
-      throw new Error(`Η βάση είναι σε χρήση και δεν αντικαταστάθηκε (${(e as Error).message}).`);
+      throw new Error(`Database is in use and was not replaced (${(e as Error).message}).`);
     }
     for (const f of [wal, `${file}-shm`]) fs.rmSync(f, { force: true });
     try {

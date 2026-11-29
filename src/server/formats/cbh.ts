@@ -255,7 +255,7 @@ function decodeSetup(b: Buffer): string {
     }
     const code = bits.slice(s, s + 5);
     const p = SETUP_CODES[code];
-    if (!p) throw new Error('άκυρη θέση εκκίνησης');
+    if (!p) throw new Error('invalid starting position');
     // σειρά CB: a1, a2, ..., a8, b1, ...
     const file = sq >> 3;
     const rank = sq & 7;
@@ -406,7 +406,7 @@ export class CbhDatabase {
       return null;
     };
     const cbh = open('.cbh', true);
-    if (!cbh) throw new Error(`Δεν βρέθηκε το ${this.base}.cbh`);
+    if (!cbh) throw new Error(`File not found: ${this.base}.cbh`);
     this.cbh = cbh;
     this.cbg = open('.cbg', true);
     this.cba = open('.cba', false);
@@ -525,16 +525,16 @@ export class CbhDatabase {
 
   /** Αποκωδικοποιεί τις κινήσεις και τα σχόλια μιας παρτίδας σε tokens του Ruru. */
   decodeGame(r: CbhRecord): DecodedCbGame {
-    if (!this.cbg) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error: 'Λείπει το αρχείο κινήσεων (.cbg)' };
+    if (!this.cbg) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error: 'Moves file is missing (.cbg)' };
     const head = this.cbg.read(r.gameOffset, 4);
-    if (head.length < 4) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error: 'Κατεστραμμένη εγγραφή κινήσεων' };
+    if (head.length < 4) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error: 'Corrupt move record' };
     const flagsByte = head[0];
     const size = head.readUIntBE(1, 3);
     const rec = this.cbg.read(r.gameOffset, size);
     const mode = flagsByte & 0x3f;
     let at = 4;
     let startFen: string | null = null;
-    if (flagsByte & 0x80) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: 0, plies: 0, error: 'Εγγραφή κειμένου' };
+    if (flagsByte & 0x80) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: 0, plies: 0, error: 'Text record' };
     if (flagsByte & 0x40) {
       try {
         startFen = decodeSetup(rec.subarray(4, 32));
@@ -544,7 +544,7 @@ export class CbhDatabase {
       at = 32;
     }
     if (mode !== 0) {
-      return { startFen, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR | (startFen ? GF_SETUP : 0), plies: 0, error: mode === 10 || mode === 11 ? 'Chess960 (δεν υποστηρίζεται ακόμη)' : `Άγνωστη κωδικοποίηση ${mode}` };
+      return { startFen, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR | (startFen ? GF_SETUP : 0), plies: 0, error: mode === 10 || mode === 11 ? 'Chess960 (not supported yet)' : `Unknown encoding ${mode}` };
     }
     const stream = rec.subarray(at);
     return this.decodeStream(stream, startFen, this.annotations(r));
@@ -687,7 +687,7 @@ export class CbhDatabase {
       }
       if (tk === 0x29) {
         if (i + 2 >= n) {
-          error = 'Κομμένη κίνηση δύο bytes';
+          error = 'Truncated two-byte move';
           break;
         }
         const d1 = DEOBFUSCATE_2B[(stream[i + 1] - processed) & 0xff];
@@ -700,14 +700,14 @@ export class CbhDatabase {
         const to = (dst & 7) * 16 + (dst >> 3);
         const piece = pos.board[from];
         if (!piece || piece >> 3 !== pos.turn) {
-          error = `Άκυρη κίνηση (${squareName(from)}${squareName(to)})`;
+          error = `Invalid move (${squareName(from)}${squareName(to)})`;
           break;
         }
         const lastRank = pos.turn === BLACK ? 0 : 7;
         const promo = (piece & 7) === PAWN && to >> 4 === lastRank ? [5, 4, 3, 2][pc] : 0;
         const m = pos.buildMove(from, to, promo);
         if (!pos.isLegalPseudo(m)) {
-          error = `Άκυρη κίνηση ${squareName(from)}${squareName(to)}`;
+          error = `Invalid move ${squareName(from)}${squareName(to)}`;
           break;
         }
         applyMove(m);
@@ -724,7 +724,7 @@ export class CbhDatabase {
       }
       const def = ONE_BYTE[tk];
       if (!def) {
-        error = `Άγνωστος κωδικός κίνησης 0x${tk.toString(16)}`;
+        error = `Unknown move code 0x${tk.toString(16)}`;
         break;
       }
       const [cbType, nr, dx0, dy0] = def;
@@ -732,7 +732,7 @@ export class CbhDatabase {
       const code = CB_TO_TYPE[cbType] | (us << 3);
       const from = list[code * 8 + nr];
       if (from === undefined || from < 0) {
-        error = 'Αναφορά σε κομμάτι που δεν υπάρχει';
+        error = 'Reference to a missing piece';
         break;
       }
       let dx = dx0;
@@ -751,11 +751,11 @@ export class CbhDatabase {
       }
       const m = pos.buildMove(from, to);
       if (pos.board[to] && pos.board[to] >> 3 === us) {
-        error = `Άκυρη κίνηση ${squareName(from)}${squareName(to)}`;
+        error = `Invalid move ${squareName(from)}${squareName(to)}`;
         break;
       }
       if (!pos.isLegalPseudo(m)) {
-        error = `Άκυρη κίνηση ${squareName(from)}${squareName(to)}`;
+        error = `Invalid move ${squareName(from)}${squareName(to)}`;
         break;
       }
       applyMove(m);

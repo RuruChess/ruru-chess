@@ -139,8 +139,8 @@ export function registerBooks(r: Router, lib: Library): void {
           const chars = book.paragraphs.reduce((n, p) => n + p.text.length, 0);
           throw new Error(
             chars < book.pages * 20
-              ? 'Το PDF δεν έχει κείμενο: οι σελίδες του είναι εικόνες (σκαναρισμένο βιβλίο) και το OCR των Windows δεν βρήκε κείμενο σε αυτές.'
-              : 'Το PDF έχει κείμενο, αλλά δεν βρέθηκαν κινήσεις σκακιού σε μορφή που αναγνωρίζει το Ruru.',
+              ? 'This scanned PDF contains no readable text; system OCR could not recognize its pages.'
+              : 'This PDF contains text, but no recognizable chess moves were found.',
           );
         }
         if (j.abort.signal.aborted) throw new Error('cancelled');
@@ -176,8 +176,8 @@ export function registerBooks(r: Router, lib: Library): void {
     '/api/book/upload',
     async (req) => {
       // μόνο application/pdf: ένα αίτημα από ξένη ιστοσελίδα με text/plain δεν περνά (θα ήθελε έλεγχο CORS)
-      if (!/^application\/pdf\b/i.test(String(req.raw.headers['content-type'] ?? ''))) throw new HttpError(415, 'Χρειάζεται αρχείο PDF');
-      const tooBig = () => new HttpError(413, `Το PDF είναι πολύ μεγάλο (το όριο είναι ${MAX_PDF / 1024 / 1024} MB)`);
+      if (!/^application\/pdf\b/i.test(String(req.raw.headers['content-type'] ?? ''))) throw new HttpError(415, 'A PDF file is required');
+      const tooBig = () => new HttpError(413, `The PDF is too large (limit: ${MAX_PDF / 1024 / 1024} MB)`);
       if (Number(req.raw.headers['content-length'] ?? 0) > MAX_PDF) throw tooBig();
       const name = path.basename(String(req.query.get('name') ?? '').replace(/[\\/]/g, path.sep)).trim() || 'Βιβλίο.pdf';
       const id = newId();
@@ -200,11 +200,11 @@ export function registerBooks(r: Router, lib: Library): void {
           fs.createWriteStream(src),
         );
         // η κεφαλίδα «%PDF-» είναι στα πρώτα 1024 bytes
-        if (!head.includes('%PDF-')) throw new HttpError(400, 'Το αρχείο δεν είναι PDF');
+        if (!head.includes('%PDF-')) throw new HttpError(400, 'The file is not a PDF');
       } catch (e) {
         fs.rmSync(dir, { recursive: true, force: true });
         if (e instanceof HttpError) throw e;
-        throw new HttpError(400, 'Το ανέβασμα του PDF διακόπηκε');
+        throw new HttpError(400, 'The PDF upload was interrupted');
       }
       return { job: pub(start(id, name, src, options((k) => req.query.get(k) ?? undefined), true)) };
     },
@@ -213,17 +213,17 @@ export function registerBooks(r: Router, lib: Library): void {
 
   r.post('/api/book/import', (req) => {
     const file = path.resolve(String(req.body?.file ?? ''));
-    if (!req.body?.file || !fs.existsSync(file)) throw new HttpError(404, 'Δεν βρέθηκε το αρχείο');
-    if (path.extname(file).toLowerCase() !== '.pdf') throw new HttpError(400, 'Χρειάζεται αρχείο PDF');
+    if (!req.body?.file || !fs.existsSync(file)) throw new HttpError(404, 'File not found');
+    if (path.extname(file).toLowerCase() !== '.pdf') throw new HttpError(400, 'A PDF file is required');
     if ([...jobs.values()].some((j) => j.file.toLowerCase() === file.toLowerCase() && ['reading', 'ocr', 'parsing', 'importing'].includes(j.status))) {
-      throw new HttpError(409, 'Το βιβλίο αυτό διαβάζεται ήδη');
+      throw new HttpError(409, 'This book is already being processed');
     }
     return { job: pub(start(newId(), file, file, options((k) => req.body?.[k]), false)) };
   });
 
   r.post('/api/book/:id/cancel', (req) => {
     const j = jobs.get(req.params.id);
-    if (!j) throw new HttpError(404, 'Δεν βρέθηκε η εργασία');
+    if (!j) throw new HttpError(404, 'Task not found');
     j.abort.abort();
     return { ok: true };
   });

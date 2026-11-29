@@ -4,7 +4,7 @@
 
 # Ruru Chess
 
-**Free, open-source chess database, analysis, opponent prep, and live shared study app for Windows 10 & 11.**
+**Free, open-source chess database, analysis, opponent prep, and live shared study app for Windows 10/11 and macOS.**
 
 [![Latest Release](https://img.shields.io/github/v/release/RuruChess/ruru-chess?color=175cd3&label=Release)](https://github.com/RuruChess/ruru-chess/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(64--bit)-1e293b)](https://ruruchess.com/#download)
@@ -63,6 +63,16 @@ npm start
 ```
 
 Or double-click `Ruru.cmd` on Windows.
+
+On macOS (Apple Silicon), create a self-contained unsigned application and DMG with:
+
+```bash
+npm run build:mac
+```
+
+The artifacts are written to `release/macos`. Distribution outside local testing additionally requires Apple Developer signing and notarization.
+
+For macOS requirements, feature status and known limitations, see [README_macOS.md](README_macOS.md). The implementation record is in [README_macOS_changes.md](README_macOS_changes.md).
 
 - Local server listens only on `http://127.0.0.1:4747`.
 - Development mode with hot reload: `npm run dev` (`http://127.0.0.1:5317`).

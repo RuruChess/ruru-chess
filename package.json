@@ -18,6 +18,7 @@
     "dev:server": "node --watch src/server/main.ts",
     "dev:web": "vite",
     "build": "vite build",
+    "build:mac": "node scripts/make-macos-release.mjs",
     "start": "node src/server/main.ts",
     "electron": "electron electron/main.cjs",
     "test": "vitest run",

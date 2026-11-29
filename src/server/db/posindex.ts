@@ -436,7 +436,7 @@ export class PositionIndex {
     this.posFd = fs.openSync(`${base}.pos`, 'r');
     const h = Buffer.alloc(HEADER);
     fs.readSync(this.posFd, h, 0, HEADER, 0);
-    if (h.readUInt32LE(0) !== POS_MAGIC) throw new Error('Άκυρο αρχείο ευρετηρίου θέσεων');
+    if (h.readUInt32LE(0) !== POS_MAGIC) throw new Error('Invalid position index file');
     this.entries = h.readDoubleLE(8);
     this.maxPly = h.readUInt32LE(16);
     this.games = h.readUInt32LE(20);

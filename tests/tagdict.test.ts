@@ -221,7 +221,7 @@ describe('μετατροπή μορφής 1 → 2', () => {
     expect(db.getMeta('format')).toBe('2');
     db.close();
     expect(columns(file).games).not.toContain('tags');
-    await expect(GameDatabase.convertToCurrentFormat(file)).rejects.toThrow(/ήδη/);
+    await expect(GameDatabase.convertToCurrentFormat(file)).rejects.toThrow(/already/);
     expect(fs.existsSync(`${file}.2.bak`)).toBe(false);
   });
 

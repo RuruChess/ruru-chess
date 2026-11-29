@@ -58,7 +58,7 @@ class Out {
   /** `n` bytes από `dist` πίσω (με επικάλυψη: επανάληψη με περίοδο `dist`). */
   copyBack(dist: number, n: number): void {
     const from = this.len - dist;
-    if (from < 0) throw new Error('Αναφορά πριν από την αρχή της εξόδου');
+    if (from < 0) throw new Error('Reference before start of output');
     this.ensure(n);
     const b = this.buf;
     for (let i = 0; i < n; i++) b[this.len + i] = b[from + i];
@@ -132,16 +132,16 @@ function huffmanDecode(input: Uint8Array, out: Out): void {
     let node = 0;
     for (let i = n - 1; i > 0; i--) {
       const slot = node * 2 + ((code >> i) & 1);
-      if (kids[slot] < 0) throw new Error('Άκυρος πίνακας Huffman');
+      if (kids[slot] < 0) throw new Error('Invalid Huffman table');
       if (!kids[slot]) {
-        if (nodes >= 512) throw new Error('Άκυρος πίνακας Huffman');
+        if (nodes >= 512) throw new Error('Invalid Huffman table');
         kids[slot] = nodes++;
       }
       node = kids[slot];
     }
     kids[node * 2 + (code & 1)] = -(sym + 1);
   }
-  if (kraft !== 1 << 16) throw new Error('Ο πίνακας Huffman δεν είναι πλήρης');
+  if (kraft !== 1 << 16) throw new Error('Incomplete Huffman table');
   for (let k = 0; k < want; k++) {
     let node = 0;
     for (;;) {
@@ -152,7 +152,7 @@ function huffmanDecode(input: Uint8Array, out: Out): void {
         out.push(-next - 1);
         break;
       }
-      if (!next) throw new Error('Κωδικός Huffman εκτός πίνακα');
+      if (!next) throw new Error('Huffman code outside table');
       node = next;
     }
   }
@@ -165,7 +165,7 @@ export function decodeMember(stream: Uint8Array, size: number): Uint8Array {
   while (at + 4 <= stream.length) {
     const len = stream[at] | (stream[at + 1] << 8);
     at += 4;
-    if (at + len > stream.length) throw new Error('Κομμένο μπλοκ');
+    if (at + len > stream.length) throw new Error('Truncated block');
     if (!len) continue;
     const mode = stream[at];
     const body = stream.subarray(at + 1, at + len);
@@ -177,7 +177,7 @@ export function decodeMember(stream: Uint8Array, size: number): Uint8Array {
       const stage = new Out(1 << 16);
       huffmanDecode(body, stage);
       lzDecode(stage.view(), out);
-    } else throw new Error(`Άγνωστη μέθοδος συμπίεσης ${mode}`);
+    } else throw new Error(`Unknown compression method ${mode}`);
   }
   return out.view();
 }
@@ -196,16 +196,16 @@ export function readCbvDirectory(fd: number, fileSize: number): CbvMember[] {
   fs.readSync(fd, head, 0, 8, 0);
   const count = head.readUInt16LE(2);
   const rec = head.readUInt16LE(4);
-  if (head.readUInt16LE(0) !== 8 || head.readUInt16LE(6) !== 3 || rec < 140) throw new Error('Δεν είναι αρχείο .cbv της ChessBase');
+  if (head.readUInt16LE(0) !== 8 || head.readUInt16LE(6) !== 3 || rec < 140) throw new Error('Not a ChessBase .cbv file');
   const dir = Buffer.alloc(count * rec);
-  if (fs.readSync(fd, dir, 0, dir.length, 8) !== dir.length) throw new Error('Κομμένος κατάλογος .cbv');
+  if (fs.readSync(fd, dir, 0, dir.length, 8) !== dir.length) throw new Error('Truncated .cbv directory');
   const out: CbvMember[] = [];
   for (let i = 0; i < count; i++) {
     const at = i * rec;
     let end = at;
     while (end < at + 128 && dir[end] !== 0) end++;
     const m = { name: decodeName(dir.subarray(at, end)), offset: dir.readUInt32LE(at + 128), packed: dir.readUInt32LE(at + 132), size: dir.readUInt32LE(at + 136) };
-    if (m.offset + m.packed > fileSize) throw new Error(`Το μέλος «${m.name}» βγαίνει έξω από το αρχείο`);
+    if (m.offset + m.packed > fileSize) throw new Error(`Archive member ${m.name} exceeds file bounds`);
     out.push(m);
   }
   return out;

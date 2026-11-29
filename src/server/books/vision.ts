@@ -26,7 +26,7 @@ export interface BoardBox {
 
 /** BMP (8 bit με παλέτα γκρι, ή 24/32 bit) σε γκρι εικόνα. */
 export function readBmp(b: Buffer): Gray {
-  if (b.toString('latin1', 0, 2) !== 'BM') throw new Error('Δεν είναι BMP');
+  if (b.toString('latin1', 0, 2) !== 'BM') throw new Error('Not a BMP image');
   const off = b.readUInt32LE(10);
   const w = b.readInt32LE(18);
   const hh = b.readInt32LE(22);

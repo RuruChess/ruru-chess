@@ -12,4 +12,9 @@ describe('επιλογή αρχείου Stockfish για Windows', () => {
     const names = ['stockfish-windows-x86-64.zip', 'stockfish-windows-x86-64-sse41-popcnt.zip', 'stockfish-windows-x86-64-avx2.zip', 'stockfish-windows-x86-64-bmi2.zip'];
     expect(stockfishAssets(names, 'x64')).toEqual(['stockfish-windows-x86-64-avx2.zip', 'stockfish-windows-x86-64-sse41-popcnt.zip', 'stockfish-windows-x86-64.zip']);
   });
+
+  it('επιλέγει το καθολικό macOS πακέτο', () => {
+    const names = ['stockfish-macos-universal.tar', 'stockfish-windows-x86-64-universal.zip'];
+    expect(stockfishAssets(names, 'arm64', 'darwin')).toEqual(['stockfish-macos-universal.tar']);
+  });
 });

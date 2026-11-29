@@ -66,7 +66,7 @@ export async function fetchScanPack(src: PackSource, dir: string, progress: (got
   await download(src.url, zip, signal, progress);
   if ((await sha256(zip)) !== src.sha256) {
     fs.rmSync(zip, { force: true });
-    throw new Error('Το αρχείο που κατέβηκε δεν είναι το σωστό (έλεγχος SHA-256) — δοκίμασε ξανά');
+    throw new Error('Downloaded file failed SHA-256 verification — try again');
   }
   return zip;
 }
@@ -77,7 +77,7 @@ export function unpackScanPack(zip: string, dir: string): void {
   try {
     fs.rmSync(tmp, { recursive: true, force: true });
     execFileSync(sevenZipPath(), ['x', '-y', `-o${tmp}`, zip], { stdio: 'ignore', windowsHide: true });
-    for (const p of PARTS) if (!fs.existsSync(path.join(tmp, p))) throw new Error(`Το πακέτο δεν έχει τον φάκελο ${p}`);
+    for (const p of PARTS) if (!fs.existsSync(path.join(tmp, p))) throw new Error(`Package is missing folder ${p}`);
     for (const p of PARTS) {
       const dest = path.join(dir, p);
       fs.rmSync(dest, { recursive: true, force: true });
@@ -93,11 +93,11 @@ export function unpackScanPack(zip: string, dir: string): void {
 /** Ξεκινά ο αναγνώστης σε αυτόν τον υπολογιστή; (φορτώνει τα μοντέλα και κλείνει· `null` = ναι, αλλιώς το σφάλμα) */
 async function readerError(): Promise<string | null> {
   const pack = findPpocr();
-  if (!pack) return 'δεν βρέθηκε μετά την εγκατάσταση';
+  if (!pack) return 'not found after installation';
   const pp = new PpOcr(pack, 1);
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('δεν απάντησε σε 2 λεπτά')), 120_000);
+    timer = setTimeout(() => reject(new Error('did not respond within 2 minutes')), 120_000);
   });
   try {
     await Promise.race([pp.ready, late]);
@@ -128,8 +128,8 @@ export function registerScanPack(r: Router): void {
   r.get('/api/book/scanpack', () => ({ supported, installed: scanPackInstalled(), bytes: SCAN_PACK.bytes, vcRedistUrl: VC_REDIST_URL, ramGB: Math.round(os.totalmem() / 2 ** 30), state }));
 
   r.post('/api/book/scanpack/install', () => {
-    if (!supported) throw new HttpError(409, 'Το πακέτο υπάρχει μόνο για Windows 64-bit');
-    if (state?.status === 'downloading' || state?.status === 'installing') throw new HttpError(409, 'Γίνεται ήδη η λήψη');
+    if (!supported) throw new HttpError(409, 'This optional pack is available only for Windows 64-bit');
+    if (state?.status === 'downloading' || state?.status === 'installing') throw new HttpError(409, 'Download already running');
     const missing = vcRuntimeMissing();
     if (missing.length) {
       state = {
@@ -137,7 +137,7 @@ export function registerScanPack(r: Router): void {
         got: 0,
         total: 0,
         vcRedist: true,
-        error: `Ο αναγνώστης χρειάζεται το δωρεάν «Microsoft Visual C++ Redistributable» (x64), που λείπει (${missing.join(', ')}). Εγκατέστησέ το από τη Microsoft και πάτα ξανά τη λήψη.`,
+        error: `Microsoft Visual C++ Redistributable (x64) is missing (${missing.join(', ')}). Install it from Microsoft and retry.`,
       };
       emit();
       return state;
@@ -162,7 +162,7 @@ export function registerScanPack(r: Router): void {
         const err = await readerError();
         if (err) {
           for (const p of PARTS) fs.rmSync(path.join(dir, p), { recursive: true, force: true });
-          throw new Error(`Ο αναγνώστης δεν ξεκινά σε αυτόν τον υπολογιστή (${err}). Τα σκαναρισμένα συνεχίζουν με το OCR των Windows.`);
+          throw new Error(`The optional reader could not start (${err}). Scanned pages will use system OCR.`);
         }
         st.status = 'done';
       } catch (e) {

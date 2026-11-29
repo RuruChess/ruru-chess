@@ -74,10 +74,10 @@ export class PpOcr {
       this.waiting.delete(r.id);
       w?.resolve(r);
     });
-    this.p.on('error', (e) => fail(new Error(`Ο αναγνώστης δεν ξεκίνησε: ${e.message}`)));
-    this.p.on('exit', () => fail(new Error('Ο αναγνώστης σταμάτησε')));
+    this.p.on('error', (e) => fail(new Error(`Reader could not start: ${e.message}`)));
+    this.p.on('exit', () => fail(new Error('Reader stopped')));
     this.ready = this.send({ init: { runtime: pack.runtime, det: pack.det, rec: pack.rec, dict: pack.dict, threads, detSide } }).then((r) => {
-      if (r.error) throw new Error(`Ο αναγνώστης δεν φόρτωσε τα μοντέλα: ${r.error}`);
+      if (r.error) throw new Error(`The reader could not load its models: ${r.error}`);
     });
     // (χωρίς αυτό, ένα σφάλμα φόρτωσης που δεν το περιμένει κανείς ακόμη θα έριχνε τον server)
     this.ready.catch(() => {});
@@ -106,7 +106,7 @@ export class PpOcr {
 
   /** Τερματισμός (πάντα με kill: βλ. την κεφαλίδα). */
   close(): void {
-    this.dead ??= new Error('Ο αναγνώστης έκλεισε');
+    this.dead ??= new Error('Reader closed');
     if (this.p.exitCode === null) this.p.kill();
   }
 }

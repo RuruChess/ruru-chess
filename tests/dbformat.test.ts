@@ -47,7 +47,7 @@ describe('μορφή αρχείου βάσης', () => {
     setFormat(file, String(DB_FORMAT + 1));
     const before = fs.readFileSync(file);
     expect(() => new GameDatabase(file)).toThrow(DbFormatError);
-    expect(() => new GameDatabase(file, { reader: true })).toThrow(/νεότερη έκδοση/);
+    expect(() => new GameDatabase(file, { reader: true })).toThrow(/newer Ruru format/);
     expect(fs.readFileSync(file).equals(before)).toBe(true);
   });
 });

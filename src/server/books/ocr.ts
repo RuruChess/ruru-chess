@@ -39,10 +39,14 @@ export class WinOcr {
   readonly ready: Promise<{ pages: number; lang: string }>;
 
   constructor(pdf: string | null, lang = 'en-US') {
-    const script = fs.readFileSync(fileURLToPath(new URL('./ocr.ps1', import.meta.url)), 'utf8').replace(/^﻿/, '');
-    const command = `& {\n${script}\n} -Pdf ${psQuote(pdf ?? '')} -Lang ${psQuote(lang)}`;
-    // (στον προσωρινό φάκελο: το PowerShell γράφει μερικές φορές cache στον τρέχοντα φάκελο)
-    this.p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], { windowsHide: true, cwd: os.tmpdir() });
+    if (process.platform === 'darwin') {
+      const helper = fileURLToPath(new URL('./macos-ocr', import.meta.url));
+      this.p = spawn(helper, [pdf ?? '', lang], { cwd: os.tmpdir() });
+    } else {
+      const script = fs.readFileSync(fileURLToPath(new URL('./ocr.ps1', import.meta.url)), 'utf8').replace(/^﻿/, '');
+      const command = `& {\n${script}\n} -Pdf ${psQuote(pdf ?? '')} -Lang ${psQuote(lang)}`;
+      this.p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], { windowsHide: true, cwd: os.tmpdir() });
+    }
     this.p.stdout.setEncoding('utf8');
     this.p.stdout.on('data', (d: string) => {
       this.buf += d;
@@ -64,8 +68,8 @@ export class WinOcr {
       this.dead ??= e;
       for (const w of this.waiting.splice(0)) w.reject(this.dead);
     };
-    this.p.on('error', (e) => fail(new Error(`Το OCR των Windows δεν ξεκίνησε: ${e.message}`)));
-    this.p.on('exit', () => fail(new Error('Το OCR των Windows σταμάτησε')));
+    this.p.on('error', (e) => fail(new Error(`The system OCR could not start: ${e.message}`)));
+    this.p.on('exit', () => fail(new Error('The system OCR stopped')));
     this.ready = this.next().then((r) => {
       if (r.error) throw new Error(r.error);
       return { pages: r.pages ?? 0, lang: r.lang ?? '' };

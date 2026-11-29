@@ -117,7 +117,11 @@ export async function checkUpdate(force = false): Promise<UpdateInfo> {
   if (!r.ok) throw new HttpError(502, `GitHub: ${r.status}`);
   const rel = (await r.json()) as { tag_name?: string; html_url?: string; assets?: unknown };
   const latest = String(rel.tag_name ?? '').replace(/^v/i, '') || null;
-  const files = releaseFiles(rel.assets, UPDATE_API ? '' : `https://github.com/${REPO}/releases/download/`, latest);
+  // The in-app installer is currently Windows-specific. macOS builds still announce a new version and open
+  // its release page, but never download or execute a Windows installer/portable archive.
+  const files = process.platform === 'win32'
+    ? releaseFiles(rel.assets, UPDATE_API ? '' : `https://github.com/${REPO}/releases/download/`, latest)
+    : { setup: null, portable: null };
   cached = { current: VERSION, latest, newer: !!latest && newer(latest, VERSION), url: https(rel.html_url) ?? LINKS.releases, checkedAt: Date.now(), ...files, installed: INSTALLED };
   return cached;
 }
@@ -132,7 +136,7 @@ function openLink(url: string): void {
     url === 'https://creativecommons.org/licenses/by-sa/4.0/' ||
     // η σελίδα λήψης της βάσης αναφοράς (Lumbra's Gigabase)
     url === 'https://lumbrasgigabase.com/en/download-area-en/#pgn';
-  if (!ok || !https(url)) throw new HttpError(400, 'Μη αποδεκτός σύνδεσμος');
+  if (!ok || !https(url)) throw new HttpError(400, 'Link not allowed');
   openExternal(url);
 }
 
@@ -177,7 +181,7 @@ export function registerAbout(r: Router, busy: () => boolean = () => false): voi
     if (busy()) {
       // ο εγκαταστάτης μένει στον δίσκο: το επόμενο «Ενημέρωση» τον βρίσκει αμέσως
       st.status = 'error';
-      st.error = 'Τρέχει μια εργασία (π.χ. εισαγωγή). Πάτα «Ενημέρωση» όταν τελειώσει.';
+      st.error = 'A task is running. Try Update after it finishes.';
     } else {
       st.status = 'starting';
       runInstaller(setupFile(st.version), ['/SILENT', '/CLOSEAPPLICATIONS']);
@@ -189,7 +193,7 @@ export function registerAbout(r: Router, busy: () => boolean = () => false): voi
   const download = (): UpdateState => {
     const setup = INSTALLED && cached?.newer && cached.latest ? cached.setup : null;
     const version = cached?.latest;
-    if (!setup || !version) throw new HttpError(409, 'Δεν υπάρχει ενημέρωση για εγκατάσταση');
+    if (!setup || !version) throw new HttpError(409, 'No update is available to install');
     if (state && state.version === version && state.status !== 'error') return state;
     const st: UpdateState = { status: 'downloading', version, got: 0, total: setup.bytes };
     state = st;
@@ -211,7 +215,7 @@ export function registerAbout(r: Router, busy: () => boolean = () => false): voi
           });
           if ((await sha256(file)) !== setup.sha256) {
             fs.rmSync(file, { force: true });
-            throw new Error('Το αρχείο που κατέβηκε δεν είναι το σωστό (έλεγχος SHA-256). Πάτα ξανά «Ενημέρωση».');
+            throw new Error('Downloaded file failed SHA-256 verification. Try Update again.');
           }
         }
         st.status = 'ready';
@@ -224,7 +228,7 @@ export function registerAbout(r: Router, busy: () => boolean = () => false): voi
         const msg = (e as Error).message;
         installAfter = false;
         st.status = 'error';
-        st.error = msg === 'fetch failed' ? 'Δεν έγινε η λήψη: έλεγξε τη σύνδεση στο internet και πάτα ξανά «Ενημέρωση».' : msg;
+        st.error = msg === 'fetch failed' ? 'Download failed: check your internet connection and try Update again.' : msg;
         emit();
       }
     })();

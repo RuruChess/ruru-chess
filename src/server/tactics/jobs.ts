@@ -122,7 +122,7 @@ export class JobQueue {
 
   cancel(id: string): TacticsJob {
     const e = this.entries.get(id);
-    if (!e) throw new HttpError(404, 'Δεν βρέθηκε η εργασία');
+    if (!e) throw new HttpError(404, 'Task not found');
     if (e.job.status === 'queued') {
       this.queue = this.queue.filter((x) => x !== e);
       e.job.status = 'cancelled';
@@ -208,7 +208,7 @@ export function ensureDisk(dir: string, need: number): void {
   const free = freeBytes(dir);
   if (free - need < MIN_FREE_BYTES) {
     const gb = (n: number) => (n / 1024 ** 3).toFixed(1);
-    throw new HttpError(507, `Δεν υπάρχει αρκετός χώρος: ελεύθερα ${gb(free)} GB, χρειάζονται ${gb(need)} GB και πρέπει να μείνουν ${gb(MIN_FREE_BYTES)} GB`);
+    throw new HttpError(507, `Insufficient space: ${gb(free)} GB available, ${gb(need)} GB required plus ${gb(MIN_FREE_BYTES)} GB reserve`);
   }
 }
 
@@ -247,13 +247,13 @@ export async function politeFetch(url: string, init: RequestInit & { signal?: Ab
 
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(new Error('Ακυρώθηκε'));
+    if (signal?.aborted) return reject(new Error('Cancelled'));
     const t = setTimeout(resolve, ms);
     signal?.addEventListener(
       'abort',
       () => {
         clearTimeout(t);
-        reject(new Error('Ακυρώθηκε'));
+        reject(new Error('Cancelled'));
       },
       { once: true },
     );
@@ -263,7 +263,7 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 /** Κείμενο από URL (μικρά αρχεία: συλλογές, PGN, EPD). */
 export async function fetchText(url: string, signal?: AbortSignal, opts: { latin1Fallback?: boolean } = {}): Promise<string> {
   const r = await politeFetch(url, { signal });
-  if (!r.ok) throw new Error(`Λήψη ${url}: HTTP ${r.status}`);
+  if (!r.ok) throw new Error(`Download ${url}: HTTP ${r.status}`);
   const buf = Buffer.from(await r.arrayBuffer());
   if (opts.latin1Fallback) {
     try {
@@ -324,7 +324,7 @@ export async function downloadResumable(
     fs.rmSync(infoFile, { force: true });
     return { file: dest, size: have, etag: info.etag, lastModified: info.lastModified, resumed: true };
   }
-  if (!r.ok || !r.body) throw new Error(`Λήψη ${url}: HTTP ${r.status}`);
+  if (!r.ok || !r.body) throw new Error(`Download ${url}: HTTP ${r.status}`);
   const resumed = r.status === 206;
   if (!resumed) have = 0;
   const etag = r.headers.get('etag');
@@ -345,16 +345,16 @@ export async function downloadResumable(
       opts.onProgress?.(bytes, total);
     }
   });
-  const abort = () => body.destroy(new Error('Ακυρώθηκε'));
+  const abort = () => body.destroy(new Error('Cancelled'));
   opts.signal.addEventListener('abort', abort, { once: true });
   try {
     await pipeline(body, out);
   } finally {
     opts.signal.removeEventListener('abort', abort);
   }
-  if (opts.signal.aborted) throw new Error('Ακυρώθηκε');
+  if (opts.signal.aborted) throw new Error('Cancelled');
   const size = fs.statSync(part).size;
-  if (total && size !== total) throw new Error(`Ελλιπής λήψη (${size} από ${total} bytes)· ξαναδοκίμασε για συνέχιση`);
+  if (total && size !== total) throw new Error(`Incomplete download (${size} of ${total} bytes); retry to resume`);
   opts.onProgress?.(size, total);
   fs.renameSync(part, dest);
   fs.rmSync(infoFile, { force: true });

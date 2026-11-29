@@ -94,7 +94,7 @@ export async function importLichess(t: Tactics, ctx: JobContext, opts: LichessIm
   let version = opts.file ? `file:${fs.statSync(opts.file).size}:${Math.round(fs.statSync(opts.file).mtimeMs)}` : '';
   let downloadMs = 0;
   if (!opts.file) {
-    ctx.progress({ phase: 'download', message: 'Έλεγχος για νέα έκδοση' });
+    ctx.progress({ phase: 'download', message: 'Checking for a new version' });
     const remote = await remoteInfo(LICHESS_PUZZLE_URL, ctx.signal);
     version = remote.lastModified ?? remote.etag ?? '';
     const current = db.prep('SELECT version, info FROM source WHERE id = 1').get() as { version: string | null; info: string | null } | undefined;
@@ -106,7 +106,7 @@ export async function importLichess(t: Tactics, ctx: JobContext, opts: LichessIm
     if (!haveArchive) {
       ensureDisk(t.dir, remote.size + (QUALITY_PRESETS[qKey]?.mb ?? 600) * 1024 * 1024 * 2.5);
       const td = Date.now();
-      ctx.progress({ phase: 'download', message: 'Λήψη των puzzles', bytes: 0, totalBytes: remote.size });
+      ctx.progress({ phase: 'download', message: 'Downloading puzzles', bytes: 0, totalBytes: remote.size });
       const r = await downloadResumable(LICHESS_PUZZLE_URL, archive, {
         signal: ctx.signal,
         onProgress: (bytes, total) => ctx.progress({ phase: 'download', bytes, totalBytes: total }),
@@ -160,7 +160,7 @@ async function importArchive(t: Tactics, ctx: JobContext, a: ArchiveImport): Pro
 
   // κεφαλίδα του CSV από το πρώτο frame (αποσυμπίεση εκτός κύριου νήματος)
   const firstFrame = fileFrames(archive).next().value as FrameInfo | undefined;
-  if (!firstFrame) throw new Error('Κενό αρχείο puzzles');
+  if (!firstFrame) throw new Error('Empty puzzle file');
   const firstText = (await zstdDecompress(readFrame(archive, firstFrame))).toString('utf8', 0, 4096);
   const cols = parseHeader(firstText.slice(0, firstText.indexOf('\n')));
 
@@ -171,7 +171,7 @@ async function importArchive(t: Tactics, ctx: JobContext, a: ArchiveImport): Pro
     return await writeArchive(t, ctx, a, cols, done);
   } catch (e) {
     if (!done.indexed) {
-      ctx.progress({ phase: 'index', message: 'Επαναφορά ευρετηρίων (η εισαγωγή συνεχίζει αργότερα από το ίδιο σημείο)' });
+      ctx.progress({ phase: 'index', message: 'Restoring indexes (import can resume later)' });
       await dbTask(db.file, 'indexes').catch((err: unknown) => console.error('Τακτική: επαναφορά ευρετηρίων', err));
       t.puzzlesChanged();
     }
@@ -193,7 +193,7 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
   if (!state || state.archiveSize !== archiveSize) {
     const fresh = !hasLichess(t);
     state = { version, quality: qKey, filter, archiveSize, nextOffset: 0, frames: 0, carry: '', fresh, stats: emptyStats(), started: Date.now(), workMs: 0 };
-    ctx.progress({ phase: 'import', message: 'Προετοιμασία της βάσης' });
+    ctx.progress({ phase: 'import', message: 'Preparing database' });
     await dbTask(db.file, 'exec', DROP_INDEXES);
     if (!fresh) await dbTask(db.file, 'exec', `UPDATE puzzle SET flags = flags | ${F_STALE} WHERE source_id = 1`);
     db.setJson(STATE_KEY, state);
@@ -205,7 +205,7 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
   const resumedAt = st.frames;
   const frames = [...fileFrames(archive, st.nextOffset)];
   const totalFrames = st.frames + frames.length;
-  ctx.progress({ phase: 'import', done: st.frames, total: totalFrames, imported: st.stats.accepted, rejected: sumRejected(st.stats), filtered: st.stats.filtered, message: resumedAt ? `Συνέχεια από το frame ${resumedAt + 1}` : 'Εισαγωγή' });
+  ctx.progress({ phase: 'import', done: st.frames, total: totalFrames, imported: st.stats.accepted, rejected: sumRejected(st.stats), filtered: st.stats.filtered, message: resumedAt ? `Resuming from frame ${resumedAt + 1}` : 'Import' });
 
   const bits = themeBits();
   const nWorkers = Math.max(1, Math.min(a.workers ?? 8, os.availableParallelism() - 2));
@@ -256,7 +256,7 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
         if (failure || ctx.signal.aborted) {
           clearInterval(check);
           waiters.delete(i);
-          reject(failure ?? new Error('Ακυρώθηκε'));
+          reject(failure ?? new Error('Cancelled'));
         }
         if (!waiters.has(i)) clearInterval(check);
       }, 200);
@@ -273,7 +273,7 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
       const r = await result(i);
       nextWrite = i + 1;
       feed();
-      if (r.error || !r.batch || !r.stats) throw new Error(`Frame ${st.frames + i + 1}: ${r.error ?? 'άγνωστο σφάλμα'}`);
+      if (r.error || !r.batch || !r.stats) throw new Error(`Frame ${st.frames + i + 1}: ${r.error ?? 'unknown error'}`);
       decompressMs += r.msDecompress ?? 0;
       processMs += r.msProcess ?? 0;
       // ένα frame ανά συναλλαγή, μαζί με την κατάσταση συνέχισης (στον worker εγγραφής)
@@ -281,7 +281,7 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
       writeMs += w.writeMs ?? 0;
       commits.push(w.commitMs ?? 0);
       ctx.progress({ phase: 'import', done: w.frames, total: totalFrames, imported: w.accepted, rejected: w.rejected, filtered: w.filtered, message: `Frame ${w.frames}/${totalFrames}` });
-      if (ctx.signal.aborted) throw new Error('Ακυρώθηκε');
+      if (ctx.signal.aborted) throw new Error('Cancelled');
     }
     // τελευταία γραμμή χωρίς αλλαγή γραμμής στο τέλος του αρχείου
     st = (await writer.request({ type: 'finish' })).state ?? st;
@@ -290,7 +290,7 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
   }
 
   // τέλος: όσα δεν ήρθαν ξανά σβήνονται, εκτός αν τα έχει δει ο χρήστης (τότε μένουν ανενεργά)
-  ctx.progress({ phase: 'finish', message: 'Καθάρισμα παλιών puzzles' });
+  ctx.progress({ phase: 'finish', message: 'Cleaning old puzzles' });
   let removed = 0;
   let deactivated = 0;
   if (!st.fresh) {
@@ -299,12 +299,12 @@ async function writeArchive(t: Tactics, ctx: JobContext, a: ArchiveImport, cols:
     deactivated = (await dbTask(db.file, 'exec', `UPDATE puzzle SET flags = (flags & ~${F_STALE}) | ${F_INACTIVE} WHERE source_id = 1 AND (flags & ${F_STALE}) != 0 AND id IN (SELECT value FROM json_each(?))`, [referenced])).changes ?? 0;
     removed = (await dbTask(db.file, 'exec', `DELETE FROM puzzle WHERE source_id = 1 AND (flags & ${F_STALE}) != 0`, [])).changes ?? 0;
   }
-  ctx.progress({ phase: 'index', message: 'Ευρετήρια επιλογής' });
+  ctx.progress({ phase: 'index', message: 'Selection indexes' });
   const ti = Date.now();
   await dbTask(db.file, 'indexes');
   done.indexed = true;
   const indexMs = Date.now() - ti;
-  ctx.progress({ phase: 'finish', message: 'Μετρήσεις θεμάτων και ανοιγμάτων' });
+  ctx.progress({ phase: 'finish', message: 'Theme and opening counts' });
   const counts = await refreshCountsAsync(db);
   const n = Number((await dbTask(db.file, 'all', `SELECT count(*) FROM puzzle WHERE source_id = 1 AND (flags & ${F_INACTIVE}) = 0`)).rows?.[0]?.[0] ?? 0);
   const report = {
