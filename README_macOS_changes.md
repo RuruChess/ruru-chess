@@ -79,6 +79,8 @@ New port documentation and comments are English. A repository search found no Ge
 
 ### Follow-up: database dialogs and bot configuration
 
+- `src/web/App.tsx`: hide the toolbar Settings button while the active view is already Settings. The settings tab icon remains as the view identifier; other views retain the Settings shortcut.
+
 - `src/server/nativeDialog.ts` (new): correlated Electron IPC requests for native file dialogs, with response validation and disconnect/error cleanup.
 - `electron/main.cjs`: handle dialog requests and open Electron native panels attached to the focused application window; return selected paths or cancellation to the requesting server.
 - `src/server/api.ts`: prefer Electron-owned panels on macOS; retain the standalone JXA fallback and Windows dialog implementation.
