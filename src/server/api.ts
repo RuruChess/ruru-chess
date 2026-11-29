@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { electronDialog } from './nativeDialog.ts';
 import { Worker } from 'node:worker_threads';
 import { Position, START_FEN } from '../core/chess.ts';
 import { GF_COMMENTS, GF_NAGS, GF_SHAPES, GF_VARIATIONS, decodeGame, encodeGame, replayMainline, tokenToMove } from '../core/codec.ts';
@@ -1495,6 +1496,10 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
 /** Διάλογος αρχείων των Windows (μέσω PowerShell). */
 function nativeDialog(kind: 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'book', initialDir: string, name: string): Promise<string[]> {
+  if (process.platform === 'darwin') {
+    const hosted = electronDialog({ kind, initialDir, name });
+    if (hosted) return hosted;
+  }
   if (process.platform === 'darwin') return new Promise((resolve, reject) => {
     const p = spawn('/usr/bin/osascript', ['-l', 'JavaScript', fileURLToPath(new URL('./macos-dialog.cjs', import.meta.url)), kind, initialDir, name]);
     let out = ''; let err = '';

@@ -17,7 +17,7 @@ const electronDist = path.join(root, 'node_modules', 'electron', 'dist');
 const electronApp = path.join(electronDist, 'Electron.app');
 if (!fs.existsSync(electronApp)) throw new Error('Electron runtime missing; run npm install first.');
 
-const outDir = path.join(root, 'release', 'macos');
+const outDir = path.join(root, 'release', process.argv.includes('--test-build') ? 'macos-test' : 'macos');
 const app = path.join(outDir, 'Ruru Chess.app');
 const contents = path.join(app, 'Contents');
 const resources = path.join(contents, 'Resources');

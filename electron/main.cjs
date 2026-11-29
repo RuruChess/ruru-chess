@@ -119,6 +119,10 @@ async function probeServer(port) {
  * Τον σύνδεσμο τον ανοίγουμε εμείς και όχι ο server: το Electron είναι μπροστά, άρα ο browser έρχεται μπροστά.
  */
 function handleServerMessage(msg) {
+  if (msg?.type === 'native-dialog' && typeof msg.id === 'string') {
+    void showNativeDialog(msg);
+    return;
+  }
   if (!msg || typeof msg.url !== 'string') return;
   if (msg.type === 'open-link') {
     if (isExternalSafe(msg.url)) void shell.openExternal(msg.url);
@@ -129,6 +133,28 @@ function handleServerMessage(msg) {
     return;
   }
   createWindow(msg.url, msg);
+}
+
+async function showNativeDialog(msg) {
+  const reply = (result) => {
+    if (serverProc?.connected) serverProc.send({ type: 'native-dialog-result', id: msg.id, ...result }, () => {});
+  };
+  try {
+    const saving = ['save', 'savebook', 'savedb'].includes(msg.kind);
+    if (!['open', 'save', 'savebook', 'savedb', 'exe', 'book'].includes(msg.kind)) throw new Error('Unknown file dialog');
+    const filters = msg.kind === 'exe' ? [] : [{
+      name: msg.kind === 'savedb' ? 'Ruru database' : ['book', 'savebook'].includes(msg.kind) ? 'Polyglot book' : 'Chess databases',
+      extensions: msg.kind === 'savedb' ? ['kbdb'] : ['book', 'savebook'].includes(msg.kind) ? ['bin'] : msg.kind === 'save' ? ['pgn'] : ['pgn', 'cbh', 'cbv', 'si4', 'kbdb', 'skdb', '7z', 'zip'],
+    }];
+    const defaultPath = path.join(String(msg.initialDir || app.getPath('documents')), saving ? path.basename(String(msg.name || 'export.pgn')) : '');
+    const owner = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    const options = { defaultPath, filters, ...(saving ? {} : { properties: ['openFile', ...(msg.kind === 'open' ? ['multiSelections'] : [])] }) };
+    const method = saving ? 'showSaveDialog' : 'showOpenDialog';
+    const result = owner ? await dialog[method](owner, options) : await dialog[method](options);
+    reply({ paths: result.canceled ? [] : saving ? [result.filePath].filter(Boolean) : result.filePaths });
+  } catch (error) {
+    reply({ error: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 /**

@@ -77,6 +77,16 @@ New port documentation and comments are English. A repository search found no Ge
 
 ## Complete source-file inventory
 
+### Follow-up: database dialogs and bot configuration
+
+- `src/server/nativeDialog.ts` (new): correlated Electron IPC requests for native file dialogs, with response validation and disconnect/error cleanup.
+- `electron/main.cjs`: handle dialog requests and open Electron native panels attached to the focused application window; return selected paths or cancellation to the requesting server.
+- `src/server/api.ts`: prefer Electron-owned panels on macOS; retain the standalone JXA fallback and Windows dialog implementation.
+- `src/web/windows/BotsWindow.tsx`: refresh the selected engine when settings/engines arrive after the lobby has mounted, and reset capability loading when the engine changes.
+- `tests/nativeDialog.test.ts` (new): exercise actual child-process IPC, ignore unrelated replies and preserve Unicode/space-containing file paths.
+- `scripts/make-macos-release.mjs`: add `--test-build` to build into `release/macos-test` without replacing a running release app.
+- Recorded follow-up validation: TypeScript check passed; 89 test files passed, with 690 tests passed and 4 skipped. A separate DMG was built. The previous bot interaction was blocked by the first-run tutorial; after dismissing it, custom controls responded. Starting a game also requires a registered engine.
+
 The following list records every modified or added port file relative to the base commit. Build caches and generated archives are not source changes.
 
 - `.gitignore`

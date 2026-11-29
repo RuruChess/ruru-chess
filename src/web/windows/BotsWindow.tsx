@@ -92,7 +92,13 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const [eloRange, setEloRange] = useState<{ min: number; max: number } | null | undefined>(undefined);
 
   useEffect(() => {
+    if (engines.some((engine) => engine.id === engineId)) return;
+    setEngineId(engines.find((engine) => engine.id === settings?.defaultEngine)?.id ?? engines[0]?.id ?? '');
+  }, [settings?.engines, settings?.defaultEngine, engineId]);
+
+  useEffect(() => {
     if (!engineId || botId !== 'custom') return;
+    setEloRange(undefined);
     let alive = true;
     api
       .get<{ options?: Array<{ name: string; min?: number; max?: number }> }>(`/api/engines/${encodeURIComponent(engineId)}/options`)
