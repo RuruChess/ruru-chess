@@ -7,9 +7,9 @@ Base: upstream `RuruChess/ruru-chess` 3.2.1,
 
 The draft PR branch `codex/macos-port` is limited to macOS compatibility.
 `compatibility/macos-only` is the local preparation branch for that change.
-The full previous development state is preserved separately, locally and on GitHub,
-on [`development/macos-extended`](https://github.com/roleise/ruru-chess/tree/development/macos-extended).
-Further feature development belongs on that branch.
+The full previous development state is preserved locally on
+`development/macos-extended` and in a separate private GitHub repository.
+Further feature development belongs there. The public extended branch has been removed.
 
 The compatibility branch removes the HCE reader and all its integration, CBH
 read-ahead changes, CBV worker/streaming extraction, importer changes, SQLite tuning,

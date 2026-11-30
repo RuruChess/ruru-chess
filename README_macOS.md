@@ -13,8 +13,7 @@ are retained. This port does not introduce server i18n or replace Greek with Eng
 New macOS-only helpers currently have English diagnostics.
 
 HCE import, CBH/CBV/importer rewrites, SQLite tuning, Millennium ChessLink and
-general UI fixes are maintained independently on
-[`development/macos-extended`](https://github.com/roleise/ruru-chess/tree/development/macos-extended).
+general UI fixes are maintained independently in a private development repository.
 They are not part of this branch or the upstream macOS PR.
 
 ## Build and run
