@@ -41,7 +41,8 @@ The server normally listens on `http://127.0.0.1:4747`; Vite development uses po
 | Standalone desktop application | Implemented with Electron, bundled Node and `.app`/DMG packaging. The bundled server was started and its version endpoint and web interface responded. |
 | Local database library | Retained. SQLite storage, import, editing, copying, exports, migrations and indexes are covered by automated tests and local smoke checks. |
 | PGN, ChessBase and Scid readers | Retained, including `.pgn`, `.cbh`, `.cbv` and `.si4` code. Format tests pass; not every real-world database variant has been tested on macOS. Original encrypted ChessBase limitations remain. |
-| Archive import | Retained with macOS 7zip-bin. Packaging sets the bundled executable's permission. Archive-related automated tests pass. |
+| HIARCS databases | Read-only `.hce` version 3 import, including mainlines, variations, comments and metadata. Source files remain unchanged. See [README_HCE.md](README_HCE.md) for limits. |
+| Archive import | Retained with macOS 7zip-bin. CBV extraction now runs in a cancellable worker with progress reporting, reads/writes blocks incrementally and skips multimedia/unused indexes. Both new-database and existing-database CBV import routes use this path. Archive-related automated tests pass. |
 | Search and opening reference | Retained: players, ratings, dates, ECO, positions, material, pawn structures, maneuvers, opening trees and duplicate handling. Local smoke checks cover representative searches. |
 | UCI analysis | Retained: engine protocol, multi-PV, game analysis and related shared logic. A native Lc0/Maia UCI search returned a valid move. |
 | Stockfish installation | Ported asset selection to the macOS universal archive and added executable permissions. Asset-selection tests pass. Full download/install/use from the packaged UI remains to be verified. |

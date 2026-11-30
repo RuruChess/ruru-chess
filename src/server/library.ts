@@ -3,7 +3,6 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { GameDatabase } from './db/store.ts';
 import { PositionIndex } from './db/posindex.ts';
@@ -11,7 +10,6 @@ import { importAny, rebuildIndex, type ImportProgress } from './db/importer.ts';
 import { APP_DIR, defaultDatabasesDir, ensureDir, migrateAppDir, quickFolders, readPreset, relocateLegacy } from './paths.ts';
 import { safeFileName } from './text.ts';
 import { CbhDatabase } from './formats/cbh.ts';
-import { extractCbv } from './formats/cbv.ts';
 
 export interface DbSource {
   path: string;
@@ -405,8 +403,8 @@ export class Library {
           'Άνοιξέ το μία φορά με το ChessBase (Αρχείο → Άνοιγμα) για να γίνει βάση .cbh και μετά άνοιξε εδώ το .cbh.',
       );
     }
-    if (!['.pgn', '.cbh', '.cbv', '.si4', '.7z', '.zip', '.gz', '.bz2', '.xz'].includes(ext)) {
-      throw new HttpError(400, `Unsupported format: ${ext || 'no extension'} (supported: .pgn, .cbh, .cbv, .si4, .7z, .zip, .kbdb)`);
+    if (!['.pgn', '.cbh', '.cbv', '.si4', '.hce', '.7z', '.zip', '.gz', '.bz2', '.xz'].includes(ext)) {
+      throw new HttpError(400, `Unsupported format: ${ext || 'no extension'} (supported: .pgn, .cbh, .cbv, .si4, .hce, .7z, .zip, .kbdb)`);
     }
     if (ext === '.si4') {
       const stem = abs.slice(0, -4);
@@ -455,30 +453,12 @@ export class Library {
         this.remove(existing.id, true);
       }
     }
-    // .cbv: αποσυμπίεση σε προσωρινό φάκελο και εισαγωγή της βάσης (.cbh ή .pgn) που περιέχει
-    let importFile = abs;
+    // The shared importer extracts CBV asynchronously after the job has been registered.
+    const importFile = abs;
     let cleanup: ((status: Job['status']) => void) | undefined;
     // κατεβασμένο αρχείο (π.χ. βάση αναφοράς): σβήνεται όταν η εισαγωγή πετύχει
     if (opts.removeSource) cleanup = (status) => status === 'done' && fs.rmSync(abs, { force: true });
-    if (ext === '.cbv') {
-      const dir = path.join(os.tmpdir(), 'knightbase-cbv', crypto.randomUUID().slice(0, 8));
-      const removeDir = () => fs.rmSync(dir, { recursive: true, force: true });
-      cleanup = removeDir;
-      let inner: string | undefined;
-      try {
-        const files = extractCbv(abs, dir);
-        inner = files.find((f) => /\.cbh$/i.test(f)) ?? files.find((f) => /\.pgn$/i.test(f));
-      } catch (e) {
-        removeDir();
-        throw new HttpError(422, `Cannot extract ${path.basename(abs)}: ${(e as Error).message}`);
-      }
-      if (!inner) {
-        removeDir();
-        throw new HttpError(422, `${path.basename(abs)} contains no database (.cbh or .pgn)`);
-      }
-      importFile = inner;
-    }
-    const name = path.basename(abs).replace(/\.(pgn|cbh|cbv|si4|7z|zip|gz|bz2|xz)$/i, '').replace(/\.pgn$/i, '');
+    const name = path.basename(abs).replace(/\.(pgn|cbh|cbv|si4|hce|7z|zip|gz|bz2|xz)$/i, '').replace(/\.pgn$/i, '');
     const target = this.uniqueFile(name);
     const entry: DbEntry = {
       id: idFor(target),

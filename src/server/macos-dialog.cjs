@@ -14,7 +14,7 @@ function run(argv) {
   }
   const extensions = kind === 'exe' ? null : kind === 'savedb' ? ['kbdb'] :
     ['book', 'savebook'].includes(kind) ? ['bin'] : kind === 'save' ? ['pgn'] :
-    ['pgn', 'cbh', 'cbv', 'si4', 'kbdb', 'skdb', '7z', 'zip'];
+    ['pgn', 'cbh', 'cbv', 'si4', 'hce', 'kbdb', 'skdb', '7z', 'zip'];
   if (extensions) panel.allowedFileTypes = extensions;
   $.NSApplication.sharedApplication.activateIgnoringOtherApps(true);
   if (Number(panel.runModal) !== 1) return '[]';

@@ -1,5 +1,14 @@
 # macOS port: change record
 
+## HIARCS HCE import follow-up
+
+- Added `src/server/formats/hce.ts`, an independent read-only SQLite HCE configuration-version-3 reader. Supports mainlines, setup positions, nested variations, raw/compressed annotations, Unicode/repeated comments, NAGs, metadata, custom tags and deletion flags. Unknown numeric tags retain `HceTag<number>` names. Unsupported versions fail explicitly; damaged records retain a recoverable mainline and are marked/reported as errors.
+- Connected HCE to the existing worker import and indexing pipeline, library validation, browser listings and native file filters on macOS and Windows. Sources are never opened for writing. No user databases are bundled or committed.
+- Added synthetic format and full worker-import tests in `tests/hce.test.ts`; documented the observed format and limits in `README_HCE.md`.
+- Read 832,898 records across the supplied databases without decoder errors, including all 708,504 MasterBase26 games, all 35,431 TopGames games, all 1,363 AnnotatedBase games, all Chess960 setup/ChestUCI records and 20,000-record samples from each remaining nonempty database. Source sizes and modification times remained unchanged.
+- Compared 689 uniquely matched annotated games against the supplied PGN: 688 matched the normalized complete movetext exactly; the remaining game differed in the ordering of two sibling variations. Successfully imported all 1,363 AnnotatedBase games into an isolated Ruru database, including indexes, with zero errors/skips.
+- Validation: TypeScript passed; 91 test files passed, with 699 tests passed and 4 skipped. Chess960 castling and additional HCE format versions remain unverified. This adds import only, not HCE editing/export.
+
 Upstream: `RuruChess/ruru-chess`, version 3.2.1. Base commit: `5f5a0467f79c77fcca22751ee014caf05eff8ea7`.
 
 This document records changes made for the initial macOS port, including supporting translations, tests and repository cleanup. See [README_macOS.md](README_macOS.md) for build instructions and feature status. It describes the local port; it does not imply that an upstream pull request has been merged or that a GitHub fork has been published.
@@ -76,6 +85,32 @@ New port documentation and comments are English. A repository search found no Ge
 - Native dialogs and real scanned-page OCR still need manual end-to-end validation. External services, all engine networks and platform fallback paths need further macOS testing. Signing/notarization, Intel/universal releases, macOS CI, automatic updates and final localization/licensing audits remain open; see the feature matrix in `README_macOS.md`.
 
 ## Complete source-file inventory
+
+### Follow-up: database read path and SQLite index builds
+
+- `src/server/formats/cbh.ts`: use immutable 64 KiB read-ahead windows for large files and limit whole-file loading to 8 MiB instead of 256 MiB. Close entity-file descriptors explicitly, including invalid headers, and handle short reads without returning uninitialized bytes.
+- `src/server/db/indexWorker.ts`: give the separate SQLite index connection a 64 MiB cache and the same synchronous=NORMAL WAL policy as the application writer; close the connection on failure. Keep temporary sorting on disk and retain the existing database format.
+- `scripts/benchmark-db.mjs` (new): repeatable, isolated SQLite insertion/index benchmark with row-count and quick_check validation. Example: `node scripts/benchmark-db.mjs --games=120000`; compare `--tuned-indexes` on the same machine. Temporary databases are removed afterward.
+- Measurements on 20000 actual Megabase records: read calls decreased from 60005 to 2929, process RSS from 320131368 to 82530456 bytes, and total measured time from 554 to 510 ms. SHA-256 over metadata, moves and comments was identical. This warm/local-file read test does not establish full-import speed.
+- Synthetic SQLite benchmark (three runs, 120000 rows each): median index/ANALYZE time decreased from 148 to 127 ms. Increasing the existing insert chunk from 64 to 256 rows produced no useful improvement and was reverted.
+- `tests/cbhReadAhead.test.ts` (new): validate large-file reads across read-ahead boundaries, random seeks and repeated close calls.
+
+### Follow-up: large CBV imports
+
+- `src/server/library.ts`: return an import job immediately instead of synchronously extracting CBV files on the server thread.
+- `src/server/db/importer.ts`: route CBV through the shared import dispatcher for both new and existing databases; run extraction in a worker, forward progress, support cancellation, await writer termination and clean temporary files.
+- `src/server/formats/cbvWorker.ts` (new): extract only the selected database and forward throttled extraction progress.
+- `src/server/formats/cbv.ts`: select the CBH and its required/optional reader companions (or PGN fallback), skip multimedia and unused index files, and stream compressed blocks to disk retaining only the 4098-byte LZ history between blocks.
+- `tests/cbv.test.ts`: exercise selective extraction, cross-block LZ references, worker-based imports into an existing database, progress and cancellation. TypeScript and 694 tests passed, with 4 skipped.
+- The inspected Mega Database 2025 archive contains 3871 entries. Selective extraction needs only seven files: 1,333,831,888 compressed bytes and 2,017,635,711 output bytes, rather than all 3,607,876,417 output bytes. A complete eleven-million-game SQLite import is not part of this diagnostic validation.
+- Real-file verification: selective worker extraction completed in about 245 seconds from the SD card while the parent event loop remained responsive (2426 timer ticks at a requested 100 ms interval). SHA-256 hashes of all seven extracted files matched the earlier full-extraction baseline. This is not a controlled total-import speed benchmark.
+
+### Follow-up: Stockfish sf_19 installation
+
+- `src/server/downloads.ts`: accept the official `stockfish-macos-universal.tar.gz` asset; extract tar/tar.gz packages with macOS tar and select only the executable rather than an intermediate archive. Preserve Windows ZIP extraction and executable selection.
+- `tests/stockfish.test.ts`: add the real sf_19 asset name and a compressed-archive extraction regression test, including permissions and license-file preservation.
+- Validation: TypeScript and 692 tests passed (4 skipped). The actual official sf_19 macOS archive was downloaded into a temporary directory, extracted by the installer helper and started through the UCI adapter. It reported Stockfish 19 and returned `d2d4`.
+- `scripts/make-macos-release.mjs`: support a validated `--output=macos-...` directory to build fixes separately from a running application.
 
 ### Follow-up: database dialogs and bot configuration
 

@@ -122,7 +122,7 @@ const STOCKFISH_ID = 'stockfish';
  */
 export function stockfishAssets(names: string[], arch: string = process.arch, platform: NodeJS.Platform = 'win32'): string[] {
   const order = platform === 'darwin'
-    ? [/macos-universal\.(?:tar|zip)$/]
+    ? [/macos-universal\.(?:tar(?:\.gz)?|zip)$/]
     : [
         ...(arch === 'arm64' ? [/windows-arm64-universal\.zip$/] : []),
         /windows-x86-64-universal\.zip$/,
@@ -153,6 +153,22 @@ function findFile(dir: string, match: (name: string) => boolean): string | null 
     } else if (match(e.name)) return p;
   }
   return null;
+}
+
+/** Expand the official distribution and select its binary, never an intermediate tar archive. */
+export function unpackStockfish(archive: string, dir: string, platform: NodeJS.Platform = process.platform): string {
+  fs.mkdirSync(dir, { recursive: true });
+  if (platform === 'darwin' && /\.tar(?:\.gz)?$/i.test(archive)) {
+    execFileSync('/usr/bin/tar', ['-xf', archive, '-C', dir], { stdio: 'ignore' });
+  } else {
+    execFileSync(sevenZipPath(), ['x', '-y', `-o${dir}`, archive], { stdio: 'ignore', windowsHide: true });
+  }
+  const exe = findFile(dir, (name) => platform === 'win32'
+    ? /^stockfish.*\.exe$/i.test(name)
+    : /^stockfish(?:-[a-z0-9-]+)?$/i.test(name));
+  if (!exe) throw new Error('Stockfish executable not found in archive');
+  if (platform !== 'win32') fs.chmodSync(exe, 0o755);
+  return exe;
 }
 
 export function registerDownloads(r: Router, lib: Library): void {
@@ -334,19 +350,8 @@ export function registerDownloads(r: Router, lib: Library): void {
           emit();
           fs.rmSync(tmp, { recursive: true, force: true });
           fs.mkdirSync(tmp, { recursive: true });
-          execFileSync(sevenZipPath(), ['x', '-y', `-o${tmp}`, zip], { stdio: 'ignore', windowsHide: true });
+          const exe = unpackStockfish(zip, tmp);
           fs.rmSync(zip, { force: true });
-          let exe = process.platform === 'win32'
-            ? findFile(tmp, (n) => /^stockfish.*\.exe$/i.test(n))
-            : findFile(tmp, (n) => /^stockfish/i.test(n) && !/\.(md|txt|cpp|h|nnue)$/i.test(n));
-          if (!exe) {
-            const tar = findFile(tmp, (n) => /\.tar$/i.test(n));
-            if (tar) {
-              execFileSync(sevenZipPath(), ['x', '-y', `-o${tmp}`, tar], { stdio: 'ignore', windowsHide: true });
-              exe = findFile(tmp, (n) => /^stockfish/i.test(n) && !/\.(md|txt|cpp|h|nnue)$/i.test(n));
-            }
-          }
-          if (!exe) throw new Error(`Stockfish executable not found in archive`);
           // ολόκληρος ο φάκελος του εκτελέσιμου (μαζί η άδεια GPL και ό,τι άλλο χρειάζεται)
           fs.rmSync(target, { recursive: true, force: true });
           fs.cpSync(path.dirname(exe), target, { recursive: true });

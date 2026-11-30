@@ -1469,7 +1469,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
         }
         return { name: e.name, path: p, dir: isDir, size };
       })
-      .filter((e) => e.dir || /\.(pgn|cbh|cbv|cbz|si4|kbdb|skdb|7z|zip)$/i.test(e.name))
+      .filter((e) => e.dir || /\.(pgn|cbh|cbv|cbz|si4|hce|kbdb|skdb|7z|zip)$/i.test(e.name))
       .sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, 'el') : a.dir ? -1 : 1));
     const parent = path.dirname(dir) === dir ? '' : path.dirname(dir);
     return { dir, parent, entries };
@@ -1520,7 +1520,7 @@ function nativeDialog(kind: 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'b
       ? 'UCI engines (*.exe)|*.exe|All files (*.*)|*.*'
       : kind === 'save'
         ? 'PGN (*.pgn)|*.pgn'
-        : 'Chess databases (*.pgn;*.cbh;*.cbv;*.si4;*.kbdb;*.7z;*.zip)|*.pgn;*.cbh;*.cbv;*.si4;*.kbdb;*.skdb;*.7z;*.zip|PGN (*.pgn)|*.pgn|ChessBase (*.cbh;*.cbv)|*.cbh;*.cbv|Scid (*.si4)|*.si4|Archives (*.7z;*.zip)|*.7z;*.zip|All files (*.*)|*.*';
+        : 'Chess databases (*.pgn;*.cbh;*.cbv;*.si4;*.hce;*.kbdb;*.7z;*.zip)|*.pgn;*.cbh;*.cbv;*.si4;*.hce;*.kbdb;*.skdb;*.7z;*.zip|PGN (*.pgn)|*.pgn|ChessBase (*.cbh;*.cbv)|*.cbh;*.cbv|Scid (*.si4)|*.si4|HIARCS (*.hce)|*.hce|Archives (*.7z;*.zip)|*.7z;*.zip|All files (*.*)|*.*';
   const script = [
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
     'Add-Type -AssemblyName System.Windows.Forms',

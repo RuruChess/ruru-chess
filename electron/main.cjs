@@ -144,7 +144,7 @@ async function showNativeDialog(msg) {
     if (!['open', 'save', 'savebook', 'savedb', 'exe', 'book'].includes(msg.kind)) throw new Error('Unknown file dialog');
     const filters = msg.kind === 'exe' ? [] : [{
       name: msg.kind === 'savedb' ? 'Ruru database' : ['book', 'savebook'].includes(msg.kind) ? 'Polyglot book' : 'Chess databases',
-      extensions: msg.kind === 'savedb' ? ['kbdb'] : ['book', 'savebook'].includes(msg.kind) ? ['bin'] : msg.kind === 'save' ? ['pgn'] : ['pgn', 'cbh', 'cbv', 'si4', 'kbdb', 'skdb', '7z', 'zip'],
+      extensions: msg.kind === 'savedb' ? ['kbdb'] : ['book', 'savebook'].includes(msg.kind) ? ['bin'] : msg.kind === 'save' ? ['pgn'] : ['pgn', 'cbh', 'cbv', 'si4', 'hce', 'kbdb', 'skdb', '7z', 'zip'],
     }];
     const defaultPath = path.join(String(msg.initialDir || app.getPath('documents')), saving ? path.basename(String(msg.name || 'export.pgn')) : '');
     const owner = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
