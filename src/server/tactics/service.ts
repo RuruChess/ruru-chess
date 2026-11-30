@@ -84,7 +84,7 @@ export class TacticsService {
   puzzle(key: string): PuzzleRow {
     const id = parsePuzzleKey(key);
     const row = Number.isFinite(id) ? this.t.puzzles.get(id) : undefined;
-    if (!row) throw new HttpError(404, `Puzzle not found: ${key}`);
+    if (!row) throw new HttpError(404, `Δεν βρέθηκε το puzzle ${key}`);
     return row;
   }
 
@@ -137,7 +137,7 @@ export class TacticsService {
    * τράπουλα «Αποτυχημένα». Σε επανάληψη τράπουλας ενημερώνεται η κάρτα (FSRS), σε Woodpecker ο κύκλος.
    */
   attempt(a: AttemptInput): Record<string, unknown> {
-    if (!ALL_MODES.includes(a.mode)) throw new HttpError(400, `Unknown mode: ${a.mode}»`);
+    if (!ALL_MODES.includes(a.mode)) throw new HttpError(400, `Άγνωστος τρόπος «${a.mode}»`);
     const row = this.puzzle(a.id);
     const u = this.t.user;
     const now = a.ts ?? Date.now();
@@ -233,7 +233,7 @@ export class TacticsService {
    * κρατούν την κατάσταση FSRS τους· οι προσπάθειες μένουν στο ιστορικό.
    */
   setDeckPuzzles(deck: number, ids: readonly number[]): { added: number; removed: number } {
-    if (!this.t.user.prep('SELECT 1 FROM deck WHERE id = ?').get(deck)) throw new HttpError(404, 'Deck not found');
+    if (!this.t.user.prep('SELECT 1 FROM deck WHERE id = ?').get(deck)) throw new HttpError(404, 'Δεν βρέθηκε η τράπουλα');
     const now = Date.now();
     const want = new Set(ids);
     const have = new Set((this.t.user.prep('SELECT puzzle_id AS id FROM card WHERE deck_id = ?').all(deck) as Array<{ id: number }>).map((r) => r.id));
@@ -276,7 +276,7 @@ export class TacticsService {
   /** Επανάληψη κάρτας: νέα κατάσταση FSRS από τον βαθμό. */
   reviewCard(deck: number, puzzle: number, grade: 1 | 2 | 3 | 4, now: number): Record<string, unknown> {
     const c = this.card(deck, puzzle) ?? null;
-    if (!c) throw new HttpError(404, 'The puzzle is not in this deck');
+    if (!c) throw new HttpError(404, 'Το puzzle δεν είναι σε αυτή την τράπουλα');
     const s = scheduleCard(c, grade, now);
     this.t.user
       .prep('UPDATE card SET due = ?, stability = ?, difficulty = ?, scheduled = ?, learning_steps = ?, reps = ?, lapses = ?, state = ?, last = ? WHERE deck_id = ? AND puzzle_id = ?')
@@ -300,7 +300,7 @@ export class TacticsService {
 
   createDeck(name: string, kind: 'custom' | 'mine' = 'custom', params: unknown = null, ids: string[] = []): Record<string, unknown> {
     const nm = String(name ?? '').trim();
-    if (!nm) throw new HttpError(400, 'A deck name is required');
+    if (!nm) throw new HttpError(400, 'Χρειάζεται όνομα τράπουλας');
     const id = Number(this.t.user.prep('INSERT INTO deck(name, kind, params, created) VALUES (?, ?, ?, ?)').run(nm, kind, params ? JSON.stringify(params) : null, Date.now()).lastInsertRowid);
     if (ids.length) this.editCards(id, ids, []);
     return this.deck(id);
@@ -308,7 +308,7 @@ export class TacticsService {
 
   deck(id: number, opts: { limit?: number; offset?: number } = {}): Record<string, unknown> {
     const d = this.t.user.prep('SELECT * FROM deck WHERE id = ?').get(id) as { id: number; name: string; kind: string; params: string | null; created: number } | undefined;
-    if (!d) throw new HttpError(404, 'Deck not found');
+    if (!d) throw new HttpError(404, 'Δεν βρέθηκε η τράπουλα');
     const now = Date.now();
     const cards = this.t.user.prep('SELECT * FROM card WHERE deck_id = ? ORDER BY ord, due LIMIT ? OFFSET ?').all(id, opts.limit ?? 200, opts.offset ?? 0) as unknown as CardRow[];
     const total = (this.t.user.prep('SELECT count(*) AS n FROM card WHERE deck_id = ?').get(id) as { n: number }).n;
@@ -336,7 +336,7 @@ export class TacticsService {
   }
 
   editCards(deck: number, add: string[], remove: string[]): { added: number; removed: number } {
-    if (!this.t.user.prep('SELECT 1 FROM deck WHERE id = ?').get(deck)) throw new HttpError(404, 'Deck not found');
+    if (!this.t.user.prep('SELECT 1 FROM deck WHERE id = ?').get(deck)) throw new HttpError(404, 'Δεν βρέθηκε η τράπουλα');
     const now = Date.now();
     let added = 0;
     let removed = 0;
@@ -358,9 +358,9 @@ export class TacticsService {
 
   deleteDeck(id: number): void {
     const d = this.t.user.prep('SELECT kind FROM deck WHERE id = ?').get(id) as { kind: string } | undefined;
-    if (!d) throw new HttpError(404, 'Deck not found');
-    if (d.kind === 'failed') throw new HttpError(400, 'The Failed deck cannot be deleted');
-    if (d.kind === 'mistakes') throw new HttpError(400, 'The My Mistakes deck is managed by the mistakes bank and cannot be deleted');
+    if (!d) throw new HttpError(404, 'Δεν βρέθηκε η τράπουλα');
+    if (d.kind === 'failed') throw new HttpError(400, 'Η τράπουλα «Αποτυχημένα» δεν σβήνεται');
+    if (d.kind === 'mistakes') throw new HttpError(400, 'Η τράπουλα «Τα λάθη μου» δεν σβήνεται· τη γεμίζει η Τράπεζα λαθών');
     this.t.user.tx(() => {
       this.t.user.prep('DELETE FROM card WHERE deck_id = ?').run(id);
       this.t.user.prep('DELETE FROM cycle WHERE deck_id = ?').run(id);
@@ -405,10 +405,10 @@ export class TacticsService {
     const rating = this.rating('standard').rating;
     const min = o.min ?? Math.round(rating - 300);
     const max = o.max ?? Math.round(rating + 100);
-    if (min >= max) throw new HttpError(400, 'Invalid rating range');
+    if (min >= max) throw new HttpError(400, 'Άκυρη ζώνη βαθμού');
     const flagged = this.flaggedSet();
     const ids = this.selector.sample({ target: (min + max) / 2, min, max, themes: o.themes, match: o.match, sourceId: o.sourceId, color: o.color, exclude: (id) => flagged.has(id) }, size);
-    if (!ids.length) throw new HttpError(404, 'No puzzles match these criteria');
+    if (!ids.length) throw new HttpError(404, 'Δεν βρέθηκαν puzzles με αυτά τα κριτήρια');
     const now = Date.now();
     const params = { size, min, max, themes: o.themes ?? [], match: o.match ?? 'any', source: o.sourceId ?? 1, color: o.color ?? null, targetDays: o.targetDays ?? 28 };
     let deck = 0;
@@ -427,8 +427,8 @@ export class TacticsService {
   /** Μία προσπάθεια μέσα σε κύκλο: μετρά μόνο η πρώτη ανά puzzle· ο κύκλος κλείνει όταν λυθούν όλα. */
   private cycleAttempt(cycleId: number, puzzle: number, win: boolean, ms: number, points: number, attemptId: number): Record<string, unknown> {
     const c = this.t.user.prep('SELECT * FROM cycle WHERE id = ?').get(cycleId) as { id: number; deck_id: number; finished: number | null } | undefined;
-    if (!c) throw new HttpError(404, 'Cycle not found');
-    if (!this.card(c.deck_id, puzzle)) throw new HttpError(400, 'The puzzle does not belong to this set');
+    if (!c) throw new HttpError(404, 'Δεν βρέθηκε ο κύκλος');
+    if (!this.card(c.deck_id, puzzle)) throw new HttpError(400, 'Το puzzle δεν ανήκει στο σετ');
     const before = (this.t.user.prep("SELECT count(*) AS n FROM attempt WHERE ctx = ? AND mode = 'woodpecker' AND puzzle_id = ? AND id <> ?").get(cycleId, puzzle, attemptId) as { n: number }).n;
     if (!before) {
       this.t.user.prep('UPDATE cycle SET solved = solved + 1, correct = correct + ?, total_ms = total_ms + ?, points = points + ? WHERE id = ?').run(win ? 1 : 0, ms, points, cycleId);
@@ -442,7 +442,7 @@ export class TacticsService {
   /** Σετ Woodpecker: κύκλοι με στατιστικά, πρόοδος του τρέχοντος και πρόταση για τον επόμενο. */
   woodpecker(deck: number): Record<string, unknown> {
     const d = this.t.user.prep("SELECT * FROM deck WHERE id = ? AND kind = 'woodpecker'").get(deck) as { id: number; name: string; params: string; created: number } | undefined;
-    if (!d) throw new HttpError(404, 'Cycle set not found');
+    if (!d) throw new HttpError(404, 'Δεν βρέθηκε το σετ κύκλων');
     const total = (this.t.user.prep('SELECT count(*) AS n FROM card WHERE deck_id = ?').get(deck) as { n: number }).n;
     const cycles = (this.t.user.prep('SELECT * FROM cycle WHERE deck_id = ? ORDER BY n').all(deck) as Array<{ id: number; n: number; started: number; finished: number | null; target_days: number; solved: number; correct: number; total_ms: number; points: number }>).map((c) => {
       const end = c.finished ?? Date.now();
@@ -507,7 +507,7 @@ export class TacticsService {
   // Γρήγοροι γύροι (Storm, Rush, Streak)
 
   saveRun(o: { mode: string; score: number; bestCombo?: number; errors?: number; topRating?: number; ms?: number; variant?: string; puzzles?: Array<{ id: string; win: boolean; ms?: number }> }): Record<string, unknown> {
-    if (!RUN_MODES.includes(o.mode)) throw new HttpError(400, `Unknown timed mode: ${o.mode}»`);
+    if (!RUN_MODES.includes(o.mode)) throw new HttpError(400, `Άγνωστος γρήγορος τρόπος «${o.mode}»`);
     const now = Date.now();
     const mode = o.variant ? `${o.mode}:${o.variant}` : o.mode;
     let id = 0;

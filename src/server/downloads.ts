@@ -36,7 +36,7 @@ export const REFERENCE_OPTIONS: RefOption[] = [
   {
     id: 'lumbras-elite',
     name: "Lumbra's Gigabase OTB Elite",
-    note: 'Games with both players rated 2400+',
+    note: 'παρτίδες όπου και οι δύο παίκτες έχουν Elo 2400+',
     file: 'LumbrasGigabase_OTB_ELO2400.7z',
     url: 'https://lumbrasgigabase.com/download/otb-elite-elo-2400-2/?wpdmdl=10663',
     bytes: 205_801_819,
@@ -46,7 +46,7 @@ export const REFERENCE_OPTIONS: RefOption[] = [
   {
     id: 'lumbras-complete',
     name: "Lumbra's Gigabase OTB Complete",
-    note: 'All OTB games, approximately 12.3 million',
+    note: 'όλες οι παρτίδες OTB, ~12,3 εκατ.',
     file: 'LumbrasGigabase_OTB_Complete.7z',
     url: 'https://lumbrasgigabase.com/download/otb-complete/?wpdmdl=9964',
     bytes: 2_523_311_468,
@@ -76,10 +76,10 @@ export async function download(url: string, file: string, signal: AbortSignal, p
   try {
     const res = await fetch(url, { headers: { 'User-Agent': UA, ...(have ? { Range: `bytes=${have}-` } : {}) }, signal: both });
     if (res.status === 200) have = 0;
-    else if (res.status !== 206) throw new Error(`Server responded ${res.status}`);
-    if (!res.body) throw new Error('Empty response');
+    else if (res.status !== 206) throw new Error(`Ο διακομιστής απάντησε ${res.status}`);
+    if (!res.body) throw new Error('Κενή απάντηση');
     // σελίδα αντί για αρχείο (π.χ. ο ιστότοπος άλλαξε τον τρόπο λήψης): όχι αποθήκευση σκουπιδιών ως .7z
-    if (/text\/html/i.test(res.headers.get('content-type') ?? '')) throw new Error('The website returned a page instead of a file');
+    if (/text\/html/i.test(res.headers.get('content-type') ?? '')) throw new Error('Ο ιστότοπος έστειλε σελίδα αντί για αρχείο (άλλαξε ο τρόπος λήψης)');
     const total = have + Number(res.headers.get('content-length') ?? 0);
     const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
     let got = have;
@@ -94,10 +94,10 @@ export async function download(url: string, file: string, signal: AbortSignal, p
     } finally {
       await new Promise((r) => out.end(r));
     }
-    if (total && got < total) throw new Error('Download incomplete — try again to resume');
+    if (total && got < total) throw new Error('Η λήψη έμεινε μισή — δοκίμασε ξανά (θα συνεχίσει από εκεί που σταμάτησε)');
     fs.renameSync(part, file);
   } catch (e) {
-    if (stall.signal.aborted && !signal.aborted) throw new Error('No data received for 60 seconds — try again to resume');
+    if (stall.signal.aborted && !signal.aborted) throw new Error('Δεν ήρθαν δεδομένα για 60 δευτ. — δοκίμασε ξανά (θα συνεχίσει από εκεί που σταμάτησε)');
     throw e;
   } finally {
     clearTimeout(timer);
@@ -136,11 +136,14 @@ export function stockfishAssets(names: string[], arch: string = process.arch, pl
 /** Η τελευταία έκδοση (π.χ. «sf_19») και τα αρχεία της για Windows, από το GitHub. */
 async function stockfishRelease(): Promise<{ tag: string; assets: Array<{ name: string; url: string }> }> {
   const res = await fetch('https://api.github.com/repos/official-stockfish/Stockfish/releases/latest', { headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' } });
-  if (!res.ok) throw new Error(`Could not find the latest Stockfish release (GitHub ${res.status})`);
+  if (!res.ok) throw new Error(`Δεν βρέθηκε η τελευταία έκδοση του Stockfish (GitHub ${res.status})`);
   const rel = (await res.json()) as { tag_name: string; assets: Array<{ name: string; browser_download_url: string }> };
   const urls = new Map(rel.assets.map((a) => [a.name, a.browser_download_url]));
   const assets = stockfishAssets([...urls.keys()], process.arch, process.platform).map((name) => ({ name, url: urls.get(name)! }));
-  if (!assets.length) throw new Error(`Stockfish ${rel.tag_name} has no package for ${process.platform === 'darwin' ? 'macOS' : 'Windows'}`);
+  if (!assets.length) {
+    if (process.platform === 'darwin') throw new Error(`Stockfish ${rel.tag_name} has no package for macOS`);
+    throw new Error(`Η έκδοση ${rel.tag_name} του Stockfish δεν έχει αρχείο για Windows`);
+  }
   return { tag: rel.tag_name, assets };
 }
 
@@ -163,10 +166,14 @@ export function unpackStockfish(archive: string, dir: string, platform: NodeJS.P
   } else {
     execFileSync(sevenZipPath(), ['x', '-y', `-o${dir}`, archive], { stdio: 'ignore', windowsHide: true });
   }
-  const exe = findFile(dir, (name) => platform === 'win32'
-    ? /^stockfish.*\.exe$/i.test(name)
-    : /^stockfish(?:-[a-z0-9-]+)?$/i.test(name));
-  if (!exe) throw new Error('Stockfish executable not found in archive');
+  const own = path.basename(archive).replace(/\.zip$/i, '.exe').toLowerCase();
+  const exe = platform === 'win32'
+    ? findFile(dir, (name) => name.toLowerCase() === own) ?? findFile(dir, (name) => /^stockfish.*\.exe$/i.test(name))
+    : findFile(dir, (name) => /^stockfish(?:-[a-z0-9-]+)?$/i.test(name));
+  if (!exe) {
+    if (platform === 'win32') throw new Error('Δεν βρέθηκε το stockfish.exe μέσα στο αρχείο');
+    throw new Error('Stockfish executable not found in macOS archive');
+  }
   if (platform !== 'win32') fs.chmodSync(exe, 0o755);
   return exe;
 }
@@ -236,8 +243,8 @@ export function registerDownloads(r: Router, lib: Library): void {
   r.get('/api/reference/local', () => ({ files: localFiles() }));
   r.post('/api/reference/import', async (req) => {
     const f = localFiles().find((x) => x.path === String(req.body?.path ?? ''));
-    if (!f) throw new HttpError(404, 'File not found in Downloads');
-    if (!/\.pgn$/i.test(f.name) && !(await goodArchive(f.path))) throw new HttpError(422, `Cannot open ${f.name}; download it again from the website.`);
+    if (!f) throw new HttpError(404, 'Δεν βρέθηκε το αρχείο στις Λήψεις');
+    if (!/\.pgn$/i.test(f.name) && !(await goodArchive(f.path))) throw new HttpError(422, `Το «${f.name}» δεν ανοίγει (η λήψη έμεινε μισή;) — κατέβασέ το ξανά από τη σελίδα.`);
     const { entry } = lib.openFile(f.path);
     const ui = (lib.settings.ui as Record<string, unknown>) ?? {};
     lib.saveSettings({ ui: { ...ui, referenceDb: entry.id } });
@@ -272,11 +279,11 @@ export function registerDownloads(r: Router, lib: Library): void {
   };
 
   const start = (o: RefOption) => {
-    if ([...states.values()].some((s) => s.status === 'downloading')) throw new HttpError(409, 'A download is already running');
+    if ([...states.values()].some((s) => s.status === 'downloading')) throw new HttpError(409, 'Γίνεται ήδη μια λήψη');
     fs.mkdirSync(dir(), { recursive: true });
     const st = fs.statfsSync(dir());
     const free = st.bavail * st.bsize;
-    if (free < o.needGB * 1e9) throw new HttpError(409, `Insufficient space: ~${o.needGB} GB required, ${(free / 1e9).toFixed(1)} GB available`);
+    if (free < o.needGB * 1e9) throw new HttpError(409, `Δεν υπάρχει αρκετός χώρος: χρειάζονται ~${o.needGB} GB ελεύθερα, υπάρχουν ${(free / 1e9).toFixed(1)} GB`);
     const s: DownloadState = { id: o.id, status: 'downloading', got: 0, total: o.bytes, abort: new AbortController() };
     states.set(o.id, s);
     let last = 0;
@@ -315,7 +322,7 @@ export function registerDownloads(r: Router, lib: Library): void {
   // προεπιλεγμένη μηχανή· νέα λήψη = ενημέρωση της ίδιας μηχανής.
   let engineState: EngineDownload | null = null;
   const installStockfish = () => {
-    if (engineState && (engineState.status === 'downloading' || engineState.status === 'installing')) throw new HttpError(409, 'An engine download is already running');
+    if (engineState && (engineState.status === 'downloading' || engineState.status === 'installing')) throw new HttpError(409, 'Γίνεται ήδη λήψη της μηχανής');
     const st: EngineDownload = { status: 'downloading', got: 0, total: 0 };
     engineState = st;
     let last = 0;
@@ -377,7 +384,7 @@ export function registerDownloads(r: Router, lib: Library): void {
             fs.rmSync(target, { recursive: true, force: true });
           }
         }
-        if (lastError) throw new Error(`Stockfish cannot run on this computer (${lastError.message})`);
+        if (lastError) throw new Error(`Το Stockfish δεν τρέχει σε αυτόν τον υπολογιστή (${lastError.message})`);
         st.status = 'done';
       } catch (e) {
         st.status = 'error';
@@ -395,7 +402,7 @@ export function registerDownloads(r: Router, lib: Library): void {
 
   r.post('/api/reference/download', (req) => {
     const o = REFERENCE_OPTIONS.find((x) => x.id === req.body?.id);
-    if (!o) throw new HttpError(404, 'Unknown database');
+    if (!o) throw new HttpError(404, 'Άγνωστη βάση');
     if (resumeImport(o)) return pub(states.get(o.id)!);
     return start(o);
   });

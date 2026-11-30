@@ -49,7 +49,7 @@ describe('splitFrames', () => {
     const cut = f.subarray(0, f.length - 10);
     const read = (pos: number, len: number) => cut.subarray(pos, Math.min(cut.length, pos + len));
     expect(frameLength(read, 0, cut.length).length).toBe(-1);
-    expect(() => splitFrames(cut)).toThrow(/Truncated/);
+    expect(() => splitFrames(cut)).toThrow(/Κομμένο/);
     expect(() => splitFrames(Buffer.from('not a zstd file'))).toThrow(/zstd/);
   });
 

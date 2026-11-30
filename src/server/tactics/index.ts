@@ -62,7 +62,7 @@ const color = (v: unknown): 'white' | 'black' | undefined => (v === 'white' || v
 function bodyOf(req: { body: unknown }): Record<string, unknown> {
   const b = req.body;
   if (b === undefined) return {};
-  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'Request body must be a JSON object');
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'Το σώμα του αιτήματος πρέπει να είναι αντικείμενο JSON');
   return b as Record<string, unknown>;
 }
 
@@ -70,21 +70,21 @@ function bodyOf(req: { body: unknown }): Record<string, unknown> {
 function optNum(v: unknown, name: string): number | undefined {
   if (v === undefined || v === null) return undefined;
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
-  if (!Number.isFinite(n)) throw new HttpError(400, `Invalid value for ${name}`);
+  if (!Number.isFinite(n)) throw new HttpError(400, `Άκυρη τιμή για «${name}»`);
   return n;
 }
 
 /** Προαιρετικό κείμενο. */
 function optStr(v: unknown, name: string): string | undefined {
   if (v === undefined || v === null) return undefined;
-  if (typeof v !== 'string') throw new HttpError(400, `${name} must be text`);
+  if (typeof v !== 'string') throw new HttpError(400, `Το «${name}» πρέπει να είναι κείμενο`);
   return v;
 }
 
 /** Προαιρετική λίστα κειμένων (πίνακας κειμένων). */
 function optStrings(v: unknown, name: string): string[] | undefined {
   if (v === undefined || v === null) return undefined;
-  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw new HttpError(400, `${name} must be a list of strings`);
+  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw new HttpError(400, `Το «${name}» πρέπει να είναι λίστα κειμένων`);
   return v as string[];
 }
 
@@ -92,7 +92,7 @@ function optStrings(v: unknown, name: string): string[] | undefined {
 function count(v: string | null, d: number, name: string): number {
   if (v === null || v === '') return d;
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 0) throw new HttpError(400, `${name} must be a non-negative integer`);
+  if (!Number.isInteger(n) || n < 0) throw new HttpError(400, `Το «${name}» πρέπει να είναι μη αρνητικός ακέραιος`);
   return n;
 }
 
@@ -106,7 +106,7 @@ function solverPly(v: unknown, pre: boolean, lineLength: number): number {
   const first = pre ? 1 : 0;
   if (v === undefined || v === null || v === '') return first;
   const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN;
-  if (!Number.isInteger(n) || n < first || n >= lineLength || (n - first) % 2 !== 0) throw new HttpError(400, `Invalid ply ${String(v)}: not a solver move in this solution`);
+  if (!Number.isInteger(n) || n < first || n >= lineLength || (n - first) % 2 !== 0) throw new HttpError(400, `Άκυρη ημικίνηση ${String(v)}: δεν είναι κίνηση του λύτη σε αυτή τη λύση`);
   return n;
 }
 
@@ -210,7 +210,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   }));
   r.get('/api/tactics/games/:id', (req) => {
     const g = readGameLessons().find((x) => x.id === req.params.id);
-    if (!g) throw new HttpError(404, 'Lesson not found');
+    if (!g) throw new HttpError(404, 'Δεν βρέθηκε το μάθημα');
     return g;
   });
   /** Τα μαθήματα φινάλε για προβολή (σαν σχολιασμένες παρτίδες), με τη σειρά του μαθήματος· χωρίς τη βάση της Τακτικής. */
@@ -274,13 +274,13 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const key = optStr(b.source, 'source') ?? 'lichess';
     if (key === 'lichess') {
       // keepArchive: το .csv.zst μένει στο downloads (νέα εισαγωγή με άλλο φίλτρο χωρίς δεύτερη λήψη)
-      const job = t.jobs.enqueue('lichess', 'Import puzzles', (ctx) => importLichess(t, ctx, { quality: b.quality, force: !!b.force, keepArchive: !!b.keepArchive }));
+      const job = t.jobs.enqueue('lichess', 'Εισαγωγή puzzles', (ctx) => importLichess(t, ctx, { quality: b.quality, force: !!b.force, keepArchive: !!b.keepArchive }));
       return { job };
     }
-    if (SOURCE_BY_KEY.get(key)?.kind === 'mine') throw new HttpError(400, 'My Mistakes is filled automatically by game analysis');
+    if (SOURCE_BY_KEY.get(key)?.kind === 'mine') throw new HttpError(400, 'Η πηγή «Τα λάθη μου» γεμίζει μόνη της από την ανάλυση των παρτίδων σου');
     const defs = resolveSources(key, !!b.optional).filter((s) => s.kind !== 'lichess');
-    if (!defs.length) throw new HttpError(404, `Unknown source: ${key}»`);
-    const title = defs.length === 1 ? `Import: ${defs[0].name.el}` : `Import ${defs.length} συλλογών`;
+    if (!defs.length) throw new HttpError(404, `Άγνωστη πηγή «${key}»`);
+    const title = defs.length === 1 ? `Εισαγωγή: ${defs[0].name.el}` : `Εισαγωγή ${defs.length} συλλογών`;
     const job = t.jobs.enqueue(key, title, async (ctx) => {
       const reports: Record<string, unknown> = {};
       let imported = 0;
@@ -299,7 +299,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
           reports[defs[i].key] = { error: (e as Error).message };
         }
       }
-      ctx.progress({ phase: 'finish', message: 'Theme counts' });
+      ctx.progress({ phase: 'finish', message: 'Μετρήσεις θεμάτων' });
       const fin = await finishImports(t);
       return { sources: reports, imported, rejected, finishMs: fin.ms };
     });
@@ -348,7 +348,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const b = bodyOf(req);
     const mode = b.mode === 'blitz' ? 'blitz' : 'standard';
     const rating = optNum(b.rating, 'rating');
-    if (rating === undefined || rating < 400 || rating > 3500) throw new HttpError(400, 'Invalid rating');
+    if (rating === undefined || rating < 400 || rating > 3500) throw new HttpError(400, 'Άκυρος βαθμός');
     return svc.setRating(mode, rating, optNum(b.deviation, 'deviation'));
   });
 
@@ -360,7 +360,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const mode = q.get('mode') ?? 'rated';
     const srcKey = q.get('source');
     const src = srcKey ? SOURCE_BY_KEY.get(srcKey) : undefined;
-    if (srcKey && !src) throw new HttpError(404, `Unknown source: ${srcKey}»`);
+    if (srcKey && !src) throw new HttpError(404, `Άγνωστη πηγή «${srcKey}»`);
     if (mode === 'review') {
       const deck = q.get('deck') ? num(q.get('deck'), 0) : undefined;
       const d = svc.nextDue(deck);
@@ -369,7 +369,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     if (mode === 'woodpecker') {
       const deck = num(q.get('deck'), 0);
       const cycle = svc.cycleOf(deck);
-      if (cycle === null) throw new HttpError(404, 'Cycle set not found');
+      if (cycle === null) throw new HttpError(404, 'Δεν βρέθηκε το σετ κύκλων');
       const id = svc.woodpeckerNextId(deck, cycle);
       const row = id !== null ? t.puzzles.get(id) : undefined;
       return { mode, puzzle: row ? puzzleJson(t, row) : null, deck, cycle, finished: id === null };
@@ -385,7 +385,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
       return { mode, puzzle: row ? puzzleJson(t, row) : null, remaining: left.length };
     }
     const kindParam = q.get('kind');
-    if (kindParam !== null && !(KINDS as readonly string[]).includes(kindParam)) throw new HttpError(400, `Unknown kind: ${kindParam}» (solve, practice, test, any)`);
+    if (kindParam !== null && !(KINDS as readonly string[]).includes(kindParam)) throw new HttpError(400, `Άγνωστο είδος «${kindParam}» (solve, practice, test, any)`);
     const kind = (kindParam as (typeof KINDS)[number] | null) ?? (src?.mode === 'practice' ? 'practice' : src?.mode === 'test' ? 'test' : 'solve');
     const res = svc.nextPuzzle({
       mode,
@@ -425,7 +425,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   /** Το εύρος αναγνωριστικών μιας συλλογής (1e9 + id·1e7 + αύξων). */
   const rangeOf = (key: string) => {
     const src = SOURCE_BY_KEY.get(key);
-    if (!src || src.kind === 'lichess' || src.kind === 'mine') throw new HttpError(404, `Unknown collection: ${key}»`);
+    if (!src || src.kind === 'lichess' || src.kind === 'mine') throw new HttpError(404, `Άγνωστη συλλογή «${key}»`);
     const lo = 1_000_000_000 + src.id * 10_000_000;
     return { src, lo, hi: lo + 9_999_999 };
   };
@@ -500,7 +500,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   r.post('/api/tactics/check', (req) => {
     const b = bodyOf(req);
     const uci = optStr(b.uci, 'uci');
-    if (!uci) throw new HttpError(400, 'A move (uci) is required');
+    if (!uci) throw new HttpError(400, 'Χρειάζεται κίνηση (uci)');
     const row = svc.puzzle(String(b.id ?? ''));
     const fen = unpackFen(row.pos);
     const line = unpackLine(row.line);
@@ -514,7 +514,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const level = Math.min(3, Math.max(1, Math.floor(num(req.query.get('level'), 1)))) as 1 | 2 | 3;
     const line = unpackLine(row.line);
     const h = hint(unpackFen(row.pos), line, solverPly(req.query.get('ply'), (row.flags & F_PRE) !== 0, line.length), level);
-    if (!h) throw new HttpError(404, 'No hint is available here');
+    if (!h) throw new HttpError(404, 'Δεν υπάρχει υπόδειξη σε αυτό το σημείο');
     return h;
   });
 
@@ -525,7 +525,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   r.post('/api/tactics/refute', async (req) => {
     const b = bodyOf(req);
     const uci = optStr(b.uci, 'uci');
-    if (!uci) throw new HttpError(400, 'A move (uci) is required');
+    if (!uci) throw new HttpError(400, 'Χρειάζεται κίνηση (uci)');
     const movetime = optNum(b.movetime, 'movetime') ?? 800;
     const row = svc.puzzle(String(b.id ?? ''));
     const fen = unpackFen(row.pos);
@@ -533,7 +533,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const ply = solverPly(b.ply, (row.flags & F_PRE) !== 0, line.length);
     const check = checkAnswer(fen, line, ply, uci);
     const out: Record<string, unknown> = { played: check.san, expected: check.expected ?? null, expectedSan: check.expectedSan ?? null, fen: check.fen };
-    if (check.illegal) throw new HttpError(400, 'Illegal move');
+    if (check.illegal) throw new HttpError(400, 'Παράνομη κίνηση');
     const engineId = lib.settings.defaultEngine ?? lib.settings.engines[0]?.id;
     if (!analysis || !engineId) return { ...out, engine: false };
     try {
@@ -566,11 +566,11 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   r.post('/api/tactics/engine', async (req) => {
     const b = bodyOf(req);
     const fen = optStr(b.fen, 'fen');
-    if (!fen) throw new HttpError(400, 'A position (fen) is required');
+    if (!fen) throw new HttpError(400, 'Χρειάζεται θέση (fen)');
     try {
       Position.fromFen(fen);
     } catch {
-      throw new HttpError(400, 'Invalid position (fen)');
+      throw new HttpError(400, 'Άκυρη θέση (fen)');
     }
     const multipv = Math.min(4, Math.max(1, Math.round(optNum(b.multipv, 'multipv') ?? 1)));
     const movetime = Math.min(5000, Math.max(150, optNum(b.movetime, 'movetime') ?? 800));
@@ -589,7 +589,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const b = bodyOf(req);
     const s = b.state as PracticeState | undefined;
     if (!s || typeof s !== 'object' || !PRACTICE_STATUS.includes(s.status) || !Number.isFinite(s.solverMoves)) {
-      throw new HttpError(400, 'State is required (state: status, solverMoves)');
+      throw new HttpError(400, 'Χρειάζεται κατάσταση (state: status, solverMoves)');
     }
     let goal: PracticeGoal;
     if (b.id) {
@@ -598,13 +598,13 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     } else if (typeof b.goal === 'string') goal = parsePracticeGoal(b.goal);
     else if (b.goal === undefined || b.goal === null) goal = { kind: 'mate' };
     else if (typeof b.goal === 'object' && typeof (b.goal as PracticeGoal).kind === 'string') goal = b.goal as PracticeGoal;
-    else throw new HttpError(400, 'Invalid goal');
+    else throw new HttpError(400, 'Άκυρος στόχος (goal)');
     return { goal, outcome: practiceOutcome(goal, s) };
   });
 
   r.post('/api/tactics/attempt', (req) => {
     const b = bodyOf(req);
-    if (typeof b.id !== 'string') throw new HttpError(400, 'A puzzle id is required');
+    if (typeof b.id !== 'string') throw new HttpError(400, 'Χρειάζεται id puzzle');
     const angle = typeof b.angle === 'string' ? list(b.angle) : (optStrings(b.angle, 'angle') ?? optStrings(b.themes, 'themes') ?? []);
     const res = svc.attempt({
       id: b.id,
@@ -661,9 +661,9 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     const b = bodyOf(req);
     const source = optStr(b.source, 'source');
     const src = source ? SOURCE_BY_KEY.get(source) : undefined;
-    if (source && !src) throw new HttpError(404, `Unknown source: ${source}»`);
+    if (source && !src) throw new HttpError(404, `Άγνωστη πηγή «${source}»`);
     const targetDays = optNum(b.targetDays, 'targetDays');
-    if (targetDays !== undefined && targetDays < 1) throw new HttpError(400, 'Target days must be ≥ 1');
+    if (targetDays !== undefined && targetDays < 1) throw new HttpError(400, 'Ο στόχος ημερών πρέπει να είναι ≥ 1');
     return svc.createWoodpecker({
       name: optStr(b.name, 'name'),
       size: optNum(b.size, 'size'),
@@ -679,7 +679,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   r.get('/api/tactics/woodpecker/:id', (req) => svc.woodpecker(num(req.params.id, 0)));
   r.post('/api/tactics/woodpecker/:id/cycle', (req) => {
     const targetDays = optNum(bodyOf(req).targetDays, 'targetDays');
-    if (targetDays !== undefined && targetDays < 1) throw new HttpError(400, 'Target days must be ≥ 1');
+    if (targetDays !== undefined && targetDays < 1) throw new HttpError(400, 'Ο στόχος ημερών πρέπει να είναι ≥ 1');
     return svc.startCycle(num(req.params.id, 0), targetDays);
   });
 
@@ -705,7 +705,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   r.get('/api/tactics/run/rush', (req) => {
     const variant = req.query.get('variant') ?? '3';
     const cfg = RUSH_VARIANTS[variant];
-    if (!cfg) throw new HttpError(400, 'Three-strikes variant: 3, 5 or survival');
+    if (!cfg) throw new HttpError(400, 'Παραλλαγή «3 λάθη»: 3, 5 ή survival');
     const set = svc.selector.bucketSet(RUSH_BUCKETS, { maxRd: () => 100, ranges: 'centered', exclude: exclusion() });
     return { mode: 'rush', variant, config: cfg, buckets: RUSH_BUCKETS, puzzles: set.map(compactJson), stats: svc.runStats(`rush:${variant}`) };
   });
@@ -713,13 +713,13 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   r.post('/api/tactics/run', (req) => {
     const b = bodyOf(req);
     const score = optNum(b.score, 'score');
-    if (score === undefined) throw new HttpError(400, 'A score is required');
+    if (score === undefined) throw new HttpError(400, 'Χρειάζεται σκορ (score)');
     let puzzles: Array<{ id: string; win: boolean; ms?: number }> | undefined;
     if (b.puzzles !== undefined && b.puzzles !== null) {
-      if (!Array.isArray(b.puzzles)) throw new HttpError(400, 'puzzles must be an array');
+      if (!Array.isArray(b.puzzles)) throw new HttpError(400, 'Το «puzzles» πρέπει να είναι λίστα');
       puzzles = b.puzzles.map((p: unknown) => {
         const x = (p ?? {}) as Record<string, unknown>;
-        if (typeof x !== 'object' || typeof x.id !== 'string') throw new HttpError(400, 'Each puzzle in the round requires an id');
+        if (typeof x !== 'object' || typeof x.id !== 'string') throw new HttpError(400, 'Κάθε puzzle του γύρου χρειάζεται id');
         return { id: x.id, win: !!x.win, ms: optNum(x.ms, 'ms') };
       });
     }
@@ -739,7 +739,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
 
   r.get('/api/tactics/daily', (req) => {
     const day = req.query.get('day') ?? localDay(Date.now());
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, 'Date YYYY-MM-DD');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new HttpError(400, 'Ημερομηνία ΕΕΕΕ-ΜΜ-ΗΗ');
     const d = svc.daily(day);
     return { day, puzzle: d ? puzzleJson(t, d.row) : null, origin: d?.origin ?? null, solved: svc.dailyDone(day) };
   });

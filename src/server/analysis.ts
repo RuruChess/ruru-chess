@@ -116,7 +116,7 @@ export class AnalysisManager {
 
   private config(engineId: string): EngineConfig {
     const c = this.configs().find((e) => e.id === engineId);
-    if (!c) throw new HttpError(404, 'Engine not found — add one in Settings → Engines');
+    if (!c) throw new HttpError(404, 'Δεν βρέθηκε η μηχανή — πρόσθεσε μία από τις Ρυθμίσεις → Μηχανές');
     return c;
   }
 

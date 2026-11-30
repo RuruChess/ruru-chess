@@ -67,7 +67,7 @@ const auerswald: Array<[string, string[]]> = [
   ['Pawn promotion', ['promotion', 'advancedPawn']],
   ['Pin', ['pin']],
   ['Removal of defence', ['capturingDefender']],
-  // The original German collection uses the chess term for clearing a square or line.
+  // «Räumung» στο γερμανικό πρωτότυπο: άδειασμα τετραγώνου/γραμμής
   ['Removal', ['clearance']],
 ];
 

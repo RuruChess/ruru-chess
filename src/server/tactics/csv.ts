@@ -31,7 +31,7 @@ export function parseHeader(line: string): ColumnMap {
   const map = {} as ColumnMap;
   COLUMNS.forEach((c, i) => {
     const k = names.indexOf(c);
-    if (k < 0 && i < REQUIRED) throw new Error(`Puzzle file is missing column ${c}`);
+    if (k < 0 && i < REQUIRED) throw new Error(`Το αρχείο των puzzles δεν έχει τη στήλη ${c}`);
     map[c] = k;
   });
   return map;

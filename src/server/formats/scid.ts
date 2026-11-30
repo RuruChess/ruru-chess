@@ -111,7 +111,7 @@ function initLists(pos: Position, standard: boolean): Lists {
   const l: Lists = { sq: new Int8Array(32).fill(-1), at: new Int8Array(64).fill(-1), count: new Int8Array(2) };
   const add = (c: number, sq: number) => {
     const i = l.count[c]++;
-    if (i >= 16) throw new Error('More than 16 pieces');
+    if (i >= 16) throw new Error('Πάνω από 16 κομμάτια');
     l.sq[c * 16 + i] = sq;
     l.at[sq] = i;
     return i;
@@ -167,12 +167,12 @@ export class ScidDatabase {
     fs.readSync(this.idx, h, 0, HEADER_SIZE, 0);
     if (h.toString('latin1', 0, 8) !== 'Scid.si\0') {
       fs.closeSync(this.idx);
-      throw new Error('Not a Scid database (.si4)');
+      throw new Error('Δεν είναι βάση Scid (.si4)');
     }
     this.version = h.readUInt16BE(8);
     if (this.version < 300 || this.version > 400) {
       fs.closeSync(this.idx);
-      throw new Error(`Unknown Scid database version (${this.version})`);
+      throw new Error(`Άγνωστη έκδοση βάσης Scid (${this.version})`);
     }
     this.entrySize = this.version >= 400 ? 47 : 46;
     const headerSize = this.version >= 400 ? HEADER_SIZE : HEADER_SIZE - 54;
@@ -192,7 +192,7 @@ export class ScidDatabase {
   /** Τα ονόματα (.sn4): ταξινομημένα, με front-coding, και το id τους στο ευρετήριο. */
   private readNames(file: string): void {
     const b = fs.readFileSync(file);
-    if (b.toString('latin1', 0, 8) !== 'Scid.sn\0') throw new Error('Corrupt names file (.sn4)');
+    if (b.toString('latin1', 0, 8) !== 'Scid.sn\0') throw new Error('Χαλασμένο αρχείο ονομάτων (.sn4)');
     let at = 12;
     const num: number[] = [];
     const maxFreq: number[] = [];
@@ -204,12 +204,12 @@ export class ScidDatabase {
       const idBytes = num[t] >= 65536 ? 3 : 2;
       const freqBytes = maxFreq[t] >= 65536 ? 3 : maxFreq[t] >= 256 ? 2 : 1;
       for (let i = 0; i < num[t]; i++) {
-        if (at + idBytes + freqBytes + 1 > b.length) throw new Error('Truncated names file (.sn4)');
+        if (at + idBytes + freqBytes + 1 > b.length) throw new Error('Κομμένο αρχείο ονομάτων (.sn4)');
         const id = b.readUIntBE(at, idBytes);
         at += idBytes + freqBytes;
         const length = b[at++];
         const prefix = i > 0 ? b[at++] : 0;
-        if (prefix > length || at + length - prefix > b.length) throw new Error('Corrupt names file (.sn4)');
+        if (prefix > length || at + length - prefix > b.length) throw new Error('Χαλασμένο αρχείο ονομάτων (.sn4)');
         b.copy(prev, prefix, at, at + length - prefix);
         at += length - prefix;
         if (id < num[t]) list[id] = text(prev.subarray(0, length));
@@ -292,11 +292,11 @@ export class ScidDatabase {
   /** Η παρτίδα (.sg4): tags, αρχική θέση, κινήσεις με βαριάντες / NAG / σχόλια. */
   decodeGame(r: ScidRecord): DecodedScidGame {
     const fail = (error: string): DecodedScidGame => ({ startFen: null, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error, tags: {} });
-    if (this.games < 0) return fail('Games file missing (.sg4)');
-    if (!r.length) return fail('Empty record');
+    if (this.games < 0) return fail('Λείπει το αρχείο παρτίδων (.sg4)');
+    if (!r.length) return fail('Κενή εγγραφή');
     const buf = Buffer.alloc(r.length);
     const got = fs.readSync(this.games, buf, 0, r.length, r.offset);
-    if (got < r.length) return fail('Truncated games file (.sg4)');
+    if (got < r.length) return fail('Κομμένο αρχείο παρτίδων (.sg4)');
     return decodeScidGame(buf, this.pos);
   }
 
@@ -325,7 +325,7 @@ export function decodeScidGame(buf: Buffer, pos: Position = new Position()): Dec
 
   // 1. επιπλέον tags
   for (;;) {
-    if (at >= n) return fail('Truncated tags');
+    if (at >= n) return fail('Κομμένα tags');
     const tl = buf[at++];
     if (tl === 0) break;
     let tag = '';
@@ -337,7 +337,7 @@ export function decodeScidGame(buf: Buffer, pos: Position = new Position()): Dec
     const vl = tl !== 255 ? buf[at++] : 3;
     const value = buf.subarray(at, at + vl);
     at += vl;
-    if (at >= n) return fail('Truncated tags');
+    if (at >= n) return fail('Κομμένα tags');
     if (tl === 255) {
       const d = (value[0] << 16) | (value[1] << 8) | value[2];
       if (d) tags.EventDate = scidDateToPgn(d);
@@ -349,14 +349,14 @@ export function decodeScidGame(buf: Buffer, pos: Position = new Position()): Dec
   let startFen: string | null = null;
   if (gameFlags & 1) {
     const z = buf.indexOf(0, at);
-    if (z < 0) return fail('Truncated starting position');
+    if (z < 0) return fail('Κομμένη αρχική θέση');
     startFen = buf.toString('latin1', at, z).trim();
     at = z + 1;
   }
   try {
     pos.setFen(startFen ?? START_FEN);
   } catch (e) {
-    return fail(`Invalid starting position: ${(e as Error).message}`, startFen);
+    return fail(`Άκυρη αρχική θέση: ${(e as Error).message}`, startFen);
   }
   let lists: Lists;
   try {
@@ -385,13 +385,13 @@ export function decodeScidGame(buf: Buffer, pos: Position = new Position()): Dec
 
   for (;;) {
     if (at >= n) {
-      error = 'Missing game ending';
+      error = 'Λείπει το τέλος της παρτίδας';
       break;
     }
     const b = buf[at++];
     if (b === ENCODE_NAG) {
       if (at >= n) {
-        error = 'Truncated NAG';
+        error = 'Κομμένο NAG';
         break;
       }
       push(EV_NAG, buf[at++]);
@@ -403,7 +403,7 @@ export function decodeScidGame(buf: Buffer, pos: Position = new Position()): Dec
     }
     if (b === ENCODE_START_MARKER) {
       if (!prevSnap) {
-        error = 'Variation without a move';
+        error = 'Βαριάντα χωρίς κίνηση';
         break;
       }
       stack.push({ pos: pos.clone(), lists: cloneLists(lists), prevSnap, lastReceiver });
@@ -418,7 +418,7 @@ export function decodeScidGame(buf: Buffer, pos: Position = new Position()): Dec
     if (b === ENCODE_END_MARKER) {
       const back = stack.pop();
       if (!back) {
-        error = 'Variation ending in the main line';
+        error = 'Τέλος βαριάντας στην κύρια γραμμή';
         break;
       }
       push(EV_VEND, 0);
@@ -429,7 +429,7 @@ export function decodeScidGame(buf: Buffer, pos: Position = new Position()): Dec
       continue;
     }
     if (b === ENCODE_END_GAME) {
-      if (stack.length) error = 'Game ending inside a variation';
+      if (stack.length) error = 'Τέλος παρτίδας μέσα σε βαριάντα';
       break;
     }
 
@@ -439,12 +439,12 @@ export function decodeScidGame(buf: Buffer, pos: Position = new Position()): Dec
     const code = b & 15;
     const from = num < lists.count[us] ? lists.sq[us * 16 + num] : -1;
     if (from < 0) {
-      error = 'Reference to a missing piece';
+      error = 'Αναφορά σε κομμάτι που δεν υπάρχει';
       break;
     }
     const piece = pos.board[to88(from)];
     if (!piece || piece >> 3 !== us) {
-      error = 'Incorrect piece in list';
+      error = 'Λάθος κομμάτι στη λίστα';
       break;
     }
     const type = piece & 7;
@@ -490,7 +490,7 @@ export function decodeScidGame(buf: Buffer, pos: Position = new Position()): Dec
       m = NULL_MOVE;
     } else {
       if (to < 0 || to > 63 || to === from) {
-        error = 'Invalid move';
+        error = 'Άκυρη κίνηση';
         break;
       }
       const f88 = to88(from);
@@ -498,7 +498,7 @@ export function decodeScidGame(buf: Buffer, pos: Position = new Position()): Dec
       m = pos.buildMove(f88, t88, promo);
       const target = pos.board[t88];
       if ((target && target >> 3 === us && !(m & F_CASTLE)) || !pos.isLegalPseudo(m)) {
-        error = 'Invalid move';
+        error = 'Άκυρη κίνηση';
         break;
       }
       // λίστες: πρώτα η αιχμαλωσία (το τελευταίο κομμάτι παίρνει τη θέση του), μετά η κίνηση

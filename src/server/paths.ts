@@ -95,11 +95,11 @@ export function quickFolders(): Array<{ name: string; path: string }> {
   };
   const desktop = [path.join(home, 'OneDrive', 'Υπολογιστής'), path.join(home, 'OneDrive', 'Desktop'), path.join(home, 'Desktop')].find((p) => fs.existsSync(p));
   if (desktop) {
-    add('Desktop', desktop);
+    add('Επιφάνεια εργασίας', desktop);
     for (const name of ['Σκακι', 'Σκάκι', 'Chess', 'Lumbras']) add(name, path.join(desktop, name));
   }
-  add('Downloads', path.join(home, 'Downloads'));
+  add('Λήψεις', path.join(home, 'Downloads'));
   add('Έγγραφα', path.join(home, 'Documents'));
-  add('Ruru databases', defaultDatabasesDir());
+  add('Βάσεις Ruru', defaultDatabasesDir());
   return out;
 }

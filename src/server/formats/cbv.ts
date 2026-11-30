@@ -58,7 +58,7 @@ class Out {
   /** `n` bytes από `dist` πίσω (με επικάλυψη: επανάληψη με περίοδο `dist`). */
   copyBack(dist: number, n: number): void {
     const from = this.len - dist;
-    if (from < 0) throw new Error('Reference before start of output');
+    if (from < 0) throw new Error('Αναφορά πριν από την αρχή της εξόδου');
     this.ensure(n);
     const b = this.buf;
     for (let i = 0; i < n; i++) b[this.len + i] = b[from + i];
@@ -132,16 +132,16 @@ function huffmanDecode(input: Uint8Array, out: Out): void {
     let node = 0;
     for (let i = n - 1; i > 0; i--) {
       const slot = node * 2 + ((code >> i) & 1);
-      if (kids[slot] < 0) throw new Error('Invalid Huffman table');
+      if (kids[slot] < 0) throw new Error('Άκυρος πίνακας Huffman');
       if (!kids[slot]) {
-        if (nodes >= 512) throw new Error('Invalid Huffman table');
+        if (nodes >= 512) throw new Error('Άκυρος πίνακας Huffman');
         kids[slot] = nodes++;
       }
       node = kids[slot];
     }
     kids[node * 2 + (code & 1)] = -(sym + 1);
   }
-  if (kraft !== 1 << 16) throw new Error('Incomplete Huffman table');
+  if (kraft !== 1 << 16) throw new Error('Ο πίνακας Huffman δεν είναι πλήρης');
   for (let k = 0; k < want; k++) {
     let node = 0;
     for (;;) {
@@ -152,7 +152,7 @@ function huffmanDecode(input: Uint8Array, out: Out): void {
         out.push(-next - 1);
         break;
       }
-      if (!next) throw new Error('Huffman code outside table');
+      if (!next) throw new Error('Κωδικός Huffman εκτός πίνακα');
       node = next;
     }
   }
@@ -165,7 +165,7 @@ export function decodeMember(stream: Uint8Array, size: number): Uint8Array {
   while (at + 4 <= stream.length) {
     const len = stream[at] | (stream[at + 1] << 8);
     at += 4;
-    if (at + len > stream.length) throw new Error('Truncated block');
+    if (at + len > stream.length) throw new Error('Κομμένο μπλοκ');
     if (!len) continue;
     const mode = stream[at];
     const body = stream.subarray(at + 1, at + len);
@@ -177,7 +177,7 @@ export function decodeMember(stream: Uint8Array, size: number): Uint8Array {
       const stage = new Out(1 << 16);
       huffmanDecode(body, stage);
       lzDecode(stage.view(), out);
-    } else throw new Error(`Unknown compression method ${mode}`);
+    } else throw new Error(`Άγνωστη μέθοδος συμπίεσης ${mode}`);
   }
   return out.view();
 }
@@ -196,89 +196,39 @@ export function readCbvDirectory(fd: number, fileSize: number): CbvMember[] {
   fs.readSync(fd, head, 0, 8, 0);
   const count = head.readUInt16LE(2);
   const rec = head.readUInt16LE(4);
-  if (head.readUInt16LE(0) !== 8 || head.readUInt16LE(6) !== 3 || rec < 140) throw new Error('Not a ChessBase .cbv file');
+  if (head.readUInt16LE(0) !== 8 || head.readUInt16LE(6) !== 3 || rec < 140) throw new Error('Δεν είναι αρχείο .cbv της ChessBase');
   const dir = Buffer.alloc(count * rec);
-  if (fs.readSync(fd, dir, 0, dir.length, 8) !== dir.length) throw new Error('Truncated .cbv directory');
+  if (fs.readSync(fd, dir, 0, dir.length, 8) !== dir.length) throw new Error('Κομμένος κατάλογος .cbv');
   const out: CbvMember[] = [];
   for (let i = 0; i < count; i++) {
     const at = i * rec;
     let end = at;
     while (end < at + 128 && dir[end] !== 0) end++;
     const m = { name: decodeName(dir.subarray(at, end)), offset: dir.readUInt32LE(at + 128), packed: dir.readUInt32LE(at + 132), size: dir.readUInt32LE(at + 136) };
-    if (m.offset + m.packed > fileSize) throw new Error(`Archive member ${m.name} exceeds file bounds`);
+    if (m.offset + m.packed > fileSize) throw new Error(`Το μέλος «${m.name}» βγαίνει έξω από το αρχείο`);
     out.push(m);
   }
   return out;
 }
 
 /** Αποσυμπιέζει όλα τα μέλη ενός .cbv στον φάκελο `dir`· επιστρέφει τις διαδρομές. */
-export function selectCbvDatabase(members: CbvMember[]): CbvMember[] {
-  const cbh = members.find((m) => /\.cbh$/i.test(m.name));
-  if (!cbh) {
-    const pgn = members.find((m) => /\.pgn$/i.test(m.name));
-    if (!pgn) throw new Error('Archive contains no database (.cbh or .pgn)');
-    return [pgn];
-  }
-  const stem = cbh.name.slice(0, -4).toLowerCase();
-  const selected = members.filter((m) => m.name.slice(0, -4).toLowerCase() === stem && /\.(cbh|cbg|cba|cbp|cbt|cbc|cbs)$/i.test(m.name));
-  for (const ext of ['.cbg', '.cbp']) {
-    if (!selected.some((m) => m.name.toLowerCase() === stem + ext)) throw new Error(`Incomplete ChessBase database: missing ${ext}`);
-  }
-  return selected;
-}
-
-export interface CbvExtractOptions {
-  databaseOnly?: boolean;
-  onProgress?: (progress: { bytes: number; totalBytes: number; member: string }) => void;
-}
-
-export function extractCbv(file: string, dir: string, options: CbvExtractOptions = {}): string[] {
+export function extractCbv(file: string, dir: string): string[] {
   const fd = fs.openSync(file, 'r');
   try {
-    const directory = readCbvDirectory(fd, fs.fstatSync(fd).size);
-    const members = options.databaseOnly ? selectCbvDatabase(directory) : directory;
-    const totalBytes = members.reduce((sum, m) => sum + m.packed, 0);
-    let completed = 0;
+    const members = readCbvDirectory(fd, fs.fstatSync(fd).size);
     fs.mkdirSync(dir, { recursive: true });
     const out: string[] = [];
     for (const m of members) {
-      const target = path.join(dir, safeFileName(path.win32.basename(m.name)));
-      const output = fs.openSync(target, 'w');
+      const stream = Buffer.alloc(m.packed);
+      fs.readSync(fd, stream, 0, m.packed, m.offset);
+      let data: Uint8Array;
       try {
-        // LZ references reach back at most 4098 bytes, including across block boundaries.
-        // Keep only that history rather than both the full compressed and decoded member.
-        let history = new Uint8Array(0);
-        let at = 0;
-        while (at < m.packed) {
-          const header = Buffer.alloc(4);
-          if (m.packed - at < 4 || fs.readSync(fd, header, 0, 4, m.offset + at) !== 4) throw new Error('Truncated block header');
-          const len = header.readUInt16LE(0);
-          at += 4;
-          if (len > m.packed - at) throw new Error('Truncated block');
-          if (len) {
-            const body = Buffer.alloc(len);
-            if (fs.readSync(fd, body, 0, len, m.offset + at) !== len) throw new Error('Truncated block');
-            const out = new Out(history.length + 65536);
-            out.append(history);
-            const mode = body[0];
-            if (mode === 0) out.append(body.subarray(1));
-            else if (mode === 1) lzDecode(body.subarray(1), out);
-            else if (mode === 2) huffmanDecode(body.subarray(1), out);
-            else if (mode === 3) {
-              const stage = new Out(65536);
-              huffmanDecode(body.subarray(1), stage);
-              lzDecode(stage.view(), out);
-            } else throw new Error(`Unknown compression method ${mode}`);
-            fs.writeFileSync(output, out.view().subarray(history.length));
-            history = out.view().slice(Math.max(0, out.len - 4098));
-          }
-          at += len;
-          options.onProgress?.({ bytes: completed + at, totalBytes, member: m.name });
-        }
+        data = decodeMember(stream, m.size);
       } catch (e) {
         throw new Error(`${path.basename(file)} → ${m.name}: ${(e as Error).message}`);
-      } finally { fs.closeSync(output); }
-      completed += m.packed;
+      }
+      const target = path.join(dir, safeFileName(path.win32.basename(m.name)));
+      fs.writeFileSync(target, data);
       out.push(target);
     }
     return out;

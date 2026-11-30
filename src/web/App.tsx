@@ -304,11 +304,9 @@ export function App() {
             onOpenReleaseNotes={() => openTab(NOTES_TAB)}
             onOpenSettings={() => openTab({ id: 'settings', kind: 'settings', title: 'Settings' })}
           />
-          {current?.kind !== 'settings' && (
-            <button className="icon-btn" title={L('Ρυθμίσεις', 'Settings')} onClick={() => openTab({ id: 'settings', kind: 'settings', title: 'Settings' })}>
-              <SettingsIcon size={17} />
-            </button>
-          )}
+          <button className="icon-btn" title={L('Ρυθμίσεις', 'Settings')} onClick={() => openTab({ id: 'settings', kind: 'settings', title: 'Settings' })}>
+            <SettingsIcon size={17} />
+          </button>
         </div>
       </header>
       {newVersion && (

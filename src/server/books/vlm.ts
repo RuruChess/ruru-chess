@@ -112,13 +112,13 @@ export class VlmOcr {
     this.proc.stderr?.on('data', (d: Buffer) => (this.log = (this.log + d.toString()).slice(-4000)));
     const t0 = Date.now();
     for (;;) {
-      if (this.proc.exitCode !== null) throw new Error(`The reading model could not start: ${this.log.trim().split('\n').pop() ?? ''}`);
+      if (this.proc.exitCode !== null) throw new Error(`Το μοντέλο ανάγνωσης δεν ξεκίνησε: ${this.log.trim().split('\n').pop() ?? ''}`);
       try {
         if ((await fetch(`http://127.0.0.1:${this.port}/health`)).ok) return;
       } catch {
         // ακόμη φορτώνει
       }
-      if (Date.now() - t0 > 180_000) throw new Error('The reading model did not start within 3 minutes');
+      if (Date.now() - t0 > 180_000) throw new Error('Το μοντέλο ανάγνωσης δεν ξεκίνησε σε 3 λεπτά');
       await new Promise((r) => setTimeout(r, 300));
     }
   }

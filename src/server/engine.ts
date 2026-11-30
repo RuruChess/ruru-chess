@@ -93,7 +93,7 @@ export class UciEngine {
   }
 
   async start(): Promise<EngineIdentity> {
-    if (!fs.existsSync(this.exe)) throw new Error(`Engine not found: ${this.exe}`);
+    if (!fs.existsSync(this.exe)) throw new Error(`Δεν βρέθηκε η μηχανή: ${this.exe}`);
     const proc = spawn(this.exe, this.args, { cwd: path.dirname(this.exe), windowsHide: true });
     this.proc = proc;
     proc.on('exit', () => {
@@ -136,7 +136,7 @@ export class UciEngine {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.listeners.delete(l);
-        reject(new Error(`Engine did not respond to ${cmd}`));
+        reject(new Error(`Η μηχανή δεν απάντησε στο «${cmd}»`));
       }, timeout);
       const l = (line: string) => {
         if (until(line)) {

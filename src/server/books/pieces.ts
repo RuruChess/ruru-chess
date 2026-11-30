@@ -27,7 +27,7 @@ export function pathPolygons(d: string): Pt[][] {
   const num = (): number => {
     skip();
     const m = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(d.slice(i));
-    if (!m) throw new Error(`SVG path: expected number at ${i}`);
+    if (!m) throw new Error(`SVG path: αριθμός στη θέση ${i}`);
     i += m[0].length;
     return Number(m[0]);
   };
@@ -163,7 +163,7 @@ export function pathPolygons(d: string): Pt[][] {
       const large = flag();
       const sweep = flag();
       arc(rx, ry, rot, large, sweep, ox + num(), oy + num());
-    } else throw new Error(`SVG path: command ${cmd}`);
+    } else throw new Error(`SVG path: εντολή ${cmd}`);
     if (!more() && i < d.length && !/[A-Za-z]/.test(d[i])) i++;
   }
   close();

@@ -46,7 +46,6 @@ export function openAppWindow(url: string, size: { w: number; h: number } = { w:
     connectBrowser();
   }
   else if (process.platform === 'darwin') spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
-  else if (process.platform === 'linux') spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
   else spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 }
 
@@ -62,7 +61,7 @@ export function openExternal(url: string): void {
     return;
   }
   if (windowDelegate?.(msg)) return;
-  const command = process.platform === 'darwin' ? 'open' : process.platform === 'linux' ? 'xdg-open' : 'explorer.exe';
+  const command = process.platform === 'darwin' ? 'open' : 'explorer.exe';
   spawn(command, [url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 }
 

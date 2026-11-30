@@ -214,7 +214,7 @@ export function registerPrep(r: Router, lib: Library): void {
   };
   const find = (id: string): Prep => {
     const p = list().find((x) => x.id === id);
-    if (!p) throw new HttpError(404, 'Preparation not found (was its database deleted?)');
+    if (!p) throw new HttpError(404, 'Η προετοιμασία δεν βρέθηκε (μήπως σβήστηκε η βάση της;)');
     return p;
   };
 
@@ -555,19 +555,19 @@ export function registerPrep(r: Router, lib: Library): void {
     if (typeof b.id === 'string') {
       // ενημέρωση: οι ίδιες πηγές και φίλτρα, μόνο οι καινούργιες παρτίδες
       const old = find(b.id);
-      if (running.has(old.id)) throw new HttpError(409, 'Preparation is already running');
+      if (running.has(old.id)) throw new HttpError(409, 'Η προετοιμασία τρέχει ήδη');
       p = { ...old, counts: { ...old.counts } };
     } else {
       const user = (v: unknown, site: string): string | undefined => {
         if (typeof v !== 'string' || !v.trim()) return undefined;
         const clean = cleanSiteUser(v);
-        if (!clean) throw new HttpError(400, `Invalid ${site} username`);
+        if (!clean) throw new HttpError(400, `Το username του ${site} δεν είναι έγκυρο`);
         return clean;
       };
       const lichess = user(b.lichess, 'Lichess');
       const chesscom = user(b.chesscom, 'Chess.com');
       const otb = cleanOtb(b.otb);
-      if (!lichess && !chesscom && !otb) throw new HttpError(400, 'Enter FIDE / OTB, Lichess or Chess.com');
+      if (!lichess && !chesscom && !otb) throw new HttpError(400, 'Συμπλήρωσε ένα πεδίο: FIDE / OTB, Lichess ή Chess.com');
       const name = cleanPlayerName(otb?.name ?? '') || lichess || chesscom!;
       const opts = cleanOpts(b.opts);
       const isEmpty = (x: Prep) => !lib.handle(x.dbId).db.search({ deleted: false }).length;
@@ -619,7 +619,7 @@ export function registerPrep(r: Router, lib: Library): void {
   /** Ο παίκτης που διαλέχτηκε: πόσες παρτίδες, από ποιες βάσεις, ποια ονόματα. */
   r.post('/api/prep/player', async (req) => {
     const who = cleanOtb(req.body);
-    if (!who) throw new HttpError(400, 'Player name is missing');
+    if (!who) throw new HttpError(400, 'Λείπει το όνομα του παίκτη');
     return (await findOtb(searchable(), who)).match;
   });
 

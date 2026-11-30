@@ -20,17 +20,14 @@ interface Msg {
 parentPort!.on('message', (msg: Msg) => {
   try {
     if (msg.sqlIndexes) {
-      parentPort!.postMessage({ type: 'progress', message: 'Building database indexes…' });
+      parentPort!.postMessage({ type: 'progress', message: 'Ευρετήρια βάσης…' });
       const db = new DatabaseSync(msg.dbFile);
-      try {
-        // Match the writer's bounded cache and WAL durability policy. SQLite defaults to a
-        // much smaller cache on this independent connection; keep temporary sorting on disk.
-        db.exec('PRAGMA busy_timeout=60000; PRAGMA cache_size=-65536; PRAGMA synchronous=NORMAL;');
-        db.exec(INDEXES);
-        db.exec('ANALYZE;');
-      } finally { db.close(); }
+      db.exec('PRAGMA busy_timeout = 60000;');
+      db.exec(INDEXES);
+      db.exec('ANALYZE;');
+      db.close();
       // μετρήσεις και στατιστικά υπολογίζονται εδώ, όχι στον server
-      parentPort!.postMessage({ type: 'progress', message: 'Database statistics…' });
+      parentPort!.postMessage({ type: 'progress', message: 'Στατιστικά βάσης…' });
       const g = new GameDatabase(msg.dbFile);
       g.count();
       g.stats();
@@ -38,9 +35,9 @@ parentPort!.on('message', (msg: Msg) => {
     }
     let res = { entries: 0, treePositions: 0 };
     if (msg.runs) {
-      parentPort!.postMessage({ type: 'progress', message: 'Building position index…' });
+      parentPort!.postMessage({ type: 'progress', message: 'Ευρετήριο θέσεων…' });
       res = mergeRuns(msg.base, msg.runs, msg.total, msg.info, msg.meta, (done, total) => {
-        parentPort!.postMessage({ type: 'progress', message: `Position index ${Math.round((done / Math.max(1, total)) * 100)}%` });
+        parentPort!.postMessage({ type: 'progress', message: `Ευρετήριο θέσεων ${Math.round((done / Math.max(1, total)) * 100)}%` });
       });
     }
     parentPort!.postMessage({ type: 'done', ...res });

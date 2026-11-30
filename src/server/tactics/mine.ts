@@ -12,7 +12,7 @@ export const MINE_KEY = 'mine';
 /** Η πηγή «Τα λάθη μου» (σταθερό id 60 στο sources.ts). */
 export function mineSource(): SourceDef {
   const def = SOURCE_BY_KEY.get(MINE_KEY);
-  if (!def) throw new Error('The My Mistakes source is missing');
+  if (!def) throw new Error('Λείπει η πηγή «Τα λάθη μου»');
   return def;
 }
 

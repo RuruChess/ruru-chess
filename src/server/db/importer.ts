@@ -16,7 +16,6 @@ import { IndexBuilder, createGameInfo, growGameInfo, type GameInfo } from './pos
 import type { BatchResult } from './importWorker.ts';
 import { CbhDatabase } from '../formats/cbh.ts';
 import { ScidDatabase } from '../formats/scid.ts';
-import { HceDatabase } from '../formats/hce.ts';
 import { parseElo, parsePgnDate, parseResult } from '../text.ts';
 
 export interface ImportProgress {
@@ -113,7 +112,7 @@ class WorkerPool {
           this.wake();
         } else if (m.type === 'error') {
           this.inflight[i]--;
-          this.onBatchError(m.seq, m.message ?? 'unknown error');
+          this.onBatchError(m.seq, m.message ?? 'άγνωστο σφάλμα');
           this.wake();
         }
       });
@@ -353,7 +352,7 @@ async function runImport(
   db.endBulk();
   progress.phase = 'indexing';
   progress.games = sink.games;
-  opts.onProgress?.({ ...progress, message: 'Building database indexes…' });
+  opts.onProgress?.({ ...progress, message: 'Ευρετήρια βάσης…' });
   const stats = await finishInWorker(db, base, sink.builder, sink.info, { maxPly, games: db.count() }, true, (message) => opts.onProgress?.({ ...progress, message }));
   if (sink.builder) {
     db.setMeta('indexMaxPly', String(maxPly));
@@ -382,7 +381,7 @@ async function reindexExisting(db: GameDatabase, sink: Sink, signal?: AbortSigna
   let lastReport = Date.now();
   onDone?.(0);
   for (const g of db.iterateMoves()) {
-    if (signal?.aborted) throw new Error('Cancelled');
+    if (signal?.aborted) throw new Error('Ακυρώθηκε');
     sink.info = growGameInfo(sink.info, g.id);
     sink.info.result[g.id] = g.result;
     sink.info.welo[g.id] = g.welo;
@@ -424,7 +423,7 @@ export async function rebuildIndex(db: GameDatabase, base: string, opts: { maxPl
     pending: new Map(),
     firstError: null,
   };
-  opts.onProgress?.({ phase: 'indexing', games: total, bytes: 0, totalBytes: 0, errors: 0, skipped: 0, message: 'Building position index…' });
+  opts.onProgress?.({ phase: 'indexing', games: total, bytes: 0, totalBytes: 0, errors: 0, skipped: 0, message: 'Ευρετήριο θέσεων…' });
   try {
     await reindexExisting(db, sink, opts.signal);
   } catch (e) {
@@ -458,7 +457,7 @@ async function feedStream(stream: Readable, pool: WorkerPool, sink: Sink, report
   for await (const part of stream as AsyncIterable<Buffer>) {
     if (signal?.aborted) {
       stream.destroy();
-      throw new Error('Cancelled');
+      throw new Error('Ακυρώθηκε');
     }
     bytes += part.length;
     carry = carry.length ? Buffer.concat([carry, part]) : part;
@@ -499,7 +498,7 @@ export async function listArchive(file: string): Promise<Array<{ name: string; s
     let s = '';
     p.stdout.on('data', (d) => (s += d));
     p.on('error', rej);
-    p.on('close', (code) => (code === 0 ? res(s) : rej(new Error(`7-Zip: code ${code}`))));
+    p.on('close', (code) => (code === 0 ? res(s) : rej(new Error(`7-Zip: κωδικός ${code}`))));
   });
   const items: Array<{ name: string; size: number }> = [];
   let cur: { name?: string; size?: number; dir?: boolean } = {};
@@ -525,7 +524,7 @@ export async function importArchive(file: string, db: GameDatabase, base: string
   if (!members.length) {
     const si4 = all.find((m) => /\.si4$/i.test(m.name));
     if (si4) return importScidArchive(file, si4.name, db, base, opts);
-    throw new Error('The archive contains no PGN file or Scid database');
+    throw new Error('Η αρχειοθήκη δεν περιέχει αρχείο PGN ή βάση Scid');
   }
   const chosen = opts.archiveMember ? members.filter((m) => m.name === opts.archiveMember) : members;
   const total = chosen.reduce((a, m) => a + m.size, 0);
@@ -539,7 +538,7 @@ export async function importArchive(file: string, db: GameDatabase, base: string
       const base0 = done;
       await feedStream(p.stdout, pool, sink, (b) => report(base0 + b), opts.signal);
       const code = await exit;
-      if (code !== 0 && !opts.signal?.aborted) throw new Error(`7-Zip: ${Buffer.concat(errChunks).toString().trim() || 'code ' + code}`);
+      if (code !== 0 && !opts.signal?.aborted) throw new Error(`7-Zip: ${Buffer.concat(errChunks).toString().trim() || 'κωδικός ' + code}`);
       done += m.size;
     }
   });
@@ -551,12 +550,12 @@ export async function importCbh(file: string, db: GameDatabase, base: string, op
   const count = cb.count;
   const missing = cb.missing;
   cb.close();
-  if (missing.length) throw new Error(`Incomplete ChessBase database — missing: ${missing.join(', ')}`);
+  if (missing.length) throw new Error(`Η βάση ChessBase είναι ελλιπής — λείπουν: ${missing.join(', ')}`);
   return runImport(db, base, opts, count, count, async (pool, sink, report) => {
     const step = 2000;
     let seq = 0;
     for (let from = 1; from <= count; from += step) {
-      if (opts.signal?.aborted) throw new Error('Cancelled');
+      if (opts.signal?.aborted) throw new Error('Ακυρώθηκε');
       const i = await pool.acquire();
       pool.send(i, { type: 'cbh', seq: seq++, file, from, to: Math.min(count + 1, from + step), maxPly: sink.maxPly });
       report(Math.min(count, from + step - 1));
@@ -577,9 +576,9 @@ async function importScidArchive(file: string, si4: string, db: GameDatabase, ba
       p.on('error', rej);
       p.on('close', (code) => {
         opts.signal?.removeEventListener('abort', kill);
-        if (opts.signal?.aborted) rej(new Error('Cancelled'));
+        if (opts.signal?.aborted) rej(new Error('Ακυρώθηκε'));
         else if (code === 0) res();
-        else rej(new Error(`7-Zip: code ${code}`));
+        else rej(new Error(`7-Zip: κωδικός ${code}`));
       });
     });
     return await importScid(path.join(dir, path.basename(`${stem}.si4`)), db, base, opts);
@@ -594,12 +593,12 @@ export async function importScid(file: string, db: GameDatabase, base: string, o
   const count = sc.count;
   const missing = sc.missing;
   sc.close();
-  if (missing.length) throw new Error(`Incomplete Scid database — missing: ${missing.join(', ')}`);
+  if (missing.length) throw new Error(`Η βάση Scid είναι ελλιπής — λείπουν: ${missing.join(', ')}`);
   return runImport(db, base, opts, count, count, async (pool, sink, report) => {
     const step = 2000;
     let seq = 0;
     for (let from = 0; from < count; from += step) {
-      if (opts.signal?.aborted) throw new Error('Cancelled');
+      if (opts.signal?.aborted) throw new Error('Ακυρώθηκε');
       const i = await pool.acquire();
       pool.send(i, { type: 'scid', seq: seq++, file, from, to: Math.min(count, from + step), maxPly: sink.maxPly });
       report(Math.min(count, from + step));
@@ -607,64 +606,12 @@ export async function importScid(file: string, db: GameDatabase, base: string, o
   });
 }
 
-/** Import HIARCS without opening the source for writing. IDs may contain gaps. */
-export async function importHce(file: string, db: GameDatabase, base: string, opts: ImportOptions = {}): Promise<ImportProgress> {
-  const hce = new HceDatabase(file);
-  const { count, maxId } = hce;
-  hce.close();
-  return runImport(db, base, opts, count, maxId, async (pool, sink, report) => {
-    const step = 1000;
-    let seq = 0;
-    for (let from = 1; from <= maxId; from += step) {
-      if (opts.signal?.aborted) throw new Error('Cancelled');
-      const i = await pool.acquire();
-      pool.send(i, { type: 'hce', seq: seq++, file, from, to: Math.min(maxId + 1, from + step), maxPly: sink.maxPly });
-      report(Math.min(maxId, from + step - 1));
-    }
-  });
-}
-
 /** Επιλέγει τη σωστή εισαγωγή από την κατάληξη. */
 export async function importAny(file: string, db: GameDatabase, base: string, opts: ImportOptions = {}): Promise<ImportProgress> {
   const ext = path.extname(file).toLowerCase();
-  if (ext === '.cbv') return importCbv(file, db, base, opts);
   if (ext === '.pgn') return importPgnFile(file, db, base, opts);
   if (ext === '.7z' || ext === '.zip' || ext === '.gz' || ext === '.bz2' || ext === '.xz') return importArchive(file, db, base, opts);
   if (ext === '.cbh') return importCbh(file, db, base, opts);
   if (ext === '.si4') return importScid(file, db, base, opts);
-  if (ext === '.hce') return importHce(file, db, base, opts);
-  throw new Error(`Unsupported file format: ${ext}`);
-}
-
-async function importCbv(file: string, db: GameDatabase, base: string, opts: ImportOptions): Promise<ImportProgress> {
-  opts.signal?.throwIfAborted();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-cbv-'));
-  let worker: Worker | undefined;
-  try {
-    opts.onProgress?.({ phase: 'reading', games: 0, bytes: 0, totalBytes: 0, errors: 0, skipped: 0, message: 'Extracting CBV database…' });
-    worker = new Worker(new URL('../formats/cbvWorker.ts', import.meta.url), { workerData: { file, dir } });
-    const files = await new Promise<string[]>((resolve, reject) => {
-      const cancel = () => reject(new Error('Cancelled'));
-      const cleanup = () => opts.signal?.removeEventListener('abort', cancel);
-      opts.signal?.addEventListener('abort', cancel, { once: true });
-      worker!.on('message', (m) => {
-        if (m.type === 'progress') opts.onProgress?.({ phase: 'reading', games: 0, bytes: m.bytes, totalBytes: m.totalBytes, errors: 0, skipped: 0, message: `Extracting ${m.member}` });
-        if (m.type === 'done') { cleanup(); resolve(m.files); }
-        if (m.type === 'error') { cleanup(); reject(new Error(m.error)); }
-      });
-      worker!.once('error', (e) => { cleanup(); reject(e); });
-      worker!.once('exit', (code) => { cleanup(); reject(new Error(`CBV extraction worker exited (${code})`)); });
-      if (opts.signal?.aborted) cancel();
-    });
-    await worker.terminate();
-    worker = undefined;
-    opts.signal?.throwIfAborted();
-    const inner = files.find((f) => /\.cbh$/i.test(f)) ?? files.find((f) => /\.pgn$/i.test(f));
-    if (!inner) throw new Error('Archive contains no database');
-    return await importAny(inner, db, base, opts);
-  } finally {
-    // Wait for the writer to stop before removing its directory (also required on Windows).
-    await worker?.terminate();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  throw new Error(`Μη υποστηριζόμενη μορφή αρχείου: ${ext}`);
 }

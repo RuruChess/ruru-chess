@@ -36,7 +36,7 @@ export function dbTask(file: string, op: DbOp, sql?: string, args?: Array<number
       reject(e);
     });
     w.once('exit', (code) => {
-      if (!done) reject(new Error(`Database worker exited (${code})`));
+      if (!done) reject(new Error(`Ο worker της βάσης τερμάτισε (${code})`));
     });
   });
 }
@@ -47,8 +47,8 @@ export function dbTask(file: string, op: DbOp, sql?: string, args?: Array<number
  */
 export function repairIndexes(t: Tactics): TacticsJob | null {
   if (!t.puzzles.missingIndexes()) return null;
-  return t.jobs.enqueue('indexes', 'Puzzle indexes', async (ctx) => {
-    ctx.progress({ phase: 'index', message: 'Selection indexes' });
+  return t.jobs.enqueue('indexes', 'Ευρετήρια puzzles', async (ctx) => {
+    ctx.progress({ phase: 'index', message: 'Ευρετήρια επιλογής' });
     const r = await dbTask(t.puzzles.file, 'indexes');
     t.puzzlesChanged();
     return { ms: r.ms };

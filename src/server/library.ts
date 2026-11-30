@@ -3,6 +3,7 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { GameDatabase } from './db/store.ts';
 import { PositionIndex } from './db/posindex.ts';
@@ -10,6 +11,7 @@ import { importAny, rebuildIndex, type ImportProgress } from './db/importer.ts';
 import { APP_DIR, defaultDatabasesDir, ensureDir, migrateAppDir, quickFolders, readPreset, relocateLegacy } from './paths.ts';
 import { safeFileName } from './text.ts';
 import { CbhDatabase } from './formats/cbh.ts';
+import { extractCbv } from './formats/cbv.ts';
 
 export interface DbSource {
   path: string;
@@ -115,7 +117,7 @@ interface OpenDb {
 }
 
 /** Ό,τι αλλάζει τη βάση ή θέλει το ευρετήριο θέσεων (αναζήτηση θέσης, δέντρο, βιβλίο…) περιμένει το τέλος της εισαγωγής. */
-export const AFTER_IMPORT = 'Database import is still running; this action is available after it finishes.';
+export const AFTER_IMPORT = 'Η βάση εισάγεται ακόμη· αυτό γίνεται μόλις τελειώσει η εισαγωγή.';
 
 export class Library {
   entries: DbEntry[] = [];
@@ -199,7 +201,7 @@ export class Library {
 
   find(id: string): DbEntry {
     const e = this.entries.find((x) => x.id === id);
-    if (!e) throw new HttpError(404, 'Database not found');
+    if (!e) throw new HttpError(404, 'Δεν βρέθηκε η βάση');
     return e;
   }
 
@@ -213,7 +215,7 @@ export class Library {
     const e = this.find(id);
     const job = this.busy(id);
     if (job && job.kind === 'import') throw new HttpError(409, AFTER_IMPORT);
-    if (job && job.kind === 'convert') throw new HttpError(409, 'Converting database to the new format…');
+    if (job && job.kind === 'convert') throw new HttpError(409, 'Η βάση μετατρέπεται στη νέα μορφή…');
     let h = this.open.get(id);
     // η σύνδεση ανάγνωσης της εισαγωγής δεν μένει μετά το τέλος της
     if (h?.db.growing) {
@@ -337,7 +339,7 @@ export class Library {
   create(name: string, chosen?: string): DbEntry {
     let file = chosen ? (isDbFile(chosen) ? chosen : `${chosen}${DB_EXT}`) : this.uniqueFile(name);
     if (chosen) {
-      if (nameTaken(baseOf(file))) throw new HttpError(409, 'A database with this name already exists in the folder');
+      if (nameTaken(baseOf(file))) throw new HttpError(409, 'Υπάρχει ήδη βάση με αυτό το όνομα στον φάκελο');
       fs.mkdirSync(path.dirname(file), { recursive: true });
       file = path.resolve(file);
     }
@@ -384,7 +386,7 @@ export class Library {
    */
   openFile(file: string, opts: { removeSource?: boolean; origin?: DbEntry['origin'] } = {}): { entry: DbEntry; job: Job | null } {
     const abs = path.resolve(file);
-    if (!fs.existsSync(abs)) throw new HttpError(404, `File not found ${abs}`);
+    if (!fs.existsSync(abs)) throw new HttpError(404, `Δεν βρέθηκε το αρχείο ${abs}`);
     const ext = path.extname(abs).toLowerCase();
     if (isDbFile(abs)) {
       const existing = this.entries.find((e) => path.resolve(e.file).toLowerCase() === abs.toLowerCase());
@@ -403,14 +405,14 @@ export class Library {
           'Άνοιξέ το μία φορά με το ChessBase (Αρχείο → Άνοιγμα) για να γίνει βάση .cbh και μετά άνοιξε εδώ το .cbh.',
       );
     }
-    if (!['.pgn', '.cbh', '.cbv', '.si4', '.hce', '.7z', '.zip', '.gz', '.bz2', '.xz'].includes(ext)) {
-      throw new HttpError(400, `Unsupported format: ${ext || 'no extension'} (supported: .pgn, .cbh, .cbv, .si4, .hce, .7z, .zip, .kbdb)`);
+    if (!['.pgn', '.cbh', '.cbv', '.si4', '.7z', '.zip', '.gz', '.bz2', '.xz'].includes(ext)) {
+      throw new HttpError(400, `Μη υποστηριζόμενη μορφή: ${ext || 'χωρίς κατάληξη'} (υποστηρίζονται .pgn, .cbh, .cbv, .si4, .7z, .zip, .kbdb)`);
     }
     if (ext === '.si4') {
       const stem = abs.slice(0, -4);
       const missing = ['.sn4', '.sg4'].filter((x) => !fs.existsSync(stem + x));
       if (missing.length) {
-        throw new HttpError(422, `Incomplete Scid database ${path.basename(abs)}: missing ${missing.join(', ')}. Copy all three files (.si4, .sn4, .sg4) into the same folder.`);
+        throw new HttpError(422, `Η βάση Scid «${path.basename(abs)}» είναι ελλιπής: λείπουν τα αρχεία ${missing.join(', ')}. Αντίγραψε και τα τρία αρχεία (.si4, .sn4, .sg4) στον ίδιο φάκελο.`);
       }
     }
     if (ext === '.cbh') {
@@ -453,12 +455,30 @@ export class Library {
         this.remove(existing.id, true);
       }
     }
-    // The shared importer extracts CBV asynchronously after the job has been registered.
-    const importFile = abs;
+    // .cbv: αποσυμπίεση σε προσωρινό φάκελο και εισαγωγή της βάσης (.cbh ή .pgn) που περιέχει
+    let importFile = abs;
     let cleanup: ((status: Job['status']) => void) | undefined;
     // κατεβασμένο αρχείο (π.χ. βάση αναφοράς): σβήνεται όταν η εισαγωγή πετύχει
     if (opts.removeSource) cleanup = (status) => status === 'done' && fs.rmSync(abs, { force: true });
-    const name = path.basename(abs).replace(/\.(pgn|cbh|cbv|si4|hce|7z|zip|gz|bz2|xz)$/i, '').replace(/\.pgn$/i, '');
+    if (ext === '.cbv') {
+      const dir = path.join(os.tmpdir(), 'knightbase-cbv', crypto.randomUUID().slice(0, 8));
+      const removeDir = () => fs.rmSync(dir, { recursive: true, force: true });
+      cleanup = removeDir;
+      let inner: string | undefined;
+      try {
+        const files = extractCbv(abs, dir);
+        inner = files.find((f) => /\.cbh$/i.test(f)) ?? files.find((f) => /\.pgn$/i.test(f));
+      } catch (e) {
+        removeDir();
+        throw new HttpError(422, `Το «${path.basename(abs)}» δεν αποσυμπιέζεται: ${(e as Error).message}`);
+      }
+      if (!inner) {
+        removeDir();
+        throw new HttpError(422, `Το «${path.basename(abs)}» δεν περιέχει βάση (.cbh ή .pgn)`);
+      }
+      importFile = inner;
+    }
+    const name = path.basename(abs).replace(/\.(pgn|cbh|cbv|si4|7z|zip|gz|bz2|xz)$/i, '').replace(/\.pgn$/i, '');
     const target = this.uniqueFile(name);
     const entry: DbEntry = {
       id: idFor(target),
@@ -479,7 +499,7 @@ export class Library {
   /** Εισαγωγή αρχείου σε υπάρχουσα βάση (προσθήκη παρτίδων). */
   importInto(id: string, file: string | string[]): Job {
     const e = this.find(id);
-    if (this.busy(id)) throw new HttpError(409, 'Database is busy');
+    if (this.busy(id)) throw new HttpError(409, 'Η βάση είναι απασχολημένη');
     return this.startImportJob(e, (Array.isArray(file) ? file : [file]).map((f) => path.resolve(f)));
   }
 
@@ -509,7 +529,7 @@ export class Library {
     const files = Array.isArray(fileOrFiles) ? fileOrFiles : [fileOrFiles];
     const file = files[0];
     this.closeHandle(entry.id);
-    const job = this.newJob(entry.id, 'import', files.length > 1 ? `Import ${files.length} files` : `Import ${path.basename(file)}`);
+    const job = this.newJob(entry.id, 'import', files.length > 1 ? `Εισαγωγή ${files.length} αρχείων` : `Εισαγωγή ${path.basename(file)}`);
     const run = async () => {
       const db = new GameDatabase(entry.file);
       this.importBase.set(entry.id, { count: db.count(), maxId: db.maxId() });
@@ -564,7 +584,7 @@ export class Library {
     const e = this.find(id);
     const existing = this.busy(id);
     if (existing) return existing;
-    const job = this.newJob(id, 'index', 'Position index');
+    const job = this.newJob(id, 'index', 'Ευρετήριο θέσεων');
     const run = async () => {
       const h = this.handle(id);
       h.index?.close();
@@ -595,9 +615,9 @@ export class Library {
    */
   convertFormat(id: string): Job {
     const e = this.find(id);
-    if (this.busy(id)) throw new HttpError(409, 'Database is busy');
+    if (this.busy(id)) throw new HttpError(409, 'Η βάση είναι απασχολημένη');
     this.closeHandle(id);
-    const job = this.newJob(id, 'convert', 'Converting to the new format');
+    const job = this.newJob(id, 'convert', 'Μετατροπή στη νέα μορφή');
     const run = async () => {
       try {
         const r = await GameDatabase.convertToCurrentFormat(e.file, {
@@ -608,7 +628,7 @@ export class Library {
           },
         });
         const mb = (n: number) => (n / 1024 ** 2).toFixed(n < 10 * 1024 ** 2 ? 2 : 0);
-        job.progress = { ...job.progress, phase: 'done', message: `${mb(r.before)} MB → ${mb(r.after)} MB· backup: ${r.backup}` };
+        job.progress = { ...job.progress, phase: 'done', message: `${mb(r.before)} MB → ${mb(r.after)} MB· αντίγραφο ασφαλείας: ${r.backup}` };
         job.status = 'done';
       } catch (err) {
         if (job.abort.signal.aborted) job.status = 'cancelled';
@@ -625,7 +645,7 @@ export class Library {
 
   /** Εργασία επεξεργασίας μιας βάσης (π.χ. αφαίρεση σχολιασμού) με πρόοδο και ακύρωση. */
   runJob(id: string, title: string, work: (db: GameDatabase, job: Job, progress: (done: number, total: number, message?: string) => void) => Promise<void>): Job {
-    if (this.busy(id)) throw new HttpError(409, 'Database is busy');
+    if (this.busy(id)) throw new HttpError(409, 'Η βάση είναι απασχολημένη');
     const db = this.handle(id).db;
     const job = this.newJob(id, 'edit', title);
     const run = async () => {

@@ -165,7 +165,7 @@ export class Router {
     let size = 0;
     for await (const c of req as AsyncIterable<Buffer>) {
       size += c.length;
-      if (size > 64 * 1024 * 1024) throw new HttpError(413, 'Request too large');
+      if (size > 64 * 1024 * 1024) throw new HttpError(413, 'Πολύ μεγάλο αίτημα');
       chunks.push(c);
     }
     const text = Buffer.concat(chunks).toString('utf8');
@@ -178,7 +178,7 @@ export class Router {
   async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (!isOwnRequest(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', Connection: 'close' });
-      res.end(JSON.stringify({ error: 'Request not allowed' }));
+      res.end(JSON.stringify({ error: 'Μη αποδεκτό αίτημα' }));
       return;
     }
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -207,7 +207,7 @@ export class Router {
         return;
       }
       res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ error: 'Unknown route' }));
+      res.end(JSON.stringify({ error: 'Άγνωστη διαδρομή' }));
       return;
     }
     this.serveStatic(url.pathname, res, req.headers['if-modified-since']);
@@ -220,7 +220,7 @@ export class Router {
   private serveStatic(p: string, res: ServerResponse, ifModifiedSince?: string): void {
     if (!this.staticDir) {
       res.writeHead(404);
-      res.end('The interface has not been built (npm run build)');
+      res.end('Το περιβάλλον δεν έχει χτιστεί (npm run build)');
       return;
     }
     const safe = path.normalize(decodeURIComponent(p)).replace(/^([/\\])+/, '');

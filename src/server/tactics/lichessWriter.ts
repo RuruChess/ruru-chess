@@ -108,7 +108,7 @@ parentPort!.on('message', (msg: WriterRequest) => {
   try {
     if (msg.type === 'frame') {
       const r = msg.frame;
-      if (r.error || !r.batch || !r.stats) throw new Error(`Frame ${st.frames + 1}: ${r.error ?? 'unknown error'}`);
+      if (r.error || !r.batch || !r.stats) throw new Error(`Frame ${st.frames + 1}: ${r.error ?? 'άγνωστο σφάλμα'}`);
       // η γραμμή που μοιράζεται ανάμεσα στο προηγούμενο και σε αυτό το frame
       const joined = new BatchBuilder(4);
       const joinedStats = emptyStats();

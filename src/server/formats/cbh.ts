@@ -14,16 +14,13 @@ import { medalsToText } from '../../core/medals.ts';
 // ---------------------------------------------------------------------------
 // Αρχεία με τυχαία πρόσβαση (μικρά: ολόκληρα στη μνήμη, μεγάλα: ανάγνωση κατά απαίτηση)
 
-const WHOLE_FILE_LIMIT = 8 * 1024 * 1024;
-const READ_AHEAD_BYTES = 64 * 1024;
+const WHOLE_FILE_LIMIT = 256 * 1024 * 1024;
 
 class RandomFile {
   readonly file: string;
   readonly size: number;
   private buf: Buffer | null = null;
   private fd: number | null = null;
-  private window: Buffer | null = null;
-  private windowStart = 0;
 
   constructor(file: string) {
     this.file = file;
@@ -33,32 +30,18 @@ class RandomFile {
   }
 
   read(offset: number, length: number): Buffer {
-    if (offset < 0 || offset >= this.size || length <= 0) return Buffer.alloc(0);
+    if (offset < 0 || offset >= this.size) return Buffer.alloc(0);
     const len = Math.min(length, this.size - offset);
     if (this.buf) return this.buf.subarray(offset, offset + len);
-    if (this.window && offset >= this.windowStart && offset + len <= this.windowStart + this.window.length) {
-      return this.window.subarray(offset - this.windowStart, offset - this.windowStart + len);
-    }
-    const out = Buffer.allocUnsafe(Math.min(this.size - offset, Math.max(len, READ_AHEAD_BYTES)));
-    let got = 0;
-    while (got < out.length) {
-      const n = fs.readSync(this.fd!, out, got, out.length - got, offset + got);
-      if (!n) break;
-      got += n;
-    }
-    // Never reuse a buffer: annotation/entity readers may retain slices of earlier records.
-    if (len <= READ_AHEAD_BYTES) {
-      this.window = out.subarray(0, got);
-      this.windowStart = offset;
-    }
-    return out.subarray(0, Math.min(len, got));
+    const out = Buffer.allocUnsafe(len);
+    fs.readSync(this.fd!, out, 0, len, offset);
+    return out;
   }
 
   close(): void {
     if (this.fd !== null) fs.closeSync(this.fd);
     this.fd = null;
     this.buf = null;
-    this.window = null;
   }
 }
 
@@ -110,13 +93,11 @@ class EntityFile {
   constructor(f: RandomFile | null) {
     this.f = f;
     if (!f || f.size < 28) {
-      f?.close();
       this.f = null;
       return;
     }
     const h = f.read(0, 28);
     if (h.readInt32LE(8) !== ENTITY_MAGIC) {
-      f.close();
       this.f = null;
       return;
     }
@@ -136,12 +117,6 @@ class EntityFile {
     if (this.cache.size > 200000) this.cache.clear();
     this.cache.set(id, out);
     return out;
-  }
-
-  close(): void {
-    this.f?.close();
-    this.f = null;
-    this.cache.clear();
   }
 }
 
@@ -280,7 +255,7 @@ function decodeSetup(b: Buffer): string {
     }
     const code = bits.slice(s, s + 5);
     const p = SETUP_CODES[code];
-    if (!p) throw new Error('invalid starting position');
+    if (!p) throw new Error('άκυρη θέση εκκίνησης');
     // σειρά CB: a1, a2, ..., a8, b1, ...
     const file = sq >> 3;
     const rank = sq & 7;
@@ -431,7 +406,7 @@ export class CbhDatabase {
       return null;
     };
     const cbh = open('.cbh', true);
-    if (!cbh) throw new Error(`File not found: ${this.base}.cbh`);
+    if (!cbh) throw new Error(`Δεν βρέθηκε το ${this.base}.cbh`);
     this.cbh = cbh;
     this.cbg = open('.cbg', true);
     this.cba = open('.cba', false);
@@ -444,7 +419,6 @@ export class CbhDatabase {
 
   close(): void {
     for (const f of [this.cbh, this.cbg, this.cba]) f?.close();
-    for (const f of [this.players, this.tournaments, this.annotators, this.sources]) f.close();
   }
 
   /** Εγγραφή i (1..count). */
@@ -551,16 +525,16 @@ export class CbhDatabase {
 
   /** Αποκωδικοποιεί τις κινήσεις και τα σχόλια μιας παρτίδας σε tokens του Ruru. */
   decodeGame(r: CbhRecord): DecodedCbGame {
-    if (!this.cbg) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error: 'Moves file is missing (.cbg)' };
+    if (!this.cbg) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error: 'Λείπει το αρχείο κινήσεων (.cbg)' };
     const head = this.cbg.read(r.gameOffset, 4);
-    if (head.length < 4) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error: 'Corrupt move record' };
+    if (head.length < 4) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR, plies: 0, error: 'Κατεστραμμένη εγγραφή κινήσεων' };
     const flagsByte = head[0];
     const size = head.readUIntBE(1, 3);
     const rec = this.cbg.read(r.gameOffset, size);
     const mode = flagsByte & 0x3f;
     let at = 4;
     let startFen: string | null = null;
-    if (flagsByte & 0x80) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: 0, plies: 0, error: 'Text record' };
+    if (flagsByte & 0x80) return { startFen: null, tokens: new Uint16Array(0), comments: null, flags: 0, plies: 0, error: 'Εγγραφή κειμένου' };
     if (flagsByte & 0x40) {
       try {
         startFen = decodeSetup(rec.subarray(4, 32));
@@ -570,7 +544,7 @@ export class CbhDatabase {
       at = 32;
     }
     if (mode !== 0) {
-      return { startFen, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR | (startFen ? GF_SETUP : 0), plies: 0, error: mode === 10 || mode === 11 ? 'Chess960 (not supported yet)' : `Unknown encoding ${mode}` };
+      return { startFen, tokens: new Uint16Array(0), comments: null, flags: GF_ERROR | (startFen ? GF_SETUP : 0), plies: 0, error: mode === 10 || mode === 11 ? 'Chess960 (δεν υποστηρίζεται ακόμη)' : `Άγνωστη κωδικοποίηση ${mode}` };
     }
     const stream = rec.subarray(at);
     return this.decodeStream(stream, startFen, this.annotations(r));
@@ -713,7 +687,7 @@ export class CbhDatabase {
       }
       if (tk === 0x29) {
         if (i + 2 >= n) {
-          error = 'Truncated two-byte move';
+          error = 'Κομμένη κίνηση δύο bytes';
           break;
         }
         const d1 = DEOBFUSCATE_2B[(stream[i + 1] - processed) & 0xff];
@@ -726,14 +700,14 @@ export class CbhDatabase {
         const to = (dst & 7) * 16 + (dst >> 3);
         const piece = pos.board[from];
         if (!piece || piece >> 3 !== pos.turn) {
-          error = `Invalid move (${squareName(from)}${squareName(to)})`;
+          error = `Άκυρη κίνηση (${squareName(from)}${squareName(to)})`;
           break;
         }
         const lastRank = pos.turn === BLACK ? 0 : 7;
         const promo = (piece & 7) === PAWN && to >> 4 === lastRank ? [5, 4, 3, 2][pc] : 0;
         const m = pos.buildMove(from, to, promo);
         if (!pos.isLegalPseudo(m)) {
-          error = `Invalid move ${squareName(from)}${squareName(to)}`;
+          error = `Άκυρη κίνηση ${squareName(from)}${squareName(to)}`;
           break;
         }
         applyMove(m);
@@ -750,7 +724,7 @@ export class CbhDatabase {
       }
       const def = ONE_BYTE[tk];
       if (!def) {
-        error = `Unknown move code 0x${tk.toString(16)}`;
+        error = `Άγνωστος κωδικός κίνησης 0x${tk.toString(16)}`;
         break;
       }
       const [cbType, nr, dx0, dy0] = def;
@@ -758,7 +732,7 @@ export class CbhDatabase {
       const code = CB_TO_TYPE[cbType] | (us << 3);
       const from = list[code * 8 + nr];
       if (from === undefined || from < 0) {
-        error = 'Reference to a missing piece';
+        error = 'Αναφορά σε κομμάτι που δεν υπάρχει';
         break;
       }
       let dx = dx0;
@@ -777,11 +751,11 @@ export class CbhDatabase {
       }
       const m = pos.buildMove(from, to);
       if (pos.board[to] && pos.board[to] >> 3 === us) {
-        error = `Invalid move ${squareName(from)}${squareName(to)}`;
+        error = `Άκυρη κίνηση ${squareName(from)}${squareName(to)}`;
         break;
       }
       if (!pos.isLegalPseudo(m)) {
-        error = `Invalid move ${squareName(from)}${squareName(to)}`;
+        error = `Άκυρη κίνηση ${squareName(from)}${squareName(to)}`;
         break;
       }
       applyMove(m);

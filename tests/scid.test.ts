@@ -62,6 +62,6 @@ describe('βάσεις Scid (.sg4)', () => {
 
   it('χαλασμένη εγγραφή: σφάλμα, όχι εξαίρεση', () => {
     expect(decodeScidGame(record(0, 0, 0x5f)).error).toBeTruthy();
-    expect(decodeScidGame(Buffer.from([0, 0, 0xcf])).error).toBe('Missing game ending');
+    expect(decodeScidGame(Buffer.from([0, 0, 0xcf])).error).toBe('Λείπει το τέλος της παρτίδας');
   });
 });

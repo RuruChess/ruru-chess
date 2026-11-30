@@ -90,7 +90,7 @@ describe('Βιβλίο σε βάση: φόρτωση του PDF από το πα
     expect((await upload(BOOK, 'text/plain')).status).toBe(415);
     const r = await upload('δεν είναι PDF');
     expect(r.status).toBe(400);
-    expect(((await r.json()) as { error: string }).error).toMatch(/not a PDF/);
+    expect(((await r.json()) as { error: string }).error).toMatch(/δεν είναι PDF/);
   });
 
   it('το PDF γίνεται βάση και το προσωρινό αντίγραφο σβήνεται', async () => {
@@ -116,7 +116,7 @@ describe('Βιβλίο σε βάση: φόρτωση του PDF από το πα
     created.push(job.id);
     const done = await finished(job.id);
     expect(done.status).toBe('error');
-    expect(done.error).toMatch(/scanned PDF/);
+    expect(done.error).toMatch(/σκαναρισμένο βιβλίο/);
   });
 
   it('χαλασμένο PDF: μήνυμα για τον χρήστη, όχι σφάλμα του pdf.js', async () => {

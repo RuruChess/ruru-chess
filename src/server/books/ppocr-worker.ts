@@ -146,7 +146,7 @@ async function readLine(ort: Ort, s: Ort, dict: string[], img: Gray): Promise<Re
   const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', data, [1, 3, H, W]) });
   const o = out[s.outputNames[0]];
   const [, T, C] = o.dims as number[];
-  if (C !== dict.length) throw new Error(`The model dictionary does not match (${dict.length} ≠ ${C})`);
+  if (C !== dict.length) throw new Error(`Το λεξικό του μοντέλου δεν ταιριάζει (${dict.length} ≠ ${C})`);
   const d = o.data as Float32Array;
   const chars: RecChar[] = [];
   let prev = 0;

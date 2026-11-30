@@ -449,7 +449,7 @@ export async function storeCollection(t: Tactics, def: SourceDef, items: RawPuzz
     let k = 0;
     for (const it of items) {
       if ((++k & 4095) === 0) {
-        if (ctx?.signal.aborted) throw new Error('Cancelled');
+        if (ctx?.signal.aborted) throw new Error('Ακυρώθηκε');
         ctx?.progress({ phase: 'import', done: k, total: items.length });
         await new Promise((r) => setImmediate(r));
       }
@@ -512,8 +512,8 @@ export async function importCollection(t: Tactics, def: SourceDef, ctx: JobConte
   if (def.kind === 'bundled') return importBundled(t, def, ctx);
   const t0 = Date.now();
   const items = def.kind === 'lucas' ? await readLucas(def, ctx) : def.kind === 'epd' ? await readEpd(def, ctx) : [];
-  if (ctx.signal.aborted) throw new Error('Cancelled');
-  ctx.progress({ phase: 'import', message: `${def.name.en}: validating ${items.length} positions` });
+  if (ctx.signal.aborted) throw new Error('Ακυρώθηκε');
+  ctx.progress({ phase: 'import', message: `${def.name.el}: επικύρωση ${items.length} θέσεων` });
   const rep = await storeCollection(t, def, items, ctx);
   const total = Date.now() - t0;
   saveSource(t.puzzles, def, { version: def.version ?? new Date().toISOString().slice(0, 10), info: { report: { ...rep, samples: undefined, ms: total } } });

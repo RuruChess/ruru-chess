@@ -119,7 +119,7 @@ async function probeServer(port) {
  * Τον σύνδεσμο τον ανοίγουμε εμείς και όχι ο server: το Electron είναι μπροστά, άρα ο browser έρχεται μπροστά.
  */
 function handleServerMessage(msg) {
-  if (msg?.type === 'native-dialog' && typeof msg.id === 'string') {
+  if (process.platform === 'darwin' && msg?.type === 'native-dialog' && typeof msg.id === 'string') {
     void showNativeDialog(msg);
     return;
   }
@@ -144,7 +144,7 @@ async function showNativeDialog(msg) {
     if (!['open', 'save', 'savebook', 'savedb', 'exe', 'book'].includes(msg.kind)) throw new Error('Unknown file dialog');
     const filters = msg.kind === 'exe' ? [] : [{
       name: msg.kind === 'savedb' ? 'Ruru database' : ['book', 'savebook'].includes(msg.kind) ? 'Polyglot book' : 'Chess databases',
-      extensions: msg.kind === 'savedb' ? ['kbdb'] : ['book', 'savebook'].includes(msg.kind) ? ['bin'] : msg.kind === 'save' ? ['pgn'] : ['pgn', 'cbh', 'cbv', 'si4', 'hce', 'kbdb', 'skdb', '7z', 'zip'],
+      extensions: msg.kind === 'savedb' ? ['kbdb'] : ['book', 'savebook'].includes(msg.kind) ? ['bin'] : msg.kind === 'save' ? ['pgn'] : ['pgn', 'cbh', 'cbv', 'si4', 'kbdb', 'skdb', '7z', 'zip'],
     }];
     const defaultPath = path.join(String(msg.initialDir || app.getPath('documents')), saving ? path.basename(String(msg.name || 'export.pgn')) : '');
     const owner = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
@@ -263,7 +263,7 @@ async function startOrConnectServer() {
   child.on('exit', (code, signal) => {
     if (!serverUrl) {
       if (code === 0 && !signal) exitedCleanly = true;
-      else if (!earlyError) earlyError = new Error(`The local server exited early (code=${code}, signal=${signal}).`);
+      else if (!earlyError) earlyError = new Error(`Ο τοπικός server τερμάτισε πρόωρα (code=${code}, signal=${signal}).`);
     }
     if (serverProc === child) serverProc = null;
   });
@@ -281,7 +281,7 @@ async function startOrConnectServer() {
         connectWindowHost(fallback.url);
         return fallback.url;
       }
-      throw new Error('The local server exited without listening on a port.');
+      throw new Error('Ο τοπικός server τερμάτισε χωρίς να ακούει σε θύρα.');
     }
     const candidatePort = detectedUrl ? Number(new URL(detectedUrl).port) : DEFAULT_PORT;
     const ready = await probeServer(candidatePort);
@@ -294,7 +294,7 @@ async function startOrConnectServer() {
     }
     await new Promise((r) => setTimeout(r, 150));
   }
-  throw new Error('The local Ruru server did not respond in time.');
+  throw new Error('Ο τοπικός server του Ruru δεν απάντησε έγκαιρα.');
 }
 
 async function stopServer() {
