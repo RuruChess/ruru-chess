@@ -40,6 +40,185 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '3.3.0',
+    date: { el: 'Νοέμβριος 2026', en: 'November 2026' },
+    headline: { el: 'Ruru Chess 3.3 — Η νέα καρτέλα «Βιβλία»', en: 'Ruru Chess 3.3 — The new Books tab' },
+    subtitle: {
+      el: 'Μελέτησε τα σκακιστικά σου βιβλία σε PDF δίπλα στη σκακιέρα, κάνε βάση βιβλία PDF και EPUB, ένωσε πολλές παρτίδες σε μία και ξεχώρισε με μια ματιά τις καλές και τις κακές κινήσεις από το χρώμα τους.',
+      en: 'Study your chess books in PDF right next to the board, turn PDF and EPUB books into databases, merge many games into one, and tell good moves from bad ones at a glance by their colour.',
+    },
+    devNote: [
+      {
+        el: 'Πριν δεις τι νέο φέρνει η 3.3.0, μια ειλικρινής σκέψη: αφιέρωσα πολύ χρόνο και κόπο στην εισαγωγή βιβλίων, και όταν είδα πόσο πολύ την ξεχωρίσατε ενώ στην πράξη δεν ήταν ακόμα αρκετά καλή, με στεναχώρησε λίγο — ειδικά όσο υπάρχουν και οι υπόλοιπες λειτουργίες της εφαρμογής (βάσεις, προετοιμασία αντιπάλων, κοινή μελέτη με φίλους, εκπαίδευση, ανάλυση). Για να το ανταποδώσω, η ανάγνωση βιβλίων βελτιώθηκε πάρα πολύ (και με προσθήκη EPUB) και πρόσθεσα τη νέα «Μελέτη με PDF» δίπλα στη σκακιέρα, μαζί με διορθώσεις για αρκετά bugs που μου στείλατε. Χωρίς το feedback σας δεν θα είχε γίνει τίποτα από όλα αυτά — ένα μεγάλο ευχαριστώ σε όλους!',
+        en: 'Before checking out what’s new in 3.3.0, an honest note: I put a lot of time and effort into the book importer, and seeing how many of you singled it out while it still wasn’t good enough really was a bit sad — especially alongside everything else in the app (databases, opponent prep, live shared study, training, analysis). To make up for it, book import has been dramatically improved (now with EPUB support too), and I built the brand-new side-by-side PDF Study mode, alongside fixes for several bugs you reported. None of this would have happened without your feedback — thank you all so much!',
+      },
+      {
+        el: 'Αν θέλεις να στηρίξεις το Ruru, το καλύτερο που μπορείς να κάνεις για τώρα είναι να του βάλεις ένα αστεράκι στο GitHub. Και αν θέλεις να δεις πώς γίνονται τα πράγματα, ανεβάζω μικρά βίντεο-οδηγούς στο κανάλι μας στο YouTube.',
+        en: 'If you want to support Ruru, the best thing you can do for now is to give it a star on GitHub. And if you want to see how things work, I post short tutorial videos on our YouTube channel.',
+      },
+    ],
+    highlights: [
+      {
+        icon: 'db',
+        title: { el: 'Μελέτη με PDF', en: 'Study a PDF' },
+        desc: {
+          el: 'Το βιβλίο ανοίγει σε πάνελ δίπλα στη σκακιέρα. Ένα κλικ σε διάγραμμα στήνει τη θέση του, και οι κινήσεις των σελίδων έρχονται κατευθείαν στη σκακιέρα. Όλα γίνονται στον υπολογιστή σου, χωρίς internet.',
+          en: 'The book opens in a panel next to the board. One click on a diagram sets up its position, and the moves on the pages come straight to the board. Everything happens on your PC, with no internet.',
+        },
+      },
+      {
+        icon: 'db',
+        title: { el: 'Βιβλία EPUB', en: 'EPUB books' },
+        desc: {
+          el: 'Το «Βιβλίο σε βάση» διαβάζει πια και βιβλία EPUB (χωρίς DRM): όλο το βιβλίο γίνεται βάση, κάθε παρτίδα με τις βαριάντες και τα σχόλιά της.',
+          en: '“Book to database” now also reads EPUB books (without DRM): the whole book becomes a database, every game with its variations and comments.',
+        },
+      },
+      {
+        icon: 'db',
+        title: { el: 'Συγχώνευση παρτίδων', en: 'Merge games' },
+        desc: {
+          el: 'Ένωσε πολλές παρτίδες σε μία, με όλες τις βαριάντες τους. Ιδανικό για κεφάλαια βιβλίων που χωρίστηκαν σε πολλές παρτίδες.',
+          en: 'Combine many games into one, with all their variations. Ideal for book chapters that were split into many games.',
+        },
+      },
+    ],
+    sections: [
+      {
+        category: 'db',
+        title: { el: 'Βιβλία', en: 'Books' },
+        items: [
+          {
+            kind: 'new',
+            title: { el: 'Νέα καρτέλα «Βιβλία»', en: 'New “Books” tab' },
+            desc: {
+              el: 'Τα σκακιστικά σου βιβλία έχουν πια δική τους καρτέλα στο κύριο παράθυρο, με δύο εργαλεία: «Μελέτη με PDF» και «Βιβλίο σε βάση (PDF / EPUB)».',
+              en: 'Your chess books now have their own tab in the main window, with two tools: “Study a PDF” and “Book to database (PDF / EPUB)”.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Μελέτη με PDF', en: 'Study a PDF' },
+            desc: {
+              el: 'Το PDF ανοίγει σε πάνελ αριστερά από τη σκακιέρα, ψηφιακό ή σκαναρισμένο, και δουλεύει 100% offline. Με ένα κλικ βρίσκονται τα διαγράμματα της σελίδας, και ένα κλικ σε καθένα στήνει τη θέση του στη σκακιέρα. Αν κάποιο δεν βρεθεί, το κόβεις μόνος σου με το «Κόψε».',
+              en: 'The PDF opens in a panel to the left of the board, digital or scanned, and works 100% offline. One click finds the diagrams on the page, and one click on any of them sets up its position on the board. If one is missed, cut it out yourself with “Crop”.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Εισαγωγή σελίδων', en: 'Import pages' },
+            desc: {
+              el: 'Οι κινήσεις μίας ή περισσότερων σελίδων (έως 20) έρχονται κατευθείαν στη σκακιέρα, ως παρτίδα με τις βαριάντες και τα σχόλιά της.',
+              en: 'The moves of one or more pages (up to 20) come straight to the board, as a game with its variations and comments.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Απόκομμα', en: 'Snip' },
+            desc: {
+              el: 'Σύρε ορθογώνια γύρω από το κείμενο που θέλεις, ακόμη και σε διαδοχικές σελίδες, και φέρ’ το στη σκακιέρα. Το ψηφιακό κείμενο διαβάζεται όπως είναι, και όπου χρειάζεται η σελίδα διαβάζεται με OCR σε υψηλή ανάλυση (300 DPI). Με το «Από τη θέση της σκακιέρας» οι κινήσεις συνεχίζουν από τη θέση που έχεις ήδη στη σκακιέρα, π.χ. από ένα διάγραμμα.',
+              en: 'Drag rectangles around the text you want, even across consecutive pages, and bring it to the board. Digital text is read as it is, and where needed the page is read with high-resolution OCR (300 DPI). With “From current board position”, the moves continue from the position already on the board, e.g. from a diagram.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Μόνο κινήσεις (χωρίς σχόλια)', en: 'Moves only (no comments)' },
+            desc: {
+              el: 'Στην «Εισαγωγή σελίδων» και στο «Απόκομμα» μπορείς να φέρεις μόνο τις κινήσεις, χωρίς τα σχόλια του βιβλίου.',
+              en: 'In “Import pages” and “Snip” you can bring just the moves, without the book’s comments.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Σελιδοδείκτες με όνομα', en: 'Named bookmarks' },
+            desc: {
+              el: 'Βάλε όσους σελιδοδείκτες θέλεις («Ασκήσεις», «Λύσεις», «Κεφ. 3»…). Όταν πηγαίνεις σε έναν, το «← σ. X» σε γυρίζει στη σελίδα από όπου ήρθες.',
+              en: 'Add as many bookmarks as you like (“Exercises”, “Solutions”, “Ch. 3”…). When you jump to one, “← p. X” takes you back to the page you came from.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Βάση μελέτης', en: 'Study database' },
+            desc: {
+              el: 'Κάθε PDF έχει τη δική του βάση. Το «Αποθήκευση & Νέα» γράφει εκεί την παρτίδα ή τη θέση της σκακιέρας και σου δίνει καθαρή σκακιέρα για την επόμενη, το «Αποθήκευση όλων» κρατά με μιας όλα τα διαγράμματα της σελίδας, και με τα ◀ ▶ ξαναβλέπεις όσα έχεις αποθηκεύσει.',
+              en: 'Every PDF has its own database. “Save & New” writes the game or position on the board there and gives you a clean board for the next one, “Save all” keeps every diagram on the page in one go, and ◀ ▶ step through everything you have saved.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Βιβλία EPUB', en: 'EPUB books' },
+            desc: {
+              el: 'Το «Βιβλίο σε βάση» διαβάζει και αρχεία EPUB χωρίς DRM, εκτός από PDF.',
+              en: '“Book to database” reads EPUB files without DRM, as well as PDFs.',
+            },
+          },
+          {
+            kind: 'improved',
+            title: { el: 'Καλύτερη ανάγνωση σκαναρισμένων PDF', en: 'Better reading of scanned PDFs' },
+            desc: {
+              el: 'Τα σκαναρισμένα βιβλία διαβάζονται πιο σωστά, και τα διαγράμματα φινάλε δεν γυρίζουν πια κατά λάθος ανάποδα.',
+              en: 'Scanned books are read more accurately, and endgame diagrams are no longer turned upside down by mistake.',
+            },
+          },
+        ],
+      },
+      {
+        category: 'db',
+        title: { el: 'Βάσεις & Ανάλυση', en: 'Databases & Analysis' },
+        items: [
+          {
+            kind: 'new',
+            title: { el: 'Συγχώνευση παρτίδων', en: 'Merge games' },
+            desc: {
+              el: 'Διάλεξε παρτίδες στη λίστα και πάτα «Συγχώνευση παρτίδων…». Γίνονται μία νέα παρτίδα στην ίδια βάση: η πρώτη δίνει την κύρια γραμμή και οι άλλες μπαίνουν ως βαριάντες και υπο-βαριάντες. Οι αρχικές παρτίδες μένουν όπως ήταν.',
+              en: 'Select games in the list and choose “Merge games…”. They become one new game in the same database: the first gives the main line and the others go in as variations and sub-variations. The original games stay as they were.',
+            },
+          },
+          {
+            kind: 'improved',
+            fromUsers: true,
+            title: { el: 'Καρτέλα «Ανοίγματα» της βάσης', en: 'The database “Openings” tab' },
+            desc: {
+              el: 'Κουμπί αναστροφής σκακιέρας, διπλό κλικ σε παρτίδα για να ανοίξει, και προαιρετική μηχανή. Η γραμμή και η αναστροφή μένουν όπως τις άφησες όταν πας στις «Παρτίδες» και γυρίσεις.',
+              en: 'A flip-board button, double-click on a game to open it, and an optional engine. Your line and the board’s orientation stay as you left them when you go to “Games” and come back.',
+            },
+          },
+          {
+            kind: 'fix',
+            title: { el: 'Δεξί κλικ στη λίστα παρτίδων', en: 'Right-click in the game list' },
+            desc: {
+              el: 'Διαγραφή, Επαναφορά, Αντιγραφή, Εξαγωγή και Αποστολή από το δεξί κλικ γίνονται πια αμέσως, με ένα κλικ, και πάντα στη σωστή παρτίδα.',
+              en: 'Delete, Restore, Copy, Export and Send from the right-click menu now act straight away, with one click, and always on the right game.',
+            },
+          },
+        ],
+      },
+      {
+        category: 'app',
+        title: { el: 'Σκακιέρα & Σημειογραφία', en: 'Board & Notation' },
+        items: [
+          {
+            kind: 'new',
+            title: { el: 'Χρώματα στις αξιολογήσεις κινήσεων', en: 'Colours for move annotations' },
+            desc: {
+              el: 'Στη σημειογραφία τα σύμβολα έχουν χρώμα: !! χρυσό, ! πράσινο, !? μπλε, ?! κεχριμπαρί, ? πορτοκαλί, ?? κόκκινο. Στη σκακιέρα ένα μικρό σήμα δείχνει την αξιολόγηση της κίνησης (κρύβεται στην «Εκπαίδευση», για να μη μαρτυρά τη λύση).',
+              en: 'In the notation the symbols are coloured: !! gold, ! green, !? blue, ?! amber, ? orange, ?? red. On the board a small badge shows the move’s annotation (hidden in “Training”, so it doesn’t give the answer away).',
+            },
+          },
+          {
+            kind: 'new',
+            fromUsers: true,
+            title: { el: 'Αναστροφή στο «Στήσε θέση»', en: 'Flip in “Set up position”' },
+            desc: {
+              el: 'Το «Στήσε θέση» έχει πια κουμπί για να γυρίσεις τη σκακιέρα και να στήσεις τη θέση από την πλευρά των μαύρων.',
+              en: '“Set up position” now has a button to flip the board and set up the position from Black’s side.',
+            },
+          },
+        ],
+      },
+    ],
+  },
+  {
     version: '3.2.1',
     date: { el: 'Νοέμβριος 2026', en: 'November 2026' },
     headline: { el: 'Ruru Chess 3.2.1 — Ενημερώσεις με ένα κλικ', en: 'Ruru Chess 3.2.1 — One-click updates' },

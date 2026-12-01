@@ -1,18 +1,45 @@
 /** Βιβλίο σε βάση: το PDF φορτώνεται από το παράθυρο (POST /api/book/upload), διαβάζεται και το προσωρινό αντίγραφο σβήνεται. */
 import fs from 'node:fs';
 import type http from 'node:http';
+import { get as httpGet } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import zlib from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { registerBooks } from '../src/server/books/import.ts';
+import { insideBox } from '../src/server/books/pdf.ts';
+import { fromPosition } from '../src/server/books/snip.ts';
 import { Router } from '../src/server/http.ts';
 import type { Library } from '../src/server/library.ts';
 
-/** Ελάχιστο PDF μίας σελίδας με τις βασικές γραμματοσειρές: F1 Helvetica (κείμενο), F2 Helvetica-Bold (κύρια γραμμή). */
-function makePdf(lines: Array<{ text: string; bold?: boolean; size?: number }>): Buffer {
+/**
+ * «Ακύρωση» της «Εισαγωγής σελίδων»: με `hold.on` η ανάγνωση περιμένει ώσπου να ακυρωθεί (ένα μικρό PDF διαβάζεται σε
+ * χιλιοστά) και το `hold.entered` λέει πότε ξεκίνησε. `hold.book`: αυτό «διαβάζεται» αντί για το PDF.
+ */
+const hold = vi.hoisted(() => ({ on: false, entered: () => {}, book: null as ((opts: { pictures?: boolean }, file: string) => unknown) | null }));
+vi.mock('../src/server/books/pdf.ts', async (importOriginal) => {
+  const m = await importOriginal<typeof import('../src/server/books/pdf.ts')>();
+  return {
+    ...m,
+    readPdfBook: async (file: string, opts: Parameters<typeof m.readPdfBook>[1] = {}) => {
+      if (hold.on) {
+        hold.entered();
+        await new Promise((r) => opts.signal?.addEventListener('abort', r));
+      }
+      if (hold.book) return hold.book(opts, file) as Awaited<ReturnType<typeof m.readPdfBook>>;
+      return m.readPdfBook(file, opts);
+    },
+  };
+});
+
+/**
+ * Ελάχιστο PDF μίας σελίδας (612 × 792 pt) με τις βασικές γραμματοσειρές: F1 Helvetica (κείμενο), F2 Helvetica-Bold (κύρια
+ * γραμμή). Κάθε γραμμή στο `x`, `y` (pt, με το y προς τα πάνω όπως στο PDF), αλλιώς η μία κάτω από την άλλη.
+ */
+function makePdf(lines: Array<{ text: string; bold?: boolean; size?: number; x?: number; y?: number }>): Buffer {
   const esc = (s: string) => s.replace(/[\\()]/g, (c) => `\\${c}`);
-  const ops = lines.map((l, i) => `BT /${l.bold ? 'F2' : 'F1'} ${l.size ?? 10} Tf 72 ${740 - i * 30} Td (${esc(l.text)}) Tj ET`).join('\n');
+  const ops = lines.map((l, i) => `BT /${l.bold ? 'F2' : 'F1'} ${l.size ?? 10} Tf ${l.x ?? 72} ${l.y ?? 740 - i * 30} Td (${esc(l.text)}) Tj ET`).join('\n');
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -127,5 +154,427 @@ describe('Βιβλίο σε βάση: φόρτωση του PDF από το πα
     expect(done.status).toBe('error');
     expect(done.error).toMatch(/δεν είναι έγκυρο PDF/);
     expect(fs.existsSync(jobDir(job.id))).toBe(false);
+  });
+});
+
+describe('Εισαγωγή σελίδων: συνεδρία PDF της προβολής (POST /api/book/pdf-session)', () => {
+  const session = (body: Buffer | string, type = 'application/pdf') =>
+    fetch(`${base}/api/book/pdf-session?name=${encodeURIComponent('Δοκιμή.pdf')}`, { method: 'POST', headers: { 'Content-Type': type }, body: typeof body === 'string' ? body : new Uint8Array(body) });
+  const post = (sid: string, what: string, body?: unknown) =>
+    fetch(`${base}/api/book/pdf-session/${sid}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+  const open = async () => {
+    const r = await session(BOOK);
+    expect(r.status).toBe(200);
+    const { sid } = (await r.json()) as { sid: string };
+    created.push(`pdf-${sid}`);
+    return sid;
+  };
+  type Pages = { games: Array<{ title: string; white: string; black: string; moves: number; pgn: string; page?: number }>; pages?: number; cancelled?: boolean; verdict?: { level: string } };
+
+  it('δέχεται μόνο PDF και κρατά ένα αντίγραφο ως το κλείσιμο', async () => {
+    expect((await session(BOOK, 'text/plain')).status).toBe(415);
+    const bad = await session('δεν είναι PDF');
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toMatch(/δεν είναι PDF/);
+    const sid = await open();
+    expect(fs.existsSync(path.join(jobDir(`pdf-${sid}`), 'book.pdf'))).toBe(true);
+  });
+
+  it('διαβάζει μόνο το εύρος σελίδων και δίνει τις παρτίδες για τη σκακιέρα', async () => {
+    const sid = await open();
+    const r = await post(sid, 'pages', { from: 1, to: 1 });
+    expect(r.status).toBe(200);
+    const res = (await r.json()) as Pages;
+    expect(res.pages).toBe(1);
+    expect(res.games.length).toBeGreaterThan(0);
+    const g = res.games[0];
+    expect(g.title).toBe('Δοκιμή');
+    expect(g.white).toBe('1. Open Games');
+    expect(g.moves).toBeGreaterThanOrEqual(3);
+    expect(g.pgn.replace(/\s+/g, ' ')).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5');
+    expect(res.verdict?.level).toBeTruthy();
+    // σελίδες μετά το τέλος του PDF: καμία παρτίδα, όχι σφάλμα
+    const none = (await (await post(sid, 'pages', { from: 2, to: 3 })).json()) as Pages;
+    expect(none).toMatchObject({ games: [], pages: 0 });
+    // το αντίγραφο μένει για το επόμενο εύρος (δεν ξανανεβαίνει)
+    expect(fs.existsSync(path.join(jobDir(`pdf-${sid}`), 'book.pdf'))).toBe(true);
+  });
+
+  it('«Μόνο κινήσεις»: χωρίς τα σχόλια, με τις βαριάντες', async () => {
+    const sid = await open();
+    const pgn = async (body: unknown) => ((await (await post(sid, 'pages', body)).json()) as Pages).games[0].pgn.replace(/\s+/g, ' ');
+    const full = await pgn({ from: 1, to: 1 });
+    const bare = await pgn({ from: 1, to: 1, movesOnly: true });
+    expect(full).toContain('{');
+    expect(bare).not.toContain('{');
+    expect(bare).toContain('(');
+    expect(bare).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5');
+  });
+
+  it('σελίδες ασκήσεων (μόνο διαγράμματα, 0 κινήσεις): οι θέσεις των διαγραμμάτων για τη σκακιέρα', async () => {
+    const sid = await open();
+    const para = (page: number, diagram?: { placement: string; turn: 'w' | 'b' | null; label: string | null; caption: string }) => ({
+      page,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs: [],
+      text: diagram ? '' : 'Exercises',
+      diagram,
+    });
+    // (η πρώτη ανάγνωση δεν βρίσκει τα διαγράμματα-εικόνες: λίγες σελίδες χωρίς ενδείξεις βιβλίου ασκήσεων· τα βρίσκει
+    // η δεύτερη, με `pictures`)
+    const reads: boolean[] = [];
+    hold.book = (opts) => {
+      reads.push(Boolean(opts.pictures));
+      return {
+        title: '',
+        author: '',
+        pages: 2,
+        fonts: {},
+        ocrPages: 0,
+        boards: null,
+        paragraphs: [
+          para(1),
+          ...(opts.pictures
+            ? [
+                para(1, { placement: '6k1/5ppp/8/8/8/8/5PPP/3R2K1', turn: null, label: '1', caption: '' }),
+                para(2, { placement: 'r3k2r/8/8/8/8/8/8/R3K2R', turn: 'b', label: '2', caption: 'Black to move' }),
+                // (αδιάβαστο διάγραμμα, χωρίς βασιλιάδες: δεν μπαίνει στη λίστα)
+                para(2, { placement: '8/8/8/8/8/8/8/8', turn: null, label: '3', caption: '' }),
+              ]
+            : []),
+        ],
+      };
+    };
+    let res: Pages;
+    try {
+      res = (await (await post(sid, 'pages', { from: 1, to: 2 })).json()) as Pages;
+    } finally {
+      hold.book = null;
+    }
+    expect(reads).toEqual([false, true]);
+    expect(res.games.map((g) => [g.title, g.moves, g.page])).toEqual([
+      ['1', 0, 1],
+      ['2 · Black to move', 0, 2],
+    ]);
+    expect(res.games[0].pgn).toContain('[SetUp "1"]');
+    expect(res.games[0].pgn).toContain('[FEN "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"]');
+    expect(res.games[1].pgn).toContain('[FEN "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1"]');
+    expect(res.games[1].pgn).toContain('[Event "2 · Black to move"]');
+  });
+
+  it('απορρίπτει εύρος πάνω από 20 σελίδες, λάθος σελίδες και άγνωστη συνεδρία', async () => {
+    const sid = await open();
+    const big = await post(sid, 'pages', { from: 1, to: 21 });
+    expect(big.status).toBe(400);
+    expect(((await big.json()) as { error: string }).error).toMatch(/20 σελίδες/);
+    for (const b of [{ from: 0, to: 1 }, { from: 3, to: 2 }, { from: 1.5, to: 2 }, {}]) expect((await post(sid, 'pages', b)).status, JSON.stringify(b)).toBe(400);
+    expect((await post('xyz', 'pages', { from: 1, to: 1 })).status).toBe(404);
+    expect((await post('xyz', 'cancel')).status).toBe(404);
+  });
+
+  it('«Ακύρωση»: η ανάγνωση σταματά και η συνεδρία μένει για άλλο εύρος', async () => {
+    const sid = await open();
+    hold.on = true;
+    try {
+      const entered = new Promise<void>((r) => (hold.entered = r));
+      const reading = post(sid, 'pages', { from: 1, to: 1 });
+      await entered;
+      // δεύτερη ανάγνωση στην ίδια συνεδρία όσο τρέχει η πρώτη: 409
+      expect((await post(sid, 'pages', { from: 1, to: 1 })).status).toBe(409);
+      expect((await post(sid, 'cancel')).status).toBe(200);
+      expect(await (await reading).json()).toMatchObject({ cancelled: true, games: [] });
+    } finally {
+      hold.on = false;
+    }
+    const again = (await (await post(sid, 'pages', { from: 1, to: 1 })).json()) as Pages;
+    expect(again.games.length).toBeGreaterThan(0);
+  });
+
+  it('«close» σβήνει αμέσως το προσωρινό αρχείο και κλείνει τη συνεδρία', async () => {
+    const sid = await open();
+    const dir = jobDir(`pdf-${sid}`);
+    expect(fs.existsSync(dir)).toBe(true);
+    expect((await post(sid, 'close')).status).toBe(200);
+    expect(fs.existsSync(dir)).toBe(false);
+    expect((await post(sid, 'pages', { from: 1, to: 1 })).status).toBe(404);
+    // ξανά (π.χ. και από το `beforeunload`): όχι σφάλμα
+    expect((await post(sid, 'close')).status).toBe(200);
+  });
+});
+
+/** Ελάχιστο PNG σε γκρι (λευκό), για τα αποκόμματα. */
+function makePng(w: number, h: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(zlib.crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head[8] = 8; // 8 bit, γκρι (τύπος 0)
+  const raw = Buffer.alloc((w + 1) * h, 255);
+  for (let y = 0; y < h; y++) raw[y * (w + 1)] = 0; // φίλτρο «κανένα» σε κάθε γραμμή
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+describe('Απόκομμα: εισαγωγή περιοχών της προβολής PDF (POST /api/book/snip-import)', () => {
+  const PNG = makePng(800, 200).toString('base64');
+  const post = (body: unknown) => fetch(`${base}/api/book/snip-import`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const para = (text: string, page: number, main = true) => ({ page, indent: 0, heading: false, caption: false, runs: [{ text, main }], text });
+  const book = (paragraphs: unknown[]) => ({ title: '', author: '', pages: 2, fonts: {}, ocrPages: paragraphs.length, boards: null, paragraphs });
+  type Snips = { games: Array<{ title: string; moves: number; pgn: string }>; cancelled?: boolean };
+  let id = 0;
+  const nextId = () => `t${++id}`;
+
+  /** Η εισαγωγή με το `read` στη θέση του `readPdfBook`· τα bytes του προσωρινού PDF και αν σβήστηκε μετά. */
+  async function run(body: Record<string, unknown>, read: () => unknown) {
+    let pdf: Buffer | null = null;
+    let file = '';
+    hold.book = (_opts, f) => {
+      file = f;
+      pdf = fs.readFileSync(f);
+      return read();
+    };
+    try {
+      const r = await post({ id: nextId(), name: 'Δοκιμή.pdf', ...body });
+      return { status: r.status, res: (await r.json()) as Snips & { error?: string }, pdf: pdf as Buffer | null, removed: file !== '' && !fs.existsSync(path.dirname(file)) };
+    } finally {
+      hold.book = null;
+    }
+  }
+
+  it('ένα απόκομμα: μία σελίδα-εικόνα στο προσωρινό PDF (μέγεθος από τα dpi), η παρτίδα για τη σκακιέρα, και το PDF σβήνεται', async () => {
+    const { status, res, pdf, removed } = await run({ snips: [{ png: PNG, page: 52, dpi: 200 }] }, () => book([para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6', 1)]));
+    expect(status).toBe(200);
+    const text = pdf!.toString('latin1');
+    expect(text.startsWith('%PDF-')).toBe(true);
+    expect(text).toContain('/Count 1');
+    // 800 × 200 pixel σε 200 dpi = 288 × 72 pt
+    expect(text).toContain('/MediaBox [0 0 288.00 72.00]');
+    expect(text).toContain('/Subtype /Image /Width 800 /Height 200 /ColorSpace /DeviceGray');
+    expect(removed).toBe(true);
+    expect(res.games).toHaveLength(1);
+    expect(res.games[0]).toMatchObject({ title: 'Δοκιμή', moves: 3 });
+    expect(res.games[0].pgn.replace(/\s+/g, ' ')).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6');
+  });
+
+  it('δύο αποκόμματα από δύο σελίδες: δύο σελίδες με τη σειρά τους και μία παρτίδα που συνεχίζει', async () => {
+    const { res, pdf } = await run({ snips: [{ png: PNG, page: 52, dpi: 200 }, { png: makePng(400, 300).toString('base64'), page: 53, dpi: 50 }] }, () =>
+      book([para('1.e4 e5 2.Nf3 Nc6', 1), para('3.Bb5 a6 4.Ba4 Nf6', 2)]),
+    );
+    const text = pdf!.toString('latin1');
+    expect(text).toContain('/Count 2');
+    // (dpi κάτω από 100: 100 dpi)
+    expect(text.indexOf('/MediaBox [0 0 288.00 72.00]')).toBeLessThan(text.indexOf('/MediaBox [0 0 288.00 216.00]'));
+    expect(res.games).toHaveLength(1);
+    expect(res.games[0].moves).toBe(4);
+    expect(res.games[0].pgn.replace(/\s+/g, ' ')).toContain('3. Bb5 a6 4. Ba4 Nf6');
+  });
+
+  it('«Από τη θέση της σκακιέρας»: οι κινήσεις αναλύονται από το startFen (διάγραμμα χωρίς id, με τον παίκτη του FEN)', async () => {
+    const fen = 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+    let paragraphs: Array<{ diagram?: unknown }> = [];
+    const { res } = await run({ snips: [{ png: PNG, page: 7, dpi: 200 }], startFen: fen }, () => book([para('3...a6 4.Ba4 Nf6 5.O-O Be7', 1)]));
+    expect(res.games).toHaveLength(1);
+    const pgn = res.games[0].pgn.replace(/\s+/g, ' ');
+    expect(pgn).toContain('[SetUp "1"]');
+    expect(pgn).toContain('[FEN "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 0 3"]');
+    expect(pgn).toContain('3... a6 4. Ba4 Nf6 5. O-O Be7');
+    // το διάγραμμα που μπαίνει πρώτο
+    paragraphs = fromPosition([para('x', 4)], fen);
+    expect(paragraphs[0].diagram).toEqual({ placement: 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R', turn: 'b', label: null, caption: '' });
+    expect(paragraphs).toHaveLength(2);
+  });
+
+  it('«Από τη θέση της σκακιέρας» με fullmove 1 και κείμενο από το 72…: κύρια γραμμή, βαριάντα, διάγραμμα ανάλυσης, συνέχεια', async () => {
+    // διάγραμμα με τα Μαύρα να παίζουν (από τη σκακιέρα: fullmove 1) → πρόζα → έντονο 72…♖f7?? → βαριάντα → δεύτερο
+    // διάγραμμα (ανάλυσης, εικόνα) → συνέχεια της κύριας γραμμής 73.♔xa6
+    const fen = '8/1KP5/p7/8/6k1/8/5r2/2R5 b - - 0 1';
+    const runs = (...r: Array<[string, boolean]>) => ({ page: 1, indent: 0, heading: false, caption: false, runs: r.map(([text, main]) => ({ text, main })), text: r.map((x) => x[0]).join('') });
+    const analysis = { ...runs(), diagram: { placement: '2R5/1K6/p7/8/8/5k2/8/8', turn: 'w', label: null, caption: '', id: 0 } };
+    const { res } = await run({ snips: [{ png: PNG, page: 1, dpi: 200 }], startFen: fen }, () =>
+      book([
+        runs(['Black has to find the only move in this ending.', false]),
+        runs(['72...♖f7??', true], [' A blunder. Correct was 72...♖f8! 73.c8♕+ ♖xc8 74.♖xc8 ♔f3 and Black holds.', false]),
+        analysis,
+        runs(['73.♔xa6 ♖xc7 74.♖xc7 ♔f3 75.♖f7+', true], [' and White wins.', false]),
+      ]),
+    );
+    expect(res.games).toHaveLength(1);
+    const pgn = res.games[0].pgn.replace(/\s+/g, ' ');
+    expect(pgn).toContain('[FEN "8/1KP5/p7/8/6k1/8/5r2/2R5 b - - 0 72"]');
+    expect(pgn).toContain('72... Rf7 $4 {A blunder.} ({Correct was} 72... Rf8 $1 73. c8=Q+ Rxc8 74. Rxc8 Kf3 {and Black holds.}) 73. Kxa6 Rxc7 74. Rxc7 Kf3 75. Rf7+');
+    // (6 ημικινήσεις της κύριας γραμμής)
+    expect(res.games[0].moves).toBe(3);
+  });
+
+  describe('ψηφιακό PDF: το κείμενο του PDF μέσα στο ορθογώνιο (box από πάνω αριστερά, 0–1)', () => {
+    // δύο στήλες: αριστερά το τέλος μιας παρτίδας (από διάγραμμα, Μαύρα παίζουν), δεξιά μια άλλη παρτίδα
+    const COLUMNS = makePdf([
+      { text: 'Black has to find the only move in this ending.', x: 40, y: 740 },
+      { text: '72...Rf7??', bold: true, x: 40, y: 716 },
+      { text: 'A blunder. Correct was 72...Rf8! 73.c8Q+ Rxc8', x: 96, y: 716 },
+      { text: '74.Rxc8 Kf3 and Black holds the draw.', x: 40, y: 704 },
+      { text: '73.Kxa6 Rxc7 74.Rxc7 Kf3 75.Rf7+', bold: true, x: 40, y: 680 },
+      { text: '1.e4 e5 2.Nf3 Nc6 3.Bb5 a6', bold: true, x: 330, y: 740 },
+      { text: 'The Spanish game, with plans for both sides.', x: 330, y: 728 },
+    ]);
+    const FEN = '8/1KP5/p7/8/6k1/8/5r2/2R5 b - - 0 1';
+    // (σελίδα 612 × 792 pt: η αριστερή στήλη x 40–300, η δεξιά 330–580, το κείμενο από το y 740 ως 680, δηλαδή 52–112 pt από πάνω)
+    const LEFT = { x: 0.05, y: 0.04, w: 0.43, h: 0.11 };
+    const RIGHT = { x: 0.52, y: 0.04, w: 0.45, h: 0.05 };
+    const EMPTY = { x: 0.05, y: 0.6, w: 0.9, h: 0.3 };
+    let sid = '';
+    beforeAll(async () => {
+      const r = await fetch(`${base}/api/book/pdf-session?name=${encodeURIComponent('Δοκιμή.pdf')}`, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: new Uint8Array(COLUMNS) });
+      sid = ((await r.json()) as { sid: string }).sid;
+      created.push(`pdf-${sid}`);
+    });
+    /** το απόκομμα με τα ορθογώνια `boxes` (σελίδα 1)· `image`: αν διαβάστηκε από την εικόνα (με «1.d4 d5») */
+    const snip = async (boxes: Array<typeof LEFT>, more: Record<string, unknown> = {}) => {
+      let image = false;
+      const { res } = await run({ sid, snips: boxes.map((box) => ({ png: PNG, page: 1, dpi: 200, box })), ...more }, () => {
+        image = true;
+        return book([para('1.d4 d5', 1)]);
+      });
+      return { image, games: res.games, pgn: res.games[0]?.pgn.replace(/\s+/g, ' ') ?? '' };
+    };
+
+    it('το ορθογώνιο κόβει ακριβώς τη σωστή περιοχή (το y της σελίδας είναι προς τα πάνω, του box προς τα κάτω)', () => {
+      // κείμενο με γραμμή βάσης 740 pt από κάτω, μέγεθος 10: 52 pt από πάνω, δηλαδή ~0,06 της σελίδας
+      const it = { str: 'x', x: 40, y: 740, w: 100, size: 10, font: 'F1' };
+      expect(insideBox({ x: 0, y: 0, w: 0.5, h: 0.1 }, 612, 792)(it)).toBe(true);
+      expect(insideBox({ x: 0, y: 0.9, w: 0.5, h: 0.1 }, 612, 792)(it)).toBe(false);
+      expect(insideBox({ x: 0.5, y: 0, w: 0.5, h: 0.1 }, 612, 792)(it)).toBe(false);
+      // διάγραμμα: το y είναι η πάνω πλευρά του (εδώ 200 pt × 200 pt, από 92 ως 292 pt από πάνω)
+      const d = { ...it, y: 700, w: 200, diagram: { placement: '8/8/8/8/8/8/8/8', turn: null, label: null, caption: '' } };
+      expect(insideBox({ x: 0, y: 0.1, w: 0.5, h: 0.3 }, 612, 792)(d)).toBe(true);
+      expect(insideBox({ x: 0, y: 0.5, w: 0.5, h: 0.3 }, 612, 792)(d)).toBe(false);
+    });
+
+    it('αριστερή στήλη από τη θέση της σκακιέρας: κύρια γραμμή από τα έντονα, βαριάντα και σχόλια, χωρίς τη δεξιά στήλη και χωρίς OCR', async () => {
+      const { image, games, pgn } = await snip([LEFT], { startFen: FEN });
+      expect(image).toBe(false);
+      expect(games).toHaveLength(1);
+      expect(pgn).toContain('[FEN "8/1KP5/p7/8/6k1/8/5r2/2R5 b - - 0 72"]');
+      expect(pgn).toContain('72... Rf7 $4');
+      expect(pgn).toContain('72... Rf8 $1 73. c8=Q+ Rxc8 74. Rxc8 Kf3');
+      expect(pgn).toContain('73. Kxa6 Rxc7 74. Rxc7 Kf3 75. Rf7+');
+      expect(pgn).toContain('{');
+      expect(pgn).not.toMatch(/Nf3|Spanish/);
+    });
+
+    it('δεξιά στήλη: μόνο η άλλη παρτίδα', async () => {
+      const { image, pgn } = await snip([RIGHT]);
+      expect(image).toBe(false);
+      expect(pgn).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6');
+      expect(pgn).not.toMatch(/Kxa6|Rf7/);
+    });
+
+    it('«Μόνο κινήσεις»: χωρίς σχόλια, με τη βαριάντα και τα !! ! ? ??', async () => {
+      const { pgn } = await snip([LEFT], { startFen: FEN, movesOnly: true });
+      expect(pgn).not.toContain('{');
+      expect(pgn).toContain('72... Rf7 $4 (72... Rf8 $1 73. c8=Q+ Rxc8 74. Rxc8 Kf3) 73. Kxa6');
+    });
+
+    it('ορθογώνιο χωρίς κείμενο ή απόκομμα χωρίς box: από την εικόνα, όπως πριν', async () => {
+      expect((await snip([EMPTY])).image).toBe(true);
+      expect((await snip([LEFT, EMPTY])).image).toBe(true);
+      const nobox = await run({ sid, snips: [{ png: PNG, page: 1, dpi: 200 }] }, () => book([para('1.d4 d5', 1)]));
+      expect(nobox.res.games[0].pgn).toContain('1. d4 d5');
+    });
+
+    it('συνεδρία που έκλεισε: 404, για να ανέβει ξανά το PDF', async () => {
+      const bad = await run({ sid: 'κλειστή', snips: [{ png: PNG, page: 1, dpi: 200, box: LEFT }] }, () => book([]));
+      expect(bad.status).toBe(404);
+    });
+  });
+
+  it('όρια: πλήθος και μέγεθος αποκομμάτων, χαλασμένο PNG, λάθος FEN, χωρίς ταυτότητα', async () => {
+    const snip = { png: PNG, page: 1, dpi: 200 };
+    const error = async (body: Record<string, unknown>) => {
+      const r = await post({ id: nextId(), ...body });
+      return { status: r.status, error: ((await r.json()) as { error: string }).error };
+    };
+    expect(await error({ snips: Array(9).fill(snip) })).toMatchObject({ status: 400, error: expect.stringMatching(/8 αποκόμματα/) });
+    expect(await error({ snips: [] })).toMatchObject({ status: 400 });
+    // (το μέγεθος κρίνεται από το base64, πριν από την αποκωδικοποίηση)
+    expect(await error({ snips: [{ ...snip, png: 'A'.repeat(11_200_000) }] })).toMatchObject({ status: 413, error: expect.stringMatching(/#1 είναι πολύ μεγάλο/) });
+    expect(await error({ snips: Array(5).fill({ ...snip, png: 'A'.repeat(9_400_000) }) })).toMatchObject({ status: 413, error: expect.stringMatching(/όλα μαζί/) });
+    expect(await error({ snips: [snip, { ...snip, png: Buffer.from('όχι PNG').toString('base64') }] })).toMatchObject({ status: 400, error: expect.stringMatching(/#2 δεν διαβάζεται/) });
+    expect(await error({ snips: [snip], startFen: 'όχι θέση' })).toMatchObject({ status: 400, error: expect.stringMatching(/θέση της σκακιέρας/) });
+    expect((await post({ snips: [snip] })).status).toBe(400);
+  });
+
+  it('«Ακύρωση»: η ανάγνωση σταματά και το προσωρινό PDF σβήνεται', async () => {
+    hold.on = true;
+    let file = '';
+    hold.book = (_opts, f) => {
+      file = f;
+      return book([]);
+    };
+    try {
+      const entered = new Promise<void>((r) => (hold.entered = r));
+      const reading = post({ id: 'cancel-me', snips: [{ png: PNG, page: 1, dpi: 200 }] });
+      await entered;
+      expect((await post({ id: 'cancel-me', snips: [{ png: PNG, page: 1, dpi: 200 }] })).status).toBe(409);
+      expect((await fetch(`${base}/api/book/snip-import/cancel-me/cancel`, { method: 'POST' })).status).toBe(200);
+      expect(await (await reading).json()).toMatchObject({ cancelled: true, games: [] });
+    } finally {
+      hold.on = false;
+      hold.book = null;
+    }
+    expect(file).not.toBe('');
+    expect(fs.existsSync(path.dirname(file))).toBe(false);
+  });
+});
+
+/** Ένα αίτημα χωρίς την «κανονικοποίηση» του fetch (που θα έσβηνε τα «..» πριν φτάσουν στον server). */
+function rawGet(p: string): Promise<{ status: number; type: string; body: Buffer }> {
+  const u = new URL(base);
+  return new Promise((resolve, reject) => {
+    const req = httpGet({ host: u.hostname, port: u.port, path: p }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type'] ?? ''), body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+  });
+}
+
+describe('/api/pdfjs: τα αρχεία του pdf.js για την προβολή PDF (χωρίς internet)', () => {
+  it('δίνει τα wasm, τους χάρτες χαρακτήρων και τις βασικές γραμματοσειρές με τον σωστό τύπο', async () => {
+    const wasm = await rawGet('/api/pdfjs/wasm/openjpeg.wasm');
+    expect(wasm.status).toBe(200);
+    expect(wasm.type).toBe('application/wasm');
+    expect(wasm.body.subarray(0, 4)).toEqual(Buffer.from([0, 0x61, 0x73, 0x6d])); // «\0asm»
+    expect((await rawGet('/api/pdfjs/wasm/jbig2.wasm')).status).toBe(200);
+    expect((await rawGet('/api/pdfjs/cmaps/78-EUC-H.bcmap')).status).toBe(200);
+    expect((await rawGet('/api/pdfjs/standard_fonts/FoxitDingbats.pfb')).status).toBe(200);
+  });
+
+  it('τίποτε έξω από τους τρεις φακέλους: «..», «\», κωδικοποιημένα, άλλοι φάκελοι και τύποι', async () => {
+    for (const p of [
+      '/api/pdfjs/wasm/..%2Fpackage.json',
+      '/api/pdfjs/wasm/%2e%2e%2fpackage.json',
+      '/api/pdfjs/wasm/..%5Cpackage.json',
+      '/api/pdfjs/wasm/%2e%2e%5c%2e%2e%5cpackage.json',
+      '/api/pdfjs/wasm/../../package.json',
+      '/api/pdfjs/..%2Flegacy/pdf.mjs',
+      '/api/pdfjs/legacy/pdf.mjs',
+      '/api/pdfjs/build/pdf.worker.mjs',
+      '/api/pdfjs/wasm/LICENSE_JBIG2',
+      '/api/pdfjs/wasm/.hidden.wasm',
+      '/api/pdfjs/wasm/missing.wasm',
+    ]) {
+      const r = await rawGet(p);
+      expect(r.status, p).not.toBe(200);
+    }
   });
 });

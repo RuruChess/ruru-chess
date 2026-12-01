@@ -6,9 +6,11 @@ import { api, onServerEvent, pickFiles, type ApiError, type GameRow, type Search
 import { L, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp, type Tab } from '../store.ts';
 import { GameList } from '../components/GameList.tsx';
+import { MergeDialog } from '../components/MergeDialog.tsx';
+import { MAX_MERGE } from '../../core/merge.ts';
 import { SearchDialog, describeFilter, type SearchSpec } from '../components/SearchDialog.tsx';
 import { ContextMenu, Dialog, Field, Progress, type MenuItem } from '../components/ui.tsx';
-import { GamePreview, OpeningsPane, PlayersPane, RepertoirePane, StatsPane, TournamentsPane } from './db/Panes.tsx';
+import { GamePreview, OpeningsPane, PlayersPane, RepertoirePane, StatsPane, TournamentsPane, type OpeningLine } from './db/Panes.tsx';
 import type { NotationStyle } from '../components/Notation.tsx';
 import { openSend } from '../social/social.ts';
 import { SOCIAL } from '../../core/features.ts';
@@ -26,6 +28,10 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
   const style: NotationStyle = ((settings?.ui as Record<string, unknown> | undefined)?.notation as NotationStyle) ?? 'figurine';
 
   const [pane, setPane] = useState<Pane>('games');
+  // «Ανοίγματα»: η γραμμή και το γύρισμα μένουν όταν πας στις «Παρτίδες» και γυρίσεις
+  const [opLine, setOpLine] = useState<OpeningLine>([]);
+  const [opFlip, setOpFlip] = useState(false);
+  const visible = useApp((s) => s.active === tab.id);
   const [search, setSearch] = useState<SearchSpec & { ids?: number[]; label?: string; deep?: boolean }>({ filter: tab.filter ?? {}, fen: tab.fen ?? null });
   const [sort, setSort] = useState<{ col: string; desc: boolean }>({ col: 'id', desc: false });
   const [view, setView] = useState<{ key: string; count: number; posTotal?: number; limited?: boolean } | null>(null);
@@ -38,6 +44,8 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
   const [dialog, setDialog] = useState<null | 'search' | 'copy'>(tab.openSearch ? 'search' : null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [copyTarget, setCopyTarget] = useState('');
+  /** «Συγχώνευση παρτίδων»: οι επιλεγμένες, με τη σειρά της βάσης */
+  const [merge, setMerge] = useState<number[] | null>(null);
   const busy = info?.busy;
   // η βάση εισάγεται: λίστα και παρτίδες ανοίγουν ήδη· αλλαγές, αναζήτηση θέσης και δέντρο μετά το τέλος
   const importing = busy?.kind === 'import';
@@ -128,20 +136,21 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
 
   const ids = () => [...selected];
 
-  const markDeleted = async (deleted: boolean) => {
-    if (!selected.size) return;
-    await api.post(`/api/db/${dbId}/delete`, { ids: ids(), deleted }).catch(reportError);
+  // `list`: οι παρτίδες του δεξιού κλικ (το μενού φτιάχνεται πριν ενημερωθεί το `selected`)
+  const markDeleted = async (deleted: boolean, list = ids()) => {
+    if (!list.length) return;
+    await api.post(`/api/db/${dbId}/delete`, { ids: list, deleted }).catch(reportError);
     setRefresh((r) => r + 1);
   };
 
   /** Delete / κάδος: οι επιλεγμένες σβήνονται για πάντα, μετά από ερώτηση. */
-  const erase = async () => {
-    const n = selected.size;
+  const erase = async (list = ids()) => {
+    const n = list.length;
     if (!n) return;
     const q = n === 1 ? L('Να διαγραφεί αυτή η παρτίδα; Δεν αναιρείται.', 'Delete this game? This cannot be undone.') : L(`Να διαγραφούν ${n} παρτίδες; Δεν αναιρείται.`, `Delete ${n} games? This cannot be undone.`);
     if (!window.confirm(q)) return;
     try {
-      await api.post(`/api/db/${dbId}/erase`, { ids: ids() });
+      await api.post(`/api/db/${dbId}/erase`, { ids: list });
       setSelected(new Set());
       setFocus(null);
       setRefresh((x) => x + 1);
@@ -164,7 +173,7 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
     }
   };
 
-  const exportPgn = async (onlySelected: boolean) => {
+  const exportPgn = async (onlySelected: boolean, list = ids()) => {
     const name = `${info?.name ?? 'export'}.pgn`;
     const paths = await pickFiles('save', { name }).catch((e) => {
       reportError(e);
@@ -172,7 +181,7 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
     });
     if (!paths.length) return;
     try {
-      const body = onlySelected && selected.size ? { ids: ids(), path: paths[0] } : { key: view?.key, path: paths[0] };
+      const body = onlySelected && list.length ? { ids: list, path: paths[0] } : { key: view?.key, path: paths[0] };
       const r = await api.post<{ exported: number; path: string }>(`/api/db/${dbId}/export`, body);
       toast(L(`Εξήχθησαν ${fmtNum(r.exported)} παρτίδες στο ${r.path}`, `Exported ${fmtNum(r.exported)} games to ${r.path}`), 'ok');
     } catch (e) {
@@ -213,10 +222,10 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
     }
   };
 
-  const copyPgnToClipboard = async () => {
+  const copyPgnToClipboard = async (list: number[]) => {
     try {
       const texts: string[] = [];
-      for (const id of ids().slice(0, 200)) texts.push((await api.get<{ pgn: string }>(`/api/db/${dbId}/game/${id}`)).pgn);
+      for (const id of list.slice(0, 200)) texts.push((await api.get<{ pgn: string }>(`/api/db/${dbId}/game/${id}`)).pgn);
       await navigator.clipboard.writeText(texts.join('\n\n'));
       toast(L('Το PGN αντιγράφηκε', 'PGN copied'), 'ok');
     } catch (e) {
@@ -225,6 +234,8 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
   };
 
   const rowMenu = (row: GameRow, x: number, y: number) => {
+    // δεξί κλικ σε παρτίδα εκτός επιλογής: η επιλογή γίνεται μόνο αυτή
+    const sel = selected.has(row.id) ? ids() : [row.id];
     setMenu({
       x,
       y,
@@ -232,12 +243,21 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
         { label: L('Άνοιγμα παρτίδας', 'Open game'), onClick: () => openGame(row) },
         { separator: true, label: '' },
         { label: L('Αντιγραφή σε βάση…', 'Copy to database…'), onClick: () => setDialog('copy'), disabled: importing },
-        { label: L('Αντιγραφή PGN', 'Copy PGN'), onClick: () => void copyPgnToClipboard() },
-        { label: L('Εξαγωγή επιλεγμένων σε PGN…', 'Export selected to PGN…'), onClick: () => void exportPgn(true), disabled: importing },
-        ...(SOCIAL ? [{ label: L('Αποστολή επιλεγμένων σε φίλο ή ομάδα…', 'Send selected to a friend or team…'), onClick: () => openSend({ dbId, ids: selected.size ? ids() : [row.id] }) }] : []),
+        { label: L('Αντιγραφή PGN', 'Copy PGN'), onClick: () => void copyPgnToClipboard(sel) },
+        { label: L('Εξαγωγή επιλεγμένων σε PGN…', 'Export selected to PGN…'), onClick: () => void exportPgn(true, sel), disabled: importing },
+        ...(SOCIAL ? [{ label: L('Αποστολή επιλεγμένων σε φίλο ή ομάδα…', 'Send selected to a friend or team…'), onClick: () => openSend({ dbId, ids: sel }) }] : []),
+        ...(sel.length >= 2
+          ? [
+              {
+                label: sel.length > MAX_MERGE ? L(`Συγχώνευση παρτίδων… (ως ${MAX_MERGE})`, `Merge games… (up to ${MAX_MERGE})`) : L('Συγχώνευση παρτίδων…', 'Merge games…'),
+                onClick: () => setMerge([...sel].sort((a, b) => a - b)),
+                disabled: importing || sel.length > MAX_MERGE,
+              },
+            ]
+          : []),
         { separator: true, label: '' },
-        { label: L('Διαγραφή…', 'Delete…'), onClick: () => void erase(), danger: true, disabled: importing },
-        { label: L('Επαναφορά', 'Undelete'), onClick: () => void markDeleted(false), disabled: importing },
+        { label: L('Διαγραφή…', 'Delete…'), onClick: () => void erase(sel), danger: true, disabled: importing },
+        { label: L('Επαναφορά', 'Undelete'), onClick: () => void markDeleted(false, sel), disabled: importing },
       ],
     });
   };
@@ -414,10 +434,17 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
           <OpeningsPane
             dbId={dbId}
             style={style}
+            line={opLine}
+            setLine={setOpLine}
+            flipped={opFlip}
+            setFlipped={setOpFlip}
+            visible={visible}
+            sessionId={`${tab.id}-openings`}
             onPositionGames={(fen) => {
               setSearch({ filter: {}, fen });
               setPane('games');
             }}
+            onOpenGame={(gameId) => openTab({ id: newTabId('game'), kind: 'game', title: '…', source: { dbId, gameId } })}
           />
         )}
         {pane === 'repertoire' && (
@@ -435,6 +462,14 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
       </div>
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+      {merge && (
+        <MergeDialog
+          dbId={dbId}
+          ids={merge}
+          onClose={() => setMerge(null)}
+          onOpen={(gameId) => openTab({ id: newTabId('game'), kind: 'game', title: '…', source: { dbId, gameId } })}
+        />
+      )}
       {dialog === 'search' && (
         <SearchDialog
           initial={search}

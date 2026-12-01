@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MENU_NAGS, NAG_GROUPS, isMoveNag, isNagTextPrefix, isPrefixNag, nagGroup, nagSymbol, sameNag, textToNag } from '../src/core/nag.ts';
+import { MENU_NAGS, NAG_GROUPS, NAG_QUALITY, isMoveNag, isNagTextPrefix, isPrefixNag, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../src/core/nag.ts';
 
 describe('σύμβολα (NAG)', () => {
   it('κάθε επιλογή του μενού ανήκει στη σωστή ομάδα και έχει σύμβολο', () => {
@@ -25,6 +25,15 @@ describe('σύμβολα (NAG)', () => {
     expect(textToNag('?!')).toBe(6);
     expect(textToNag('~')).toBe(13);
     expect(textToNag('+')).toBe(0);
+  });
+
+  it('ποιότητα κίνησης: μόνο τα !! ! !? ?! ? ??, το πρώτο που υπάρχει', () => {
+    expect(qualityNag([])).toBe(0);
+    expect(qualityNag([14, 146])).toBe(0);
+    expect(qualityNag([7])).toBe(0); // □ μοναδική: χωρίς χρώμα
+    expect(qualityNag([16, 4])).toBe(4);
+    expect(qualityNag([3, 1])).toBe(3);
+    for (const n of [1, 2, 3, 4, 5, 6]) expect(NAG_QUALITY[n]).toBeTruthy();
   });
 
   it('θέση εμφάνισης: κολλητά στην κίνηση ή πριν από αυτή', () => {

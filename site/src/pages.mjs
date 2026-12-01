@@ -966,13 +966,14 @@ export default [
     img: 'book',
     insetImg: 'bookpage.webp',
     homeSection: 'books',
+    demoUrl: 'https://youtu.be/92ygwaQ056g',
     en: {
       navLabel: 'PDF Chess Book to PGN',
       title: 'Convert PDF Chess Books to Playable PGN & Databases — Free | Ruru Chess',
       description:
-        'Import digital PDF chess books into playable games and PGN on Windows — free and 100% offline. Extracts games, variations, notes, diagrams, and exercises so you can study and refine them on a live board.',
+        'Import digital PDF and DRM-free EPUB chess books into playable games and PGN on Windows — free and 100% offline. Extracts games, variations, notes, diagrams, and exercises, or study a PDF right next to the board.',
       keywords:
-        'PDF chess book to PGN, convert chess PDF to PGN, chess book PDF reader, chess PDF to database, interactive chess book viewer, free chess software Windows',
+        'PDF chess book to PGN, convert chess PDF to PGN, EPUB chess book to PGN, chess book PDF reader, study chess PDF next to the board, chess PDF to database, interactive chess book viewer, free chess software Windows',
       eyebrow: 'PDF Chess Book Importer · Free & Offline',
       h1: 'Turn digital PDF chess books into playable games &amp; PGN.',
       lead: 'Stop flipping back and forth between a PDF reader and a chessboard. Open a digital PDF chess book you own in <strong>Ruru Chess</strong> to extract games, variations, commentary, and diagrams onto an interactive board — completely offline on Windows, with easy editing and PGN export.',
@@ -985,8 +986,8 @@ export default [
       stepsTitle: 'From PDF chess book to playable board in 4 steps',
       steps: [
         [
-          'Open a digital PDF chess book',
-          'Import a text-based PDF chess book you own directly from your Windows PC. Nothing is ever uploaded to a server.',
+          'Open a PDF or EPUB chess book',
+          'Import a PDF or DRM-free EPUB chess book you own directly from your Windows PC, or open a PDF with “Study a PDF” to read it right next to the board. Nothing is ever uploaded to a server.',
         ],
         [
           'Automatic notation & diagram parsing',
@@ -1032,6 +1033,7 @@ export default [
       compareCols: ['Capability', 'Standard PDF reader', 'Ruru Chess (Free)'],
       compareRows: [
         ['Play through variations & sub-variations', 'Manual setup on a separate board', 'Interactive board & editable move tree'],
+        ['Set up a diagram position', 'Place every piece by hand', 'One click on the diagram in Study a PDF'],
         ['Check author claims with Stockfish', 'Re-enter positions by hand', 'Built-in Stockfish, Lc0 & Maia analysis'],
         ['Solve exercises without spoilers', 'Answers sit right below the diagram', 'Training mode hides solutions until solved'],
         ['Export book games to standard PGN', 'Not possible', 'Direct export to clean .pgn or local DB'],
@@ -1043,6 +1045,14 @@ export default [
         [
           'How accurate is the PDF chess book importer?',
           'Clean digital (text-based) chess PDFs import cleanly and save hours of manual typing. Unusual layouts, older fonts, or scanned pages can require quick manual fixes directly in Ruru’s board editor.',
+        ],
+        [
+          'Can I read the PDF right next to the board?',
+          'Yes. In the Books tab, “Study a PDF” opens the book in a panel next to the board, fully offline. One click on a diagram sets up its position, “Import pages” brings up to 20 pages of moves to the board, and “Snip” turns the text you select into moves. Every PDF keeps its own study database and named bookmarks.',
+        ],
+        [
+          'Does it support EPUB chess books?',
+          'Yes. “Book to database” reads DRM-free EPUB files as well as PDFs, with games, variations and comments.',
         ],
         [
           'Is converting PDF chess books to PGN completely free?',
@@ -1072,9 +1082,9 @@ export default [
       navLabel: 'Μετατροπή βιβλίου PDF σε PGN',
       title: 'Μετατροπή Σκακιστικού Βιβλίου PDF σε PGN & Βάση — Δωρεάν | Ruru Chess',
       description:
-        'Εισαγωγή ψηφιακών σκακιστικών βιβλίων PDF σε ζωντανή βάση και PGN δωρεάν στα Windows — 100% offline. Εξαγωγή παρτίδων, βαριάντων, σχολίων και ασκήσεων με εύκολη επεξεργασία στο Ruru Chess.',
+        'Εισαγωγή ψηφιακών σκακιστικών βιβλίων PDF και EPUB (χωρίς DRM) σε ζωντανή βάση και PGN δωρεάν στα Windows — 100% offline. Εξαγωγή παρτίδων, βαριάντων, σχολίων και ασκήσεων, ή μελέτη του PDF δίπλα στη σκακιέρα.',
       keywords:
-        'μετατροπή βιβλίου σκακιού PDF σε PGN, σκακιστικό βιβλίο PDF σε βάση, διάβασμα σκακιστικού βιβλίου PDF, δωρεάν πρόγραμμα σκακιού Windows, Ruru Chess',
+        'μετατροπή βιβλίου σκακιού PDF σε PGN, σκακιστικό βιβλίο PDF σε βάση, σκακιστικό βιβλίο EPUB, μελέτη PDF δίπλα στη σκακιέρα, διάβασμα σκακιστικού βιβλίου PDF, δωρεάν πρόγραμμα σκακιού Windows, Ruru Chess',
       eyebrow: 'Εισαγωγή Βιβλίων PDF · Δωρεάν & Offline',
       h1: 'Κάνε ψηφιακά σκακιστικά βιβλία PDF ζωντανή βάση &amp; PGN.',
       lead: 'Τέλος το μπρος-πίσω ανάμεσα στο PDF και τη σκακιέρα. Άνοιξε ένα ψηφιακό σκακιστικό βιβλίο PDF που έχεις στο <strong>Ruru Chess</strong> για να περάσεις παρτίδες, βαριάντες, σχόλια και διαγράμματα σε διαδραστική σκακιέρα — εντελώς τοπικά στα Windows, με εύκολη διόρθωση και εξαγωγή PGN.',
@@ -1087,8 +1097,8 @@ export default [
       stepsTitle: 'Από ψηφιακό PDF σε ζωντανή σκακιέρα σε 4 βήματα',
       steps: [
         [
-          'Άνοιξε ένα ψηφιακό σκακιστικό PDF',
-          'Επίλεξε ένα ψηφιακό (text-based) σκακιστικό βιβλίο PDF από τον υπολογιστή σου. Το αρχείο δεν ανεβαίνει ποτέ σε server.',
+          'Άνοιξε ένα σκακιστικό βιβλίο PDF ή EPUB',
+          'Επίλεξε ένα σκακιστικό βιβλίο PDF ή EPUB (χωρίς DRM) από τον υπολογιστή σου, ή άνοιξε ένα PDF με τη «Μελέτη με PDF» για να το διαβάζεις δίπλα στη σκακιέρα. Το αρχείο δεν ανεβαίνει ποτέ σε server.',
         ],
         [
           'Αυτόματη ανάγνωση κινήσεων & διαγραμμάτων',
@@ -1134,6 +1144,7 @@ export default [
       compareCols: ['Δυνατότητα', 'Απλό PDF reader', 'Ruru Chess (Δωρεάν)'],
       compareRows: [
         ['Παίξιμο βαριάντων & υποβαριάντων', 'Στήσιμο με το χέρι σε άλλη σκακιέρα', 'Διαδραστική σκακιέρα & εύκολη επεξεργασία'],
+        ['Στήσιμο θέσης από διάγραμμα', 'Κάθε κομμάτι με το χέρι', 'Ένα κλικ στο διάγραμμα στη «Μελέτη με PDF»'],
         ['Έλεγχος ανάλυσης με Stockfish', 'Αντιγραφή θέσης με το χέρι', 'Ενσωματωμένα Stockfish, Lc0 & Maia'],
         ['Λύση ασκήσεων χωρίς να δεις την απάντηση', 'Η λύση φαίνεται κάτω από το διάγραμμα', 'Λειτουργία εκπαίδευσης που κρύβει τη λύση'],
         ['Εξαγωγή παρτίδων σε στάνταρ PGN', 'Δεν γίνεται', 'Άμεση εξαγωγή σε .pgn ή τοπική βάση'],
@@ -1145,6 +1156,14 @@ export default [
         [
           'Πόσο ακριβής είναι η μετατροπή από PDF;',
           'Σε καθαρά ψηφιακά (text-based) σκακιστικά PDF η μετατροπή είναι πολύ πρακτική και γλιτώνει ώρες πληκτρολόγησης. Σε δύσκολες σελίδες, παλιές γραμματοσειρές ή σκαναρισμένα PDF μπορεί να χρειαστούν γρήγορες διορθώσεις απευθείας στη σκακιέρα.',
+        ],
+        [
+          'Μπορώ να διαβάζω το PDF δίπλα στη σκακιέρα;',
+          'Ναι. Στην καρτέλα «Βιβλία», η «Μελέτη με PDF» ανοίγει το βιβλίο σε πάνελ δίπλα στη σκακιέρα, εντελώς offline. Ένα κλικ σε διάγραμμα στήνει τη θέση του, η «Εισαγωγή σελίδων» φέρνει τις κινήσεις έως 20 σελίδων στη σκακιέρα, και το «Απόκομμα» κάνει κινήσεις το κείμενο που διαλέγεις. Κάθε PDF έχει τη δική του βάση μελέτης και σελιδοδείκτες με όνομα.',
+        ],
+        [
+          'Υποστηρίζει σκακιστικά βιβλία EPUB;',
+          'Ναι. Το «Βιβλίο σε βάση» διαβάζει αρχεία EPUB χωρίς DRM, εκτός από PDF, με παρτίδες, βαριάντες και σχόλια.',
         ],
         [
           'Είναι εντελώς δωρεάν η μετατροπή βιβλίων PDF σε PGN;',

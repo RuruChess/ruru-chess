@@ -181,6 +181,21 @@ export function HeaderDialog({ ctrl, onClose, onOk }: { ctrl: GameController; on
 
 const PALETTE = [KING, QUEEN, ROOK, BISHOP, KNIGHT, PAWN];
 
+/** Γιατί δεν στήνεται μια θέση («Στήσε θέση», διάγραμμα βιβλίου)· null: στήνεται. */
+export function setupProblem(fen: string): string | null {
+  const rows = fen.split(' ')[0].split('/');
+  if (!rows.join('').includes('K') || !rows.join('').includes('k')) return L('Τοποθέτησε και τους δύο βασιλιάδες.', 'Place both kings.');
+  try {
+    const p = Position.fromFen(fen);
+    // ο παίκτης που δεν παίζει δεν μπορεί να είναι σε σαχ
+    if (p.isAttacked(p.kingSq[p.turn ^ 1], p.turn)) return L('Ο βασιλιάς της πλευράς που δεν παίζει είναι σε σαχ.', 'The side not to move is in check.');
+    if (/[pP]/.test(rows[0] ?? '') || /[pP]/.test(rows[7] ?? '')) return L('Πιόνι στην πρώτη ή τελευταία γραμμή.', 'Pawn on first or last rank.');
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
 export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: string; onClose: () => void; onDone: (fen: string) => void }) {
   const settings = useApp((s) => s.settings);
   const parse = (fen: string) => {
@@ -208,6 +223,7 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
   const [moveNo, setMoveNo] = useState(init.move);
   const [brush, setBrush] = useState<number>(PAWN);
   const [fenText, setFenText] = useState('');
+  const [flipped, setFlipped] = useState(false);
 
   const fen = useMemo(() => {
     let s = '';
@@ -231,19 +247,7 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
 
   useEffect(() => setFenText(fen), [fen]);
 
-  const validation = useMemo(() => {
-    const placed = fen.split(' ')[0];
-    if (!placed.includes('K') || !placed.includes('k')) return L('Τοποθέτησε και τους δύο βασιλιάδες.', 'Place both kings.');
-    try {
-      const p = Position.fromFen(fen);
-      // ο παίκτης που δεν παίζει δεν μπορεί να είναι σε σαχ
-      if (p.isAttacked(p.kingSq[p.turn ^ 1], p.turn)) return L('Ο βασιλιάς της πλευράς που δεν παίζει είναι σε σαχ.', 'The side not to move is in check.');
-      for (let f = 0; f < 8; f++) if ((board[f] & 7) === PAWN || (board[0x70 + f] & 7) === PAWN) return L('Πιόνι στην πρώτη ή τελευταία γραμμή.', 'Pawn on first or last rank.');
-      return null;
-    } catch (e) {
-      return (e as Error).message;
-    }
-  }, [fen, board]);
+  const validation = useMemo(() => setupProblem(fen), [fen]);
 
   const apply = (sq: number, button: number) => {
     const b = board.slice();
@@ -274,7 +278,7 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
     >
       <div className="setup">
         <div className="setup-board">
-          <Board fen={fen} orientation="white" movable="none" theme={settings?.boardTheme} pieceSet={settings?.pieceSet} onSquareClick={apply} />
+          <Board fen={fen} orientation={flipped ? 'black' : 'white'} movable="none" theme={settings?.boardTheme} pieceSet={settings?.pieceSet} onSquareClick={apply} />
         </div>
         <div className="setup-side">
           <div className="palette">
@@ -383,6 +387,9 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
               setBoard(b);
               setTurn(turn ^ 1);
             }}>{L('Αντιστροφή χρωμάτων', 'Swap colours')}</button>
+            <button className={flipped ? 'on' : ''} aria-pressed={flipped} onClick={() => setFlipped((f) => !f)}>
+              {L('Γύρισμα σκακιέρας', 'Flip board')}
+            </button>
           </div>
         </div>
       </div>

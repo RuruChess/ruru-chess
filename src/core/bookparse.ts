@@ -164,6 +164,12 @@ const PUA_RE = /[\uE100-\uF8FF]/;
  * \u03BC\u03B1\u03B8\u03B1\u03AF\u03BD\u03B5\u03B9 \u03C4\u03BF \u03B2\u03B9\u03B2\u03BB\u03AF\u03BF \u03B1\u03C0\u03CC \u03C4\u03B9\u03C2 \u03BA\u03B9\u03BD\u03AE\u03C3\u03B5\u03B9\u03C2 \u03CC\u03C0\u03BF\u03C5 \u03BC\u03CC\u03BD\u03BF \u03AD\u03BD\u03B1 \u03BA\u03BF\u03BC\u03BC\u03AC\u03C4\u03B9 \u03B5\u03AF\u03BD\u03B1\u03B9 \u03BD\u03CC\u03BC\u03B9\u03BC\u03BF.
  */
 const IMG_FIG_RE = /[\uE000-\uE0FF]/g;
+/**
+ * Σύμβολα κομματιών-εικόνες ψηφιακού βιβλίου (EPUB, `server/books/epub.ts`): ένας χαρακτήρας U+F100–U+F1FF ανά εικόνα.
+ * Μαθαίνονται όπως τα «σκουπίδια», από τις κινήσεις, αλλά χωρίς τους κανόνες του κειμένου από εικόνα (`imageText`).
+ */
+export const DIGITAL_FIG_BASE = 0xf100;
+const DIGITAL_FIG_RE = /[\uF100-\uF1FF]/g;
 const PUA_RANK_RE = new RegExp(String.raw`(${PUA_RE.source}[a-h]?[1-8]?x?[a-h])[lI](?![a-z\d])`, 'g');
 /** σκαναρισμένα βιβλία (OCR): το ψηφίο του τετραγώνου διαβάστηκε γράμμα, σε κίνηση αμέσως μετά από αριθμό */
 const OCR_RANK_RE = /((?:^|\s)\d{1,3}\s?(?:…|\.)?\s?)([^\s\d]{0,6}?[a-h]?x?[a-h])([lIS])(?=[+#!?]*(?:\s|$|[,;:)]))/g;
@@ -391,7 +397,7 @@ const glyphShown = (s: string): string =>
     if (desc) return desc;
     const g = glyphText.get(m[0]) ?? '';
     // (σύμβολο από εικόνα που το βιβλίο δεν έμαθε: «?», όχι ο εσωτερικός χαρακτήρας)
-    return (glyphLetter(g) ?? (/^[-]$/.test(g) ? '?' : g)) + m.slice(1);
+    return (glyphLetter(g) ?? (/^[-\uF100-\uF1FF]$/.test(g) ? '?' : g)) + m.slice(1);
   });
 
 /**
@@ -448,7 +454,16 @@ function sanIn(pos: Position, san: string, ahead: string[] = [], far?: () => str
       }
     }
     if (!cands.length) return pos.parseSan(san);
-    return pick(cands);
+    const mv = pick(cands);
+    // κείμενο από εικόνα (όχι OCR): εκεί τα σύμβολα σχεδόν ποτέ δεν χάνονται, και ένα τετράγωνο του σχολίου ή μια κίνηση
+    // πιονιού μετά από μικρή απόκλιση γινόταν κίνηση κομματιού («10.d5» → ♗d5) που έστελνε τη γραμμή αλλού: μόνο όταν
+    // παίζονται μετά της και οι δύο επόμενες κινήσεις (όχι στον έλεγχο νομιμότητας, χωρίς επόμενες)
+    if (!ocrText) {
+      const q = pos.clone();
+      q.makeMove(mv);
+      if (playable(q, far ? far() : ahead) < 2) return 0;
+    }
+    return mv;
   }
   if (!ph) return imageText && far ? pick(sameSan(pos, san)) : pos.parseSan(san);
   const desc = descText.get(ph);
@@ -670,8 +685,9 @@ export function normalizeBookText(s: string): string {
     .replace(/[♔♚♕♛♖♜♗♝♘♞♙♟]/g, (c) => FIGURINES[c])
     // σύμβολα από τον αναγνώστη εικόνας: προαγωγή («e8=♕», σχεδόν πάντα βασίλισσα αν το βιβλίο δεν έμαθε τη μορφή),
     // αλλιώς «σκουπίδι» με τη δική του μορφή
-    .replace(/([a-h][18])=([-])/g, (_m, sq: string, c: string) => `${sq}=${learnedOf(c)?.[0] ?? 'Q'}`)
+    .replace(/([a-h][18])=([-\uF100-\uF1FF])/g, (_m, sq: string, c: string) => `${sq}=${learnedOf(c)?.[0] ?? 'Q'}`)
     .replace(IMG_FIG_RE, (c) => glyphChar(c))
+    .replace(DIGITAL_FIG_RE, (c) => glyphChar(c))
     // σύμβολα γραμματοσειράς «symbol» (U+F0xx) που δεν είναι κομμάτι πριν από τετράγωνο: κενό διαστήματος ή σημάδι
     .replace(/[-](?![a-h1-8]?x?[a-h][1-8])/g, ' ')
     .replace(/([!?†‡+#]|[a-h][1-8])(?=[¢£¤¥¦][a-h1-8]?x?[a-h][1-8])/g, '$1 ')
@@ -3245,7 +3261,7 @@ function addShapes(root: GameNode, bare: boolean): void {
 /** Ό,τι έμαθε η πρώτη ανάγνωση ενός βιβλίου (η `parseWithBoards` το διαβάζει ως 3 φορές). */
 const IMAGE_GLYPH_RE = /[\ue000-\ue0ff]/;
 const learned = new WeakMap<BookParagraph[], { ocr: boolean; letters: boolean; image: boolean; shortx: boolean; pieces: Map<string, string[]> | null }>();
-const GLYPHY_RE = /[iIlLtJD:'’*r�@%>W!"\\<;]\s?[a-h]?[1-8]?x?[a-h][1-8lIS]|[-]/;
+const GLYPHY_RE = /[iIlLtJD:'’*r�@%>W!"\\<;]\s?[a-h]?[1-8]?x?[a-h][1-8lIS]|[-\uF100-\uF1FF]/;
 
 /**
  * Το βιβλίο σε παρτίδες. Αν τα σύμβολα των κομματιών βγαίνουν «σκουπίδια», μια πρώτη ανάγνωση μαθαίνει ποιο κομμάτι

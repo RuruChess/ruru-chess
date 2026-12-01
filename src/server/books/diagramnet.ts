@@ -19,6 +19,9 @@ export function findDiagramNet(): string | null {
   return fs.existsSync(entry) ? entry : null;
 }
 
+/** Απόκομμα για το πακέτο· `grid`: οι 9 κάθετες και οι 9 οριζόντιες γραμμές του πλέγματος, σε pixel του αποκόμματος. */
+export type NetCrop = Gray & { grid?: { xs: number[]; ys: number[] } };
+
 export interface NetBoard {
   /** πρώτο πεδίο του FEN, από την πλευρά των λευκών */
   placement: string;
@@ -49,18 +52,26 @@ export class DiagramNet {
     this.p.on('exit', fail);
   }
 
-  /** Η θέση ενός αποκόμματος με τη σκακιέρα (και λίγο περιθώριο γύρω της)· null αν δεν βρέθηκε. */
-  read(img: Gray): Promise<NetBoard | null> {
+  /**
+   * Η θέση ενός αποκόμματος με τη σκακιέρα (και λίγο περιθώριο γύρω της)· null αν δεν βρέθηκε. `grid`: οι γραμμές του
+   * πλέγματος στο απόκομμα, για δεύτερη προσπάθεια όταν το πακέτο δεν βρίσκει μόνο του τη σκακιέρα.
+   */
+  read(img: NetCrop): Promise<NetBoard | null> {
     if (this.dead) return Promise.resolve(null);
     const id = this.next++;
     return new Promise((resolve) => {
       this.waiting.set(id, (r) => resolve(r.ok && r.placement ? { placement: r.placement, confidence: r.confidence ?? 0 } : null));
-      this.p.send({ id, w: img.w, h: img.h, px: img.px }, (e) => {
+      this.p.send({ id, w: img.w, h: img.h, px: img.px, grid: img.grid }, (e) => {
         if (!e) return;
         this.waiting.delete(id);
         resolve(null);
       });
     });
+  }
+
+  /** η διεργασία σταμάτησε (ή έκλεισε): χρειάζεται νέα */
+  get closed(): boolean {
+    return this.dead;
   }
 
   close(): void {
@@ -74,26 +85,36 @@ export class DiagramNet {
  * δεν βρέθηκε ή δεν υπάρχει απόκομμα.
  */
 export async function readDiagrams(entry: string, crops: Array<Gray | null>, signal?: AbortSignal): Promise<Array<NetBoard | null>> {
-  const out: Array<NetBoard | null> = crops.map(() => null);
-  const todo = crops.flatMap((c, i) => (c ? [i] : []));
-  if (!todo.length) return out;
-  const lanes = Math.max(1, Math.min(3, Math.floor(os.cpus().length / 4), todo.length));
-  const nets = Array.from({ length: lanes }, () => new DiagramNet(entry));
+  const todo = crops.filter(Boolean).length;
+  if (!todo) return crops.map(() => null);
+  const nets = Array.from({ length: netLanes(todo) }, () => new DiagramNet(entry));
   const abort = () => nets.forEach((n) => n.close());
   signal?.addEventListener('abort', abort);
   try {
-    let next = 0;
-    await Promise.all(
-      nets.map(async (net) => {
-        for (let k = next++; k < todo.length; k = next++) {
-          if (signal?.aborted) return;
-          out[todo[k]] = await net.read(crops[todo[k]]!);
-        }
-      }),
-    );
+    return await readWith(nets, crops, signal);
   } finally {
     signal?.removeEventListener('abort', abort);
     abort();
   }
+}
+
+/** Πόσες διεργασίες για `n` αποκόμματα (έως 3, ανάλογα με τους πυρήνες). */
+export function netLanes(n: number): number {
+  return Math.max(1, Math.min(3, Math.floor(os.cpus().length / 4), n));
+}
+
+/** Οι θέσεις των αποκομμάτων με διεργασίες που υπάρχουν ήδη (δεν τις κλείνει). */
+export async function readWith(nets: DiagramNet[], crops: Array<NetCrop | null>, signal?: AbortSignal): Promise<Array<NetBoard | null>> {
+  const out: Array<NetBoard | null> = crops.map(() => null);
+  const todo = crops.flatMap((c, i) => (c ? [i] : []));
+  let next = 0;
+  await Promise.all(
+    nets.map(async (net) => {
+      for (let k = next++; k < todo.length; k = next++) {
+        if (signal?.aborted) return;
+        out[todo[k]] = await net.read(crops[todo[k]]!);
+      }
+    }),
+  );
   return out;
 }

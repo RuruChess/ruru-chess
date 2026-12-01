@@ -193,8 +193,9 @@ await rcedit(path.join(stage, 'Ruru.exe'), {
 for (const f of ['index.js', 'index.d.ts', 'package.json', 'LICENSE.txt', 'win']) copy(`node_modules/7zip-bin/${f}`);
 // … και το ts-fsrs για τα διαστήματα επανάληψης της Τακτικής (χωρίς δικές του εξαρτήσεις)
 for (const f of ['package.json', 'LICENSE', 'dist/index.mjs', 'dist/index.cjs', 'dist/index.d.ts']) copy(`node_modules/ts-fsrs/${f}`);
-// … και το pdf.js της Mozilla (Apache-2.0) για το «Βιβλίο σε βάση»: μόνο το κείμενο των PDF, χωρίς canvas
-for (const f of ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs', 'cmaps', 'standard_fonts', 'wasm']) copy(`node_modules/pdfjs-dist/${f}`);
+// … και το pdf.js της Mozilla (Apache-2.0) για το «Βιβλίο σε βάση»: μόνο το κείμενο των PDF, χωρίς canvas, και ο
+// αποκωδικοποιητής JPEG του για τα διαγράμματα-εικόνες των EPUB
+for (const f of ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs', 'legacy/image_decoders/pdf.image_decoders.mjs', 'cmaps', 'standard_fonts', 'wasm']) copy(`node_modules/pdfjs-dist/${f}`);
 fs.writeFileSync(path.join(stage, 'ΔΙΑΒΑΣΕ ΜΕ.txt'), readmeEl);
 fs.writeFileSync(path.join(stage, 'README.txt'), readmeEn);
 

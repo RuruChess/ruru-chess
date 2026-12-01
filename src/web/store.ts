@@ -37,6 +37,8 @@ export type Tab =
       ply?: number;
       /** η μηχανή ξεκινά αμέσως */
       engine?: boolean;
+      /** ανοίγει με το πάνελ «Βιβλίο PDF» έτοιμο (από τα «Βιβλία») */
+      pdf?: boolean;
       orientation?: 'white' | 'black';
       /** κοινή ανάλυση live: νέο δωμάτιο ή συνέχεια παλιού */
       share?: 'new' | { server: string; id: string; token: string; name?: string };
@@ -78,10 +80,10 @@ export const TACTICS_TAB: Tab = { id: 'tactics', kind: 'tactics', title: 'Βελ
 /** «Παίξε με bots»: μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στη Βελτίωση. */
 export const BOTS_TAB: Tab = { id: 'bots', kind: 'bots', title: 'Παίξε με bots' };
 
-/** «Βιβλίο σε βάση»: μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στο «Παίξε με bots». */
-export const BOOKS_TAB: Tab = { id: 'books', kind: 'books', title: 'Βιβλίο σε βάση' };
+/** «Βιβλία» (Μελέτη με PDF, Βιβλίο σε βάση): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στο «Παίξε με bots». */
+export const BOOKS_TAB: Tab = { id: 'books', kind: 'books', title: 'Βιβλία' };
 
-/** «Παίξε με φίλο» (μέσω link): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στο «Βιβλίο σε βάση». */
+/** «Παίξε με φίλο» (μέσω link): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στα «Βιβλία». */
 export const FRIEND_TAB: Tab = { id: 'friend', kind: 'friend', title: 'Παίξε με φίλο' };
 
 /** «Κοινή ανάλυση» (live, μέσω link): μόνιμη καρτέλα του κύριου παραθύρου, δίπλα στο «Παίξε με φίλο». */

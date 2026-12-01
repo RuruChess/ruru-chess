@@ -50,7 +50,7 @@ function fixedTitle(t: Tab): string {
     case 'bots':
       return L('Παίξε με bots', 'Play bots');
     case 'books':
-      return L('Βιβλίο σε βάση', 'Book to database');
+      return L('Βιβλία', 'Books');
     case 'friend':
       return L('Παίξε με φίλο', 'Play a friend');
     case 'share':

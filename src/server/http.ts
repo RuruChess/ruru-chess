@@ -36,6 +36,9 @@ interface Route {
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  // ο worker του pdf.js (PdfPanel) βγαίνει από το Vite ως assets/pdf.worker.min-….mjs: module worker, θέλει τύπο JavaScript
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.mp3': 'audio/mpeg',

@@ -10,7 +10,8 @@ import { electronDialog } from './nativeDialog.ts';
 import { Worker } from 'node:worker_threads';
 import { Position, START_FEN } from '../core/chess.ts';
 import { GF_COMMENTS, GF_NAGS, GF_SHAPES, GF_VARIATIONS, decodeGame, encodeGame, replayMainline, tokenToMove } from '../core/codec.ts';
-import type { GameNode } from '../core/game.ts';
+import type { Game, GameNode } from '../core/game.ts';
+import { MAX_MERGE, mergeGames } from '../core/merge.ts';
 import { parseGames, writeGame } from '../core/pgn.ts';
 import { checkPgnFile, pgnForSending } from '../core/pgnFile.ts';
 import { FILE_MAX_GAMES } from '../core/social.ts';
@@ -124,6 +125,45 @@ function workerRequest(
 /** Κλείνει τη σύνδεση του worker σε μια βάση (π.χ. πριν από διαγραφή ή εισαγωγή). */
 export function releaseQueryDb(file: string): void {
   qWorker?.postMessage({ type: 'close', file });
+}
+
+/** Οι παρτίδες ενός PGN όπως γράφονται στη βάση (Αποθήκευση / Ctrl+S της σκακιέρας, επικόλληση): και θέση χωρίς κινήσεις. */
+export function gameFromPgn(pgn: string) {
+  const parsed = parseGames(pgn);
+  if (!parsed.length) throw new HttpError(400, 'Δεν βρέθηκε παρτίδα στο PGN');
+  return parsed.map(({ game, error }) => {
+    const enc = encodeGame(game);
+    return {
+      headers: game.headers,
+      tokens: enc.tokens,
+      comments: enc.comments.length ? enc.comments : null,
+      fen: game.isStandardStart ? null : game.startFen,
+      flags: enc.flags | (error ? 32 : 0),
+      plies: game.plyCount(),
+    };
+  });
+}
+
+/**
+ * «Συγχώνευση παρτίδων» (POST /api/db/:id/merge): οι παρτίδες `ids` της βάσης με αυτή τη σειρά (χωρίς διπλές, ως
+ * MAX_MERGE) σε μία νέα παρτίδα (core/merge.ts)· `event` στη θέση του Event. Οι αρχικές μένουν όπως είναι.
+ */
+export function mergeStored(gdb: GameDatabase, ids: unknown, event?: unknown): Game {
+  const list = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (list.length < 2) throw new HttpError(400, 'Διάλεξε τουλάχιστον 2 παρτίδες για συγχώνευση.');
+  if (list.length > MAX_MERGE) throw new HttpError(400, `Ως ${MAX_MERGE} παρτίδες σε μία συγχώνευση (επιλέχθηκαν ${list.length}).`);
+  const games = list.map((id) => {
+    const g = gdb.getGame(id);
+    if (!g) throw new HttpError(404, `Δεν βρέθηκε η παρτίδα #${id}`);
+    const game = decodeGame(g.tokens, g.comments, g.fen ?? START_FEN);
+    game.headers = { ...game.headers, ...g.headers };
+    return game;
+  });
+  try {
+    return mergeGames(games, typeof event === 'string' ? event : undefined);
+  } catch (e) {
+    throw new HttpError(400, (e as Error).message);
+  }
 }
 
 export function registerApi(r: Router, lib: Library, analysis: AnalysisManager): void {
@@ -391,22 +431,6 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     return { id: g.row.id, row: g.row, pgn: writeGame(game, { maxLine: 0 }) };
   });
 
-  function gameFromPgn(pgn: string) {
-    const parsed = parseGames(pgn);
-    if (!parsed.length) throw new HttpError(400, 'Δεν βρέθηκε παρτίδα στο PGN');
-    return parsed.map(({ game, error }) => {
-      const enc = encodeGame(game);
-      return {
-        headers: game.headers,
-        tokens: enc.tokens,
-        comments: enc.comments.length ? enc.comments : null,
-        fen: game.isStandardStart ? null : game.startFen,
-        flags: enc.flags | (error ? 32 : 0),
-        plies: game.plyCount(),
-      };
-    });
-  }
-
   r.put('/api/db/:id/game/:gid', (req) => {
     const [g] = gameFromPgn(String(req.body?.pgn ?? ''));
     db(req).replaceGame(num(req.params.gid), g);
@@ -435,6 +459,9 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   lib.addPgn = (id, pgn) => insertPgn(id, pgn).length;
 
   r.post('/api/db/:id/games', (req) => ({ ids: insertPgn(req.params.id, String(req.body?.pgn ?? '')) }));
+
+  // «Συγχώνευση παρτίδων»: νέα παρτίδα στην ίδια βάση
+  r.post('/api/db/:id/merge', (req) => ({ id: insertPgn(req.params.id, writeGame(mergeStored(rdb(req), req.body?.ids, req.body?.event)))[0] }));
 
   r.post('/api/db/:id/delete', (req) => {
     const ids: number[] = (req.body?.ids ?? []).map(Number);

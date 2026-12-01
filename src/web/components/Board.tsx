@@ -34,6 +34,16 @@ const SHAPE_COLORS: Record<string, string> = {
 
 const PIECE_NAMES = ' PNBRQK';
 
+/** σήμα ποιότητας κίνησης (NAG 1–6): χρώμα και γράμματα, ίδια σε φωτεινό και σκοτεινό θέμα (η σκακιέρα δεν αλλάζει) */
+const BADGE: Record<number, { fill: string; text: string; sym: string }> = {
+  1: { fill: '#2a8a3e', text: '#fff', sym: '!' },
+  2: { fill: '#e8590c', text: '#fff', sym: '?' },
+  3: { fill: '#ffcc00', text: '#1c2430', sym: '!!' },
+  4: { fill: '#d32f2f', text: '#fff', sym: '??' },
+  5: { fill: '#1e78d6', text: '#fff', sym: '!?' },
+  6: { fill: '#f59f00', text: '#1c2430', sym: '?!' },
+};
+
 /** προ-κίνηση: τα δύο τετράγωνα και οι στόχοι όσο διαλέγεται */
 const PREMOVE_FILL = 'rgba(214, 80, 20, 0.5)';
 const PREMOVE_DOT = 'rgba(200, 70, 15, 0.55)';
@@ -65,6 +75,8 @@ export interface BoardProps {
   premove?: Premove | null;
   /** νέα προ-κίνηση ή ακύρωση (null: δεξί κλικ ή κλικ αλλού) */
   onPremove?: (pm: Premove | null) => void;
+  /** σήμα ποιότητας (NAG 1–6: ! ? !! ?? !? ?!) πάνω δεξιά στο τετράγωνο `sq` */
+  badge?: { sq: number; nag: number } | null;
 }
 
 /**
@@ -502,6 +514,22 @@ export function Board(props: BoardProps) {
     );
   };
 
+  const badgeStyle = props.badge ? BADGE[props.badge.nag] : undefined;
+  const badge =
+    props.badge && badgeStyle
+      ? (() => {
+          const [x, y] = sqXY(props.badge.sq, flipped);
+          return (
+            <g className="move-badge" style={{ pointerEvents: 'none' }}>
+              <circle cx={x + 0.81} cy={y + 0.19} r={0.17} fill={badgeStyle.fill} stroke="#fff" strokeWidth={0.025} />
+              <text x={x + 0.81} y={y + 0.195} fontSize={badgeStyle.sym.length > 1 ? 0.17 : 0.21} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill={badgeStyle.text}>
+                {badgeStyle.sym}
+              </text>
+            </g>
+          );
+        })()
+      : null;
+
   const arrows = shapes.filter((s) => s.from !== s.to).map((s, i) => arrow(s, `a${i}`, 0.15));
   const hints = hintArrows.map((s, i) => arrow(s, `h${i}`, i === 0 ? 0.13 : 0.08, i === 0 ? 0.9 : 0.55));
   if (drawFrom && drawTo !== null && drawTo !== drawFrom.sq) arrows.push(arrow({ color: drawFrom.color, from: drawFrom.sq, to: drawTo }, 'drawing', 0.15, 0.7));
@@ -585,6 +613,7 @@ export function Board(props: BoardProps) {
       {picks}
       {hints}
       {arrows}
+      {badge}
       {drag && drag.moved && (
         <image href={pieceUrl(pieceSet, drag.piece)} x={drag.x - 0.5} y={drag.y - 0.5} width={1} height={1} style={{ pointerEvents: 'none' }} />
       )}

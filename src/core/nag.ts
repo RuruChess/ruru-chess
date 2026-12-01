@@ -156,6 +156,21 @@ export function nagSymbol(n: number): string {
   return NAG_SYMBOLS[n] ?? `$${n}`;
 }
 
+/** Τα σύμβολα ποιότητας κίνησης που χρωματίζονται (σημειογραφία, σήμα στη σκακιέρα), με το όνομα του χρώματος. */
+export const NAG_QUALITY: Record<number, 'good' | 'mistake' | 'brilliant' | 'blunder' | 'interesting' | 'dubious'> = {
+  1: 'good',
+  2: 'mistake',
+  3: 'brilliant',
+  4: 'blunder',
+  5: 'interesting',
+  6: 'dubious',
+};
+
+/** Το σύμβολο ποιότητας μιας κίνησης (!!, !, !?, ?!, ?, ??)· 0 αν δεν έχει. */
+export function qualityNag(nags: readonly number[]): number {
+  return nags.find((n) => n in NAG_QUALITY) ?? 0;
+}
+
 /** Αν το NAG αφορά την κίνηση (εμφανίζεται κολλητά στο SAN). */
 export function isMoveNag(n: number): boolean {
   return (n >= 1 && n <= 9) || n === 22 || n === 23;

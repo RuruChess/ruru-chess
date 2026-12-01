@@ -1,17 +1,21 @@
 /**
- * «Βιβλίο σε βάση»: ένα σκακιστικό βιβλίο σε PDF γίνεται νέα βάση στις Βάσεις, με όλες τις κινήσεις,
- * βαριάντες, υποβαριάντες και σχόλια, βέλη για τα πλάνα και κύκλους για τις αδυναμίες (server: books/import.ts).
- * Το PDF το διαλέγει το παράθυρο αρχείων του browser (ή σύρεται πάνω στο παράθυρο) και φορτώνεται στον τοπικό server.
- * Σχέδιο: mockups/book-screen.html (η πρώτη οθόνη με τα .kb-* του styles.css).
+ * «Βιβλία», σε δύο μέρη (ο διακόπτης όπως στα Φινάλε της «Βελτίωσης»):
+ * - «Μελέτη με PDF»: η σκακιέρα με το βιβλίο σε PDF δίπλα της (PdfPanel), για κάθε PDF, ψηφιακό ή σκαναρισμένο.
+ * - «Βιβλίο σε βάση»: ένα σκακιστικό βιβλίο σε PDF ή EPUB γίνεται νέα βάση στις Βάσεις, με όλες τις κινήσεις,
+ *   βαριάντες, υποβαριάντες και σχόλια, βέλη για τα πλάνα και κύκλους για τις αδυναμίες (server: books/import.ts).
+ *   Το βιβλίο το διαλέγει το παράθυρο αρχείων του browser (ή σύρεται πάνω στο παράθυρο) και φορτώνεται στον τοπικό
+ *   server. Σχέδιο: mockups/book-screen.html (η πρώτη οθόνη με τα .kb-* του styles.css).
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { BookOpen, Check, ChevronRight, Database, FolderOpen, GitBranch, Info, Lock, ScanLine, Upload, X } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, Database, FileInput, FileText, FolderOpen, GitBranch, Info, Lock, ScanLine, ScanSearch, Upload, X } from 'lucide-react';
 import { ApiError, api, onServerEvent } from '../api.ts';
 import { L, fmtBytes, fmtNum } from '../i18n.ts';
-import { reportError, useApp } from '../store.ts';
+import { newTabId, reportError, useApp } from '../store.ts';
+import { START_FEN } from '../../core/chess.ts';
 import { setUiLater } from '../tactics/store.ts';
 import type { BookIssue, BookLevel, BookVerdict } from '../../core/bookquality.ts';
 import { ScanPack } from '../books/ScanPack.tsx';
+import '../tactics/tactics.css';
 import '../books/books.css';
 
 interface BookStats {
@@ -47,28 +51,32 @@ interface BookImport {
   started: number;
 }
 
-/** Το μεγαλύτερο PDF που δέχεται ο server (`MAX_PDF` στο server/books/import.ts). */
+/** Το μεγαλύτερο βιβλίο (PDF ή EPUB) που δέχεται ο server (`MAX_PDF` στο server/books/import.ts). */
 const MAX_PDF = 512 * 1024 * 1024;
 
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+const isEpub = (f: File) => f.type === 'application/epub+zip' || /\.epub$/i.test(f.name);
+const isBook = (f: File) => isPdf(f) || isEpub(f);
+/** «PDF» ή «EPUB», από το όνομα του αρχείου */
+const kindOf = (name: string) => (/\.epub$/i.test(name) ? 'EPUB' : 'PDF');
 const isReading = (j: BookImport) => j.status === 'reading' || j.status === 'ocr' || j.status === 'parsing';
 
-/** Το αρχείο που διάλεξε ή έσυρε ο χρήστης: PDF και μέσα στο όριο του server. */
+/** Το αρχείο που διάλεξε ή έσυρε ο χρήστης: PDF ή EPUB και μέσα στο όριο του server. */
 function acceptPdf(f: File | undefined, set: (f: File) => void): void {
   if (!f) return;
-  if (!isPdf(f)) reportError(new Error(L(`Το «${f.name}» δεν είναι PDF.`, `“${f.name}” is not a PDF.`)));
-  else if (f.size > MAX_PDF) reportError(new Error(L(`Το PDF είναι πολύ μεγάλο (${fmtBytes(f.size)}· το όριο είναι 512 MB).`, `The PDF is too large (${fmtBytes(f.size)}; the limit is 512 MB).`)));
+  if (!isBook(f)) reportError(new Error(L(`Το «${f.name}» δεν είναι PDF ή EPUB.`, `“${f.name}” is not a PDF or EPUB.`)));
+  else if (f.size > MAX_PDF) reportError(new Error(L(`Το ${kindOf(f.name)} είναι πολύ μεγάλο (${fmtBytes(f.size)}· το όριο είναι 512 MB).`, `The ${kindOf(f.name)} is too large (${fmtBytes(f.size)}; the limit is 512 MB).`)));
   else set(f);
 }
 
-/** Φόρτωση του PDF στον τοπικό server, με πρόοδο (το fetch δεν δίνει πρόοδο αποστολής). */
+/** Φόρτωση του βιβλίου (PDF ή EPUB) στον τοπικό server, με πρόοδο (το fetch δεν δίνει πρόοδο αποστολής). */
 function uploadPdf(url: string, pdf: File, onProgress: (sent: number) => void, ref: { current: XMLHttpRequest | null }): Promise<{ job: BookImport }> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     ref.current = x;
     x.open('POST', url);
-    x.setRequestHeader('Content-Type', 'application/pdf');
+    x.setRequestHeader('Content-Type', isEpub(pdf) ? 'application/epub+zip' : 'application/pdf');
     x.upload.onprogress = (e) => onProgress(e.loaded);
     x.onload = () => {
       let data: { job?: BookImport; error?: string } | null = null;
@@ -81,7 +89,7 @@ function uploadPdf(url: string, pdf: File, onProgress: (sent: number) => void, r
       else reject(new ApiError(x.status, data?.error ?? `Σφάλμα ${x.status}`));
     };
     x.onerror = () =>
-      reject(new Error(L('Το PDF δεν έφτασε στο Ruru. Έλεγξε ότι το αρχείο υπάρχει ακόμη και δοκίμασε ξανά.', 'The PDF did not reach Ruru. Check that the file still exists and try again.')));
+      reject(new Error(L('Το βιβλίο δεν έφτασε στο Ruru. Έλεγξε ότι το αρχείο υπάρχει ακόμη και δοκίμασε ξανά.', 'The book did not reach Ruru. Check that the file still exists and try again.')));
     x.onabort = () => reject(new DOMException('cancelled', 'AbortError'));
     x.send(pdf);
   });
@@ -93,7 +101,19 @@ const STEPS = [
   { Icon: Database, t: () => L('Φτιάχνει τη βάση', 'Builds the database'), d: () => L('Μία παρτίδα ανά κεφάλαιο', 'One game per chapter') },
 ];
 
+const STUDY = [
+  { Icon: FileText, t: () => L('Το PDF δίπλα στη σκακιέρα', 'The PDF next to the board'), d: () => L('Σελίδα-σελίδα, με τη ροδέλα ή τα ◀ ▶', 'Page by page, with the wheel or ◀ ▶') },
+  { Icon: ScanSearch, t: () => L('Διαγράμματα με 1 κλικ', 'Diagrams in 1 click'), d: () => L('Κλικ στο διάγραμμα: η θέση στη σκακιέρα', 'Click a diagram: the position on the board') },
+  { Icon: FileInput, t: () => L('Εισαγωγή σελίδων', 'Import pages'), d: () => L('Οι κινήσεις ή οι θέσεις λίγων σελίδων', 'The moves or positions of a few pages') },
+];
+
+type BooksView = 'study' | 'db';
+
 export function BooksWindow({ active }: { active: boolean }) {
+  const openTab = useApp((st) => st.openTab);
+  const savedView = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.booksView);
+  const view: BooksView = savedView === 'db' ? 'db' : 'study';
+  const dropOn = active && view === 'db';
   const [pdf, setPdf] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -119,25 +139,25 @@ export function BooksWindow({ active }: { active: boolean }) {
     };
   }, []);
 
-  // Σύρσιμο ενός PDF οπουδήποτε στο παράθυρο όσο φαίνεται αυτή η καρτέλα. Στις άλλες καρτέλες το αρχείο απλώς
-  // δεν γίνεται δεκτό: χωρίς το preventDefault ο browser θα άνοιγε το PDF στη θέση της εφαρμογής.
+  // Σύρσιμο ενός PDF ή EPUB οπουδήποτε στο παράθυρο όσο φαίνεται το «Βιβλίο σε βάση». Αλλού το αρχείο απλώς δεν
+  // γίνεται δεκτό: χωρίς το preventDefault ο browser θα άνοιγε το αρχείο στη θέση της εφαρμογής.
   useEffect(() => {
     let depth = 0;
     const files = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
     const enter = (e: DragEvent) => {
-      if (!active || !files(e)) return;
+      if (!dropOn || !files(e)) return;
       depth++;
       setDragging(true);
     };
     const leave = (e: DragEvent) => {
-      if (!active || !files(e)) return;
+      if (!dropOn || !files(e)) return;
       depth = Math.max(0, depth - 1);
       if (!depth) setDragging(false);
     };
     const over = (e: DragEvent) => {
       if (!files(e)) return;
       e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = active ? 'copy' : 'none';
+      if (e.dataTransfer) e.dataTransfer.dropEffect = dropOn ? 'copy' : 'none';
     };
     const drop = (e: DragEvent) => {
       if (!files(e)) return;
@@ -145,7 +165,7 @@ export function BooksWindow({ active }: { active: boolean }) {
       depth = 0;
       setDragging(false);
       const list = [...(e.dataTransfer?.files ?? [])];
-      if (active) acceptPdf(list.find(isPdf) ?? list[0], setPdf);
+      if (dropOn) acceptPdf(list.find(isBook) ?? list[0], setPdf);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragleave', leave);
@@ -158,7 +178,7 @@ export function BooksWindow({ active }: { active: boolean }) {
       window.removeEventListener('drop', drop);
       setDragging(false);
     };
-  }, [active]);
+  }, [dropOn]);
 
   const start = async () => {
     if (!pdf) return;
@@ -206,20 +226,80 @@ export function BooksWindow({ active }: { active: boolean }) {
 
   return (
     <div className="books" aria-hidden={!active}>
-      <div className="books-page">
+      <div className="subpages-switch" data-guide="books" role="tablist" aria-label={L('Βιβλία', 'Books')}>
+        <button type="button" role="tab" aria-selected={view === 'study'} className={view === 'study' ? 'on' : ''} onClick={() => setUiLater({ booksView: 'study' })}>
+          <FileText size={15} aria-hidden />
+          {L('Μελέτη με PDF', 'Study a PDF')}
+        </button>
+        <button type="button" role="tab" aria-selected={view === 'db'} className={view === 'db' ? 'on' : ''} onClick={() => setUiLater({ booksView: 'db' })}>
+          <Database size={15} aria-hidden />
+          {L('Βιβλίο σε βάση (PDF / EPUB)', 'Book to database (PDF / EPUB)')}
+        </button>
+      </div>
+
+      <div className="books-page" role="tabpanel" hidden={view !== 'study'}>
+        <header className="books-head">
+          <div className="kb-head with-ic">
+            <span className="kb-head-ic" aria-hidden>
+              <FileText size={28} />
+            </span>
+            <div>
+              <h1 className="kb-title">{L('Μελέτη με PDF', 'Study a PDF')}</h1>
+              <p className="kb-sub">
+                {L(
+                  'Διάβασε ένα σκακιστικό βιβλίο σε PDF δίπλα στη σκακιέρα, χωρίς να το κάνεις βάση. Δουλεύει σε όλα τα PDF, ψηφιακά και σκαναρισμένα: τα διαγράμματα στήνονται στη σκακιέρα με ένα κλικ και οι κινήσεις λίγων σελίδων έρχονται με την «Εισαγωγή σελίδων».',
+                  'Read a chess book in PDF next to the board, without turning it into a database. It works with every PDF, digital or scanned: diagrams are set up on the board with one click, and “Import pages” brings in the moves of a few pages.',
+                )}
+              </p>
+            </div>
+          </div>
+        </header>
+        <section className="kb-card books-study">
+          <ol className="kb-steps">
+            {STUDY.map(({ Icon, t, d }, k) => (
+              <li key={k} className="kb-step">
+                <span className="kb-step-ic">
+                  <Icon size={18} aria-hidden />
+                </span>
+                <div>
+                  <b>{t()}</b>
+                  <span>{d()}</span>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <div>
+            <button
+              type="button"
+              className="kb-btn primary lg"
+              onClick={() => openTab({ id: newTabId('game'), kind: 'game', title: L('Νέα παρτίδα', 'New game'), fen: START_FEN, pdf: true })}
+            >
+              <BookOpen aria-hidden />
+              {L('Άνοιγμα σκακιέρας με PDF', 'Open the board with a PDF')}
+            </button>
+          </div>
+          <ScanPack variant="hint" />
+          <p className="books-priv">
+            <Lock aria-hidden />
+            {L('Το PDF ανοίγει τοπικά, χωρίς internet, και μένει στον υπολογιστή σου.', 'The PDF opens locally, without internet, and stays on your computer.')}
+          </p>
+        </section>
+      </div>
+
+      <div className="books-page" role="tabpanel" hidden={view !== 'db'}>
         <header className="books-head">
           <div className="kb-head with-ic">
             <span className="kb-head-ic" aria-hidden>
               <BookOpen size={28} />
             </span>
             <div>
-              <h1 className="kb-title" data-guide="books">
+              <h1 className="kb-title">
                 {L('Βιβλίο σε βάση', 'Book to database')} <span className="kb-pill">BETA</span>
               </h1>
               <p className="kb-sub">
                 {L(
-                  'Ένα σκακιστικό βιβλίο σε PDF γίνεται βάση στις Βάσεις: κινήσεις, βαριάντες, υποβαριάντες, σχόλια και διαγράμματα, μία παρτίδα ανά κεφάλαιο ή ενότητα.',
-                  'A chess book in PDF becomes a database under Databases: moves, variations, sub-variations, comments and diagrams, one game per chapter or section.',
+                  'Ένα σκακιστικό βιβλίο σε PDF ή EPUB γίνεται βάση στις Βάσεις: κινήσεις, βαριάντες, υποβαριάντες, σχόλια και διαγράμματα, μία παρτίδα ανά κεφάλαιο ή ενότητα.',
+                  'A chess book in PDF or EPUB becomes a database under Databases: moves, variations, sub-variations, comments and diagrams, one game per chapter or section.',
                 )}
               </p>
             </div>
@@ -233,6 +313,13 @@ export function BooksWindow({ active }: { active: boolean }) {
               <ul>
                 <li>
                   <b>{L('Ψηφιακά PDF', 'Digital PDFs')}</b> {L('(με κανονικό κείμενο): υποστηρίζονται κυρίως αυτά και δίνουν το καλύτερο αποτέλεσμα.', '(with real text): these are mainly supported and give the best result.')}
+                </li>
+                <li>
+                  <b>EPUB</b>{' '}
+                  {L(
+                    '(ψηφιακά ebooks χωρίς DRM): διαβάζονται όπως τα ψηφιακά PDF, με τα διαγράμματα-εικόνες τους. Τα κλειδωμένα με DRM δεν ανοίγουν.',
+                    '(DRM-free digital ebooks): read like digital PDFs, with their picture diagrams. Books locked with DRM cannot be opened.',
+                  )}
                 </li>
                 <li>
                   <b>{L('Σκαναρισμένα', 'Scanned books')}</b>{' '}
@@ -258,7 +345,7 @@ export function BooksWindow({ active }: { active: boolean }) {
             <input
               ref={input}
               type="file"
-              accept=".pdf,application/pdf"
+              accept=".pdf,.epub,application/pdf,application/epub+zip"
               hidden
               onChange={(e) => {
                 acceptPdf(e.target.files?.[0], setPdf);
@@ -271,13 +358,13 @@ export function BooksWindow({ active }: { active: boolean }) {
                 <span className="kb-drop-ic">
                   <Upload size={30} aria-hidden />
                 </span>
-                <h2>{dragging ? L('Άφησε το PDF εδώ', 'Drop the PDF here') : L('Σύρε ένα PDF εδώ', 'Drag a PDF here')}</h2>
+                <h2>{dragging ? L('Άφησε το βιβλίο εδώ', 'Drop the book here') : L('Σύρε ένα PDF ή EPUB εδώ', 'Drag a PDF or EPUB here')}</h2>
                 <p>{L('ή', 'or')}</p>
-                <button type="button" className="kb-btn primary lg" data-guide="books-pick" onClick={pick}>
+                <button type="button" className="kb-btn primary lg" onClick={pick}>
                   <FolderOpen aria-hidden />
-                  {L('Διάλεξε PDF…', 'Choose PDF…')}
+                  {L('Διάλεξε PDF ή EPUB…', 'Choose PDF or EPUB…')}
                 </button>
-                <p className="kb-drop-hint">{L('Καλύτερα ψηφιακά PDF · τα σκαναρισμένα είναι πειραματικά', 'Digital PDFs work best · scanned ones are experimental')}</p>
+                <p className="kb-drop-hint">{L('Καλύτερα ψηφιακά PDF και EPUB · τα σκαναρισμένα είναι πειραματικά', 'Digital PDFs and EPUBs work best · scanned ones are experimental')}</p>
                 <ScanPack variant="hint" />
               </div>
             )}
@@ -285,12 +372,12 @@ export function BooksWindow({ active }: { active: boolean }) {
             {pdf && !showDrop && (
               <section className="kb-card">
                 <div className="books-row">
-                  <span className="books-pdf">PDF</span>
+                  <span className="books-pdf">{kindOf(pdf.name)}</span>
                   <div className="books-bt">
                     <b title={pdf.name}>{pdf.name}</b>
                     <span>{fmtBytes(pdf.size)}</span>
                   </div>
-                  <button type="button" className="kb-btn ghost" data-guide="books-pick" disabled={uploading} onClick={pick}>
+                  <button type="button" className="kb-btn ghost" disabled={uploading} onClick={pick}>
                     {L('Αλλαγή', 'Change')}
                   </button>
                 </div>
@@ -298,18 +385,18 @@ export function BooksWindow({ active }: { active: boolean }) {
                   <div className="books-fields">
                     <label className="kb-field">
                       {L('Τίτλος', 'Title')}
-                      <input className="kb-input" value={title} placeholder={L('από το PDF', 'from the PDF')} onChange={(e) => setTitle(e.target.value)} />
+                      <input className="kb-input" value={title} placeholder={L('από το βιβλίο', 'from the book')} onChange={(e) => setTitle(e.target.value)} />
                     </label>
                     <label className="kb-field">
                       {L('Συγγραφέας', 'Author')}
-                      <input className="kb-input" value={author} placeholder={L('από το PDF', 'from the PDF')} onChange={(e) => setAuthor(e.target.value)} />
+                      <input className="kb-input" value={author} placeholder={L('από το βιβλίο', 'from the book')} onChange={(e) => setAuthor(e.target.value)} />
                     </label>
                     <label className="kb-field">
                       {L('Έτος', 'Year')}
                       <input className="kb-input" inputMode="numeric" maxLength={4} value={year} placeholder="—" onChange={(e) => setYear(e.target.value.replace(/\D/g, ''))} />
                     </label>
                   </div>
-                  <p className="books-note">{L('Όσα αφήσεις κενά συμπληρώνονται από το PDF.', 'Whatever you leave empty is taken from the PDF.')}</p>
+                  <p className="books-note">{L('Όσα αφήσεις κενά συμπληρώνονται από το βιβλίο.', 'Whatever you leave empty is taken from the book.')}</p>
                   <label className="kb-check books-opt">
                     <input type="checkbox" checked={shapes} onChange={(e) => setShapes(e.target.checked)} />
                     {L('Λίγα βέλη και κύκλοι, μόνο όπου το κείμενο λέει ρητά πλάνο ή αδυναμία', 'A few arrows and circles, only where the text names a plan or a weakness')}
@@ -320,7 +407,7 @@ export function BooksWindow({ active }: { active: boolean }) {
                     <div className="books-prog">
                       <Bar value={pdf.size ? sent / pdf.size : 0} />
                       <div className="books-status">
-                        <span>{L(`Φόρτωση του PDF: ${fmtBytes(sent)} από ${fmtBytes(pdf.size)}`, `Loading the PDF: ${fmtBytes(sent)} of ${fmtBytes(pdf.size)}`)}</span>
+                        <span>{L(`Φόρτωση του ${kindOf(pdf.name)}: ${fmtBytes(sent)} από ${fmtBytes(pdf.size)}`, `Loading the ${kindOf(pdf.name)}: ${fmtBytes(sent)} of ${fmtBytes(pdf.size)}`)}</span>
                       </div>
                     </div>
                     <button type="button" className="kb-btn ghost" onClick={() => xhr.current?.abort()}>
@@ -412,7 +499,13 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
   let label = '';
   if (j.status === 'reading') {
     value = j.pages ? j.page / j.pages : 0;
-    label = j.pages ? L(`Ανάγνωση σελίδας ${j.page} από ${j.pages}`, `Reading page ${j.page} of ${j.pages}`) : L('Άνοιγμα του PDF…', 'Opening the PDF…');
+    // (EPUB: χωρίς σελίδες· η πρόοδος είναι τα διαγράμματα-εικόνες που αναγνωρίζονται)
+    const epub = kindOf(j.file) === 'EPUB';
+    label = j.pages
+      ? epub
+        ? L(`Αναγνώριση διαγραμμάτων: ${j.page} από ${j.pages}`, `Recognising diagrams: ${j.page} of ${j.pages}`)
+        : L(`Ανάγνωση σελίδας ${j.page} από ${j.pages}`, `Reading page ${j.page} of ${j.pages}`)
+      : L(`Άνοιγμα του ${kindOf(j.file)}…`, `Opening the ${kindOf(j.file)}…`);
   } else if (j.status === 'ocr') {
     value = j.pages ? j.page / j.pages : 0;
     label = L(`Αναγνώριση κειμένου (OCR): σελίδα ${j.page} από ${j.pages} χωρίς κανονικό κείμενο`, `Text recognition (OCR): page ${j.page} of ${j.pages} without proper text`);
@@ -462,7 +555,7 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
             <Check size={22} aria-hidden />
           </span>
         ) : (
-          <span className="books-pdf">PDF</span>
+          <span className="books-pdf">{kindOf(j.file)}</span>
         )}
         <div className="books-bt">
           <b className={ready ? 'h2' : undefined} title={j.file}>

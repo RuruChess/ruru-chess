@@ -78,12 +78,19 @@ describe('αριθμημένες ολόκληρες παρτίδες μέσα σ
 });
 
 describe('κείμενο από τον αναγνώστη εικόνας', () => {
-  const line = '1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.0-0 Be7 6.e1 b5';
+  const line = '1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.0-0 Be7 6.e1 b5 7.Bb3';
 
   it('σύμβολο κομματιού που χάθηκε εντελώς («6.e1»): κάποιο κομμάτι που μπορεί να πάει εκεί, και η γραμμή συνεχίζει', () => {
     // (ο χαρακτήρας U+E005 δείχνει ότι το βιβλίο διαβάστηκε από εικόνα)
     const res = parseBook([heading('Chapter 1'), para(line, true), para('The bishop  is strong.')], { title: 'T', author: '' });
-    expect(moves(games(res.pgn)[0])).toMatch(/6\. [NRQ]e1 b5/);
+    expect(moves(games(res.pgn)[0])).toMatch(/6\. [NRQ]e1 b5 7\. Bb3/);
+  });
+
+  it('με καμία ή μία επόμενη κίνηση όχι: η κίνηση πιονιού δεν γίνεται κίνηση κομματιού', () => {
+    for (const short of ['1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.0-0 Be7 6.e1', '1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.0-0 Be7 6.e1 b5']) {
+      const res = parseBook([heading('Chapter 1'), para(short, true), para('The bishop  is strong.')], { title: 'T', author: '' });
+      expect(moves(games(res.pgn)[0])).not.toMatch(/[NRQ]e1/);
+    }
   });
 
   it('σε ψηφιακό βιβλίο όχι', () => {

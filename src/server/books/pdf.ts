@@ -95,8 +95,13 @@ export interface ReadOptions {
   onText?: (scan: TextScan) => void;
   /** OCR και διαγράμματα-εικόνες (προεπιλογή: ναι) */
   images?: boolean;
-  /** μόνο αυτές οι σελίδες (για δοκιμές) */
+  /** μόνο αυτές οι σελίδες (για δοκιμές, και η «Εισαγωγή σελίδων» της προβολής PDF) */
   range?: [number, number];
+  /**
+   * Τα διαγράμματα-εικόνες σε κάθε σελίδα με κείμενο, χωρίς τις ενδείξεις βιβλίου ασκήσεων στο κείμενο («White to
+   * move», συντεταγμένες): η «Εισαγωγή σελίδων» σε λίγες σελίδες ασκήσεων, όπου οι ενδείξεις είναι λίγες ή χαλασμένες.
+   */
+  pictures?: boolean;
   /** μοντέλο ανάγνωσης για τις σκαναρισμένες σελίδες (`vlm.ts`): προεπιλογή όποιο είναι εγκατεστημένο, `null` κανένα */
   vlm?: VlmPack | null;
   /** ο αναγνώστης σελίδων από την εικόνα τους (`ppocr.ts`): προεπιλογή όποιος είναι εγκατεστημένος, `null` κανένας */
@@ -139,7 +144,7 @@ async function loadPdfjs() {
 const toSlash = (p: string) => p.split(path.sep).join('/');
 
 /** Οι φάκελοι του pdf.js με τους χάρτες χαρακτήρων, τις βασικές γραμματοσειρές και τους αποκωδικοποιητές JPX/JBIG2. */
-function pdfjsDir(): string {
+export function pdfjsDir(): string {
   const req = createRequire(import.meta.url);
   return path.dirname(req.resolve('pdfjs-dist/package.json'));
 }
@@ -213,18 +218,9 @@ function grayOf(o: { width: number; height: number; kind?: number; data?: Uint8A
  */
 function frameOf(img: Gray, ctm: Mat, view: Mat): Frame {
   const vec = (x: number, y: number): [number, number] => [view[0] * x + view[2] * y, view[1] * x + view[3] * y];
-  const pt = (s: number, t: number): [number, number] => {
-    const x = ctm[0] * s + ctm[2] * t + ctm[4];
-    const y = ctm[1] * s + ctm[3] * t + ctm[5];
-    return [view[0] * x + view[2] * y + view[4], view[1] * x + view[3] * y + view[5]];
-  };
   const du = vec(ctm[0], ctm[1]);
   const dv = vec(-ctm[2], -ctm[3]);
-  const corners = [pt(0, 0), pt(1, 0), pt(0, 1), pt(1, 1)];
-  const x0 = Math.min(...corners.map((c) => c[0]));
-  const y0 = Math.min(...corners.map((c) => c[1]));
-  const w = Math.max(...corners.map((c) => c[0])) - x0;
-  const h = Math.max(...corners.map((c) => c[1])) - y0;
+  const { x0, y0, w, h } = imageRect(ctm, view);
   const horizontal = Math.abs(du[0]) >= Math.abs(du[1]);
   if (horizontal && du[0] > 0 && dv[1] > 0) return { img, x0, y0, w, h };
   const W = horizontal ? img.w : img.h;
@@ -244,6 +240,19 @@ function frameOf(img: Gray, ctm: Mat, view: Mat): Frame {
       px[Y * W + X] = img.px[v * img.w + u];
     }
   return { img: { w: W, h: H, px }, x0, y0, w, h };
+}
+
+/** Το ορθογώνιο μιας εικόνας στη σελίδα όπως φαίνεται (pt, y προς τα κάτω). */
+function imageRect(ctm: Mat, view: Mat): { x0: number; y0: number; w: number; h: number } {
+  const pt = (s: number, t: number): [number, number] => {
+    const x = ctm[0] * s + ctm[2] * t + ctm[4];
+    const y = ctm[1] * s + ctm[3] * t + ctm[5];
+    return [view[0] * x + view[2] * y + view[4], view[1] * x + view[3] * y + view[5]];
+  };
+  const corners = [pt(0, 0), pt(1, 0), pt(0, 1), pt(1, 1)];
+  const x0 = Math.min(...corners.map((c) => c[0]));
+  const y0 = Math.min(...corners.map((c) => c[1]));
+  return { x0, y0, w: Math.max(...corners.map((c) => c[0])) - x0, h: Math.max(...corners.map((c) => c[1])) - y0 };
 }
 
 /** Οι εικόνες μιας σελίδας (pdf.js) με τον πίνακα μετασχηματισμού τους· οι εικόνες μέσα σε φόρμες (XObject) επίσης. */
@@ -591,14 +600,11 @@ function textItems(lib: NonNullable<typeof pdfjs>, tc: { items: unknown[] } | nu
   return items;
 }
 
-/** Διαβάζει όλες τις σελίδες σε γραμμές. */
-export async function readPdfLines(file: string, opts: ReadOptions = {}): Promise<{ title: string; author: string; pages: number; lines: Line[]; ocrPages: number; boards: BookBoards | null }> {
-  const { signal, onPage, onOcr } = opts;
-  const images = opts.images !== false;
-  const lib = await loadPdfjs();
+/** Το PDF στο pdf.js, χωρίς internet: χάρτες χαρακτήρων, βασικές γραμματοσειρές και αποκωδικοποιητές από τον φάκελό του. */
+function openDocument(lib: NonNullable<typeof pdfjs>, file: string) {
   const dir = pdfjsDir();
   const buf = fs.readFileSync(file);
-  const task = lib.getDocument({
+  return lib.getDocument({
     // όψη πάνω στα ίδια bytes, όχι αντίγραφο (ένα μεγάλο PDF δεν χρειάζεται διπλή μνήμη)
     data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
     disableFontFace: true,
@@ -612,6 +618,61 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
     standardFontDataUrl: `${toSlash(path.join(dir, 'standard_fonts'))}/`,
     wasmUrl: `${toSlash(path.join(dir, 'wasm'))}/`,
   });
+}
+
+/**
+ * Τα διαγράμματα-εικόνες μιας σελίδας με κείμενο: μόνο εικόνες στο μέγεθος διαγράμματος (όχι εικονίδια ή γραμμές),
+ * μέσα στην ορατή σελίδα (όχι π.χ. η άλλη σελίδα ενός PDF με δύο σελίδες του βιβλίου ανά σελίδα και περικοπή), και η ίδια
+ * εικόνα ζωγραφισμένη δύο φορές (π.χ. με μάσκα) μία σκακιέρα.
+ */
+async function pictureBoards(imgs: Awaited<ReturnType<typeof pageImages>>, view: Mat, pw: number, ph: number, cells: Cell[][], crops?: Array<Gray | null>) {
+  const out = { items: [] as Item[], areas: [] as Array<[number, number, number, number]> };
+  for (const im of imgs) {
+    const m = im.ctm;
+    if (Math.min(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])) < 50) continue;
+    const g = await im.get();
+    if (!g || Math.min(g.w, g.h) < 64) continue;
+    const fr = frameOf(g, m, view);
+    if (fr.x0 > pw || fr.y0 > ph || fr.x0 + fr.w < 0 || fr.y0 + fr.h < 0) continue;
+    const found = imageBoards(fr, ph, cells, pw, 800, false, crops);
+    found.items.forEach((it, i) => {
+      if (out.items.some((o) => Math.abs(o.x - it.x) < it.w / 4 && Math.abs(o.y - it.y) < it.w / 4)) return;
+      out.items.push(it);
+      out.areas.push(found.areas[i]);
+    });
+  }
+  return out;
+}
+
+/**
+ * Οι θέσεις των διαγραμμάτων-εικόνων (`cells`, με το πακέτο διαγραμμάτων όταν υπάρχει) στα διαγράμματα των γραμμών, και
+ * έξω οι αριθμοί δίπλα τους που δεν είναι αριθμοί ασκήσεων.
+ */
+async function finishBoards(lines: Line[], cells: Cell[][], net: string | null, crops: Array<Gray | null> | undefined, signal?: AbortSignal): Promise<BookBoards | null> {
+  if (!cells.length) return null;
+  const boards = readBoards(cells);
+  if (net && crops) {
+    const read = await readDiagrams(net, cells.map((_, i) => crops[i] ?? null), signal);
+    boards.fixed = new Map(read.flatMap((r, i) => (r ? [[i, r.placement] as [number, string]] : [])));
+  }
+  const pl = placements(boards);
+  for (const l of lines) if (l.diagram?.id !== undefined) l.diagram.placement = pl[l.diagram.id];
+  // (σελίδες από εικόνα: όσες έχουν κείμενο από τον αναγνώστη ή το OCR)
+  const fromImage = new Set(lines.filter((l) => l.segs.some((s) => s.font.startsWith('ocr'))).map((l) => l.page));
+  const labelled = lines.filter((l) => l.diagram?.label);
+  dropStrayLabels(
+    lines.flatMap((l) => (l.diagram?.id !== undefined ? [l.diagram] : [])),
+    labelled.length > 0 && labelled.every((l) => fromImage.has(l.page)),
+  );
+  return boards;
+}
+
+/** Διαβάζει όλες τις σελίδες σε γραμμές. */
+export async function readPdfLines(file: string, opts: ReadOptions = {}): Promise<{ title: string; author: string; pages: number; lines: Line[]; ocrPages: number; boards: BookBoards | null }> {
+  const { signal, onPage, onOcr } = opts;
+  const images = opts.images !== false;
+  const lib = await loadPdfjs();
+  const task = openDocument(lib, file);
   const byPage = new Map<number, Line[]>();
   const cells: Cell[][] = [];
   // με το πακέτο διαγραμμάτων: το απόκομμα κάθε σκακιέρας-εικόνας (ίδια θέση με το `cells`)
@@ -666,31 +727,9 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
       const area = (m: Mat) => Math.abs(m[0] * m[3] - m[1] * m[2]);
       const big = imgs.length ? imgs.reduce((a, b) => (area(b.ctm) > area(a.ctm) ? b : a)) : null;
       const scanned = big !== null && area(big.ctm) > vp.width * vp.height * 0.5;
-      // τα διαγράμματα-εικόνες της σελίδας (όχι μιας σκαναρισμένης: εκεί βρίσκονται στην ίδια τη σελίδα)
-      const pageBoards = async () => {
-        const out = { items: [] as Item[], areas: [] as Array<[number, number, number, number]> };
-        for (const im of imgs) {
-          const m = im.ctm;
-          // μόνο εικόνες στο μέγεθος διαγράμματος (όχι εικονίδια ή γραμμές)
-          if (Math.min(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])) < 50) continue;
-          const g = await im.get();
-          if (!g || Math.min(g.w, g.h) < 64) continue;
-          const fr = frameOf(g, m, view);
-          // εικόνα έξω από την ορατή σελίδα (π.χ. PDF με δύο σελίδες του βιβλίου ανά σελίδα και περικοπή): έξω
-          if (fr.x0 > vp.width || fr.y0 > vp.height || fr.x0 + fr.w < 0 || fr.y0 + fr.h < 0) continue;
-          const found = imageBoards(fr, vp.height, cells, vp.width, 800, false, crops);
-          found.items.forEach((it, i) => {
-            // η ίδια εικόνα ζωγραφισμένη δύο φορές (π.χ. με μάσκα): μία σκακιέρα
-            if (out.items.some((o) => Math.abs(o.x - it.x) < it.w / 4 && Math.abs(o.y - it.y) < it.w / 4)) return;
-            out.items.push(it);
-            out.areas.push(found.areas[i]);
-          });
-        }
-        return out;
-      };
       if (images && quality !== 'good' && (scanned || quality === 'garbage')) {
         // OCR αργότερα, όλες μαζί
-        ocrJobs.push({ page: p, view, pw: vp.width, ph: vp.height, scanned, ...(scanned || opts.asScan ? {} : { boards: await pageBoards() }) });
+        ocrJobs.push({ page: p, view, pw: vp.width, ph: vp.height, scanned, ...(scanned || opts.asScan ? {} : { boards: await pictureBoards(imgs, view, vp.width, vp.height, cells, crops) }) });
       } else {
         let syms: Item[] = [];
         if (symbolPages !== 'no' && quality === 'good' && rest.length) {
@@ -736,7 +775,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
       ocrJobs.sort((a, b) => a.page - b.page);
       later.length = 0;
     }
-    const second = cues >= 3 ? later : later.filter((p) => coords.has(p));
+    const second = opts.pictures || cues >= 3 ? later : later.filter((p) => coords.has(p));
     if (second.length) {
       for (const p of second) {
         if (signal?.aborted) throw new Error('aborted');
@@ -745,16 +784,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
         const vp = page.getViewport({ scale: 1 });
         const view = vp.transform as Mat;
         const imgs = await pageImages(lib, page).catch(() => []);
-        const boards: Item[] = [];
-        for (const im of imgs) {
-          const m = im.ctm;
-          if (Math.min(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])) < 50) continue;
-          const g = await im.get();
-          if (!g || Math.min(g.w, g.h) < 64) continue;
-          const fr = frameOf(g, m, view);
-          if (fr.x0 > vp.width || fr.y0 > vp.height || fr.x0 + fr.w < 0 || fr.y0 + fr.h < 0) continue;
-          for (const it of imageBoards(fr, vp.height, cells, vp.width, 800, false, crops).items) if (!boards.some((o) => Math.abs(o.x - it.x) < it.w / 4 && Math.abs(o.y - it.y) < it.w / 4)) boards.push(it);
-        }
+        const boards = (await pictureBoards(imgs, view, vp.width, vp.height, cells, crops)).items;
         if (boards.length) {
           const tc = await page.getTextContent().catch(() => null);
           const { diagrams, rest } = findDiagrams(textItems(lib, tc, view, vp.height));
@@ -1024,23 +1054,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
       }
     }
     const lines = [...byPage.keys()].sort((a, b) => a - b).flatMap((p) => byPage.get(p)!);
-    let boards: BookBoards | null = null;
-    if (cells.length) {
-      boards = readBoards(cells);
-      if (net && crops) {
-        const read = await readDiagrams(net, cells.map((_, i) => crops[i] ?? null), signal);
-        boards.fixed = new Map(read.flatMap((r, i) => (r ? [[i, r.placement] as [number, string]] : [])));
-      }
-      const pl = placements(boards);
-      for (const l of lines) if (l.diagram?.id !== undefined) l.diagram.placement = pl[l.diagram.id];
-      // (σελίδες από εικόνα: όσες έχουν κείμενο από τον αναγνώστη ή το OCR)
-      const fromImage = new Set(lines.filter((l) => l.segs.some((s) => s.font.startsWith('ocr'))).map((l) => l.page));
-      const labelled = lines.filter((l) => l.diagram?.label);
-      dropStrayLabels(
-        lines.flatMap((l) => (l.diagram?.id !== undefined ? [l.diagram] : [])),
-        labelled.length > 0 && labelled.every((l) => fromImage.has(l.page)),
-      );
-    }
+    const boards = await finishBoards(lines, cells, net, crops, signal);
     return { title: meta?.Title?.trim() ?? '', author: meta?.Author?.trim() ?? '', pages: doc.numPages, lines, ocrPages, boards };
   } finally {
     await task.destroy();
@@ -1645,6 +1659,9 @@ export function toParagraphs(lines: Line[], roles: Record<string, FontRole>): Pa
         below = l;
       }
       if (!block.length) continue;
+      // (όχι το τέλος μιας παρτίδας με την παραπομπή από κάτω: «… 66.a7 ♖g1 0-1» / «ENDING 22», και σε απόκομμα λίγων
+      // γραμμών, όπου όλα είναι «στην κορυφή»· οι κινήσεις μιας κεφαλίδας ενότητας δεν έχουν αποτέλεσμα)
+      if (block.some((j) => /(?:^|\s)(?:1[-–]0|0[-–]1|½[-–]½|1\/2[-–]1\/2)(?=\s|$)/.test(rowText(seq[j])))) continue;
       const first = seq.findIndex((l) => l.page === h.page);
       const rest = seq.filter((_, j) => j !== k && !block.includes(j));
       rest.splice(first, 0, h, ...block.map((j) => seq[j]));
@@ -1770,8 +1787,109 @@ export async function readPdfBook(file: string, opts: ReadOptions = {}): Promise
   return { title, author, pages, paragraphs: toParagraphs(lines, fonts), fonts, ocrPages, boards };
 }
 
+/** Ένα ορθογώνιο μιας σελίδας («Απόκομμα»): σε κλάσματα της σελίδας όπως φαίνεται, 0–1 από πάνω αριστερά. */
+export interface PdfClip {
+  page: number;
+  box: { x: number; y: number; w: number; h: number };
+}
+
+/**
+ * Ένα κομμάτι της σελίδας (`pw` × `ph` pt) μέσα στο ορθογώνιο `box`: το κέντρο του. Το y των κομματιών είναι προς τα πάνω:
+ * του κειμένου η γραμμή βάσης, ενός διαγράμματος η πάνω πλευρά του (τετράγωνο πλάτους `w`).
+ */
+export function insideBox(box: PdfClip['box'], pw: number, ph: number): (it: Item) => boolean {
+  return (it) => {
+    const cx = (it.x + it.w / 2) / pw;
+    const cy = (it.diagram ? ph - it.y + it.w / 2 : ph - it.y - it.size * 0.35) / ph;
+    return cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h;
+  };
+}
+
+/**
+ * «Απόκομμα» σε ψηφιακό PDF: το κείμενο του ίδιου του PDF μέσα σε κάθε ορθογώνιο, με τη σειρά τους και χωρίς OCR (τα
+ * figurines και τα έντονα της κύριας γραμμής όπως είναι στο PDF), με τα διαγράμματα (γραμματοσειρά ή εικόνα) και τα
+ * σύμβολα-εικόνες που είναι μέσα του. Οι ρόλοι των γραμματοσειρών κρίνονται από όλες τις σελίδες των αποκομμάτων, όχι
+ * μόνο από τα κομμάτια τους (σε λίγες γραμμές οι κινήσεις σε έντονα μπορεί να είναι περισσότερες από το κείμενο).
+ * `null`: κάποιο ορθογώνιο δεν έχει κανονικό κείμενο (σκαναρισμένη σελίδα, κείμενο-«σκουπίδια», τίποτα μέσα του), οπότε
+ * τα αποκόμματα διαβάζονται από την εικόνα τους. Με τον αναγνώστη σελίδων (PP-OCR) και όταν οι κινήσεις του κειμένου δεν
+ * διαβάζονται (σύμβολα κομματιών χωρίς ToUnicode, κείμενο από OCR του Acrobat/ABBYY): επίσης `null`.
+ */
+export async function readPdfClips(file: string, clips: PdfClip[], opts: Pick<ReadOptions, 'signal' | 'diagramNet' | 'ppocr'> = {}): Promise<PdfBook | null> {
+  const lib = await loadPdfjs();
+  const task = openDocument(lib, file);
+  const net = opts.diagramNet === undefined ? findDiagramNet() : opts.diagramNet;
+  const pack = opts.ppocr === undefined ? findPpocr() : opts.ppocr;
+  // χαλασμένες κινήσεις: κάτω από το 60% των λέξεων με τετράγωνο είναι καθαρές κινήσεις (όπως στο `textWarning`), από
+  // `min` λέξεις και πάνω (σε καθαρά ψηφιακά βιβλία, με 12 στις σελίδες τους, σχεδόν ποτέ)
+  const badMoves = (s: { squares: number; clean: number }, min: number) => s.squares >= min && s.clean < s.squares * 0.6;
+  const scan = { squares: 0, clean: 0 };
+  const crops: Array<Gray | null> | undefined = net ? [] : undefined;
+  const cells: Cell[][] = [];
+  try {
+    const doc = await task.promise.catch((e: unknown) => {
+      throw openError(e);
+    });
+    /** κάθε σελίδα μία φορά (και με πολλά αποκόμματα): τα κομμάτια της και οι γραμμές της για τους ρόλους */
+    const pages = new Map<number, { rest: Item[]; diagrams: Item[]; syms: Item[]; boards: Item[]; pics: Array<ReturnType<typeof imageRect>>; pw: number; ph: number }>();
+    const whole: Line[] = [];
+    const lines: Line[] = [];
+    for (const c of clips) {
+      if (opts.signal?.aborted) throw new Error('aborted');
+      let d = pages.get(c.page);
+      if (!d) {
+        if (!Number.isInteger(c.page) || c.page < 1 || c.page > doc.numPages) return null;
+        const page = await doc.getPage(c.page);
+        try {
+          const vp = page.getViewport({ scale: 1 });
+          const view = vp.transform as Mat;
+          const { diagrams, rest } = findDiagrams(textItems(lib, await page.getTextContent().catch(() => null), view, vp.height));
+          if (textQuality(rest) !== 'good') return null;
+          const imgs = await pageImages(lib, page).catch(() => []);
+          // σκαναρισμένη σελίδα με κρυφό κείμενο OCR: μια εικόνα καλύπτει τη σελίδα
+          if (imgs.some((im) => Math.abs(im.ctm[0] * im.ctm[3] - im.ctm[1] * im.ctm[2]) > vp.width * vp.height * 0.5)) return null;
+          const mt = moveTokens(rest.map((it) => it.str).join(' '));
+          scan.squares += mt.squares;
+          scan.clean += mt.clean;
+          const syms = await symbolItems(lib, page, view, vp.height).catch(() => []);
+          const boards = (await pictureBoards(imgs, view, vp.width, vp.height, cells, crops)).items;
+          // οι μεγάλες εικόνες (όχι σύμβολα στο μέγεθος γράμματος): σελίδα από σκανάρισμα σε λωρίδες, φόντο, διαγράμματα
+          const pics = imgs.map((im) => imageRect(im.ctm, view)).filter((r) => r.w > 40 && r.h > 40);
+          d = { rest, diagrams, syms, boards, pics, pw: vp.width, ph: vp.height };
+          pages.set(c.page, d);
+          whole.push(...pageLines([...rest, ...diagrams, ...syms], c.page));
+        } finally {
+          page.cleanup();
+        }
+      }
+      const inside = insideBox(c.box, d.pw, d.ph);
+      const rest = d.rest.filter(inside);
+      if (!rest.length) return null;
+      // κείμενο πάνω σε εικόνα (κρυφό στρώμα OCR πάνω από σκανάρισμα): και λίγες χαλασμένες κινήσεις αρκούν (σελίδα
+      // ασκήσεων)· με καθαρές κινήσεις μένει το κείμενο (ψηφιακά βιβλία με φόντο-εικόνα κάτω από το κείμενο)
+      if (pack) {
+        const { pics, ph } = d;
+        const onPic = rest.filter((it) => {
+          const cx = it.x + it.w / 2;
+          const cy = ph - it.y - it.size * 0.35;
+          return pics.some((r) => cx >= r.x0 && cx <= r.x0 + r.w && cy >= r.y0 && cy <= r.y0 + r.h);
+        });
+        if (onPic.length * 2 >= rest.length && badMoves(moveTokens(rest.map((it) => it.str).join(' ')), 4)) return null;
+      }
+      const boards = d.boards.filter(inside);
+      lines.push(...pageLines([...annotateDiagrams(boards, rest), ...d.diagrams.filter(inside), ...boards, ...d.syms.filter(inside)], c.page));
+    }
+    // χαλασμένες κινήσεις στις σελίδες των αποκομμάτων: από την εικόνα, με τον αναγνώστη σελίδων
+    if (pack && badMoves(scan, 12)) return null;
+    const fonts = fontRoles(whole);
+    const boards = await finishBoards(lines, cells, net, crops, opts.signal);
+    return { title: '', author: '', pages: doc.numPages, paragraphs: toParagraphs(lines, fonts), fonts, ocrPages: 0, boards };
+  } finally {
+    await task.destroy();
+  }
+}
+
 /** Ένα ορθογώνιο της εικόνας (μέσα στα όριά της). */
-function cropGray(img: Gray, x0: number, y0: number, x1: number, y1: number): Gray {
+export function cropGray(img: Gray, x0: number, y0: number, x1: number, y1: number): Gray {
   const a = Math.max(0, Math.floor(x0));
   const b = Math.max(0, Math.floor(y0));
   const w = Math.max(1, Math.min(img.w, Math.ceil(x1)) - a);

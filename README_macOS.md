@@ -1,7 +1,7 @@
 # Ruru Chess for macOS
 
-This experimental compatibility port targets Ruru Chess 3.2.1 on Apple Silicon
-(arm64). The upstream base is `5f5a0467f79c77fcca22751ee014caf05eff8ea7`.
+This experimental compatibility port targets Ruru Chess 3.3.0 on Apple Silicon
+(arm64). The upstream base is `865e648878d4895c008d2d8a40e53bfd0f0734c0`.
 Windows launchers, installer definitions, PowerShell OCR and release tooling remain.
 
 ## Branch scope
@@ -33,7 +33,7 @@ modified. Use `npm run build:mac -- --output=macos-review` to keep review artifa
 separate from an existing build.
 
 Outputs under `release/macos` are `Ruru Chess.app`,
-`Ruru-Chess-3.2.1-arm64.dmg` and `SHA256SUMS.txt`. Node, Electron, Swift OCR and
+`Ruru-Chess-3.3.0-arm64.dmg` and `SHA256SUMS.txt`. Node, Electron, Swift OCR and
 Lc0 are bundled. Engine networks and personal databases are not bundled.
 The app is ad-hoc signed; Developer ID signing and notarization remain open.
 
@@ -59,14 +59,17 @@ server checkout does not contain the OCR executable; packaging compiles it.
 
 ## Validation and remaining work
 
-The separation is checked with TypeScript, the unit/integration suite, the Vite
-production build and a source comparison against the upstream base. See
+The 3.3.0 compatibility branch is checked with TypeScript, the unit/integration
+suite (782 passed, 4 skipped), the Vite production build, macOS packaging and a
+source comparison against the upstream base. See
 [README_macOS_changes.md](README_macOS_changes.md) for results and the file inventory.
 
-Earlier local port checks verified bundled server startup, app signatures and DMG
-checksums, an isolated Lc0/Maia 1500 UCI move, and the official Stockfish 19 macOS
-archive through the UCI adapter. These historical checks are not a complete manual
-acceptance test of this reduced branch.
+The public 3.3.0 app/DMG passes signature and checksum verification. Packaged
+native PDF rendering/OCR, word boxes, text/clips and offline PDF assets pass with
+synthetic test data. The isolated server smoke test also passes.
+Earlier local port checks verified an isolated Lc0/Maia 1500 UCI move and the
+official Stockfish 19 macOS archive through the UCI adapter. These historical engine
+checks are not a complete manual acceptance test of this reduced branch.
 
 Still open: native dialog acceptance, real scanned PDFs, all Leela/Maia network
 installations, online and multi-user services, camera/microphone permissions,

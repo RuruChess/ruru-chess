@@ -1,7 +1,7 @@
 # macOS compatibility changes
 
-Base: upstream `RuruChess/ruru-chess` 3.2.1,
-`5f5a0467f79c77fcca22751ee014caf05eff8ea7`.
+Base: upstream `RuruChess/ruru-chess` 3.3.0,
+`865e648878d4895c008d2d8a40e53bfd0f0734c0`.
 
 ## Scope correction requested by upstream (2026-11-30)
 
@@ -22,6 +22,15 @@ associated test expectations are restored. No global English replacement or new
 server i18n system is included. New platform-only helper diagnostics are English.
 The correction is published as a follow-up commit; earlier PR commits remain in
 history, but the PR's aggregate diff contains only the compatibility changes below.
+
+## Upstream 3.3.0 integration (2026-12-01)
+
+The compatibility branch merges the official upstream 3.3.0 release and its
+subsequent documentation updates. PDF study tools, EPUB reading, game merging and
+other upstream changes are inherited unchanged. They are upstream features, not
+additional port changes. The aggregate PR diff remains limited to the 20 files
+listed below. Private HCE/database/Millennium work and the bundled diagram model
+remain excluded. The original shared Greek messages remain intact.
 
 ## Retained changes
 
@@ -57,18 +66,23 @@ history, but the PR's aggregate diff contains only the compatibility changes bel
 
 ## Validation
 
-Checks run on the reduced branch:
+Checks run on the public 3.3.0 compatibility branch:
 
 - `npm run typecheck`: passed.
-- `npm test`: 89 files passed; 692 tests passed and 4 skipped.
+- `npm test`: 97 files passed; 782 tests passed and 4 skipped.
 - `npm run build`: passed.
+- `npm run smoke`: passed (engine check skipped in the isolated empty profile).
+- `npm run build:mac -- --output=macos-330-public`: passed.
+- App signature verification and DMG SHA-256 verification: passed.
+- Packaged Node/native PDF render, OCR word boxes, BMP output, PDF text/clips,
+  JPEG decoding and offline PDF assets: passed using synthetic test data.
 - `git diff --check`: passed.
 - Source audit: all existing Greek prose spans in modified source files retained.
 - Database/importer/format/core/web code and Windows-specific components compared
   byte for byte with the upstream base: identical.
 
-A new DMG was not built for this branch separation; existing release artifacts
-remain the earlier extended development builds.
+A separate Apple Silicon 3.3.0 app/DMG is built from this compatibility worktree;
+its generated artifacts stay local and are not committed or attached to the PR.
 Historical extended-branch test totals and benchmarks do not apply to this branch.
 Hardware, external-service, signing/notarization and full manual desktop acceptance
 remain open; see [README_macOS.md](README_macOS.md).

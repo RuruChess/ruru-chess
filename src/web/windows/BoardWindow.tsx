@@ -6,18 +6,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FlipVertical2, FilePlus2, Save, Grid3x3, Pencil, ClipboardPaste,
   Cpu, GraduationCap, Bot, Undo2, Redo2, MoreHorizontal, SkipBack, SkipForward, LayoutPanelLeft, Radio,
-  ChevronDown, Database, Highlighter, List, MoveUpRight, Plus, Tv,
+  ChevronDown, Database, Highlighter, List, MoveUpRight, Plus, Tv, FileText,
 } from 'lucide-react';
 import { ShareHost, type ShareStart } from '../share/ShareHost.tsx';
 import { VideoEmbed } from '../components/VideoEmbed.tsx';
+import { PdfPanel } from '../books/PdfPanel.tsx';
+import { withEvent } from '../books/studyDb.ts';
 import { useSocial } from '../social/social.ts';
 import { liveError, liveRemaining, useLive, type LiveState } from '../watch/useLive.ts';
 import type { ShareLiveInfo } from '../../core/share.ts';
 import { lichessLogin } from '../watch/account.ts';
 import { Position, START_FEN, F_NULL, NULL_MOVE, moveFrom, moveTo } from '../../core/chess.ts';
 import type { GameNode, Shape } from '../../core/game.ts';
+import { writeGame } from '../../core/pgn.ts';
 import { rememberStudy, type StudyRecord } from '../study.ts';
-import { MENU_NAGS, NAG_GROUPS, NAG_NAMES, isNagTextPrefix, nagGroup, nagSymbol, sameNag, textToNag } from '../../core/nag.ts';
+import { MENU_NAGS, NAG_GROUPS, NAG_NAMES, isNagTextPrefix, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../../core/nag.ts';
 import { api, type PvLine } from '../api.ts';
 import { L } from '../i18n.ts';
 import { controllerFor, dropController, GameController, useController, useMoveSounds } from '../gameModel.ts';
@@ -30,7 +33,7 @@ import { EvalGraph, type EvalPoint } from '../components/EvalGraph.tsx';
 import { ContextMenu, WinDialog, type MenuItem } from '../components/ui.tsx';
 import { openDbWith } from '../components/QuickSearch.tsx';
 import { PAWN_MODE_LABELS } from '../components/SearchDialog.tsx';
-import { CommentDialog, FullAnalysisDialog, HeaderDialog, NagPalette, NoveltyDialog, PlayDialog, RepertoireAddDialog, SaveDialog, SetupDialog, SummaryDialog, type PlaySettings } from '../components/GameDialogs.tsx';
+import { CommentDialog, FullAnalysisDialog, HeaderDialog, NagPalette, NoveltyDialog, PlayDialog, RepertoireAddDialog, SaveDialog, SetupDialog, SummaryDialog, setupProblem, type PlaySettings } from '../components/GameDialogs.tsx';
 import { openingAt, useEcoBook } from '../eco.ts';
 import type { PlayerSummary } from '../annotate.ts';
 import { printGame, printScoresheet } from '../print.ts';
@@ -129,7 +132,7 @@ export function BoardWindow({
   const [hints, setHints] = useState<Record<string, PvLine[]>>({});
   const [treeDb, setTreeDb] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
-  const [dialog, setDialog] = useState<null | { kind: 'comment'; node: GameNode; before: boolean } | { kind: 'header'; thenSave?: boolean } | { kind: 'setup' } | { kind: 'save' } | { kind: 'analysis' } | { kind: 'play' } | { kind: 'summary'; summary: { white: PlayerSummary; black: PlayerSummary } } | { kind: 'repertoire' } | { kind: 'report' } | { kind: 'novelty' }>(null);
+  const [dialog, setDialog] = useState<null | { kind: 'comment'; node: GameNode; before: boolean } | { kind: 'header'; thenSave?: boolean } | { kind: 'setup'; fen?: string; pdf?: boolean } | { kind: 'save' } | { kind: 'analysis' } | { kind: 'play' } | { kind: 'summary'; summary: { white: PlayerSummary; black: PlayerSummary } } | { kind: 'repertoire' } | { kind: 'report' } | { kind: 'novelty' }>(null);
   // εκπαίδευση: οι επόμενες κινήσεις κρυμμένες· μαντεύεις στη σκακιέρα ή προχωράς με →
   const [training, setTraining] = useState<{ tries: number; message: string } | null>(null);
   const [play, setPlay] = useState<(PlaySettings & { thinking: boolean }) | null>(null);
@@ -138,6 +141,8 @@ export function BoardWindow({
   /** ενσωματωμένη οθόνη YouTube (στη δεξιά στήλη στην κανονική ανάλυση, ή στη θέση της κάμερας στην Κοινή ανάλυση) */
   const [videoOpen, setVideoOpen] = useState(false);
   const [videoId, setVideoId] = useState<string | null>(null);
+  /** βιβλίο PDF σε στήλη αριστερά της σκακιέρας (όχι μαζί με το βίντεο: το ένα κλείνει το άλλο) */
+  const [pdfOpen, setPdfOpen] = useState(Boolean(tab.pdf));
   /** ζωντανή παρτίδα από τον οικοδεσπότη (όταν μπήκαμε ως καλεσμένος σε κοινή ανάλυση πάνω σε Watch Live) */
   const [remoteLive, setRemoteLive] = useState<ShareLiveInfo | null>(null);
   const liveState: LiveState | null =
@@ -182,7 +187,7 @@ export function BoardWindow({
   };
   // ---------------------------------------------------------------------
   // διάταξη («Προβολή») και μεγέθη με σύρσιμο των διαχωριστικών
-  type Layout = { mode: 'full' | 'columns' | 'moves' | 'board'; leftW?: number; bottomH?: number; sideW?: number; shareW?: number };
+  type Layout = { mode: 'full' | 'columns' | 'moves' | 'board'; leftW?: number; bottomH?: number; sideW?: number; shareW?: number; pdfW?: number };
   const [layout, setLayout] = useState<Layout>(() => ({ mode: 'full', ...((ui.boardLayout as Layout | undefined) ?? {}) }));
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -201,30 +206,43 @@ export function BoardWindow({
   // το πλάτος σύρεται (μεγαλύτερο βίντεο/chat/κάμερα, μικραίνει η σκακιέρα) και μένει στο boardLayout
   const shareMax = Math.max(300, win.w - 720); // σκακιέρα ≥ 280, κινήσεις ≥ 440
   const shareW = (share || videoOpen) && layout.mode !== 'board' && win.w >= 1200 ? clamp(layout.shareW ?? (win.w >= 1600 ? 440 : 380), 300, shareMax) : 0;
-  const rightMin = shareW ? 440 + shareW : 330; // κινήσεις (+ πάνελ)
+  // με το PDF: η δεξιά στήλη κρατά χώρο για όλα τα κουμπιά της γραμμής εργαλείων (μόνο εικονίδια, ~490 px)
+  const rightMin = shareW ? 440 + shareW : pdfOpen ? 520 : 330; // κινήσεις (+ πάνελ)
+  // το PDF στα αριστερά (κάτω από 900 px όλα πάνε το ένα κάτω από το άλλο: CSS)· η σκακιέρα κρατά τουλάχιστον 280
+  const pdfW = pdfOpen && win.w > 900 ? clamp(layout.pdfW ?? Math.round(win.w * 0.3), 300, Math.max(300, win.w - (layout.mode === 'board' ? 24 : rightMin) - 286)) : 0;
+  const pdfSpace = pdfW ? pdfW + 6 : 0;
   const leftWidth =
     layout.mode === 'board'
-      ? Math.min(win.w - 24, maxBoard)
-      : clamp(layout.leftW ?? Math.min(win.h - 170, win.w * 0.56, win.w - rightMin), 280, Math.min(maxBoard, win.w - rightMin));
+      ? Math.min(win.w - 24 - pdfSpace, maxBoard)
+      : clamp(layout.leftW ?? Math.min(win.h - 170, win.w * 0.56, win.w - rightMin - pdfSpace), 280, Math.min(maxBoard, win.w - rightMin - pdfSpace));
   const bottomHeight = clamp(layout.bottomH ?? Math.round((win.h - 200) * 0.32), 110, Math.max(110, win.h - 300));
-  const twoCols = layout.mode === 'columns' && win.w - leftWidth - shareW >= 620;
-  const sideWidth = clamp(layout.sideW ?? Math.max(380, win.w - leftWidth - shareW - 390), 240, Math.max(240, win.w - leftWidth - 260 - shareW));
+  const extraW = shareW + pdfSpace;
+  const twoCols = layout.mode === 'columns' && win.w - leftWidth - extraW >= 620;
+  const sideWidth = clamp(layout.sideW ?? Math.max(380, win.w - leftWidth - extraW - 390), 240, Math.max(240, win.w - leftWidth - 260 - extraW));
   const saveLayout = (l: Layout) => void useApp.getState().saveUi({ boardLayout: l }).catch(() => {});
   const setMode = (mode: Layout['mode']) => {
     const l = { ...layoutRef.current, mode };
     setLayout(l);
     saveLayout(l);
   };
-  const drag = (kind: 'left' | 'bottom' | 'side' | 'share') => (e: React.PointerEvent) => {
+  const drag = (kind: 'left' | 'bottom' | 'side' | 'share' | 'pdf') => (e: React.PointerEvent) => {
     e.preventDefault();
     const start = kind === 'bottom' ? e.clientY : e.clientX;
-    const orig = kind === 'left' ? leftWidth : kind === 'bottom' ? bottomHeight : kind === 'share' ? shareW : sideWidth;
+    const orig = kind === 'left' ? leftWidth : kind === 'bottom' ? bottomHeight : kind === 'share' ? shareW : kind === 'pdf' ? pdfW : sideWidth;
     const el = e.currentTarget as HTMLElement;
     el.classList.add('active');
     const move = (ev: PointerEvent) => {
       const d = (kind === 'bottom' ? ev.clientY : ev.clientX) - start;
       setLayout((l) =>
-        kind === 'left' ? { ...l, leftW: orig + d } : kind === 'bottom' ? { ...l, bottomH: orig + d } : kind === 'share' ? { ...l, shareW: clamp(orig - d, 300, shareMax) } : { ...l, sideW: orig - d },
+        kind === 'left'
+          ? { ...l, leftW: orig + d }
+          : kind === 'bottom'
+            ? { ...l, bottomH: orig + d }
+            : kind === 'share'
+              ? { ...l, shareW: clamp(orig - d, 300, shareMax) }
+              : kind === 'pdf'
+                ? { ...l, pdfW: Math.max(300, orig + d) }
+                : { ...l, sideW: orig - d },
       );
     };
     const up = () => {
@@ -235,6 +253,16 @@ export function BoardWindow({
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+  };
+  // το βίντεο και το PDF δεν ανοίγουν μαζί (θα στρίμωχναν τη σκακιέρα): το ένα κλείνει το άλλο
+  const toggleVideo = () => {
+    if (!videoOpen && layoutRef.current.mode === 'board') setMode('full');
+    if (!videoOpen) setPdfOpen(false);
+    setVideoOpen((o) => !o);
+  };
+  const togglePdf = () => {
+    if (!pdfOpen) setVideoOpen(false);
+    setPdfOpen((o) => !o);
   };
   const viewMenu = (e: React.MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -254,10 +282,12 @@ export function BoardWindow({
         {
           label: L('Βίντεο (YouTube / Twitch / Kick)', 'Video (YouTube / Twitch / Kick)'),
           checked: videoOpen,
-          onClick: () => {
-            if (!videoOpen && layoutRef.current.mode === 'board') setMode('full');
-            setVideoOpen((o) => !o);
-          },
+          onClick: toggleVideo,
+        },
+        {
+          label: L('Βιβλίο PDF δίπλα στη σκακιέρα', 'PDF book next to the board'),
+          checked: pdfOpen,
+          onClick: togglePdf,
         },
         {
           label: L('Κοινή ανάλυση', 'Shared analysis'),
@@ -571,14 +601,56 @@ export function BoardWindow({
   const library = useApp((s) => s.library);
   const dbName = (id: string) => library.find((d) => d.id === id)?.name ?? '';
 
-  const newGame = (fenStr = START_FEN) => {
+  /** `dirty`: θέση από διάγραμμα του PDF, που θέλει «Αποθήκευση;» στο κλείσιμο ακόμη και χωρίς κινήσεις */
+  const newGame = (fenStr = START_FEN, dirty = false) => {
     if (!confirmDiscard()) return;
-    ctrl.newGame(fenStr);
+    ctrl.newGame(fenStr, dirty);
     setTargetDb((t) => source?.dbId ?? t);
     setSource(undefined);
     takeGameNumber();
     setTraining(null);
     setPlay(null);
+  };
+
+  /**
+   * «Βάση μελέτης» του πάνελ PDF, «Αποθήκευση & Νέα»: χωρίς ερώτηση στη βάση `dbId` (η ίδια εγγραφή όταν η παρτίδα είναι
+   * ήδη από εκεί, αλλιώς νέα), με `event` όταν δεν έχει, και μετά καθαρή σκακιέρα (νέα παρτίδα της ίδιας βάσης).
+   */
+  const studySave = async (dbId: string, event: string) => {
+    try {
+      const g = ctrl.game.clone();
+      g.headers = withEvent(g.headers, event);
+      const pgn = writeGame(g);
+      if (source?.dbId === dbId) await api.put(`/api/db/${dbId}/game/${source.gameId}`, { pgn });
+      else await api.post(`/api/db/${dbId}/games`, { pgn });
+      ctrl.markSaved();
+      toast(L(`Αποθηκεύτηκε στη βάση «${dbName(dbId)}»`, `Saved to “${dbName(dbId)}”`), 'ok');
+      void useApp.getState().refreshLibrary();
+      newGame();
+      setTargetDb(dbId);
+      return true;
+    } catch (e) {
+      reportError(e);
+      return false;
+    }
+  };
+
+  /** «Βάση μελέτης», ◀ ▶: η εγγραφή `gameId` της βάσης στη σκακιέρα (με αλλαγές: πρώτα η ερώτηση). */
+  const studyOpen = async (dbId: string, gameId: number, viewKey: string) => {
+    if (!confirmDiscard()) return false;
+    try {
+      const g = await api.get<{ pgn: string }>(`/api/db/${dbId}/game/${gameId}`);
+      const err = ctrl.loadPgn(g.pgn);
+      if (err) toast(err, 'error');
+      setSource({ dbId, gameId, viewKey });
+      setTargetDb(dbId);
+      setTraining(null);
+      setPlay(null);
+      return true;
+    } catch (e) {
+      reportError(e);
+      return false;
+    }
   };
 
   const gotoNeighbor = async (dir: 1 | -1) => {
@@ -1075,6 +1147,36 @@ export function BoardWindow({
 
   return (
     <div className={`board-window layout-${layout.mode}`}>
+      {pdfOpen && (
+        <>
+          <div className="bw-pdf" style={{ width: pdfW || undefined }}>
+            <PdfPanel
+              onClose={() => setPdfOpen(false)}
+              onPosition={(f, edit) => {
+                // διάγραμμα του βιβλίου: στήνεται, ή ανοίγει το «Στήσε θέση» (όταν ζητήθηκε ή όταν η θέση δεν στέκει)
+                if (edit || setupProblem(f)) setDialog({ kind: 'setup', fen: f, pdf: true });
+                else newGame(Position.fromFen(f).fen(), true);
+              }}
+              onGame={(pgn) => {
+                // «Εισαγωγή σελίδων»: όπως η επικόλληση PGN
+                if (!confirmDiscard()) return false;
+                const err = ctrl.loadPgn(pgn);
+                setSource(undefined);
+                if (err) toast(err, 'error');
+                return !err;
+              }}
+              boardFen={() => ctrl.node.fen}
+              study={{
+                board: source && { dbId: source.dbId, gameId: source.gameId },
+                canSave: Boolean(source) || !ctrl.game.isStandardStart || ctrl.game.root.children.length > 0,
+                save: studySave,
+                open: studyOpen,
+              }}
+            />
+          </div>
+          <div className="splitter vertical" onPointerDown={drag('pdf')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />
+        </>
+      )}
       <div className="bw-left" style={{ width: leftWidth }}>
         {liveState && liveBar(orientation === 'white' ? 'black' : 'white')}
         <div className="bw-board-row">
@@ -1085,6 +1187,8 @@ export function BoardWindow({
               orientation={orientation}
               movable={movable as 'both'}
               lastMove={node.isRoot || node.move & F_NULL ? undefined : node.move}
+              // σήμα !! ! !? ?! ? ?? στο τετράγωνο της κίνησης (όχι στην εκπαίδευση: θα πρόδιδε την απάντηση)
+              badge={training || node.isRoot || node.move & F_NULL ? null : { sq: moveTo(node.move), nag: qualityNag(node.nags) }}
               shapes={node.shapes}
               hintArrows={showArrows ? engineHints : []}
               theme={settings?.boardTheme}
@@ -1278,13 +1382,18 @@ export function BoardWindow({
             <button
               className={`bw-tb${videoOpen ? ' on' : ''}`}
               title={L('Βίντεο από YouTube, Twitch ή Kick (live μετάδοση ή ανάλυση)', 'YouTube, Twitch or Kick video (live broadcast or analysis)')}
-              onClick={() => {
-                if (!videoOpen && layoutRef.current.mode === 'board') setMode('full');
-                setVideoOpen((o) => !o);
-              }}
+              onClick={toggleVideo}
             >
               <Tv size={16} />
               <span>{L('Βίντεο', 'Video')}</span>
+            </button>
+            <button
+              className={`bw-tb${pdfOpen ? ' on' : ''}`}
+              title={L('Βιβλίο PDF δίπλα στη σκακιέρα (ψηφιακό ή σκαναρισμένο)', 'PDF book next to the board (digital or scanned)')}
+              onClick={togglePdf}
+            >
+              <FileText size={16} />
+              <span>PDF</span>
             </button>
             <span className="bw-sep" />
             <button className="bw-tb" title={L('Περισσότερα', 'More')} onClick={moreMenu}>
@@ -1306,7 +1415,15 @@ export function BoardWindow({
             tabId={tab.id}
             live={live.state}
             onLive={setRemoteLive}
-            video={{ open: videoOpen, localId: videoId, onLocalId: setVideoId, onOpenChange: setVideoOpen }}
+            video={{
+              open: videoOpen,
+              localId: videoId,
+              onLocalId: setVideoId,
+              onOpenChange: (o) => {
+                if (o) setPdfOpen(false);
+                setVideoOpen(o);
+              },
+            }}
             leaveSignal={shareLeaveSignal}
             onRoom={setShare}
             onStop={() => {
@@ -1415,11 +1532,11 @@ export function BoardWindow({
       )}
       {dialog?.kind === 'setup' && (
         <SetupDialog
-          initialFen={fen}
+          initialFen={dialog.fen ?? fen}
           onClose={() => setDialog(null)}
           onDone={(f) => {
             setDialog(null);
-            newGame(f);
+            newGame(f, dialog.pdf);
           }}
         />
       )}

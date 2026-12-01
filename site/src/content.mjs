@@ -10,7 +10,7 @@ export default {
       'Free, open-source chess workspace for Windows. Save & edit games locally (.pgn, .cbh, .cbv, .si4), explore opening reference stats, study live with friends & teams, convert PDF chess books, and prepare for opponents.',
     ogAlt: 'Ruru Chess desktop interface showing Stockfish multi-line game analysis on a chess board',
     schemaKeywords:
-      'free chess database, open source chess database Windows, open cbh file, open cbv file, PDF chess book to PGN, Stockfish GUI Windows, Leela Chess Zero, Maia chess, chess opponent preparation, live chess analysis',
+      'free chess database, open source chess database Windows, open cbh file, open cbv file, PDF chess book to PGN, EPUB chess book to PGN, study chess PDF next to the board, Stockfish GUI Windows, Leela Chess Zero, Maia chess, chess opponent preparation, live chess analysis',
     schemaFeatures: [
       'Stockfish, Leela Chess Zero & Maia engine analysis',
       'PDF chess book to playable PGN and database conversion',
@@ -108,7 +108,7 @@ export default {
           heading: 'Annotate clearly, export standard PGN',
           text: 'Record your ideas with comments before or after any move, nested variations, standard NAG symbols (!, ?, !!, ??, !?, ±), coloured arrows and highlighted squares. Everything saves cleanly to standard PGN.',
           points: [
-            'All chess annotation symbols via right-click or shortcuts',
+            'All chess annotation symbols via right-click or shortcuts, colour-coded from !! to ??',
             'Deep variations, sub-variations and textual commentary',
             'Coloured arrows and squares stored directly with the game',
           ],
@@ -146,8 +146,9 @@ export default {
       title: 'Turn PDF chess books into playable databases.',
       lead: 'Stop flipping back and forth between a PDF and a board. Open a chess book you own and Ruru reads the notation, variations, diagrams, and author notes straight onto an interactive board—completely offline on your computer.',
       points: [
+        'New in v3.3: Study a PDF right next to the board — one click on a diagram sets up its position, and whole pages or snipped text come straight to the board',
         'Extracts main lines, variations, sub-variations and full text commentary',
-        'Reads board diagrams, plus scanned pages via Windows OCR or an optional improved reader downloaded inside the app (less reliable than digital PDFs)',
+        'Reads board diagrams and DRM-free EPUB books, plus scanned pages via Windows OCR or an optional improved reader downloaded inside the app (less reliable than digital PDFs)',
         'Exercise books open in training mode, hiding the solution until you find it',
         'Everything runs locally—your book is never uploaded anywhere',
       ],
@@ -252,7 +253,7 @@ export default {
           items: [
             ['PGN, ChessBase & Scid', 'Open .pgn, .cbh, .cbv and .si4 files, even inside .7z/.zip, without altering originals.'],
             ['Deep search engine', 'Filter by player, Elo, ECO, year, exact position, material balance, or piece maneuvers.'],
-            ['Database cleanup', 'Remove duplicate games and unify inconsistent player name spellings.'],
+            ['Database cleanup & merge', 'Remove duplicate games, unify player name spellings, and merge many games into one with all their variations.'],
             ['Tournaments & printing', 'Generate crosstables with tie-breaks, printable scoresheets, and diagrams.'],
           ],
         },
@@ -261,8 +262,8 @@ export default {
           items: [
             ['Stockfish, Lc0 & Maia', 'Run one or two engines side by side, plus optional 7-piece Syzygy endgame lookups.'],
             ['Move-by-move training', 'Hide upcoming moves in any game and test yourself finding the next move.'],
-            ['Opening trees & novelties', 'Build move trees from any database and spot theoretical novelties instantly.'],
-            ['Clock & Chess960', 'Play bots with increment clocks, and set up Chess960 starting positions with proper castling.'],
+            ['Opening trees & novelties', 'Build move trees from any database (flip the board, double-click to open a game, optional engine) and spot theoretical novelties instantly.'],
+            ['Clock & Chess960', 'Play bots with increment clocks, set up any position from either side, and Chess960 starting positions with proper castling.'],
           ],
         },
         {
@@ -334,8 +335,8 @@ export default {
           'No. You can open your own PGN, ChessBase or Scid files, or go to <b>Databases → Reference database</b> inside Ruru: it guides you to download Lumbra’s Gigabase (CC BY-NC 4.0, free for non-commercial use) from its official page and automatically detects it in your Downloads folder.',
         ],
         [
-          'Which PDF chess books can I convert into databases?',
-          'Any chess book in PDF that you own, for your personal study. Modern digital PDFs with selectable text give the cleanest results; scanned books are also supported via Windows OCR or an optional improved reader (free download inside the app), though less reliably than digital PDFs. Everything happens locally on your PC and nothing is ever uploaded.',
+          'Which PDF or EPUB chess books can I convert into databases?',
+          'Any chess book in PDF, or in EPUB without DRM, that you own, for your personal study. You can also keep the PDF open next to the board with “Study a PDF” and bring diagrams, pages or snipped text to the board as you read. Modern digital PDFs with selectable text give the cleanest results; scanned books are also supported via Windows OCR or an optional improved reader (free download inside the app), though less reliably than digital PDFs. Everything happens locally on your PC and nothing is ever uploaded.',
         ],
         [
           'How do Shared Analysis and Friends work?',
@@ -396,7 +397,7 @@ export default {
       'Δωρεάν, ανοιχτού κώδικα πρόγραμμα σκακιού για Windows. Τοπικές βάσεις (.pgn, .cbh, .cbv, .si4), θεωρία ανοιγμάτων, ζωντανή κοινή ανάλυση με φίλους & ομάδες, βιβλία PDF και προετοιμασία αντιπάλου.',
     ogAlt: 'Το Ruru Chess σε ανάλυση παρτίδας με Stockfish, σκακιέρα με βέλη και σημειογραφία',
     schemaKeywords:
-      'δωρεάν πρόγραμμα σκακιού, βάση σκακιού Windows, άνοιγμα cbh cbv, μετατροπή βιβλίου σκακιού PDF σε PGN, ανάλυση Stockfish, προετοιμασία αντιπάλου σκάκι, ζωντανή ανάλυση σκακιού',
+      'δωρεάν πρόγραμμα σκακιού, βάση σκακιού Windows, άνοιγμα cbh cbv, μετατροπή βιβλίου σκακιού PDF σε PGN, σκακιστικό βιβλίο EPUB, μελέτη PDF δίπλα στη σκακιέρα, ανάλυση Stockfish, προετοιμασία αντιπάλου σκάκι, ζωντανή ανάλυση σκακιού',
     schemaFeatures: [
       'Ανάλυση παρτίδων με Stockfish, Leela Chess Zero & Maia',
       'Μετατροπή σκακιστικών βιβλίων PDF σε διαδραστική βάση και PGN',
@@ -494,7 +495,7 @@ export default {
           heading: 'Σχολίασε καθαρά, εξήγαγε σε κανονικό PGN',
           text: 'Κράτα τις ιδέες σου με σχόλια πριν ή μετά από κάθε κίνηση, εμφωλευμένες βαριάντες, κλασικά σύμβολα (!, ?, !!, ??, !?, ±), χρωματιστά βέλη και τετράγωνα. Όλα σώζονται σε στάνταρ PGN.',
           points: [
-            'Όλα τα σύμβολα σχολιασμού με δεξί κλικ ή συντομεύσεις',
+            'Όλα τα σύμβολα σχολιασμού με δεξί κλικ ή συντομεύσεις, με χρώμα από το !! ως το ??',
             'Βαριάντες, υποβαριάντες και αναλυτικά σχόλια',
             'Χρωματιστά βέλη και τετράγωνα αποθηκευμένα στην παρτίδα',
           ],
@@ -532,8 +533,9 @@ export default {
       title: 'Κάνε τα σκακιστικά σου βιβλία PDF ζωντανές βάσεις.',
       lead: 'Τέλος το μπρος-πίσω ανάμεσα σε PDF και σκακιέρα. Άνοιξε ένα σκακιστικό βιβλίο που έχεις και το Ruru διαβάζει κινήσεις, βαριάντες, διαγράμματα και σχόλια του συγγραφέα απευθείας στη σκακιέρα — εντελώς τοπικά στον υπολογιστή σου.',
       points: [
+        'Νέο στην v3.3: «Μελέτη με PDF» δίπλα στη σκακιέρα — ένα κλικ σε διάγραμμα στήνει τη θέση του, και ολόκληρες σελίδες ή όσο κείμενο κόψεις έρχονται κατευθείαν στη σκακιέρα',
         'Εξάγει κύριες γραμμές, βαριάντες, υποβαριάντες και όλα τα σχόλια κειμένου',
-        'Διαβάζει διαγράμματα, και υποστηρίζει σκαναρισμένες σελίδες με το OCR των Windows ή προαιρετικό βελτιωμένο αναγνώστη (λήψη μέσα από την εφαρμογή, λιγότερο αξιόπιστα από τα ψηφιακά PDF)',
+        'Διαβάζει διαγράμματα και βιβλία EPUB χωρίς DRM, και υποστηρίζει σκαναρισμένες σελίδες με το OCR των Windows ή προαιρετικό βελτιωμένο αναγνώστη (λήψη μέσα από την εφαρμογή, λιγότερο αξιόπιστα από τα ψηφιακά PDF)',
         'Τα βιβλία ασκήσεων ανοίγουν σε λειτουργία εκπαίδευσης, κρύβοντας τη λύση μέχρι να τη βρεις',
         'Όλα γίνονται τοπικά στο PC σου — το βιβλίο δεν ανεβαίνει πουθενά',
       ],
@@ -638,7 +640,7 @@ export default {
           items: [
             ['PGN, ChessBase & Scid', 'Άνοιγμα .pgn, .cbh, .cbv και .si4, ακόμη και μέσα σε .7z/.zip, χωρίς αλλοίωση αρχικών.'],
             ['Βαθιά αναζήτηση', 'Ανά παίκτη, Elo, ECO, χρονιά, θέση, υλικό ή διαδρομή κομματιού.'],
-            ['Καθαρισμός βάσεων', 'Αφαίρεση διπλών παρτίδων και ενοποίηση ορθογραφιών ονομάτων παικτών.'],
+            ['Καθαρισμός & συγχώνευση', 'Αφαίρεση διπλών παρτίδων, ενοποίηση ορθογραφιών ονομάτων και συγχώνευση πολλών παρτίδων σε μία με όλες τις βαριάντες.'],
             ['Τουρνουά & εκτύπωση', 'Πίνακες αποτελεσμάτων με ισοβαθμίες, φύλλα σημειογραφίας και διαγράμματα.'],
           ],
         },
@@ -647,8 +649,8 @@ export default {
           items: [
             ['Stockfish, Lc0 & Maia', 'Μία ή δύο μηχανές ταυτόχρονα, συν προαιρετικούς πίνακες φινάλε 7 κομματιών Syzygy.'],
             ['Εκπαίδευση κίνηση προς κίνηση', 'Κρύψε τις επόμενες κινήσεις σε οποιαδήποτε παρτίδα και δοκίμασε να βρεις τη συνέχεια.'],
-            ['Δέντρα & καινοτομίες', 'Στατιστικά κινήσεων από κάθε βάση και άμεσος εντοπισμός θεωρητικής καινοτομίας.'],
-            ['Ρολόι & Chess960', 'Παιχνίδι με bots με προσαύξηση χρόνου, και αρχικές θέσεις Chess960 με σωστό ροκέ.'],
+            ['Δέντρα & καινοτομίες', 'Στατιστικά κινήσεων από κάθε βάση (με αναστροφή, διπλό κλικ για άνοιγμα παρτίδας και προαιρετική μηχανή) και άμεσος εντοπισμός θεωρητικής καινοτομίας.'],
+            ['Ρολόι & Chess960', 'Παιχνίδι με bots με προσαύξηση χρόνου, στήσιμο θέσης και από την πλευρά των μαύρων, και αρχικές θέσεις Chess960 με σωστό ροκέ.'],
           ],
         },
         {
@@ -720,8 +722,8 @@ export default {
           'Όχι. Μπορείς να ανοίξεις δικά σου αρχεία PGN, ChessBase ή Scid, ή να πας <b>Βάσεις → Βάση αναφοράς</b> μέσα στην εφαρμογή: σε οδηγεί στην επίσημη σελίδα της Lumbra’s Gigabase (CC BY-NC 4.0, δωρεάν για μη εμπορική χρήση) και εντοπίζει αυτόματα το αρχείο στα Στοιχεία λήψης.',
         ],
         [
-          'Ποια σκακιστικά βιβλία PDF μπορώ να κάνω βάσεις;',
-          'Όποιο σκακιστικό βιβλίο σε PDF έχεις, για προσωπική χρήση. Τα σύγχρονα ψηφιακά PDF με πραγματικό κείμενο δίνουν τα καλύτερα αποτελέσματα· τα σκαναρισμένα υποστηρίζονται επίσης με το OCR των Windows ή με προαιρετικό βελτιωμένο αναγνώστη (δωρεάν λήψη μέσα από την εφαρμογή), αλλά λιγότερο αξιόπιστα από τα ψηφιακά PDF. Όλα γίνονται τοπικά στον υπολογιστή σου και τίποτα δεν ανεβαίνει στο internet.',
+          'Ποια σκακιστικά βιβλία PDF ή EPUB μπορώ να κάνω βάσεις;',
+          'Όποιο σκακιστικό βιβλίο σε PDF, ή σε EPUB χωρίς DRM, έχεις, για προσωπική χρήση. Μπορείς επίσης να κρατάς το PDF ανοιχτό δίπλα στη σκακιέρα με τη «Μελέτη με PDF» και να φέρνεις διαγράμματα, σελίδες ή κομμάτια κειμένου στη σκακιέρα όσο διαβάζεις. Τα σύγχρονα ψηφιακά PDF με πραγματικό κείμενο δίνουν τα καλύτερα αποτελέσματα· τα σκαναρισμένα υποστηρίζονται επίσης με το OCR των Windows ή με προαιρετικό βελτιωμένο αναγνώστη (δωρεάν λήψη μέσα από την εφαρμογή), αλλά λιγότερο αξιόπιστα από τα ψηφιακά PDF. Όλα γίνονται τοπικά στον υπολογιστή σου και τίποτα δεν ανεβαίνει στο internet.',
         ],
         [
           'Πώς δουλεύουν η Κοινή Ανάλυση και οι Φίλοι;',

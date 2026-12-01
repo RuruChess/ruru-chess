@@ -64,6 +64,13 @@
   --warn-text: #8a5300;
   --danger-soft: #fdecea;
   --danger-text: #b42318;
+  /* ποιότητα κίνησης στη σημειογραφία (!! ! !? ?! ? ??): 4,5:1 και πάνω στο --panel και στο --panel-2 */
+  --q-blunder: #c62828;
+  --q-mistake: #cc3d00;
+  --q-dubious: #a85400;
+  --q-good: #2e7d32;
+  --q-brilliant: #876c00;
+  --q-interesting: #1565c0;
   color-scheme: light;
 }
 
@@ -102,6 +109,12 @@
   --warn-text: #f0c27a;
   --danger-soft: #3b2222;
   --danger-text: #f2a59c;
+  --q-blunder: #ff6b6b;
+  --q-mistake: #ff8a4c;
+  --q-dubious: #ffb347;
+  --q-good: #6fd17a;
+  --q-brilliant: #ffd54a;
+  --q-interesting: #6cb4f5;
   color-scheme: dark;
 }
 
@@ -138,6 +151,12 @@
     --warn-text: #f0c27a;
     --danger-soft: #3b2222;
     --danger-text: #f2a59c;
+    --q-blunder: #ff6b6b;
+    --q-mistake: #ff8a4c;
+    --q-dubious: #ffb347;
+    --q-good: #6fd17a;
+    --q-brilliant: #ffd54a;
+    --q-interesting: #6cb4f5;
     color-scheme: dark;
   }
 }
@@ -1056,6 +1075,13 @@ button:focus-visible,
 .op-board {
   width: min(56vh, 480px);
   flex-shrink: 0;
+  /* με τη μηχανή ανοιχτή η στήλη μπορεί να μη χωρά: κυλά αυτή, όχι η σελίδα */
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.op-engine {
+  margin-top: 8px;
 }
 
 .op-line {
@@ -1967,6 +1993,30 @@ button:focus-visible,
   color: rgba(255, 255, 255, 0.8);
 }
 
+/* ποιότητα κίνησης: χρώμα σε κίνηση και σύμβολο (η τρέχουσα κίνηση μένει λευκή στο μπλε, το σήμα είναι στη σκακιέρα) */
+.notation .move:not(.current).q-blunder {
+  color: var(--q-blunder);
+}
+.notation .move:not(.current).q-mistake {
+  color: var(--q-mistake);
+}
+.notation .move:not(.current).q-dubious {
+  color: var(--q-dubious);
+}
+.notation .move:not(.current).q-good {
+  color: var(--q-good);
+}
+.notation .move:not(.current).q-brilliant {
+  color: var(--q-brilliant);
+}
+.notation .move:not(.current).q-interesting {
+  color: var(--q-interesting);
+}
+.notation .move.q-blunder .nag,
+.notation .move.q-brilliant .nag {
+  font-weight: 700;
+}
+
 .notation .nag {
   margin-left: 1px;
 }
@@ -2675,6 +2725,69 @@ button:focus-visible,
   align-items: center;
   gap: 6px;
   font-size: 13px;
+}
+
+/* «Συγχώνευση παρτίδων»: αριθμημένη λίστα με ↑ / ↓ */
+.merge-hint {
+  margin: 0;
+}
+
+.merge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.merge-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+.merge-list li.main {
+  border-color: var(--accent);
+}
+
+.merge-no {
+  flex: none;
+  width: 22px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.merge-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.merge-name > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.merge-main {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.merge-done {
+  margin: 0;
 }
 
 .check.wide {

@@ -175,6 +175,20 @@ describe('σελίδες από εικόνα: κεφαλίδα μέρους χω
     expect(paras[1].text.replace(/\s+/g, ' ').trim()).toBe('1.e4 c5 2.Nf3 e6 3.d4 cd4 4.Nd4 Nc6 5.Nb5 d6');
     expect(paras[1].runs.every((r) => r.main)).toBe(true);
   });
+
+  it('συνέχεια σε 2η σελίδα με λίγες γραμμές: το τέλος της παρτίδας («… 0-1») μένει πριν από την παραπομπή με κεφαλαία', () => {
+    const lines = [
+      ...body(1),
+      row(1, 676, [seg('60.Kb4 Kd4 61.Kb5 Kd5 62.Kb6 Kd6 63.a6', 50, 'ocr-h')]),
+      row(1, 664, [seg('A version of diagram [A] has been reached again.', 50)]),
+      // (απόκομμα τριών γραμμών: όλες «στην κορυφή» της σελίδας του)
+      row(2, 40, [seg('63...Rb1+!-+ 64.Ka7 Kc6 65.Ka8', 5, 'ocr-h')]),
+      row(2, 28, [seg('Kb6 66.a7 Rg1 0-1', 5, 'ocr-h')]),
+      row(2, 16, [seg('ENDING 22', 5, 'ocr-h')]),
+    ];
+    const paras = toParagraphs(lines as never, ROLES as never).filter((p) => p.page === 2);
+    expect(paras.map((p) => `${p.heading ? 'H ' : ''}${p.text.replace(/\s+/g, ' ').trim()}`)).toEqual(['63...Rb1+!-+ 64.Ka7 Kc6 65.Ka8 Kb6 66.a7 Rg1 0-1', 'H ENDING 22']);
+  });
 });
 
 describe('σελίδα με ζώνες όπου οι γραμμές σε όλο το πλάτος είναι πάνω από το 30% (μεικτή διάταξη)', () => {

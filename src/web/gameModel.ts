@@ -138,8 +138,9 @@ export class GameController {
     this.emit();
   }
 
-  newGame(fen: string = START_FEN): void {
-    this.load(new Game(fen));
+  /** `dirty`: η θέση ήρθε από αλλού (π.χ. διάγραμμα του PDF) και θέλει αποθήκευση, ακόμη και χωρίς κινήσεις. */
+  newGame(fen: string = START_FEN, dirty = false): void {
+    this.load(new Game(fen), dirty);
   }
 
   position(): Position {

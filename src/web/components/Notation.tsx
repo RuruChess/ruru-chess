@@ -3,7 +3,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { L } from '../i18n.ts';
 import type { GameNode } from '../../core/game.ts';
-import { isMoveNag, isPrefixNag, nagSymbol } from '../../core/nag.ts';
+import { NAG_QUALITY, isMoveNag, isPrefixNag, nagSymbol, qualityNag } from '../../core/nag.ts';
 import { type GameController, useController } from '../gameModel.ts';
 
 export type NotationStyle = 'figurine' | 'letters' | 'greek';
@@ -62,6 +62,7 @@ export function Notation({ ctrl, style, onMoveContext, onEditComment, hideFuture
     const moveNags = n.nags.filter(isMoveNag);
     const posNags = n.nags.filter((g) => !isMoveNag(g) && !isPrefixNag(g));
     const preNags = n.nags.filter(isPrefixNag);
+    const quality = NAG_QUALITY[qualityNag(n.nags)];
     return (
       <Fragment key={n.id}>
         {n.preComment && (
@@ -75,7 +76,7 @@ export function Notation({ ctrl, style, onMoveContext, onEditComment, hideFuture
           </span>
         ))}
         <span
-          className={`move${n === current ? ' current' : ''}${n.isMainline() ? ' main' : ''}`}
+          className={`move${n === current ? ' current' : ''}${n.isMainline() ? ' main' : ''}${quality ? ` q-${quality}` : ''}`}
           onClick={() => ctrl.goTo(n)}
           onContextMenu={(e) => {
             e.preventDefault();

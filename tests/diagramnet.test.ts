@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { findDiagramNet, readDiagrams } from '../src/server/books/diagramnet.ts';
+import { netPlacement } from '../src/server/books/netorient.ts';
 import { placements, type BookBoards } from '../src/server/books/pieces.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-cdn-'));
@@ -50,5 +51,26 @@ describe('πακέτο θέσεων διαγραμμάτων', () => {
     // (τελικό με λίγα κομμάτια: δύο βασίλισσες από προαγωγή γίνονται, η θέση μένει)
     const end: BookBoards = { boards: [[]], cluster: [Array(64).fill(-1)], clusters: [], fixed: new Map([[0, '2n5/2n5/p1R2p1p/2q5/1kP5/pRB3N1/2P5/K1q5']]) };
     expect(placements(end)).toEqual(['2n5/2n5/p1R2p1p/2q5/1kP5/pRB3N1/2P5/K1q5']);
+  });
+});
+
+describe('προσανατολισμός των θέσεων του πακέτου', () => {
+  // Λευκά: Kb3, a4, Rf1 · Μαύρα: Ke3, f2, Rf6 (όπως η εικόνα, Λευκά κάτω)
+  const endgame = ['........', '........', '.....r..', '........', 'P.......', '.K..k...', '.....p..', '.....R..'];
+  const flipped = '2R5/2p5/3k2K1/7P/8/2r5/8/8';
+
+  it('φινάλε χωρίς συντεταγμένες με μαύρο πιόνι στο f2: δεν γυρίζει 180°', () => {
+    expect(netPlacement({ grid: endgame, orientation: 'black', orientationSource: 'pawns', placement: flipped })).toBe('8/8/5r2/8/P7/1K2k3/5p2/5R2');
+  });
+
+  it('με συντεταγμένες ή κείμενο το γύρισμα του πακέτου μένει', () => {
+    for (const src of ['coordinates', 'text']) expect(netPlacement({ grid: endgame, orientation: 'black', orientationSource: src, placement: flipped })).toBe(flipped);
+  });
+
+  it('άνοιγμα/μέσο παιχνίδι από την πλευρά των Μαύρων (≥ 4 πιόνια ανά πλευρά, μαύρα κάτω): γυρίζει', () => {
+    // 1.e4 e5 από την πλευρά των Μαύρων
+    const grid = ['RNBKQBNR', 'PPP.PPPP', '........', '...P....', '...p....', '........', 'ppp.pppp', 'rnbkqbnr'];
+    const fen = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR';
+    expect(netPlacement({ grid, orientation: 'black', orientationSource: 'pawns', placement: fen })).toBe(fen);
   });
 });

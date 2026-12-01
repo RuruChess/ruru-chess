@@ -1,6 +1,6 @@
 /** Καρτέλες του παραθύρου βάσης: Παίκτες, Τουρνουά, Ανοίγματα, Στατιστικά, Προεπισκόπηση. */
-import { useEffect, useMemo, useState, type MutableRefObject } from 'react';
-import { Search } from 'lucide-react';
+import { useEffect, useMemo, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { Cpu, FlipVertical2, Search } from 'lucide-react';
 import { Position, START_FEN } from '../../../core/chess.ts';
 import { parseGames } from '../../../core/pgn.ts';
 import type { GameNode } from '../../../core/game.ts';
@@ -11,6 +11,7 @@ import { reportError, useApp } from '../../store.ts';
 import { Board } from '../../components/Board.tsx';
 import { useDrawnShapes } from '../../components/drawnShapes.ts';
 import { TreePanel, ScoreBar } from '../../components/TreePanel.tsx';
+import { EnginePanel } from '../../components/EnginePanel.tsx';
 import { displaySan, type NotationStyle } from '../../components/Notation.tsx';
 import { useEcoBook } from '../../eco.ts';
 
@@ -364,9 +365,28 @@ export function TournamentsPane({ dbId, onShowIds }: { dbId: string; onShowIds: 
 // ---------------------------------------------------------------------------
 // Ανοίγματα (εξερεύνηση δέντρου της βάσης)
 
-export function OpeningsPane({ dbId, style, onPositionGames }: { dbId: string; style: NotationStyle; onPositionGames: (fen: string) => void }) {
+export type OpeningLine = Array<{ uci: string; san: string; fen: string }>;
+
+interface OpeningsProps {
+  dbId: string;
+  style: NotationStyle;
+  /** η γραμμή και το γύρισμα ζουν στο παράθυρο της βάσης: μένουν όταν πας στις «Παρτίδες» και γυρίσεις */
+  line: OpeningLine;
+  setLine: Dispatch<SetStateAction<OpeningLine>>;
+  flipped: boolean;
+  setFlipped: Dispatch<SetStateAction<boolean>>;
+  /** η καρτέλα της βάσης είναι η ενεργή (αλλιώς η μηχανή σταματά) */
+  visible: boolean;
+  /** κλειδί για τη μηχανή (μία ανά παράθυρο βάσης) */
+  sessionId: string;
+  onPositionGames: (fen: string) => void;
+  onOpenGame: (gameId: number) => void;
+}
+
+export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, visible, sessionId, onPositionGames, onOpenGame }: OpeningsProps) {
   const settings = useApp((s) => s.settings);
-  const [line, setLine] = useState<Array<{ uci: string; san: string; fen: string }>>([]);
+  // η μηχανή είναι κλειστή κάθε φορά που ανοίγει η καρτέλα· σταματά όταν φεύγει (unmount → analysis/close)
+  const [engine, setEngine] = useState(false);
   const fen = line.length ? line[line.length - 1].fen : START_FEN;
   const eco = useEcoBook();
   const opening = useMemo(() => {
@@ -379,13 +399,18 @@ export function OpeningsPane({ dbId, style, onPositionGames }: { dbId: string; s
     return null;
   }, [eco, line]);
 
-  const play = (uci: string) => {
+  /** Παίζει μία ή περισσότερες κινήσεις UCI (γραμμή της μηχανής) από την τρέχουσα θέση. */
+  const play = (...ucis: string[]) => {
     const p = Position.fromFen(fen);
-    const m = p.parseUci(uci);
-    if (!m) return;
-    const san = p.san(m);
-    p.makeMove(m);
-    setLine((l) => [...l, { uci, san, fen: p.fen() }]);
+    const add: OpeningLine = [];
+    for (const uci of ucis) {
+      const m = p.parseUci(uci);
+      if (!m) break;
+      const san = p.san(m);
+      p.makeMove(m);
+      add.push({ uci, san, fen: p.fen() });
+    }
+    if (add.length) setLine((l) => [...l, ...add]);
   };
   const drawn = useDrawnShapes(fen);
 
@@ -394,7 +419,7 @@ export function OpeningsPane({ dbId, style, onPositionGames }: { dbId: string; s
       <div className="op-board">
         <Board
           fen={fen}
-          orientation="white"
+          orientation={flipped ? 'black' : 'white'}
           movable="both"
           shapes={drawn.shapes}
           onShape={drawn.onShape}
@@ -411,6 +436,12 @@ export function OpeningsPane({ dbId, style, onPositionGames }: { dbId: string; s
           <button onClick={() => setLine((l) => l.slice(0, -1))} disabled={!line.length}>
             {L('Πίσω', 'Back')}
           </button>
+          <button className={flipped ? 'on' : ''} title={L('Γύρισμα σκακιέρας', 'Flip board')} aria-label={L('Γύρισμα σκακιέρας', 'Flip board')} aria-pressed={flipped} onClick={() => setFlipped((f) => !f)}>
+            <FlipVertical2 size={16} />
+          </button>
+          <button className={engine ? 'on' : ''} aria-pressed={engine} title={L('Ανάλυση της θέσης με τη μηχανή', 'Analyse the position with the engine')} onClick={() => setEngine((e) => !e)}>
+            <Cpu size={14} /> {L('Μηχανή', 'Engine')}
+          </button>
           <span className="op-moves">
             {line.map((m, i) => (
               <span key={i} className="pv-move" onClick={() => setLine((l) => l.slice(0, i + 1))}>
@@ -425,9 +456,14 @@ export function OpeningsPane({ dbId, style, onPositionGames }: { dbId: string; s
             <b>{opening.eco}</b> {opening.name}
           </div>
         )}
+        {engine && visible && (
+          <div className="op-engine">
+            <EnginePanel session={sessionId} fen={fen} style={style} autoStart onPlayLine={(ucis) => play(...ucis)} onClose={() => setEngine(false)} />
+          </div>
+        )}
       </div>
       <div className="op-tree">
-        <TreePanel fen={fen} style={style} dbId={dbId} onDbChange={() => {}} onPlay={play} onShowGames={(_id, f) => onPositionGames(f)} />
+        <TreePanel fen={fen} style={style} dbId={dbId} onDbChange={() => {}} onPlay={play} onShowGames={(_id, f) => onPositionGames(f)} onOpenGame={(_id, gameId) => onOpenGame(gameId)} />
       </div>
     </div>
   );

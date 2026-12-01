@@ -1,7 +1,7 @@
 /**
  * Οδηγός για νέους χρήστες: μικρά παραθυράκια δίπλα σε κουμπιά και σελίδες, την πρώτη φορά που ανοίγει κάθε
  * μέρος της εφαρμογής (Βάσεις, Φίλοι, σκακιέρα, Βελτίωση, bots, Παίξε με φίλο, Κοινή ανάλυση, Ζωντανά,
- * Προετοιμασία για αντίπαλο, Βιβλίο σε βάση). Τα σημεία έχουν `data-guide="…"`· ένα θέμα εμφανίζεται μόνο
+ * Προετοιμασία για αντίπαλο, Βιβλία). Τα σημεία έχουν `data-guide="…"`· ένα θέμα εμφανίζεται μόνο
  * όταν φαίνεται το σημείο του (ενεργή καρτέλα, χωρίς ανοιχτό διάλογο). Ό,τι είδε ο χρήστης γράφεται στις
  * ρυθμίσεις (`ui.guide`)· το «?» της πάνω γραμμής τα ξαναδείχνει.
  */
@@ -78,8 +78,8 @@ const TOPICS: Topic[] = [
         title: () => L('Όλες οι λειτουργίες', 'All features'),
         text: () =>
           L(
-            'Στις πάνω καρτέλες βρίσκεις Βελτίωση, Bots, Παίξε με φίλο, Κοινή ανάλυση, Ζωντανά, Προετοιμασία και Βιβλίο σε βάση. Την πρώτη φορά που ανοίγεις καθεμία, θα σου δείξω με δυο λόγια τι κάνει.',
-            'In the top tabs you will find Improve, Bots, Play a friend, Shared analysis, Watch Live, Prepare and Book to database. The first time you open each one, a short note will explain it.',
+            'Στις πάνω καρτέλες βρίσκεις Βελτίωση, Bots, Παίξε με φίλο, Κοινή ανάλυση, Ζωντανά, Προετοιμασία και Βιβλία. Την πρώτη φορά που ανοίγεις καθεμία, θα σου δείξω με δυο λόγια τι κάνει.',
+            'In the top tabs you will find Improve, Bots, Play a friend, Shared analysis, Watch Live, Prepare and Books. The first time you open each one, a short note will explain it.',
           ),
       },
     ],
@@ -240,12 +240,12 @@ const TOPICS: Topic[] = [
     when: g('books'),
     steps: [
       {
-        at: [g('books-pick'), g('books')],
-        title: () => L('Βιβλίο σε βάση', 'Book to database'),
+        at: [g('books')],
+        title: () => L('Βιβλία', 'Books'),
         text: () =>
           L(
-            'Έχεις σκακιστικό βιβλίο σε PDF; Διάλεξέ το εδώ και γίνεται βάση: κάθε παρτίδα με τις βαριάντες και τα σχόλιά της, έτοιμη για μελέτη στη σκακιέρα. Τα ψηφιακά PDF δίνουν το καλύτερο αποτέλεσμα· υποστηρίζονται πειραματικά και σκαναρισμένα με OCR.',
-            'Have a chess book as a PDF? Pick it here and it becomes a database: every game with its variations and comments, ready to study on the board. Digital PDFs give the best results; scanned pages are also supported experimentally via OCR.',
+            'Δύο τρόποι για τα σκακιστικά σου βιβλία. «Μελέτη με PDF»: το βιβλίο δίπλα στη σκακιέρα, για κάθε PDF (ψηφιακό ή σκαναρισμένο), με τα διαγράμματα σε ένα κλικ και την «Εισαγωγή σελίδων». «Βιβλίο σε βάση»: όλο το βιβλίο (PDF ή EPUB) γίνεται βάση, κάθε παρτίδα με τις βαριάντες και τα σχόλιά της· καλύτερα με ψηφιακά PDF και EPUB χωρίς DRM, πειραματικά με σκαναρισμένα.',
+            'Two ways to use your chess books. “Study a PDF”: the book next to the board, for any PDF (digital or scanned), with one-click diagrams and “Import pages”. “Book to database”: the whole book (PDF or EPUB) becomes a database, every game with its variations and comments; best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.',
           ),
       },
     ],
