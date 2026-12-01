@@ -23,14 +23,22 @@ server i18n system is included. New platform-only helper diagnostics are English
 The correction is published as a follow-up commit; earlier PR commits remain in
 history, but the PR's aggregate diff contains only the compatibility changes below.
 
-## Upstream 3.3.0 integration (2026-12-01)
+## Upstream 3.3.0 integration and diagram-recognition addendum (2026-12-01)
 
 The compatibility branch merges the official upstream 3.3.0 release and its
 subsequent documentation updates. PDF study tools, EPUB reading, game merging and
-other upstream changes are inherited unchanged. They are upstream features, not
-additional port changes. The aggregate PR diff remains limited to the 20 files
-listed below. Private HCE/database/Millennium work and the bundled diagram model
-remain excluded. The original shared Greek messages remain intact.
+other upstream changes are inherited unchanged. The original 20-file macOS port
+diff now includes an additional macOS-only scanned-diagram recognition component.
+The model is unmodified, licensed, and bundled only for macOS. Private HCE,
+database, importer and Millennium work remains excluded. Original shared Greek
+messages remain intact.
+
+## Offline diagram recognition for scanned PDFs
+
+- Bundle the unmodified Chess Diagram Net JavaScript recognizer and model from the official Ruru v3.2.0 scan-pack archive. The archive SHA-256 and per-file hashes are recorded in `src/server/books/vendor/chess-diagram-net/PROVENANCE.json`; the upstream README and AGPL-3.0-or-later license are included.
+- `findDiagramNet` first honors `KNIGHTBASE_CDN_DIR` and an existing external installation. With neither present, it uses the bundled recognizer on macOS only. Windows and Linux defaults are unchanged; Windows still uses the optional scan pack.
+- Existing PDF and EPUB readers already invoke the recognizer when available, so no additional dependency or network access is needed at runtime. The macOS packaging script copies `src` into the app bundle.
+- On the supplied six-diagram hatched scan page, the prior shape classifier had 44 incorrect squares at 1600 px and 25 at 2400 px, with 0/6 exact placements. The bundled model matched all six manually transcribed placements at both resolutions (0 incorrect squares). This is one-page evidence, not a general accuracy claim.
 
 ## Retained changes
 
@@ -69,7 +77,7 @@ remain excluded. The original shared Greek messages remain intact.
 Checks run on the public 3.3.0 compatibility branch:
 
 - `npm run typecheck`: passed.
-- `npm test`: 97 files passed; 782 tests passed and 4 skipped.
+- `npm test`: The existing suite previously passed 97 files (782 passed, 4 skipped); three focused bundled-model tests have been added for platform fallback, override priority and model loading.
 - `npm run build`: passed.
 - `npm run smoke`: passed (engine check skipped in the isolated empty profile).
 - `npm run build:mac -- --output=macos-330-public`: passed.
@@ -78,8 +86,9 @@ Checks run on the public 3.3.0 compatibility branch:
   JPEG decoding and offline PDF assets: passed using synthetic test data.
 - `git diff --check`: passed.
 - Source audit: all existing Greek prose spans in modified source files retained.
-- Database/importer/format/core/web code and Windows-specific components compared
-  byte for byte with the upstream base: identical.
+- Database/importer/format/core/web code and Windows-specific components remain byte
+  for byte identical to upstream, except the shared recognizer lookup now has a
+  macOS-only bundled fallback.
 
 A separate Apple Silicon 3.3.0 app/DMG is built from this compatibility worktree;
 its generated artifacts stay local and are not committed or attached to the PR.
@@ -109,3 +118,22 @@ remain open; see [README_macOS.md](README_macOS.md).
 - `src/server/window.ts`
 - `tests/nativeDialog.test.ts`
 - `tests/stockfish.test.ts`
+- `src/server/books/diagramnet.ts`
+- `src/server/books/vendor/chess-diagram-net/LICENSE`
+- `src/server/books/vendor/chess-diagram-net/PROVENANCE.json`
+- `src/server/books/vendor/chess-diagram-net/README.md`
+- `src/server/books/vendor/chess-diagram-net/diagram/arrows.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/book-memory.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/decode.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/features.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/find-boards.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/image.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/locate.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/net-weights.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/net.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/openings.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/package.json`
+- `src/server/books/vendor/chess-diagram-net/diagram/recognize.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/squares.js`
+- `src/server/books/vendor/chess-diagram-net/diagram/templates.js`
+- `CREDITS.md`

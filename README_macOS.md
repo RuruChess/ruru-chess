@@ -52,6 +52,7 @@ server checkout does not contain the OCR executable; packaging compiles it.
 | Stockfish | Select the official macOS universal tar/tar.gz/zip asset, unpack it, find the native executable and apply execute permissions. Windows asset ordering and error texts are retained. |
 | Lc0 / Leela / Maia | Bundle native Lc0 v0.32.1 with BLAS and reuse the existing network installers. macOS-managed files use `engines/Ruru-Lc0-macOS`; external engine registrations and the selected default are preserved. Existing Windows installer behavior is retained. |
 | Scanned PDF OCR | Native Swift PDFKit/Vision/AppKit helper using the existing JSON protocol. Windows PowerShell OCR remains unchanged. Real-page recognition quality, rotation, coordinates and cancellation need acceptance testing. |
+| Diagram recognition | Offline Chess Diagram Net classifies piece positions in scanned PDF diagrams. It is bundled for macOS; explicitly installed recognizers retain priority and Windows continues using its optional scan pack. One page with six hatched diagrams matched manual placements at 1600 px and 2400 px; this is a single-page result, not a general accuracy guarantee. |
 | Updates | Retain version notification while omitting Windows installer assets on macOS. Automatic macOS update installation is not implemented. |
 | Database formats and imports | Original PGN, CBH, CBV and Scid implementations retained byte for byte, including their existing limitations. No HCE support or import/database optimization in this PR. |
 | Other original features | Existing analysis, search, preparation, training, bots, books, online services and bilingual web UI remain. Shared tests do not establish complete macOS desktop or external-service acceptance. |
@@ -59,9 +60,10 @@ server checkout does not contain the OCR executable; packaging compiles it.
 
 ## Validation and remaining work
 
-The 3.3.0 compatibility branch is checked with TypeScript, the unit/integration
-suite (782 passed, 4 skipped), the Vite production build, macOS packaging and a
-source comparison against the upstream base. See
+The compatibility baseline passed TypeScript, 97 test files (782 passed, 4 skipped),
+and the production build. The diagram-model addendum passed TypeScript, a separate
+macOS package build, bundled-recognizer loading, app signature and DMG checksum
+checks. The complete unit suite was not rerun after the model was added. See
 [README_macOS_changes.md](README_macOS_changes.md) for results and the file inventory.
 
 The public 3.3.0 app/DMG passes signature and checksum verification. Packaged
@@ -71,8 +73,8 @@ Earlier local port checks verified an isolated Lc0/Maia 1500 UCI move and the
 official Stockfish 19 macOS archive through the UCI adapter. These historical engine
 checks are not a complete manual acceptance test of this reduced branch.
 
-Still open: native dialog acceptance, real scanned PDFs, all Leela/Maia network
+Still open: native dialog acceptance, broad scanned PDF accuracy across books, all Leela/Maia network
 installations, online and multi-user services, camera/microphone permissions,
 Developer ID signing/notarization, Intel/universal releases, macOS CI and packaged
-licensing/corresponding-source review. The optional Windows PP-OCR/ONNX scan pack
-has no macOS equivalent here.
+licensing/corresponding-source review. The optional Windows PP-OCR/ONNX text-recognition pack has no macOS equivalent;
+macOS diagram classification is provided by the bundled Chess Diagram Net model.

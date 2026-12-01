@@ -84,7 +84,7 @@ npm run build:mac
 
 The artifacts are written to `release/macos`. Developer ID signing and notarization are not included.
 
-For macOS requirements, feature status and known limitations, see [README_macOS.md](README_macOS.md). The implementation record is in [README_macOS_changes.md](README_macOS_changes.md). This compatibility-only branch preserves the original shared Greek messages and database/importer implementations. Independent features are maintained separately in a private development repository.
+For macOS requirements, feature status and known limitations, see [README_macOS.md](README_macOS.md). The implementation record is in [README_macOS_changes.md](README_macOS_changes.md). This branch preserves the original shared Greek messages and database/importer implementations, and bundles offline diagram classification for scanned PDFs on macOS. Other independent features are maintained separately in a private development repository.
 
 - Local server listens only on `http://127.0.0.1:4747`.
 - Development mode with hot reload: `npm run dev` (`http://127.0.0.1:5317`).

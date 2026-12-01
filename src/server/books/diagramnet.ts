@@ -2,8 +2,8 @@
 // την άδειά του, που τρέχει σε δική του διεργασία (`diagramnet-worker.ts`). Ο δικός μας αναγνώστης (vision.ts + pieces.ts)
 // βρίσκει τις σκακιέρες σωστά αλλά σε σκαναρισμένα διαγράμματα μπερδεύει τα ονόματα των κομματιών· με το πακέτο οι
 // θέσεις των διαγραμμάτων-εικόνων έρχονται από αυτό.
-// Πακέτο: φάκελος με `diagram/recognize.js` (και `LICENSE`), στο `%LOCALAPPDATA%\Ruru\diagram\cdn` ή στο
-// `KNIGHTBASE_CDN_DIR` (δοκιμές). Χωρίς πακέτο δεν αλλάζει τίποτα.
+// Πακέτο: ρητή εγκατάσταση στο `%LOCALAPPDATA%\Ruru\diagram\cdn` ή στο `KNIGHTBASE_CDN_DIR` (δοκιμές).
+// Αν δεν υπάρχει, το μοντέλο που περιλαμβάνεται στο macOS χρησιμοποιείται μόνο στο macOS.
 import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,10 +13,15 @@ import type { Gray } from './vision.ts';
 import { appLocalDir } from '../rename.ts';
 
 /** Το πακέτο, αν είναι εγκατεστημένο: η διαδρομή του `recognize.js`. */
-export function findDiagramNet(): string | null {
+export function findDiagramNet(platform: NodeJS.Platform = process.platform): string | null {
   const dir = process.env.KNIGHTBASE_CDN_DIR || path.join(appLocalDir(), 'diagram', 'cdn');
   const entry = path.join(dir, 'diagram', 'recognize.js');
-  return fs.existsSync(entry) ? entry : null;
+  if (fs.existsSync(entry)) return entry;
+  // An explicit override can disable the recognizer for tests or select a custom installation.
+  if (process.env.KNIGHTBASE_CDN_DIR || platform !== 'darwin') return null;
+  // The pure JavaScript recognizer needs neither the Windows OCR pack nor a native runtime.
+  const bundled = fileURLToPath(new URL('./vendor/chess-diagram-net/diagram/recognize.js', import.meta.url));
+  return fs.existsSync(bundled) ? bundled : null;
 }
 
 /** Απόκομμα για το πακέτο· `grid`: οι 9 κάθετες και οι 9 οριζόντιες γραμμές του πλέγματος, σε pixel του αποκόμματος. */
