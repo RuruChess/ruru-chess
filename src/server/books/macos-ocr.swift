@@ -27,12 +27,17 @@ func recognize(_ image: CGImage, languages: [String]) throws -> [[[Any]]] {
     try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
     let width = CGFloat(image.width)
     let height = CGFloat(image.height)
+    let tokenPattern = try NSRegularExpression(pattern: "\\S+")
     return (request.results ?? []).compactMap { observation in
         guard let candidate = observation.topCandidates(1).first else { return nil }
         let text = candidate.string
         var words: [[Any]] = []
-        text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byWords) { _, range, _, _ in
-            guard let box = try? candidate.boundingBox(for: range) else { return }
+        // Linguistic words discard '.', '+', '#', '-' and standalone figurines.
+        // Keep each printed token intact: 12...Nxf7+ and O-O are chess notation.
+        let tokens = tokenPattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .compactMap { Range($0.range, in: text) }
+        for range in tokens {
+            guard let box = try? candidate.boundingBox(for: range) else { continue }
             let r = box.boundingBox
             words.append([
                 (r.minX * width).rounded(),

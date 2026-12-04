@@ -41,6 +41,7 @@ For development, use `npm run dev`. For a production web build and local server,
 use `npm run build` followed by `npm start`. The server defaults to
 `http://127.0.0.1:4747`, and Vite development uses port 5317. A fresh standalone
 server checkout does not contain the OCR executable; packaging compiles it.
+After a local build, source checkouts can reuse `.tools/macos-ocr-<arch>`.
 
 ## Feature status
 
@@ -51,7 +52,7 @@ server checkout does not contain the OCR executable; packaging compiles it.
 | Finder and paths | Finder open/reveal, macOS external-link launching, and Application Support path for optional application data. |
 | Stockfish | Select the official macOS universal tar/tar.gz/zip asset, unpack it, find the native executable and apply execute permissions. Windows asset ordering and error texts are retained. |
 | Lc0 / Leela / Maia | Bundle native Lc0 v0.32.1 with BLAS and reuse the existing network installers. macOS-managed files use `engines/Ruru-Lc0-macOS`; external engine registrations and the selected default are preserved. Existing Windows installer behavior is retained. |
-| Scanned PDF OCR | Native Swift PDFKit/Vision/AppKit helper using the existing JSON protocol. Windows PowerShell OCR remains unchanged. Real-page recognition quality, rotation, coordinates and cancellation need acceptance testing. |
+| Scanned PDF OCR | Native Swift PDFKit/Vision/AppKit helper using the existing JSON protocol. Word boundaries and chess punctuation are retained, short scans carry OCR provenance, and preceding solution text is preserved at diagram boundaries. Windows PowerShell OCR remains unchanged. Broad recognition quality, rotation, coordinates and cancellation still need acceptance testing. |
 | Diagram recognition | Offline Chess Diagram Net classifies piece positions in scanned PDF diagrams. It is bundled for macOS; explicitly installed recognizers retain priority and Windows continues using its optional scan pack. One page with six hatched diagrams matched manual placements at 1600 px and 2400 px; this is a single-page result, not a general accuracy guarantee. |
 | Updates | Retain version notification while omitting Windows installer assets on macOS. Automatic macOS update installation is not implemented. |
 | Database formats and imports | Original PGN, CBH, CBV and Scid implementations retained byte for byte, including their existing limitations. No HCE support or import/database optimization in this PR. |
@@ -60,10 +61,11 @@ server checkout does not contain the OCR executable; packaging compiles it.
 
 ## Validation and remaining work
 
-The compatibility baseline passed TypeScript, 97 test files (782 passed, 4 skipped),
-and the production build. The diagram-model addendum passed TypeScript, a separate
+The current public branch passes TypeScript, 97 test files (786 passed, 4 skipped),
+the production web build, and compilation of the native Swift OCR helper.
+The earlier diagram-model addendum passed a separate
 macOS package build, bundled-recognizer loading, app signature and DMG checksum
-checks. The complete unit suite was not rerun after the model was added. See
+checks; these package checks predate the latest OCR update. See
 [README_macOS_changes.md](README_macOS_changes.md) for results and the file inventory.
 
 The public 3.3.0 app/DMG passes signature and checksum verification. Packaged

@@ -164,8 +164,11 @@ export function annotateDiagrams(diagrams: Item[], items: Item[], used = new Set
       for (const it of line) {
         text += (text && it.x - end > it.size * 0.18 && !/\s$/.test(text) && !/^\s/.test(it.str) ? ' ' : '') + it.str;
         end = it.x + it.w;
-        used.add(it);
       }
+      // A solution immediately above the next diagram belongs to the preceding
+      // position. Keep it in the text instead of stealing it as a new caption.
+      if (/\b\d{1,3}\s*\./.test(text) && /[a-h][1-8]/.test(text)) continue;
+      for (const it of line) used.add(it);
       d.diagram!.caption = text.replace(/\s+/g, ' ').replace(/\s+,/g, ',').replace(/^\d{1,4}[.)]\s*/, '').trim();
     }
   }

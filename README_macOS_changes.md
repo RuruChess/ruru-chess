@@ -40,6 +40,17 @@ messages remain intact.
 - Existing PDF and EPUB readers already invoke the recognizer when available, so no additional dependency or network access is needed at runtime. The macOS packaging script copies `src` into the app bundle.
 - On the supplied six-diagram hatched scan page, the prior shape classifier had 44 incorrect squares at 1600 px and 25 at 2400 px, with 0/6 exact placements. The bundled model matched all six manually transcribed placements at both resolutions (0 incorrect squares). This is one-page evidence, not a general accuracy claim.
 
+## OCR tokens and diagram association (2026-12-04)
+
+- Preserve whitespace-delimited tokens from macOS Vision instead of linguistic words. Move numbers, checks, mates, castling and parenthesized diagram numbers retain their punctuation.
+- Preserve explicit OCR word boundaries when padded word boxes almost touch; geometric spacing alone could join complete sentences and move sequences into unreadable text.
+- Carry explicit OCR provenance into short excerpts. Conservative repairs for damaged piece-move ranks (`б` as 6, `&` as 8) and two-dot black move numbers remain restricted to scanned text; native text retains its previous behavior.
+- Keep solution text immediately above a numbered diagram in the preceding analysis rather than consuming it as a new diagram caption. Uncertain moves remain reported; warnings are not hidden.
+- Source checkouts can reuse the native helper produced by `build:mac`; packaged helpers retain priority. Add `scripts/benchmark-book.mjs` for read-only page-range imports and JSON coverage metrics, without copying book prose into reports.
+- Four synthetic regressions cover close word boxes, OCR provenance/rank repairs, black move numbering and preservation of preceding solutions. The new helper compiles with Swift. The complete public-branch suite passes: 97 files, 786 passed, 4 skipped. TypeScript and the production web build pass.
+- A local 12-page scanned-PDF excerpt (PDF pages 143–154) processed on this public branch yields 67 moves, 13 diagram placements, 11 diagram numbers and 3 remaining warnings; 5 diagrams are corroborated by the move text. These are excerpt coverage measurements, not a whole-book accuracy claim. The source PDF is not committed.
+- No lesson data, tactic collection changes, training UI changes, source PDFs or generated app bundles are included in this update.
+
 ## Retained changes
 
 - **Packaging:** `package.json`, `scripts/make-macos-release.mjs` and
@@ -77,7 +88,7 @@ messages remain intact.
 Checks run on the public 3.3.0 compatibility branch:
 
 - `npm run typecheck`: passed.
-- `npm test`: The existing suite previously passed 97 files (782 passed, 4 skipped); three focused bundled-model tests have been added for platform fallback, override priority and model loading.
+- `npm test`: current public branch passes 97 files (786 passed, 4 skipped), including the bundled-model and OCR/diagram-association regressions.
 - `npm run build`: passed.
 - `npm run smoke`: passed (engine check skipped in the isolated empty profile).
 - `npm run build:mac -- --output=macos-330-public`: passed.
@@ -86,9 +97,10 @@ Checks run on the public 3.3.0 compatibility branch:
   JPEG decoding and offline PDF assets: passed using synthetic test data.
 - `git diff --check`: passed.
 - Source audit: all existing Greek prose spans in modified source files retained.
-- Database/importer/format/core/web code and Windows-specific components remain byte
-  for byte identical to upstream, except the shared recognizer lookup now has a
-  macOS-only bundled fallback.
+- Database/importer/format/web code and Windows-specific components remain byte
+  for byte identical to upstream. Shared book-parser changes are limited to the
+  OCR provenance and scanned-notation repairs described above; the recognizer
+  lookup also provides the macOS-only bundled fallback.
 
 A separate Apple Silicon 3.3.0 app/DMG is built from this compatibility worktree;
 its generated artifacts stay local and are not committed or attached to the PR.
@@ -137,3 +149,10 @@ remain open; see [README_macOS.md](README_macOS.md).
 - `src/server/books/vendor/chess-diagram-net/diagram/squares.js`
 - `src/server/books/vendor/chess-diagram-net/diagram/templates.js`
 - `CREDITS.md`
+- `scripts/benchmark-book.mjs`
+- `src/core/bookparse.ts`
+- `src/server/books/diagrams.ts`
+- `src/server/books/pdf.ts`
+- `tests/bookimages.test.ts`
+- `tests/bookocr.test.ts`
+- `tests/bookscanlayout.test.ts`

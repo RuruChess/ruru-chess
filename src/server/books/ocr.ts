@@ -40,7 +40,10 @@ export class WinOcr {
 
   constructor(pdf: string | null, lang = 'en-US') {
     if (process.platform === 'darwin') {
-      const helper = fileURLToPath(new URL('./macos-ocr', import.meta.url));
+      // Packaged app first; a source checkout uses the helper produced by build:mac.
+      const packaged = fileURLToPath(new URL('./macos-ocr', import.meta.url));
+      const built = fileURLToPath(new URL(`../../../.tools/macos-ocr-${process.arch}`, import.meta.url));
+      const helper = fs.existsSync(packaged) ? packaged : built;
       this.p = spawn(helper, [pdf ?? '', lang], { cwd: os.tmpdir() });
     } else {
       const script = fs.readFileSync(fileURLToPath(new URL('./ocr.ps1', import.meta.url)), 'utf8').replace(/^﻿/, '');

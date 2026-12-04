@@ -57,6 +57,7 @@ export interface Run {
 
 export interface Paragraph {
   page: number;
+  ocr?: boolean;
   /** εσοχή σε σχέση με το αριστερό περιθώριο της σελίδας */
   indent: number;
   /** επικεφαλίδα (μεγαλύτερα γράμματα) */
@@ -403,7 +404,7 @@ async function gapWords(ocr: WinOcr, page: number, img: Gray, lines: OcrWord[][]
 }
 
 /** Λέξεις του OCR σε κομμάτια κειμένου: μία γραμμή κοινή βάση, μέγεθος από το ύψος των λέξεων της. */
-function ocrItems(o: OcrPage, fr: Frame, pageH: number, skip: (x: number, y: number) => boolean): Item[] {
+export function ocrItems(o: OcrPage, fr: Frame, pageH: number, skip: (x: number, y: number) => boolean): Item[] {
   const sx = fr.w / o.w;
   const sy = fr.h / o.h;
   const items: Item[] = [];
@@ -417,7 +418,9 @@ function ocrItems(o: OcrPage, fr: Frame, pageH: number, skip: (x: number, y: num
       const x = fr.x0 + w.x * sx;
       const top = fr.y0 + w.y * sy;
       if (skip(x + (w.w * sx) / 2, top + (w.h * sy) / 2)) continue;
-      items.push({ str: w.text, x, y: pageH - (fr.y0 + base * sy), w: w.w * sx, size, font: 'ocr' });
+      // System OCR already supplies word boundaries. Vision's boxes include
+      // padding, so the geometric gap can be too small to recover those spaces.
+      items.push({ str: `${w.text} `, x, y: pageH - (fr.y0 + base * sy), w: w.w * sx, size, font: 'ocr' });
     }
   }
   return items;
@@ -1776,7 +1779,11 @@ export function toParagraphs(lines: Line[], roles: Record<string, FontRole>): Pa
     lastIndent = indent;
     prev = l;
   }
-  for (const p of out) p.text = p.runs.map((r) => r.text).join('');
+  const ocrPages = new Set(all.filter((l) => l.segs.some((s) => s.font.startsWith('ocr'))).map((l) => l.page));
+  for (const p of out) {
+    p.text = p.runs.map((r) => r.text).join('');
+    if (ocrPages.has(p.page)) p.ocr = true;
+  }
   return out;
 }
 

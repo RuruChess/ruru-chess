@@ -44,6 +44,8 @@ export interface BookDiagram {
 }
 export interface BookParagraph {
   page: number;
+  /** Explicit OCR provenance, including short excerpts without enough errors to infer it. */
+  ocr?: boolean;
   indent: number;
   heading: boolean;
   caption: boolean;
@@ -310,6 +312,10 @@ function ocrRepair(s: string): string {
   let last = 0;
   return s
     .replace(/[•·]/g, '.')
+    // Scanned SAN: Cyrillic б resembles 6; an ampersand can be a damaged 8.
+    // Restrict repairs to complete piece moves, never ordinary prose.
+    .replace(/(^|[\s(.…])([KQRBN][a-h]?[1-8]?x?[a-h])([б&])(?=[+#!?]*(?:$|[\s,;:.)\]]))/g, (_m, pre: string, mv: string, rank: string) => pre + mv + (rank === 'б' ? '6' : '8'))
+    .replace(/(\d)\.\.(?=[KQRBN][a-h1-8x])/g, '$1...')
     // «18J�acl» = 18.♖ac1: η τελεία έγινε «J» (που μένει στη μορφή του συμβόλου)
     .replace(/(^|[\s(])(\d{1,3})J(?=\S)/g, '$1$2.J')
     .replace(/£(?=\s?(?:[1-8]|[lIS?](?![a-z\d])))/g, 'f')
@@ -579,6 +585,7 @@ function isLetterCipher(paragraphs: BookParagraph[]): boolean {
 
 /** Κείμενο από OCR: πολλοί αριθμοί κινήσεων με κενό ή γράμμα («1 0.», «l l .», «IO.»). */
 function isOcrText(paragraphs: BookParagraph[]): boolean {
+  if (paragraphs.some((p) => p.ocr)) return true;
   let n = 0;
   for (const p of paragraphs) n += p.text.match(/(?:^|[\s(])(?:1 \d|[lI] ?[lI\d]|\d ?[lIO]) ?\.\s?\S/g)?.length ?? 0;
   return n >= 20;

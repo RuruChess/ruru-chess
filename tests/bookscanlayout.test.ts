@@ -2,7 +2,23 @@
 // σελίδες με ζώνες (κείμενο σε όλο το πλάτος ανάμεσα σε ζώνες δύο στηλών), κεφαλίδες σελίδας με κείμενο που αλλάζει,
 // και τα βιβλία με μία κίνηση ανά γραμμή («3 … f5»), όπου η κύρια γραμμή σώζεται από τη θέση των κινήσεων.
 import { describe, expect, it } from 'vitest';
-import { pageLines, toParagraphs } from '../src/server/books/pdf.ts';
+import { ocrItems, pageLines, toParagraphs } from '../src/server/books/pdf.ts';
+
+it('preserves OCR word boundaries even when padded boxes almost touch', () => {
+  const o = {
+    page: 1, w: 600, h: 800,
+    lines: [[
+      { text: 'White', x: 20, y: 30, w: 50, h: 30 },
+      { text: 'plays', x: 71, y: 30, w: 50, h: 30 },
+      { text: '1.Nf3+', x: 122, y: 30, w: 70, h: 30 },
+      { text: '(1...O-O)', x: 193, y: 30, w: 90, h: 30 },
+    ]],
+  };
+  const frame = { img: { w: 600, h: 800, px: new Uint8Array(0) }, x0: 0, y0: 0, w: 600, h: 800 };
+  const ps = toParagraphs(pageLines(ocrItems(o, frame, 800, () => false), 1), { ocr: 'prose' });
+  expect(ps[0].text.trim()).toBe('White plays 1.Nf3+ (1...O-O)');
+  expect(ps[0].ocr).toBe(true);
+});
 
 const word = (str: string, x: number, y: number, w = 47, font = 'ocr') => ({ str, x, y, w, size: 10, font });
 /** τέσσερις λέξεις μιας γραμμής στήλης, από το `x0` (λέξη 47, κενό 3) */
