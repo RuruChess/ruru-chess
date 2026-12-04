@@ -120,14 +120,16 @@ const STOCKFISH_ID = 'stockfish';
  * Ποια αρχεία της έκδοσης να δοκιμαστούν, με τη σειρά: η «universal» (από το Stockfish 18 διαλέγει
  * μόνη της τις εντολές του επεξεργαστή) και, για παλαιότερες εκδόσεις, AVX2 → SSE4.1 → απλή x86-64.
  */
-export function stockfishAssets(names: string[], arch: string = process.arch): string[] {
-  const order = [
-    ...(arch === 'arm64' ? [/windows-arm64-universal\.zip$/] : []),
-    /windows-x86-64-universal\.zip$/,
-    /windows-x86-64-avx2\.zip$/,
-    /windows-x86-64-sse41-popcnt\.zip$/,
-    /windows-x86-64\.zip$/,
-  ];
+export function stockfishAssets(names: string[], arch: string = process.arch, platform: NodeJS.Platform = 'win32'): string[] {
+  const order = platform === 'darwin'
+    ? [/macos-universal\.(?:tar(?:\.gz)?|zip)$/]
+    : [
+        ...(arch === 'arm64' ? [/windows-arm64-universal\.zip$/] : []),
+        /windows-x86-64-universal\.zip$/,
+        /windows-x86-64-avx2\.zip$/,
+        /windows-x86-64-sse41-popcnt\.zip$/,
+        /windows-x86-64\.zip$/,
+      ];
   return order.flatMap((re) => names.filter((n) => re.test(n)));
 }
 
@@ -137,8 +139,11 @@ async function stockfishRelease(): Promise<{ tag: string; assets: Array<{ name: 
   if (!res.ok) throw new Error(`Δεν βρέθηκε η τελευταία έκδοση του Stockfish (GitHub ${res.status})`);
   const rel = (await res.json()) as { tag_name: string; assets: Array<{ name: string; browser_download_url: string }> };
   const urls = new Map(rel.assets.map((a) => [a.name, a.browser_download_url]));
-  const assets = stockfishAssets([...urls.keys()]).map((name) => ({ name, url: urls.get(name)! }));
-  if (!assets.length) throw new Error(`Η έκδοση ${rel.tag_name} του Stockfish δεν έχει αρχείο για Windows`);
+  const assets = stockfishAssets([...urls.keys()], process.arch, process.platform).map((name) => ({ name, url: urls.get(name)! }));
+  if (!assets.length) {
+    if (process.platform === 'darwin') throw new Error(`Stockfish ${rel.tag_name} has no package for macOS`);
+    throw new Error(`Η έκδοση ${rel.tag_name} του Stockfish δεν έχει αρχείο για Windows`);
+  }
   return { tag: rel.tag_name, assets };
 }
 
@@ -151,6 +156,26 @@ function findFile(dir: string, match: (name: string) => boolean): string | null 
     } else if (match(e.name)) return p;
   }
   return null;
+}
+
+/** Expand the official distribution and select its binary, never an intermediate tar archive. */
+export function unpackStockfish(archive: string, dir: string, platform: NodeJS.Platform = process.platform): string {
+  fs.mkdirSync(dir, { recursive: true });
+  if (platform === 'darwin' && /\.tar(?:\.gz)?$/i.test(archive)) {
+    execFileSync('/usr/bin/tar', ['-xf', archive, '-C', dir], { stdio: 'ignore' });
+  } else {
+    execFileSync(sevenZipPath(), ['x', '-y', `-o${dir}`, archive], { stdio: 'ignore', windowsHide: true });
+  }
+  const own = path.basename(archive).replace(/\.zip$/i, '.exe').toLowerCase();
+  const exe = platform === 'win32'
+    ? findFile(dir, (name) => name.toLowerCase() === own) ?? findFile(dir, (name) => /^stockfish.*\.exe$/i.test(name))
+    : findFile(dir, (name) => /^stockfish(?:-[a-z0-9-]+)?$/i.test(name));
+  if (!exe) {
+    if (platform === 'win32') throw new Error('Δεν βρέθηκε το stockfish.exe μέσα στο αρχείο');
+    throw new Error('Stockfish executable not found in macOS archive');
+  }
+  if (platform !== 'win32') fs.chmodSync(exe, 0o755);
+  return exe;
 }
 
 export function registerDownloads(r: Router, lib: Library): void {
@@ -332,15 +357,13 @@ export function registerDownloads(r: Router, lib: Library): void {
           emit();
           fs.rmSync(tmp, { recursive: true, force: true });
           fs.mkdirSync(tmp, { recursive: true });
-          execFileSync(sevenZipPath(), ['x', '-y', `-o${tmp}`, zip], { stdio: 'ignore', windowsHide: true });
+          const exe = unpackStockfish(zip, tmp);
           fs.rmSync(zip, { force: true });
-          const own = asset.name.replace(/\.zip$/i, '.exe').toLowerCase();
-          const exe = findFile(tmp, (n) => n.toLowerCase() === own) ?? findFile(tmp, (n) => /^stockfish.*\.exe$/i.test(n));
-          if (!exe) throw new Error('Δεν βρέθηκε το stockfish.exe μέσα στο αρχείο');
           // ολόκληρος ο φάκελος του εκτελέσιμου (μαζί η άδεια GPL και ό,τι άλλο χρειάζεται)
           fs.rmSync(target, { recursive: true, force: true });
           fs.cpSync(path.dirname(exe), target, { recursive: true });
           const dest = path.join(target, path.basename(exe));
+          if (process.platform !== 'win32') fs.chmodSync(dest, 0o755);
           try {
             const { engine } = await addEngine(lib, dest, { id: STOCKFISH_ID, makeDefault: true });
             st.name = engine.name;

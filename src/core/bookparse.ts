@@ -20,6 +20,7 @@ import { writeGame } from './pgn.ts';
 
 export interface BookRun {
   text: string;
+  ocr?: boolean;
   /** γραμμένο με τη γραμματοσειρά της κύριας γραμμής (συνήθως έντονα) */
   main: boolean;
   /** η κύρια γραμμή του κεφαλαίου, όταν το βιβλίο έχει και δεύτερη (των ενοτήτων) σε άλλη γραμματοσειρά· πάντα και main */
@@ -44,6 +45,10 @@ export interface BookDiagram {
 }
 export interface BookParagraph {
   page: number;
+  /** A failed page/crop remains visible even when no text could be recovered. */
+  warning?: string;
+  /** Explicit OCR provenance, including short excerpts without enough errors to infer it. */
+  ocr?: boolean;
   indent: number;
   heading: boolean;
   caption: boolean;
@@ -310,6 +315,10 @@ function ocrRepair(s: string): string {
   let last = 0;
   return s
     .replace(/[•·]/g, '.')
+    // Scanned SAN: Cyrillic б resembles 6; an ampersand can be a damaged 8.
+    // Restrict repairs to complete piece moves, never ordinary prose.
+    .replace(/(^|[\s(.…])([KQRBN][a-h]?[1-8]?x?[a-h])([б&])(?=[+#!?]*(?:$|[\s,;:.)\]]))/g, (_m, pre: string, mv: string, rank: string) => pre + mv + (rank === 'б' ? '6' : '8'))
+    .replace(/(\d)\.\.(?=[KQRBN][a-h1-8x])/g, '$1...')
     // «18J�acl» = 18.♖ac1: η τελεία έγινε «J» (που μένει στη μορφή του συμβόλου)
     .replace(/(^|[\s(])(\d{1,3})J(?=\S)/g, '$1$2.J')
     .replace(/£(?=\s?(?:[1-8]|[lIS?](?![a-z\d])))/g, 'f')
@@ -579,6 +588,8 @@ function isLetterCipher(paragraphs: BookParagraph[]): boolean {
 
 /** Κείμενο από OCR: πολλοί αριθμοί κινήσεων με κενό ή γράμμα («1 0.», «l l .», «IO.»). */
 function isOcrText(paragraphs: BookParagraph[]): boolean {
+  // Explicit origins take precedence over book-wide inference in mixed PDFs.
+  if (paragraphs.some((p) => p.ocr !== undefined || p.runs.some((r) => r.ocr !== undefined))) return false;
   let n = 0;
   for (const p of paragraphs) n += p.text.match(/(?:^|[\s(])(?:1 \d|[lI] ?[lI\d]|\d ?[lIO]) ?\.\s?\S/g)?.length ?? 0;
   return n >= 20;
@@ -664,11 +675,11 @@ export function placementDiff(a: string, b: string): number {
  * Κανονικοποίηση: figurines (και «σκουπίδια» κομματιών, βλ. GLYPH_RE), αποσιωπητικά (και «•••»), «×», ειδικά κενά,
  * και αριθμοί κινήσεων που το PDF έσπασε στο στενό «1» («1 2 Nf3» → «12 Nf3»).
  */
-export function normalizeBookText(s: string): string {
+export function normalizeBookText(s: string, scanned = ocrText): string {
   if (imageText) s = imageRepair(s);
   if (/[KQRBNPt]\s?[—–xX×-]/.test(s)) s = squeezeDescriptive(s);
-  if (ocrText) s = ocrRepair(s);
-  if (letterCipher) {
+  if (scanned) s = ocrRepair(s);
+  if (letterCipher && !scanned) {
     s = s
       // τετράγωνο κολλημένο στον αριθμό της επόμενης κίνησης («♘g412» = ♘g4 12)
       .replace(/([a-h][1-8])(\d{1,3})(?=[\s,;.)]|$)/g, '$1 $2')
@@ -714,7 +725,7 @@ export function normalizeBookText(s: string): string {
     .replace(OCR_RANK_RE, (m, num: string, body: string, d: string) => (/[:.'*@%>�IJDLW]/.test(body) ? num + body + OCR_DIGIT[d] : m))
     // OCR: ο αριθμός κίνησης 1 διαβάστηκε «I» ή «l» («I.Qa4+», «as I ...bxa5»)
     .replace(/(^|[\s([])[Il](?=\s?\.(?:\s?\.\.)?\s?(?:[KQRBN][a-h1-8x]|[a-h][1-8x]|O-O))/g, '$11')
-    .replace(ocrText ? OCR_GLYPH_RE : GLYPH_RE, ocrText ? ocrGlyph : (all: string, pre: string, g: string) => (GLYPH_MARK_RE.test(g) ? pre + glyphChar(g) : all))
+    .replace(scanned ? OCR_GLYPH_RE : GLYPH_RE, scanned ? ocrGlyph : (all: string, pre: string, g: string) => (GLYPH_MARK_RE.test(g) ? pre + glyphChar(g) : all))
     // περιγραφική σημειογραφία: χαρακτήρας + «a1» (+ «+» για το «ch»)
     .replace(DESC_RE, (all, pre: string, mv: string, ch: string | undefined) => {
       const c = descChar(mv.replace(/\s+/g, ''));
@@ -794,7 +805,7 @@ export function tokenize(runs: BookRun[], bare = false): Token[] {
     runs[i + 1].text = `${m[1]} … ${runs[i + 1].text.trimStart()}`;
   }
   for (const run of runs) {
-    const s = normalizeBookText(run.text);
+    const s = normalizeBookText(run.text, run.ocr ?? ocrText);
     const move = (sm: RegExpExecArray, num: number | null, black: boolean, dots: boolean, from: number) =>
       out.push({ k: 'move', num, black, dots, san: sm[0].slice(0, sm[0].length - (sm[1] + sm[2] + sm[3]).length), nags: sm[2] + sm[3], raw: s.slice(from, SAN_RE.lastIndex), main: run.main, ...(run.top ? { top: true } : {}) });
     let i = 0;
@@ -3710,6 +3721,11 @@ function pageHeaders(paragraphs: BookParagraph[]): void {
 export function parseBook(paragraphs: BookParagraph[], opts: BookOptions): BookResult {
   let book = learned.get(paragraphs);
   if (!book) {
+    const explicit = paragraphs.some((p) => p.ocr !== undefined || p.runs.some((r) => r.ocr !== undefined));
+    if (explicit) for (const p of paragraphs) {
+      p.runs = p.runs.map((r) => ({ ...r, ocr: r.ocr ?? p.ocr ?? false }));
+      p.ocr ??= p.runs.length > 0 && p.runs.every((r) => r.ocr);
+    }
     turnMarkers(paragraphs);
     if (paragraphs.some((p) => IMAGE_GLYPH_RE.test(p.text))) pageHeaders(paragraphs);
     variationIndexFrame(paragraphs);
@@ -3718,8 +3734,8 @@ export function parseBook(paragraphs: BookParagraph[], opts: BookOptions): BookR
       glyphText.clear();
     }
     const ocr = isOcrText(paragraphs);
-    book = { ocr, letters: !ocr && isLetterCipher(paragraphs), image: paragraphs.some((p) => IMAGE_GLYPH_RE.test(p.text)), shortx: hasShortCaptures(paragraphs), pieces: null };
-    if (book.ocr || book.letters || paragraphs.some((p) => GLYPHY_RE.test(p.text))) {
+    book = { ocr, letters: !ocr && isLetterCipher(paragraphs.filter((p) => !p.ocr && !p.runs.some((r) => r.ocr))), image: paragraphs.some((p) => IMAGE_GLYPH_RE.test(p.text)), shortx: hasShortCaptures(paragraphs), pieces: null };
+    if (book.ocr || book.letters || paragraphs.some((p) => p.ocr || GLYPHY_RE.test(p.text))) {
       ocrText = book.ocr;
       letterCipher = book.letters;
       imageText = book.image;
@@ -3759,9 +3775,11 @@ export function parseBook(paragraphs: BookParagraph[], opts: BookOptions): BookR
 }
 
 function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResult {
+  const defaultOcr = ocrText;
+  const defaultLetters = letterCipher;
   const framed = paragraphs.some((p) => framedChapters.has(p));
   const games: Game[] = [];
-  const warnings: BookWarning[] = [];
+  const warnings: BookWarning[] = paragraphs.flatMap((p) => p.warning ? [{ page: p.page, text: p.warning }] : []);
   let builder: Builder | null = null;
   let chapterNo = '';
   let chapterTitle = '';
@@ -4109,6 +4127,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   };
 
   for (let pi = 0; pi < paragraphs.length; pi++) {
+    ocrText = paragraphs[pi].ocr ?? defaultOcr;
+    letterCipher = !ocrText && defaultLetters;
     if (ex.consumed.has(pi)) continue;
     let p = paragraphs[pi];
     if (p.heading || p.diagram) conclusion = null;
@@ -4633,6 +4653,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     }
     builder!.paragraph(p);
   }
+  ocrText = defaultOcr;
+  letterCipher = defaultLetters;
   finalize();
   finish();
   closeChapter();

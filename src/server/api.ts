@@ -5,6 +5,8 @@ import os from 'node:os';
 import { once } from 'node:events';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { electronDialog } from './nativeDialog.ts';
 import { Worker } from 'node:worker_threads';
 import { Position, START_FEN } from '../core/chess.ts';
 import { GF_COMMENTS, GF_NAGS, GF_SHAPES, GF_VARIATIONS, decodeGame, encodeGame, replayMainline, tokenToMove } from '../core/codec.ts';
@@ -1509,7 +1511,10 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
   r.post('/api/open-folder', (req) => {
     const p = String(req.body?.path ?? '');
-    if (p && fs.existsSync(p)) spawn('explorer.exe', [fs.statSync(p).isDirectory() ? p : `/select,${p}`], { detached: true, windowsHide: false });
+    if (p && fs.existsSync(p)) {
+      if (process.platform === 'darwin') spawn('/usr/bin/open', fs.statSync(p).isDirectory() ? [p] : ['-R', p], { detached: true });
+      else spawn('explorer.exe', [fs.statSync(p).isDirectory() ? p : `/select,${p}`], { detached: true, windowsHide: false });
+    }
     return { ok: true };
   });
 
@@ -1518,6 +1523,21 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
 
 /** Διάλογος αρχείων των Windows (μέσω PowerShell). */
 function nativeDialog(kind: 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'book', initialDir: string, name: string): Promise<string[]> {
+  if (process.platform === 'darwin') {
+    const hosted = electronDialog({ kind, initialDir, name });
+    if (hosted) return hosted;
+  }
+  if (process.platform === 'darwin') return new Promise((resolve, reject) => {
+    const p = spawn('/usr/bin/osascript', ['-l', 'JavaScript', fileURLToPath(new URL('./macos-dialog.cjs', import.meta.url)), kind, initialDir, name]);
+    let out = ''; let err = '';
+    p.stdout.on('data', (d: Buffer) => out += d.toString('utf8'));
+    p.stderr.on('data', (d: Buffer) => err += d.toString('utf8'));
+    p.on('error', reject);
+    p.on('close', (code) => {
+      if (code !== 0) return reject(new Error(`File dialog failed: ${err.trim()}`));
+      try { resolve(JSON.parse(out)); } catch { reject(new Error('Invalid file dialog response')); }
+    });
+  });
   const filter =
     kind === 'savedb'
       ? 'Βάση Ruru (*.kbdb)|*.kbdb'

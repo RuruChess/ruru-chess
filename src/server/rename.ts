@@ -34,7 +34,9 @@ export function documentsDir(): string {
 }
 
 export function localAppDataDir(): string {
-  return process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+  if (process.env.LOCALAPPDATA) return process.env.LOCALAPPDATA;
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support');
+  return path.join(os.homedir(), 'AppData', 'Local');
 }
 
 /** Ο φάκελος της εφαρμογής μέσα στο `parent`: ο KnightBase αν υπάρχει, αλλιώς ο Ruru. */
