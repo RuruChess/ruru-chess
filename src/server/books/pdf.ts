@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { parseBook, type BookDiagram } from '../../core/bookparse.ts';
+import { parseBook, type BookDiagram, type BookWarning } from '../../core/bookparse.ts';
 import { moveTokens, textWarning, type TextScan } from '../../core/bookquality.ts';
 import { annotateDiagrams, findDiagrams, type Item } from './diagrams.ts';
 import { decideFigurines, figChar, lineWords, type Cand, type PLine, type PWord } from './figurines.ts';
@@ -51,12 +51,14 @@ export interface Line {
 export interface Run {
   text: string;
   main: boolean;
+  ocr?: boolean;
   /** η κύρια γραμμή του κεφαλαίου (βλ. FontRole 'top'): πάντα και `main` */
   top?: boolean;
 }
 
 export interface Paragraph {
   page: number;
+  warning?: string;
   ocr?: boolean;
   /** εσοχή σε σχέση με το αριστερό περιθώριο της σελίδας */
   indent: number;
@@ -651,11 +653,14 @@ async function pictureBoards(imgs: Awaited<ReturnType<typeof pageImages>>, view:
  * Οι θέσεις των διαγραμμάτων-εικόνων (`cells`, με το πακέτο διαγραμμάτων όταν υπάρχει) στα διαγράμματα των γραμμών, και
  * έξω οι αριθμοί δίπλα τους που δεν είναι αριθμοί ασκήσεων.
  */
-async function finishBoards(lines: Line[], cells: Cell[][], net: string | null, crops: Array<Gray | null> | undefined, signal?: AbortSignal): Promise<BookBoards | null> {
+async function finishBoards(lines: Line[], cells: Cell[][], net: string | null, crops: Array<Gray | null> | undefined, signal?: AbortSignal, warnings: BookWarning[] = []): Promise<BookBoards | null> {
   if (!cells.length) return null;
   const boards = readBoards(cells);
   if (net && crops) {
-    const read = await readDiagrams(net, cells.map((_, i) => crops[i] ?? null), signal);
+    const read = await readDiagrams(net, cells.map((_, i) => crops[i] ?? null), signal, (id, message) => {
+      const page = lines.find((l) => l.diagram?.id === id)?.page ?? 1;
+      warnings.push({ page, text: message });
+    });
     boards.fixed = new Map(read.flatMap((r, i) => (r ? [[i, r.placement] as [number, string]] : [])));
   }
   const pl = placements(boards);
@@ -671,12 +676,13 @@ async function finishBoards(lines: Line[], cells: Cell[][], net: string | null, 
 }
 
 /** Διαβάζει όλες τις σελίδες σε γραμμές. */
-export async function readPdfLines(file: string, opts: ReadOptions = {}): Promise<{ title: string; author: string; pages: number; lines: Line[]; ocrPages: number; boards: BookBoards | null }> {
+export async function readPdfLines(file: string, opts: ReadOptions = {}): Promise<{ title: string; author: string; pages: number; lines: Line[]; ocrPages: number; boards: BookBoards | null; warnings: BookWarning[] }> {
   const { signal, onPage, onOcr } = opts;
   const images = opts.images !== false;
   const lib = await loadPdfjs();
   const task = openDocument(lib, file);
   const byPage = new Map<number, Line[]>();
+  const warnings: BookWarning[] = [];
   const cells: Cell[][] = [];
   // με το πακέτο διαγραμμάτων: το απόκομμα κάθε σκακιέρας-εικόνας (ίδια θέση με το `cells`)
   const net = images ? (opts.diagramNet === undefined ? findDiagramNet() : opts.diagramNet) : null;
@@ -1031,6 +1037,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
               frame = { img: fs.existsSync(bmp) ? readBmp(fs.readFileSync(bmp)) : { w: 1, h: 1, px: new Uint8Array(1) }, x0: 0, y0: 0, w: job.pw, h: job.ph };
             }
             fs.rmSync(bmp, { force: true });
+            if (res.error) warnings.push({ page: job.page, text: res.error });
             const { items: boards, areas } = res.error ? { items: [], areas: [] } : job.boards?.items.length ? job.boards : imageBoards(frame, job.ph, cells, job.pw, 1400, false, crops);
             const inBoard = (x: number, y: number) => areas.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
             let words = res.error ? [] : ocrItems(res, frame, job.ph, inBoard);
@@ -1057,8 +1064,8 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
       }
     }
     const lines = [...byPage.keys()].sort((a, b) => a - b).flatMap((p) => byPage.get(p)!);
-    const boards = await finishBoards(lines, cells, net, crops, signal);
-    return { title: meta?.Title?.trim() ?? '', author: meta?.Author?.trim() ?? '', pages: doc.numPages, lines, ocrPages, boards };
+    const boards = await finishBoards(lines, cells, net, crops, signal, warnings);
+    return { title: meta?.Title?.trim() ?? '', author: meta?.Author?.trim() ?? '', pages: doc.numPages, lines, ocrPages, boards, warnings };
   } finally {
     await task.destroy();
   }
@@ -1397,7 +1404,7 @@ function joinSegs(segs: Seg[], size: number, role: (font: string, text: string) 
     const gap = s.x - prevEnd;
     // σαχ/σύμβολο κολλητά μετά από κίνηση, σε άλλη γραμματοσειρά («¦e1» + «†»): μένει με την κίνηση
     const tail = runs.length && gap < 0.3 * size ? /^[†‡+#!?]+/.exec(s.text) : null;
-    if (tail) runs[runs.length - 1].text += tail[0];
+    if (tail) runs[runs.length - 1].text = runs[runs.length - 1].text.trimEnd() + tail[0];
     const segText = tail ? s.text.slice(tail[0].length) : s.text;
     const space = runs.length > 0 && gap > 0.18 * size && !/\s$/.test(runs[runs.length - 1].text) && !/^\s/.test(s.text);
     const main = r === 'main' || r === 'top';
@@ -1712,6 +1719,7 @@ export function toParagraphs(lines: Line[], roles: Record<string, FontRole>): Pa
     const gap = prev && prev.page === l.page ? prev.y - l.y : Infinity;
     // στην αλλαγή σελίδας η παράγραφος συνεχίζει όταν η προηγούμενη δεν τελείωσε (χωρίς τελεία) με το ίδιο στυλ και την ίδια εσοχή
     const runsHere = joinSegs(l.segs, l.size, role);
+    for (const r of runsHere) r.ocr = l.segs.some((s) => s.font.startsWith('ocr'));
     const moveLine = (x: Line | null) => !ppBold && x !== null && !x.diagram && x.segs.every((s) => s.font === 'ocr') && OCR_MOVE_LINE_RE.test(textOf(x));
     if (moveLine(l)) for (const r of runsHere) r.main = true;
     // σελίδα από εικόνα: γραμμή μόνο με αριθμό και μία-δύο κινήσεις όπου ένα κομμάτι της βγήκε έντονο είναι όλη κύρια
@@ -1773,25 +1781,27 @@ export function toParagraphs(lines: Line[], roles: Record<string, FontRole>): Pa
     }
     for (const r of runs) {
       const last = cur!.runs[cur!.runs.length - 1];
-      if (last && last.main === r.main && Boolean(last.top) === Boolean(r.top)) last.text += r.text;
+      if (last && last.main === r.main && Boolean(last.top) === Boolean(r.top) && last.ocr === r.ocr) last.text += r.text;
       else cur!.runs.push({ ...r });
     }
     lastIndent = indent;
     prev = l;
   }
-  const ocrPages = new Set(all.filter((l) => l.segs.some((s) => s.font.startsWith('ocr'))).map((l) => l.page));
   for (const p of out) {
     p.text = p.runs.map((r) => r.text).join('');
-    if (ocrPages.has(p.page)) p.ocr = true;
+    if (p.runs.length) p.ocr = p.runs.every((r) => r.ocr === true);
   }
   return out;
 }
 
 /** Ολόκληρο το βιβλίο σε παραγράφους. */
 export async function readPdfBook(file: string, opts: ReadOptions = {}): Promise<PdfBook> {
-  const { title, author, pages, lines, ocrPages, boards } = await readPdfLines(file, opts);
+  const { title, author, pages, lines, ocrPages, boards, warnings } = await readPdfLines(file, opts);
   const fonts = fontRoles(lines);
-  return { title, author, pages, paragraphs: toParagraphs(lines, fonts), fonts, ocrPages, boards };
+  const paragraphs = toParagraphs(lines, fonts);
+  // Keep failed pages visible to the normal parser/import warning path.
+  for (const w of warnings) paragraphs.push({ page: w.page, indent: 0, heading: false, caption: false, runs: [], text: '', warning: w.text });
+  return { title, author, pages, paragraphs, fonts, ocrPages, boards };
 }
 
 /** Ένα ορθογώνιο μιας σελίδας («Απόκομμα»): σε κλάσματα της σελίδας όπως φαίνεται, 0–1 από πάνω αριστερά. */

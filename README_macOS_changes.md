@@ -42,12 +42,20 @@ messages remain intact.
 
 ## OCR tokens and diagram association (2026-12-04)
 
+Follow-up reliability fixes:
+
+- Reattach close detached annotation/check/mate signs while preserving spaces between OCR words. A split `1.e4` + `!` retains its annotation.
+- Scope OCR repairs to text runs and paragraphs instead of switching on OCR repair for a whole mixed PDF. Native text stays native; paragraphs crossing page boundaries retain each run's origin. Legacy OCR inference is retained for input without explicit origin metadata.
+- Add deadlines for OCR startup (30 seconds), OCR requests (180 seconds for cold Vision initialization) and diagram recognition (45 seconds). Terminate hung helpers, restart on the next request, ignore retired-process replies and settle pending/queued work immediately on cancellation.
+- Propagate OCR/diagram-reading failures into page-specific import warnings, including pages that yield no words. Synthetic tests cover mixed input, detached signs, timeouts, restart, stale replies, cleanup and cancellation.
+- Current validation: all 99 files pass (795 tests passed, 4 skipped), with TypeScript and production web build passing. The local 12-page excerpt still produces 67 moves and 3 warnings. No lesson or tactic changes are included.
+
 - Preserve whitespace-delimited tokens from macOS Vision instead of linguistic words. Move numbers, checks, mates, castling and parenthesized diagram numbers retain their punctuation.
 - Preserve explicit OCR word boundaries when padded word boxes almost touch; geometric spacing alone could join complete sentences and move sequences into unreadable text.
 - Carry explicit OCR provenance into short excerpts. Conservative repairs for damaged piece-move ranks (`б` as 6, `&` as 8) and two-dot black move numbers remain restricted to scanned text; native text retains its previous behavior.
 - Keep solution text immediately above a numbered diagram in the preceding analysis rather than consuming it as a new diagram caption. Uncertain moves remain reported; warnings are not hidden.
 - Source checkouts can reuse the native helper produced by `build:mac`; packaged helpers retain priority. Add `scripts/benchmark-book.mjs` for read-only page-range imports and JSON coverage metrics, without copying book prose into reports.
-- Four synthetic regressions cover close word boxes, OCR provenance/rank repairs, black move numbering and preservation of preceding solutions. The new helper compiles with Swift. The complete public-branch suite passes: 97 files, 786 passed, 4 skipped. TypeScript and the production web build pass.
+- Four initial synthetic regressions cover close word boxes, OCR provenance/rank repairs, black move numbering and preservation of preceding solutions. The helper compiles with Swift. The reliability follow-up and current validation are described above.
 - A local 12-page scanned-PDF excerpt (PDF pages 143–154) processed on this public branch yields 67 moves, 13 diagram placements, 11 diagram numbers and 3 remaining warnings; 5 diagrams are corroborated by the move text. These are excerpt coverage measurements, not a whole-book accuracy claim. The source PDF is not committed.
 - No lesson data, tactic collection changes, training UI changes, source PDFs or generated app bundles are included in this update.
 
@@ -88,7 +96,7 @@ messages remain intact.
 Checks run on the public 3.3.0 compatibility branch:
 
 - `npm run typecheck`: passed.
-- `npm test`: current public branch passes 97 files (786 passed, 4 skipped), including the bundled-model and OCR/diagram-association regressions.
+- `npm test`: current public branch passes 99 files (795 passed, 4 skipped), including the bundled-model, OCR/diagram-association and helper lifecycle regressions.
 - `npm run build`: passed.
 - `npm run smoke`: passed (engine check skipped in the isolated empty profile).
 - `npm run build:mac -- --output=macos-330-public`: passed.
@@ -156,3 +164,5 @@ remain open; see [README_macOS.md](README_macOS.md).
 - `tests/bookimages.test.ts`
 - `tests/bookocr.test.ts`
 - `tests/bookscanlayout.test.ts`
+- `tests/ocrProcess.test.ts`
+- `tests/diagramnetLifecycle.test.ts`

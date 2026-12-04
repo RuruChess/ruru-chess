@@ -35,53 +35,74 @@ export interface NetBoard {
 
 type Reply = { id: number; ok?: boolean; error?: string; placement?: string; confidence?: number };
 
-export class DiagramNet {
-  private p: ChildProcess;
-  private next = 1;
-  private waiting = new Map<number, (r: Reply) => void>();
-  private dead = false;
+export interface DiagramNetOptions {
+  timeoutMs?: number;
+}
 
-  constructor(entry: string) {
-    this.p = fork(fileURLToPath(new URL('./diagramnet-worker.ts', import.meta.url)), [entry], { serialization: 'advanced', execArgv: [], stdio: ['ignore', 'ignore', process.env.KNIGHTBASE_CDN_STDERR ? 'inherit' : 'ignore', 'ipc'], windowsHide: true });
-    const fail = () => {
-      this.dead = true;
-      for (const w of this.waiting.values()) w({ id: 0, error: 'stopped' });
-      this.waiting.clear();
-    };
-    this.p.on('message', (r: Reply) => {
-      const w = this.waiting.get(r.id);
-      this.waiting.delete(r.id);
-      w?.(r);
-    });
-    this.p.on('error', fail);
-    this.p.on('exit', fail);
+export class DiagramNet {
+  private p!: ChildProcess;
+  private next = 1;
+  private waiting = new Map<number, { finish: (r: Reply) => void; timer: ReturnType<typeof setTimeout>; error?: (message: string) => void }>();
+  private dead = false;
+  private stopped = false;
+  private entry: string;
+  private options: DiagramNetOptions;
+
+  constructor(entry: string, options: DiagramNetOptions = {}) {
+    this.entry = entry;
+    this.options = options;
+    this.start();
   }
 
-  /**
-   * Η θέση ενός αποκόμματος με τη σκακιέρα (και λίγο περιθώριο γύρω της)· null αν δεν βρέθηκε. `grid`: οι γραμμές του
-   * πλέγματος στο απόκομμα, για δεύτερη προσπάθεια όταν το πακέτο δεν βρίσκει μόνο του τη σκακιέρα.
-   */
-  read(img: NetCrop): Promise<NetBoard | null> {
-    if (this.dead) return Promise.resolve(null);
+  private fail(p: ChildProcess, message: string): void {
+    if (p !== this.p) return;
+    this.dead = true;
+    const pending = [...this.waiting.values()];
+    this.waiting.clear();
+    for (const w of pending) {
+      clearTimeout(w.timer);
+      if (!this.stopped) w.error?.(message);
+      w.finish({ id: 0, error: message });
+    }
+    if (p.exitCode === null) p.kill('SIGKILL');
+  }
+
+  private start(): void {
+    this.dead = false;
+    const p = this.p = fork(fileURLToPath(new URL('./diagramnet-worker.ts', import.meta.url)), [this.entry], { serialization: 'advanced', execArgv: [], stdio: ['ignore', 'ignore', process.env.KNIGHTBASE_CDN_STDERR ? 'inherit' : 'ignore', 'ipc'], windowsHide: true });
+    p.on('message', (r: Reply) => {
+      if (p !== this.p || this.dead) return;
+      const w = this.waiting.get(r.id);
+      if (!w) return;
+      this.waiting.delete(r.id);
+      clearTimeout(w.timer);
+      if (r.error) w.error?.(r.error);
+      w.finish(r);
+    });
+    p.on('error', () => this.fail(p, 'Diagram recognizer could not start'));
+    p.on('exit', () => this.fail(p, 'Diagram recognizer stopped'));
+  }
+
+  read(img: NetCrop, onError?: (message: string) => void): Promise<NetBoard | null> {
+    if (this.stopped) return Promise.resolve(null);
+    if (this.dead) this.start();
+    const p = this.p;
     const id = this.next++;
     return new Promise((resolve) => {
-      this.waiting.set(id, (r) => resolve(r.ok && r.placement ? { placement: r.placement, confidence: r.confidence ?? 0 } : null));
-      this.p.send({ id, w: img.w, h: img.h, px: img.px, grid: img.grid }, (e) => {
-        if (!e) return;
-        this.waiting.delete(id);
-        resolve(null);
+      const timeout = this.options.timeoutMs ?? 45_000;
+      const timer = setTimeout(() => this.fail(p, `Diagram recognition timed out after ${timeout} ms`), timeout);
+      this.waiting.set(id, { timer, error: onError, finish: (r) => resolve(r.ok && r.placement ? { placement: r.placement, confidence: r.confidence ?? 0 } : null) });
+      p.send({ id, w: img.w, h: img.h, px: img.px, grid: img.grid }, (e) => {
+        if (e) this.fail(p, `Diagram recognizer could not receive the image: ${e.message}`);
       });
     });
   }
 
-  /** η διεργασία σταμάτησε (ή έκλεισε): χρειάζεται νέα */
-  get closed(): boolean {
-    return this.dead;
-  }
+  get closed(): boolean { return this.dead || this.stopped; }
 
   close(): void {
-    this.dead = true;
-    if (this.p.exitCode === null) this.p.kill();
+    this.stopped = true;
+    this.fail(this.p, 'Diagram recognizer closed');
   }
 }
 
@@ -89,14 +110,14 @@ export class DiagramNet {
  * Οι θέσεις όλων των αποκομμάτων, σε έως 3 διεργασίες (≈ 1″ ανά διάγραμμα η καθεμιά). `null` στη θέση ενός αποκόμματος:
  * δεν βρέθηκε ή δεν υπάρχει απόκομμα.
  */
-export async function readDiagrams(entry: string, crops: Array<Gray | null>, signal?: AbortSignal): Promise<Array<NetBoard | null>> {
+export async function readDiagrams(entry: string, crops: Array<Gray | null>, signal?: AbortSignal, onError?: (index: number, message: string) => void): Promise<Array<NetBoard | null>> {
   const todo = crops.filter(Boolean).length;
   if (!todo) return crops.map(() => null);
   const nets = Array.from({ length: netLanes(todo) }, () => new DiagramNet(entry));
   const abort = () => nets.forEach((n) => n.close());
   signal?.addEventListener('abort', abort);
   try {
-    return await readWith(nets, crops, signal);
+    return await readWith(nets, crops, signal, onError);
   } finally {
     signal?.removeEventListener('abort', abort);
     abort();
@@ -109,7 +130,7 @@ export function netLanes(n: number): number {
 }
 
 /** Οι θέσεις των αποκομμάτων με διεργασίες που υπάρχουν ήδη (δεν τις κλείνει). */
-export async function readWith(nets: DiagramNet[], crops: Array<NetCrop | null>, signal?: AbortSignal): Promise<Array<NetBoard | null>> {
+export async function readWith(nets: DiagramNet[], crops: Array<NetCrop | null>, signal?: AbortSignal, onError?: (index: number, message: string) => void): Promise<Array<NetBoard | null>> {
   const out: Array<NetBoard | null> = crops.map(() => null);
   const todo = crops.flatMap((c, i) => (c ? [i] : []));
   let next = 0;
@@ -117,7 +138,7 @@ export async function readWith(nets: DiagramNet[], crops: Array<NetCrop | null>,
     nets.map(async (net) => {
       for (let k = next++; k < todo.length; k = next++) {
         if (signal?.aborted) return;
-        out[todo[k]] = await net.read(crops[todo[k]]!);
+        out[todo[k]] = await net.read(crops[todo[k]]!, (message) => onError?.(todo[k], message));
       }
     }),
   );

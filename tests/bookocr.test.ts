@@ -10,6 +10,31 @@ const para = (text: string, main = false, heading = false): BookParagraph => ({ 
 const flat = (pgn: string) => pgn.replace(/\s+/g, ' ');
 
 describe('βιβλία με κείμενο από OCR', () => {
+  it('does not enable OCR repair on native text when another page is scanned', () => {
+    const text = '1.e4 e5 2.Nf3 Ncб 3.Bb5 a6';
+    for (const first of [true, false]) {
+      const native = para(text, true);
+      const scan = { ...para('Scanned prose.'), page: 2, ocr: true };
+      const res = parseBook(first ? [scan, native] : [native, scan], { title: 'Mixed', author: '' });
+      expect(flat(res.pgn)).not.toContain('Nf3 Nc6');
+      expect(res.stats.unplaced).toBeGreaterThan(0);
+    }
+  });
+
+  it('repairs only the scanned runs of a mixed paragraph', () => {
+    const p = para('');
+    p.runs = [{ text: '1.e4 e5 2.Nf3 Ncб 3.Bb5 a6 ', main: true, ocr: true }, { text: '(2...Ncб)', main: false, ocr: false }];
+    p.text = p.runs.map((r) => r.text).join('');
+    const res = parseBook([p], { title: 'Mixed', author: '' });
+    expect(flat(res.pgn)).toContain('Nf3 Nc6 3. Bb5 a6');
+    expect(res.stats.variations).toBe(0);
+    expect(flat(res.pgn)).toContain('Ncб');
+  });
+
+  it('reports failed reading pages even when no words were recovered', () => {
+    const res = parseBook([{ ...para(''), page: 7, warning: 'OCR page 7 timed out' }], { title: 'Scan', author: '' });
+    expect(res.warnings).toEqual([{ page: 7, text: 'OCR page 7 timed out' }]);
+  });
   it('repairs damaged ranks in short excerpts with explicit OCR provenance', () => {
     const text = '1.e4 e5 2.Nf3 Ncб 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 O-O 8.c3 Re&';
     const res = parseBook([{ ...para(text, true), ocr: true }], { title: 'Scan', author: '' });

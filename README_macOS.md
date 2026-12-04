@@ -61,7 +61,7 @@ After a local build, source checkouts can reuse `.tools/macos-ocr-<arch>`.
 
 ## Validation and remaining work
 
-The current public branch passes TypeScript, 97 test files (786 passed, 4 skipped),
+The current public branch passes TypeScript, 99 test files (795 passed, 4 skipped),
 the production web build, and compilation of the native Swift OCR helper.
 The earlier diagram-model addendum passed a separate
 macOS package build, bundled-recognizer loading, app signature and DMG checksum

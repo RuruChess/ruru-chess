@@ -3,6 +3,21 @@
 // και τα βιβλία με μία κίνηση ανά γραμμή («3 … f5»), όπου η κύρια γραμμή σώζεται από τη θέση των κινήσεων.
 import { describe, expect, it } from 'vitest';
 import { ocrItems, pageLines, toParagraphs } from '../src/server/books/pdf.ts';
+import { parseBook } from '../src/core/bookparse.ts';
+
+it('retains close detached annotation signs while preserving prose word spaces', () => {
+  const fr = { img: { w: 600, h: 800, px: new Uint8Array(0) }, x0: 0, y0: 0, w: 600, h: 800 };
+  for (const sign of ['!', '?', '!!', '!?']) {
+    const words = [
+      { text: '1.e4', x: 20, y: 30, w: 40, h: 30 },
+      { text: sign, x: 61, y: 30, w: 10, h: 30 },
+      { text: 'e5', x: 90, y: 30, w: 30, h: 30 },
+    ];
+    const ps = toParagraphs(pageLines(ocrItems({ page: 1, w: 600, h: 800, lines: [words] }, fr, 800, () => false), 1), { ocr: 'main' });
+    expect(ps[0].text.trim()).toBe(`1.e4${sign} e5`);
+    expect(parseBook(ps, { title: 'Scan', author: '' }).stats.nags).toBe(1);
+  }
+});
 
 it('preserves OCR word boundaries even when padded boxes almost touch', () => {
   const o = {
