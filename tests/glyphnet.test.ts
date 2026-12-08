@@ -81,6 +81,8 @@ describe('μοντέλο συμβόλων', () => {
     expect(fits(':', 20, 8, null)).toBe(false);
     expect(fits(':', 5, 18, null)).toBe(true);
     expect(fits('=', 20, 8, null)).toBe(true);
+    expect(fits('!', 5, 20, null)).toBe(true);
+    expect(fits('!', 11, 20, null)).toBe(false);
     // τελεία και γεμάτο τετράγωνο: μόνο το μέγεθος, και μόνο με ύψος αναφοράς
     expect(fits('.', 8, 8, 20)).toBe(true);
     expect(fits('.', 16, 16, 20)).toBe(false);
@@ -172,6 +174,9 @@ describe('μοντέλο συμβόλων', () => {
     // βέτο: το «:» δεν χωρά σε φαρδύ γλύφο, μένει το «=»
     expect(d({ w: 20, h: 8, rule: '=', top: [{ cls: ':', p: 0.3 }, { cls: '=', p: 0.65 }] })).toBe('write:=:junk');
     expect(d({ w: 20, h: 8, top: [{ cls: ':', p: 0.99 }] })).toBe('keep::veto');
+    // δύο «!» κολλημένα σε έναν γλύφο: δεν είναι «!», και το «!!» δεν είναι αρκετά σίγουρο
+    expect(d({ w: 11, h: 20, top: [{ cls: '!', p: 0.97 }, { cls: '!!', p: 0.02 }] })).toBe('keep:!!:low');
+    expect(d({ w: 5, h: 20, top: [{ cls: '!', p: 0.97 }] })).toBe('write:!:junk');
     // άλλο σύμβολο της ανάγνωσης («∓» ως «+»): μόνο όταν μοντέλο πολύ σίγουρο και κανόνες συμφωνούν
     expect(d({ ocr: '+', ocrP: 0.95, rule: '∓', top: [{ cls: '∓', p: 0.99 }] })).toBe('write:∓:agree');
     expect(d({ ocr: '+', ocrP: 0.95, rule: '∓', top: [{ cls: '∓', p: (P_AGREE + P_ALONE) / 2 }] })).toBe('keep:∓:ocr');
