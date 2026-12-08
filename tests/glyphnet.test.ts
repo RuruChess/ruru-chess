@@ -196,6 +196,9 @@ describe('μοντέλο συμβόλων', () => {
     expect(d({ pair: true, ocr: '-' })).toBe('keep::kind');
     expect(d({ pair: true, top: [{ cls: '—', p: 0.6 }] })).toBe('keep::kind');
     expect(d({ pair: true, ctx: 'prefix' })).toBe('keep::kind');
+    // το μοντέλο μοιράζει την ίδια παύλα στις κλάσεις παύλας: μετρά το άθροισμά τους, όχι οι άλλες κλάσεις
+    expect(d({ pair: true, top: [{ cls: '—', p: 0.63 }, { cls: '–', p: 0.18 }, { cls: '−', p: 0.1 }] })).toBe('write:−:pair');
+    expect(d({ pair: true, top: [{ cls: '—', p: 0.63 }, { cls: '_', p: 0.2 }, { cls: '–', p: 0.1 }] })).toBe('keep::kind');
     // (όχι γλύφος που δεν είναι παύλα: το βέτο κρατά το σχήμα)
     expect(d({ pair: true, w: 20, h: 20 })).toBe('keep::veto');
     // ⨀ που το μοντέλο διαβάζει «O» και η ανάγνωση «0»

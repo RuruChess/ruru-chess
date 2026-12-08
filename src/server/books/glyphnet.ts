@@ -322,6 +322,11 @@ export function glyphText(cls: string): string {
 const fold = (s: string) => s.replace(/[–−—]/g, '-').replace(/⇆/g, '⇄').replace(/Δ/g, '∆').replace(/⯹/g, '=/∞');
 /** κλάσεις παύλας (το μείον του +− και −+ είναι για το μοντέλο μια από αυτές) */
 const DASH_RE = /^[-–—−]$/;
+/**
+ * Πόσο σίγουρο είναι το μοντέλο ότι ο γλύφος είναι παύλα: το άθροισμα των κλάσεων παύλας που επιτρέπει η γεωμετρία. Το
+ * μοντέλο μοιράζει την ίδια παύλα ανάμεσά τους (π.χ. «—» 0,63, «–» 0,10, «-» 0,06), και στο ζεύγος γράφονται όλες «−».
+ */
+const dashP = (s: Site) => s.top.reduce((n, g) => (DASH_RE.test(g.cls) && fits(g.cls, s.w, s.h, s.ref) ? n + g.p : n), 0);
 /** σιγουριά κάτω από την οποία το μοντέλο «δεν ξέρει» */
 const P_UNSURE = 0.5;
 /**
@@ -376,7 +381,7 @@ export interface Verdict {
  * έδωσε άλλο σύμβολο ενώ μοντέλο (πολύ σίγουρο) και κανόνες συμφωνούν («∓» ως «+»).
  * Μετά από κίνηση και δύο περιπτώσεις όπου το μοντέλο μόνο του δεν φτάνει: σύμβολο που οι κανόνες βλέπουν από τη δομή του
  * ενώ το μοντέλο λέει κάτι που του μοιάζει ή δεν ξέρει (`RULE_LED`), και παύλα που δεν διαβάστηκε κολλητά σε «+» (το
- * λεπτό μείον του −+, που η ανάγνωση κειμένου δεν βλέπει).
+ * λεπτό μείον του −+, που η ανάγνωση κειμένου δεν βλέπει· μετρά η σιγουριά όλων των κλάσεων παύλας μαζί).
  */
 export function decide(s: Site, ocrCan: (text: string) => boolean): Verdict {
   const pick = choose(s.top, s.w, s.h, s.ref);
@@ -390,7 +395,7 @@ export function decide(s: Site, ocrCan: (text: string) => boolean): Verdict {
     const led = s.rule ? own(RULE_LED, s.rule) : undefined;
     // (ο ⨀ διαβάζεται «0» ή «O»)
     if (s.rule && led && (led.test(pick.cls) || pick.p < P_UNSURE) && (junk || s.glued || s.ocrP < 0.5 || /^[O0o]$/.test(ocr))) return v('write', 'shape', glyphText(s.rule));
-    if (s.pair && DASH_RE.test(pick.cls) && pick.p >= P_ALONE && junk) return v('write', 'pair', '−');
+    if (s.pair && DASH_RE.test(pick.cls) && dashP(s) >= P_ALONE && junk) return v('write', 'pair', '−');
   }
   if (s.ctx === 'both' ? kind !== 'suffix' && kind !== 'prefix' : kind !== s.ctx) return v('keep', 'kind');
   if (ocr && fold(ocr) === fold(text)) return v('same', 'same');
