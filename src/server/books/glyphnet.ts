@@ -32,6 +32,9 @@ export interface GlyphManifest {
   onnxSha: string | null;
 }
 
+/** τιμή πίνακα μόνο για δικό του κλειδί (οι κλάσεις έρχονται από αρχείο: όχι `constructor`, `toString`… του Object) */
+const own = <T>(t: Readonly<Record<string, T>>, k: string): T | undefined => (Object.hasOwn(t, k) ? t[k] : undefined);
+
 const record = (x: unknown, what: string): Record<string, unknown> => {
   if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error(`Μοντέλο συμβόλων: λείπει το «${what}»`);
   return x as Record<string, unknown>;
@@ -238,11 +241,11 @@ export function refHeight(bands: ReadonlyArray<readonly [number, number]>): numb
 /** Αν η γεωμετρία του γλύφου (πλάτος, ύψος σε pixel) επιτρέπει αυτή την κλάση. */
 export function fits(cls: string, w: number, h: number, ref: number | null): boolean {
   if (w <= 0 || h <= 0) return true;
-  const env = ENVELOPE[cls];
+  const env = own(ENVELOPE, cls);
   if (!env) return true;
   const r = w / h;
   if (r < env[0] || r > env[1]) return false;
-  const size = SIZE[cls];
+  const size = own(SIZE, cls);
   if (!size || !ref || ref <= 0) return true;
   const s = Math.max(w, h) / ref;
   return s >= size[0] && s <= size[1];
@@ -297,8 +300,8 @@ const PIECE_RE = /[♔♕♖♗♘♙]/;
 const MARK_RE = /^(?:[○⇔⇗⊞⟪✕⊥∟⨼⮜⮞⬄★☆■△▼✝©⯺⯻⯼⯽]|🗸)$/u;
 
 export function glyphKind(cls: string): GlyphKind {
-  if (cls in SUFFIX_TEXT) return 'suffix';
-  if (cls in PREFIX_TEXT) return 'prefix';
+  if (own(SUFFIX_TEXT, cls)) return 'suffix';
+  if (own(PREFIX_TEXT, cls)) return 'prefix';
   if (PIECE_RE.test(cls)) return 'piece';
   if (MARK_RE.test(cls)) return 'mark';
   return 'text';
@@ -306,7 +309,7 @@ export function glyphKind(cls: string): GlyphKind {
 
 /** Το κείμενο που γράφεται για μια κλάση συμβόλου ('' για ό,τι δεν γράφεται). */
 export function glyphText(cls: string): string {
-  return SUFFIX_TEXT[cls] ?? PREFIX_TEXT[cls] ?? '';
+  return own(SUFFIX_TEXT, cls) ?? own(PREFIX_TEXT, cls) ?? '';
 }
 
 /** σύγκριση αναγνώσεων: οι παραλλαγές ενός συμβόλου γράφονται ίδια */
@@ -373,6 +376,6 @@ const PROBE_FOLD: Readonly<Record<string, string>> = { I: 'l', '1': 'l', '|': 'l
 
 /** Αν η κλάση του μοντέλου λέει το ίδιο με έναν χαρακτήρα της ανάγνωσης κειμένου (έλεγχος γραμματοσειράς της σελίδας). */
 export function sameReading(cls: string, ch: string): boolean {
-  const f = (s: string) => [...s].map((c) => PROBE_FOLD[c] ?? c.toLowerCase()).join('');
+  const f = (s: string) => [...s].map((c) => own(PROBE_FOLD, c) ?? c.toLowerCase()).join('');
   return cls !== '' && f(cls) === f(ch);
 }

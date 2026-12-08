@@ -129,6 +129,12 @@ describe('μοντέλο συμβόλων', () => {
     expect(glyphKind('e')).toBe('text');
     expect(glyphKind('ffi')).toBe('text');
     expect(glyphKind('')).toBe('text');
+    // κλάσεις με όνομα ιδιότητας κάθε αντικειμένου (έρχονται από αρχείο): απλό κείμενο, χωρίς βέτο
+    for (const cls of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(glyphKind(cls), cls).toBe('text');
+      expect(glyphText(cls), cls).toBe('');
+      expect(fits(cls, 20, 8, 20), cls).toBe(true);
+    }
   });
 
   it('απόφαση: γράφει σύμβολο μόνο όπου η ανάγνωση κειμένου δεν βοήθησε ή δεν μπορούσε', () => {
