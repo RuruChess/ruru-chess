@@ -16,9 +16,9 @@ const BASE = 37; // γραμμή βάσης
 const LAG = (0.35 * 8 * H) / 48; // όσο δεξιότερα δίνει το μοντέλο ανάγνωσης κάθε χαρακτήρα
 const BOX = { x0: 100, y0: 200 };
 
-/** γράμμα (κούφιο πλαίσιο), τελεία, σύμβολο (γεμάτο τετράγωνο), έντονη μπάρα («!», «?», «(») */
-type Kind = 'tall' | 'dot' | 'sym' | 'bar';
-const SIZE: Record<Kind, [number, number]> = { tall: [12, 28], dot: [4, 4], sym: [20, 20], bar: [6, 28] };
+/** γράμμα (κούφιο πλαίσιο), τελεία, σύμβολο (γεμάτο τετράγωνο), έντονη μπάρα («!», «?», «(»), λεπτή παύλα (το μείον) */
+type Kind = 'tall' | 'dot' | 'sym' | 'bar' | 'dash';
+const SIZE: Record<Kind, [number, number]> = { tall: [12, 28], dot: [4, 4], sym: [20, 20], bar: [6, 28], dash: [16, 3] };
 
 /** [σχήμα, κενό στο μελάνι πριν από αυτό, ό,τι διάβασε πάνω του η ανάγνωση ('' τίποτα), σιγουριά] ή ' ' (κενό της ανάγνωσης) */
 type Spec = [Kind, number, string?, number?] | ' ';
@@ -58,12 +58,14 @@ function line(spec: Spec[]): { l: PLine; c: Gray; cands: Cand[] } {
 /** γράμματα και ψηφία ως γλύφοι της γραμμής: «Nf3» → τρία κούφια πλαίσια, κολλητά */
 const word = (text: string, gap = 16): Spec[] => [...text].map((ch, i): Spec => (ch === '.' ? ['dot', 3, '.'] : ['tall', i ? 3 : gap, ch]));
 
-const sites = (l: PLine) => symbolSites(l).map((s) => `${s.g}:${s.ctx}:${s.ocr}${s.glued ? ':glued' : ''}`);
+const sites = (l: PLine) => symbolSites(l).map((s) => `${s.g}:${s.ctx}:${s.ocr}${s.glued ? ':glued' : ''}${s.pair ? ':pair' : ''}`);
 const withSyms = (l: PLine, syms: PSym[]): PLine => ({ ...l, syms });
 const moves = (text: string) => tokenize([{ text, main: false }]).flatMap((t) => (t.k === 'move' ? [`${t.pre ?? ''}${t.san}:${t.nags}`] : []));
 
 // «1.Nf3± d5»: 0 '1', 1 '.', 2 'N', 3 'f', 4 '3', 5 σύμβολο, 6 'd', 7 '5'
 const NF3 = (sym: Spec, spaced = false): Spec[] => [...word('1.Nf3', 4), ...(spaced ? [' ' as const] : []), sym, ...(spaced ? [] : [' ' as const]), ...word('d5', spaced ? 12 : 16)];
+// «1.Qf3!−+ Kh1» με το λεπτό μείον χωρίς χαρακτήρα: 0 '1', 1 '.', 2 'Q', 3 'f', 4 '3', 5 '!', 6 μείον, 7 '+', 8 'K', 9 'h', 10 '1'
+const MINUS: Spec[] = [...word('1.Qf3', 4), ['bar', 3, '!'], ['dash', 3, ''], ['sym', 3, '+'], ' ', ...word('Kh1')];
 // «15.Nd2? ⌓ 15.Nf3»: 0 'N', 1 'd', 2 '2', 3 '?', 4 ⌓, 5 '1', 6 '5', 7 '.', 8 'N', 9 'f', 10 '3'
 const BETTER: Spec[] = [...word('Nd2', 4), ['bar', 3, '?'], ' ', ['sym', 12, ''], ...word('15.Nf3', 12)];
 
@@ -84,6 +86,13 @@ describe('σύμβολα αξιολόγησης: πού ψάχνει το μον
     expect(sites(line(word('c52.Nf3', 4)).l)).toEqual([]);
     expect(sites(line([...word('Nf3', 4), ' ', ...word('and')]).l)).toEqual([]);
     expect(sites(line([...word('1.e4', 4), ' ', ...word('e5'), ' ', ...word('2.Nf3')]).l)).toEqual([]);
+  });
+
+  it('γλύφος κολλητά σε «+» (χωρίς κενό): μπορεί να είναι το μείον του −+ ή +−', () => {
+    expect(sites(line(MINUS).l)).toEqual(['5:suffix:!', '6:suffix::pair', '7:suffix:+']);
+    expect(sites(line([...word('Nf3', 4), ['sym', 3, '+'], ['dash', 3, '']]).l)).toEqual(['3:suffix:+', '4:suffix::pair']);
+    // (με κενό ανάμεσα, όχι)
+    expect(sites(line([...word('Nf3', 4), ['sym', 3, '+'], ' ', ['dash', 9, '']]).l)).toEqual(['3:suffix:+', '4:suffix:']);
   });
 
   it('πρόθεμα πριν από κίνηση ή τον αριθμό της· ανάμεσα σε δύο κινήσεις και τα δύο', () => {
@@ -109,6 +118,15 @@ describe('σύμβολα αξιολόγησης στο κείμενο της γ�
     // δύο γλύφοι: «!!»
     const bangs = line([...word('e4', 4), ['bar', 3, ''], ['bar', 3, '']]).l;
     expect(lineText(withSyms(bangs, [{ g: 2, s: '!' }, { g: 3, s: '!' }]))).toBe('e4!!');
+  });
+
+  it('«O-O∓→»: άλλο σύμβολο κολλητά μετά από γραμμένο σύμβολο μένει στη λέξη της κίνησης', () => {
+    // 0 'O', 1 '-', 2 'O', 3 σύμβολο (διαβάστηκε «+»), 4 '→', 5.. 'Black'
+    const l = withSyms(line([...word('O-O', 4), ['sym', 3, '+'], ['sym', 3, '→'], ' ', ...word('Black')]).l, [{ g: 3, s: '∓' }]);
+    expect(lineText(l)).toBe('O-O∓→ Black');
+    expect(lineWords(l).map((w) => w.text)).toEqual(['O-O∓→', 'Black']);
+    // (λέξη ή παρένθεση μετά το σύμβολο: κενό, όπως πριν)
+    expect(lineText(withSyms(line([...word('Nf3', 4), ['sym', 3, ''], ['bar', 3, '(']]).l, [{ g: 3, s: '±' }]))).toBe('Nf3± (');
   });
 
   it('πρόθεμα: αρχίζει λέξη, και ο αναλυτής το δένει με την κίνηση που ακολουθεί', () => {
@@ -139,7 +157,7 @@ describe('σύμβολα αξιολόγησης στο κείμενο της γ�
 });
 
 describe('μοντέλο συμβόλων σε μία σελίδα (ψεύτικο μοντέλο)', () => {
-  const CLASSES = [...new Set(['x', ...'abcdefghinrtNRW0123456789', '?', '!', '⩲', '±', '⌓', 'Δ', '♘'])];
+  const CLASSES = [...new Set(['x', ...'abcdefghinrtKNQRW0123456789', '?', '!', '+', '—', '⩲', '±', '⌓', 'Δ', '♘'])];
   /** για κάθε εικόνα, με τη σειρά, μία κλάση με μεγάλη σιγουριά (πρώτα οι δοκιμές γραμματοσειράς, μετά οι θέσεις) */
   const model = (answers: string[]): GlyphModel => {
     let i = 0;
@@ -168,6 +186,14 @@ describe('μοντέλο συμβόλων σε μία σελίδα (ψεύτικ
     expect(st).toMatchObject({ pages: 1, sites: 1, probes: 6, agree: 6, untrusted: 0, verdicts: { 'write:junk': 1 }, written: { '⩲': 1 } });
     expect(l.syms).toEqual([{ g: 5, s: '⩲' }]);
     expect(lineText(l)).toBe('1.Nf3⩲ d5');
+  });
+
+  it('«Qf3!−+»: το λεπτό μείον που η ανάγνωση δεν είδε γράφεται «−» δίπλα στο «+»', async () => {
+    const { l, c } = line(MINUS);
+    const st = await readSymbols([{ l, c }], model([...probes(l), '!', '—', '+']), all);
+    expect(st).toMatchObject({ sites: 3, untrusted: 0, verdicts: { 'same:same': 1, 'write:pair': 1, 'keep:kind': 1 }, written: { '−': 1 } });
+    expect(lineText(l)).toBe('1.Qf3!−+ Kh1');
+    expect(moves(lineText(l))).toEqual(['Qf3:!−+', 'Kh1:']);
   });
 
   it('γραμματοσειρά που το μοντέλο δεν ξέρει, ή δοκιμή χωρίς γράψιμο: μόνο μετρά', async () => {

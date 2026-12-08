@@ -172,6 +172,41 @@ describe('μοντέλο συμβόλων', () => {
     // βέτο: το «:» δεν χωρά σε φαρδύ γλύφο, μένει το «=»
     expect(d({ w: 20, h: 8, rule: '=', top: [{ cls: ':', p: 0.3 }, { cls: '=', p: 0.65 }] })).toBe('write:=:junk');
     expect(d({ w: 20, h: 8, top: [{ cls: ':', p: 0.99 }] })).toBe('keep::veto');
+    // άλλο σύμβολο της ανάγνωσης («∓» ως «+»): μόνο όταν μοντέλο πολύ σίγουρο και κανόνες συμφωνούν
+    expect(d({ ocr: '+', ocrP: 0.95, rule: '∓', top: [{ cls: '∓', p: 0.99 }] })).toBe('write:∓:agree');
+    expect(d({ ocr: '+', ocrP: 0.95, rule: '∓', top: [{ cls: '∓', p: (P_AGREE + P_ALONE) / 2 }] })).toBe('keep:∓:ocr');
+    expect(d({ ocr: '+', ocrP: 0.95, top: [{ cls: '∓', p: 0.99 }] })).toBe('keep:∓:ocr');
+    expect(d({ ocr: 'e', ocrP: 0.95, rule: '∓', top: [{ cls: '∓', p: 0.99 }] })).toBe('keep:∓:ocr');
+  });
+
+  it('απόφαση: το μείον κολλητά σε «+» και τα σύμβολα που βλέπουν οι κανόνες σχήματος από τη δομή τους', () => {
+    const site = (over: Partial<Site>): Site => ({ ctx: 'suffix', top: [{ cls: '—', p: 0.95 }], w: 28, h: 2, ref: 30, ocr: '', ocrP: 1, glued: false, rule: null, ...over });
+    const d = (over: Partial<Site>) => {
+      const v = decide(site(over), () => true);
+      return `${v.action}:${v.text}:${v.why}`;
+    };
+    // «Qf3!−+»: παύλα που δεν διαβάστηκε, κολλητά σε «+»
+    expect(d({ pair: true })).toBe('write:−:pair');
+    expect(d({})).toBe('keep::kind');
+    expect(d({ pair: true, ocr: '-' })).toBe('keep::kind');
+    expect(d({ pair: true, top: [{ cls: '—', p: 0.6 }] })).toBe('keep::kind');
+    expect(d({ pair: true, ctx: 'prefix' })).toBe('keep::kind');
+    // (όχι γλύφος που δεν είναι παύλα: το βέτο κρατά το σχήμα)
+    expect(d({ pair: true, w: 20, h: 20 })).toBe('keep::veto');
+    // ⨀ που το μοντέλο διαβάζει «O» και η ανάγνωση «0»
+    const ring = { w: 37, h: 38, top: [{ cls: 'O', p: 0.99 }] };
+    expect(d({ ...ring, rule: '⨀', ocr: '0', ocrP: 0.9 })).toBe('write:⨀:shape');
+    expect(d({ ...ring, rule: '⨀' })).toBe('write:⨀:shape');
+    expect(d({ ...ring, rule: '⨀', ocr: 'e', ocrP: 0.9 })).toBe('keep::kind');
+    expect(d({ ...ring, rule: '⨀', ctx: 'prefix' })).toBe('keep::kind');
+    expect(d({ ...ring })).toBe('keep::kind');
+    expect(d({ ...ring, rule: '⨀', top: [{ cls: '♔', p: 0.95 }] })).toBe('keep::kind');
+    // «=» πάνω από «∞» όπου το μοντέλο δεν ξέρει· όχι όταν ξέρει άλλο, ούτε με το «∞ πάνω από =» των κανόνων (βγαίνει
+    // και σε σύμβολα κομματιών)
+    const comp = { w: 28, h: 36 };
+    expect(d({ ...comp, rule: '⯹', top: [{ cls: '♔', p: 0.38 }] })).toBe('write:=/∞:shape');
+    expect(d({ ...comp, rule: '⯹', top: [{ cls: '♔', p: 0.9 }] })).toBe('keep::kind');
+    expect(d({ ...comp, rule: '=/∞', top: [{ cls: '♔', p: 0.38 }] })).toBe('keep::kind');
   });
 
   it('έλεγχος γραμματοσειράς: οι κλάσεις που το τέντωμα κάνει ίδιες λογίζονται ίδιες', () => {

@@ -761,6 +761,8 @@ export interface SymSite {
   ocrP: number;
   /** ψηφίο κολλημένο στο τετράγωνο της κίνησης («♖f52»: το σύμβολο διαβάστηκε «2») */
   glued: boolean;
+  /** κολλητά (χωρίς κενό) σε γλύφο που διαβάστηκε «+»: μπορεί να είναι το μείον του +− ή −+ */
+  pair: boolean;
 }
 
 /**
@@ -810,11 +812,12 @@ export function symbolSites(l: PLine): SymSite[] {
   const moves = [...t.matchAll(SITE_MOVE_RE)].map((mt) => ({ a: at[mt.index], b: at[mt.index + mt[0].length - 1], lead: t[mt.index] === UNREAD }));
   const starts = new Set(moves.map((mv) => mv.a));
   const out = new Map<number, SymSite>();
+  const plus = (k: number) => k >= 0 && k < m && rd[k].s === '+';
   const add = (k: number, ctx: 'suffix' | 'prefix', glued = false) => {
     if (glyphs[k].x1 - glyphs[k].x0 + 1 > 1.5 * em) return;
     const o = out.get(k);
     if (o) o.ctx = o.ctx === ctx ? ctx : 'both';
-    else out.set(k, { g: k, ctx, ocr: rd[k].s, ocrP: rd[k].p, glued });
+    else out.set(k, { g: k, ctx, ocr: rd[k].s, ocrP: rd[k].p, glued, pair: (plus(k - 1) && !space(k)) || (plus(k + 1) && !space(k + 1)) });
   };
   for (const { b } of moves) {
     // μετά την κίνηση: κολλητά ή μετά από ένα κενό, ως την επόμενη κίνηση ή λέξη
@@ -885,7 +888,7 @@ function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, numbe
   const order = [...new Set([...figs.keys(), ...syms.keys()])].sort((a, b) => a - b);
   let next = 0;
   let prevG = -1;
-  // μετά από σύμβολο αξιολόγησης: κενό πριν από ό,τι ακολουθεί, εκτός από άλλο σύμβολο ή σημείο στίξης
+  // μετά από σύμβολο αξιολόγησης: κενό πριν από λέξη, αριθμό ή παρένθεση, όχι πριν από άλλο σύμβολο ή στίξη («∓→», «−+», «⩲,»)
   let gap = false;
   const flush = (upto: number) => {
     while (next < order.length && order[next] < upto) {
@@ -911,7 +914,7 @@ function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, numbe
     }
   };
   const push = (c: Cell) => {
-    if (gap && c.s !== ' ' && !/^[!?+#=±∓⩲⩱∞□.,;:)\]]/.test(c.s)) cells.push({ s: ' ', g: -1 });
+    if (gap && /^[\p{L}\p{N}(\[]/u.test(c.s)) cells.push({ s: ' ', g: -1 });
     gap = false;
     cells.push(c);
   };

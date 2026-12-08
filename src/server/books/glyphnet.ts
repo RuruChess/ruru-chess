@@ -317,6 +317,16 @@ export function glyphText(cls: string): string {
 
 /** σύγκριση αναγνώσεων: οι παραλλαγές ενός συμβόλου γράφονται ίδια */
 const fold = (s: string) => s.replace(/[–−—]/g, '-').replace(/⇆/g, '⇄').replace(/Δ/g, '∆').replace(/⯹/g, '=/∞');
+/** κλάσεις παύλας (το μείον του +− και −+ είναι για το μοντέλο μια από αυτές) */
+const DASH_RE = /^[-–—−]$/;
+/** σιγουριά κάτω από την οποία το μοντέλο «δεν ξέρει» */
+const P_UNSURE = 0.5;
+/**
+ * Σύμβολα που το μοντέλο σχεδόν δεν ξέρει (λίγα δείγματα στην εκπαίδευση) αλλά οι κανόνες σχήματος τα βλέπουν από τη
+ * δομή τους: η γνώμη των κανόνων → οι κλάσεις του μοντέλου που τους μοιάζουν (⨀: κύκλος με τελεία, που το μοντέλο
+ * διαβάζει «O»· ⯹: «=» πάνω από «∞», που το μοντέλο δεν αναγνωρίζει σε άγνωστη γραμματοσειρά).
+ */
+const RULE_LED: Readonly<Record<string, RegExp>> = { '⨀': /^[O0oQ⨀]$/, '⯹': /^⯹$/ };
 /** χαρακτήρες που η ανάγνωση κειμένου βγάζει πάνω σε ό,τι δεν ξέρει (ιδεογράμματα, κάνα, πλήρους πλάτους, �) */
 const JUNK_RE = /^[⺀-鿿豈-﫿＀-￯�]+$/;
 /** ανάγνωση που είναι σύμβολο και όχι κείμενο (καμία λέξη ή ψηφίο) */
@@ -341,6 +351,8 @@ export interface Site {
   glued: boolean;
   /** η γνώμη των κανόνων σχήματος (`symbolOf`) για τον ίδιο γλύφο, ή null */
   rule: string | null;
+  /** κολλητά σε γλύφο που διαβάστηκε «+»: μπορεί να είναι το μείον του +− ή −+ */
+  pair?: boolean;
 }
 
 export interface Verdict {
@@ -349,7 +361,7 @@ export interface Verdict {
   text: string;
   cls: string;
   p: number;
-  /** γιατί (για την αναφορά): veto, kind, rule, ocr, junk, outside, place, same */
+  /** γιατί (για την αναφορά): veto, kind, rule, ocr, low, junk, outside, place, agree, pair, shape, same */
   why: string;
 }
 
@@ -357,23 +369,35 @@ export interface Verdict {
  * Η απόφαση για έναν γλύφο. `ocrCan`: αν η ανάγνωση κειμένου μπορεί να γράψει αυτό το κείμενο (το λεξικό της). Γράφει
  * μόνο όταν η πρώτη κλάση του μοντέλου (μετά το βέτο) είναι σύμβολο της θέσης, οι κανόνες σχήματος δεν διαφωνούν, η
  * σιγουριά φτάνει, και η ανάγνωση κειμένου είτε δεν έδωσε κάτι χρήσιμο, είτε έδωσε σύμβολο που δεν θα μπορούσε να είναι
- * αυτό (λείπει από το λεξικό της), είτε έδωσε μετά από κίνηση σύμβολο που μπαίνει μόνο πριν από κίνηση («e4≤»).
+ * αυτό (λείπει από το λεξικό της), είτε έδωσε μετά από κίνηση σύμβολο που μπαίνει μόνο πριν από κίνηση («e4≤»), είτε
+ * έδωσε άλλο σύμβολο ενώ μοντέλο (πολύ σίγουρο) και κανόνες συμφωνούν («∓» ως «+»).
+ * Μετά από κίνηση και δύο περιπτώσεις όπου το μοντέλο μόνο του δεν φτάνει: σύμβολο που οι κανόνες βλέπουν από τη δομή του
+ * ενώ το μοντέλο λέει κάτι που του μοιάζει ή δεν ξέρει (`RULE_LED`), και παύλα που δεν διαβάστηκε κολλητά σε «+» (το
+ * λεπτό μείον του −+, που η ανάγνωση κειμένου δεν βλέπει).
  */
 export function decide(s: Site, ocrCan: (text: string) => boolean): Verdict {
   const pick = choose(s.top, s.w, s.h, s.ref);
   if (!pick) return { action: 'keep', text: '', cls: '', p: 0, why: 'veto' };
   const kind = glyphKind(pick.cls);
   const text = glyphText(pick.cls);
-  const v = (action: Verdict['action'], why: string): Verdict => ({ action, text, cls: pick.cls, p: pick.p, why });
-  if (s.ctx === 'both' ? kind !== 'suffix' && kind !== 'prefix' : kind !== s.ctx) return v('keep', 'kind');
+  const v = (action: Verdict['action'], why: string, t = text): Verdict => ({ action, text: t, cls: pick.cls, p: pick.p, why });
   const ocr = s.ocr.trim();
+  const junk = !ocr || JUNK_RE.test(ocr);
+  if (s.ctx !== 'prefix') {
+    const led = s.rule ? own(RULE_LED, s.rule) : undefined;
+    // (ο ⨀ διαβάζεται «0» ή «O»)
+    if (s.rule && led && (led.test(pick.cls) || pick.p < P_UNSURE) && (junk || s.glued || s.ocrP < 0.5 || /^[O0o]$/.test(ocr))) return v('write', 'shape', glyphText(s.rule));
+    if (s.pair && DASH_RE.test(pick.cls) && pick.p >= P_ALONE && junk) return v('write', 'pair', '−');
+  }
+  if (s.ctx === 'both' ? kind !== 'suffix' && kind !== 'prefix' : kind !== s.ctx) return v('keep', 'kind');
   if (ocr && fold(ocr) === fold(text)) return v('same', 'same');
   if (s.rule && fold(s.rule) !== fold(text)) return v('keep', 'rule');
   const need = s.rule ? P_AGREE : P_ALONE;
   if (pick.p < need) return v('keep', 'low');
-  if (!ocr || JUNK_RE.test(ocr) || s.glued || s.ocrP < 0.5) return v('write', 'junk');
+  if (junk || s.glued || s.ocrP < 0.5) return v('write', 'junk');
   if (SYMBOLIC_RE.test(ocr) && !ocrCan(text)) return v('write', 'outside');
   if (s.ctx === 'suffix' && PREFIX_ONLY_RE.test(ocr)) return v('write', 'place');
+  if (s.rule && pick.p >= P_ALONE && SYMBOLIC_RE.test(ocr)) return v('write', 'agree');
   return v('keep', 'ocr');
 }
 
@@ -451,7 +475,7 @@ const PROBES = 8;
 const PROBES_MIN = 4;
 const PROBES_AGREE = 0.75;
 /** η γνώμη των κανόνων σχήματος (`symbolOf`) που μετρά: ό,τι αναγνωρίζουν από συγκεκριμένη δομή (όχι τα ↑ ↓ ←, που είναι χαλαρά) */
-const RULE_TEXT: Readonly<Record<string, string>> = { '±': '±', '∓': '∓', '⩲': '⩲', '⩱': '⩱', '=': '=', '+': '+', '□': '□', '→': '→', '⇄': '⇄', '©': '=/∞' };
+const RULE_TEXT: Readonly<Record<string, string>> = { '±': '±', '∓': '∓', '⩲': '⩲', '⩱': '⩱', '=': '=', '+': '+', '□': '□', '→': '→', '⇄': '⇄', '©': '=/∞', '⯹': '⯹', '⨀': '⨀' };
 
 /** Η γνώμη των κανόνων σχήματος για έναν γλύφο (`b`, όρια μέσα, στο απόκομμα `c`), σε εικόνα ως 48 pixel. */
 function ruleOf(c: Gray, b: Box): string | null {
@@ -519,7 +543,7 @@ export async function readSymbols(page: ReadonlyArray<{ l: PLine; c: Gray }>, mo
   st.sites = sites.length;
   sites.forEach(({ li, b, site }, i) => {
     const { w, h } = dims(b);
-    const v = decide({ ctx: site.ctx, top: tops[probes.length + i], w, h, ref, ocr: site.ocr, ocrP: site.ocrP, glued: site.glued, rule: ruleOf(page[li].c, b) }, ocrCan);
+    const v = decide({ ctx: site.ctx, top: tops[probes.length + i], w, h, ref, ocr: site.ocr, ocrP: site.ocrP, glued: site.glued, rule: ruleOf(page[li].c, b), pair: site.pair }, ocrCan);
     bump(st.verdicts, `${v.action}:${v.why}`);
     if (v.action !== 'write' || !write || !trusted) return;
     bump(st.written, v.text);
