@@ -1,7 +1,8 @@
 /**
  * Σύμβολα αξιολόγησης ζωγραφισμένα ως μικρές εικόνες μέσα στο κείμενο (±, ⩲, ⩱, ∓, ↑,
  * →, ⇄, □ δεν υπάρχουν στο κείμενο του PDF, μόνο ως εικόνες 12×13 κ.λπ.). Αναγνώριση από το σχήμα, όχι από
- * αποτυπώματα, ώστε να δουλεύει σε κάθε βιβλίο: οριζόντιες γραμμές, ο κάθετος άξονας του «+», βέλη, θηλιές του ∞.
+ * αποτυπώματα, ώστε να δουλεύει σε κάθε βιβλίο: οριζόντιες γραμμές, ο κάθετος άξονας του «+», βέλη, θηλιές του ∞, ο
+ * κύκλος με την τελεία του ⨀. Και δεύτερη γνώμη για το μοντέλο συμβόλων στα σκαναρισμένα βιβλία (`glyphnet.ts`).
  */
 
 export interface SymbolBitmap {
@@ -52,9 +53,50 @@ export function symbolOf(img: SymbolBitmap): string | null {
   for (const r of rows) filled += r.n;
   // γεμάτο τετράγωνο (π.χ. ■): όχι σύμβολο
   if (filled > 0.75 * W * H) return null;
-  // άδειο τετράγωνο με περίγραμμα: □ (μοναδική κίνηση)
-  const hollow = rows.slice(2, -2).filter((r) => r.n > 0 && r.n <= 4 && r.first - x0 <= 1 && x1 - r.last <= 2).length;
-  if (W >= 8 && H >= 8 && Math.abs(W - H) <= 3 && hollow >= 0.6 * (H - 4) && rows[0].n >= 0.7 * W) return '□';
+  // άδειο τετράγωνο με περίγραμμα: □ (μοναδική κίνηση)· πλευρές ως το 1/6 του πλάτους (στη σάρωση είναι παχιές: 3 pixel
+  // η καθεμία, και το τετράγωνο έβγαινε «=») και τίποτα ανάμεσά τους, γραμμή πάνω και κάτω
+  const wall = Math.max(2, Math.round(W / 6));
+  const inside = (y: number) => {
+    for (let x = x0 + wall; x <= x1 - wall; x++) if (dark(x, y)) return true;
+    return false;
+  };
+  const hollow = rows.slice(2, -2).filter((r, i) => r.n > 0 && r.n <= Math.max(4, 2 * wall) && r.first - x0 <= 1 && x1 - r.last <= 2 && !inside(y0 + 2 + i)).length;
+  if (W >= 8 && H >= 8 && Math.abs(W - H) <= 3 && hollow >= 0.6 * (H - 4) && rows[0].n >= 0.7 * W && rows[H - 1].n >= 0.7 * W) return '□';
+
+  // κύκλος με τελεία στο κέντρο: ⨀ (τσούγκτσβανγκ)· στη μεσαία γραμμή και στη μεσαία στήλη τρία σκούρα κομμάτια (κύκλος,
+  // τελεία, κύκλος), στο 1/4 και στα 3/4 τους μόνο ο κύκλος (όχι ⊕ ⊗ ⊘ ◎ ©, ούτε «O» με λεκέ)
+  if (W >= 10 && Math.abs(W - H) <= 0.15 * Math.max(W, H)) {
+    const segs = (n: number, at: (i: number) => boolean) => {
+      const out: Array<[number, number]> = [];
+      for (let i = 0; i < n; i++) {
+        if (!at(i)) continue;
+        const a = i;
+        while (i + 1 < n && at(i + 1)) i++;
+        out.push([a, i]);
+      }
+      return out;
+    };
+    const across = (y: number) => segs(W, (i) => dark(x0 + i, y0 + y));
+    const down = (x: number) => segs(H, (i) => dark(x0 + x, y0 + i));
+    const edges = (s: Array<[number, number]>, n: number) => s[0][0] <= 0.2 * n && s[s.length - 1][1] >= 0.8 * n - 1;
+    const ring = (s: Array<[number, number]>, n: number) => s.length === 2 && edges(s, n);
+    const dot = (s: Array<[number, number]>, n: number) => {
+      if (s.length !== 3 || !edges(s, n)) return false;
+      const len = s[1][1] - s[1][0] + 1;
+      return len >= 0.1 * n && len <= 0.35 * n && Math.abs((s[1][0] + s[1][1]) / 2 - (n - 1) / 2) <= 0.12 * n;
+    };
+    const near = (c: number, ok: (k: number) => boolean) => [c - 1, c, c + 1].some(ok);
+    const q = (n: number, k: number) => Math.floor((k * n) / 4);
+    if (
+      near(q(H, 2), (y) => dot(across(y), W)) &&
+      near(q(W, 2), (x) => dot(down(x), H)) &&
+      ring(across(q(H, 1)), W) &&
+      ring(across(q(H, 3)), W) &&
+      ring(down(q(W, 1)), H) &&
+      ring(down(q(W, 3)), H)
+    )
+      return '⨀';
+  }
 
   // κάθετο βέλος (↑ πρωτοβουλία): ψηλό και στενό, η μύτη (οι φαρδύτερες γραμμές) πάνω ή κάτω
   if (H >= 1.6 * W) {
@@ -106,19 +148,23 @@ export function symbolOf(img: SymbolBitmap): string | null {
   }
 
   // ∞ πάνω από γραμμές: αντιστάθμισμα (δύο ή περισσότερα σκούρα κομμάτια ανά γραμμή πάνω από τις γραμμές)
-  if (bars.length >= 1 && bars[0][0] >= 4) {
-    let loops = 0;
-    for (let i = 0; i < bars[0][0]; i++) {
+  const loops = (from: number, to: number) => {
+    let n = 0;
+    for (let i = from; i < to; i++) {
       let runs = 0;
       for (let x = x0, prev = false; x <= x1; x++) {
         const d = dark(x, y0 + i);
         if (d && !prev) runs++;
         prev = d;
       }
-      if (runs >= 3) loops++;
+      if (runs >= 3) n++;
     }
-    if (loops >= 2) return '©';
-  }
+    return n;
+  };
+  if (bars.length >= 1 && bars[0][0] >= 4 && loops(0, bars[0][0]) >= 2) return '©';
+  // γραμμές πάνω από ∞: το ίδιο σύμβολο με το ∞ από κάτω (⯹, έτσι το σχεδιάζει η γραμματοσειρά του ChessBase)
+  const last = bars[bars.length - 1];
+  if (last && last[1] <= H - 5 && loops(last[1] + 1, H) >= 2) return '⯹';
 
   // σύμβολα από «+» και γραμμές, από πάνω προς τα κάτω: P = γραμμή που τη διασχίζει ο άξονας (το «+»), B = σκέτη
   const seq = bars
@@ -133,5 +179,7 @@ export function symbolOf(img: SymbolBitmap): string | null {
   const fringe = (i: number) => isBar[i - 1] || isBar[i + 1];
   const stray = rows.some((r, i) => r.n > 0 && !isBar[i] && !axis(i) && !fringe(i));
   if (stray) return null;
+  // «=» είναι μόνο οι δύο γραμμές: με άξονα ανάμεσα ή γύρω τους (π.χ. οι πλευρές ενός □) όχι
+  if (seq === 'BB' && rows.some((_, i) => axis(i) && !fringe(i))) return null;
   return { PB: '±', BP: '∓', PBB: '⩲', BBP: '⩱', BB: '=', P: '+' }[seq] ?? null;
 }
