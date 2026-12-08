@@ -33,6 +33,8 @@ interface BookStats {
   verified?: number;
   ocrPages?: number;
   glyphSymbols?: number;
+  glyphError?: string;
+  glyphUntrusted?: number;
 }
 
 interface BookImport {
@@ -69,6 +71,14 @@ const ERROR_TEXT: Record<string, () => string> = {
 
 /** Το μεγαλύτερο βιβλίο (PDF ή EPUB) που δέχεται ο server (`MAX_PDF` στο server/books/import.ts). */
 const MAX_PDF = 512 * 1024 * 1024;
+
+/** Η γραμμή του μοντέλου συμβόλων: πόσα έγραψε, και αν δεν φορτώθηκε ή αν σε σελίδες δεν επιβεβαίωσε τη γραμματοσειρά. */
+const glyphLine = (st: BookStats) =>
+  L('σύμβολα από το μοντέλο συμβόλων', 'symbols read by the glyph model') +
+  (st.glyphError ? L(` · δεν φορτώθηκε: ${st.glyphError}`, ` · it did not load: ${st.glyphError}`) : '') +
+  (st.glyphUntrusted
+    ? L(` · ${fmtNum(st.glyphUntrusted)} σελίδες όπως διαβάστηκαν (η γραμματοσειρά δεν επιβεβαιώθηκε)`, ` · ${fmtNum(st.glyphUntrusted)} pages left as read (typeface not confirmed)`)
+    : '');
 
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
@@ -552,7 +562,7 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
           ? ([[st.diagrams, L(`διαγράμματα-εικόνες · ${fmtNum(st.verified ?? 0)} επιβεβαιωμένα`, `picture diagrams · ${fmtNum(st.verified ?? 0)} confirmed`)]] as Array<[number, string]>)
           : []),
         ...(st.ocrPages ? ([[st.ocrPages, L('σελίδες με OCR', 'pages read with OCR')]] as Array<[number, string]>) : []),
-        ...(st.glyphSymbols ? ([[st.glyphSymbols, L('σύμβολα από το μοντέλο συμβόλων', 'symbols read by the glyph model')]] as Array<[number, string]>) : []),
+        ...(st.glyphSymbols || st.glyphError || st.glyphUntrusted ? ([[st.glyphSymbols ?? 0, glyphLine(st)]] as Array<[number, string]>) : []),
         ...(st.arrows + st.circles > 0
           ? ([
               [st.arrows, L('βέλη πλάνων', 'plan arrows')],

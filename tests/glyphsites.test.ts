@@ -4,10 +4,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tokenize } from '../src/core/bookparse.ts';
 import { analyseLine, figChar, lineText, lineWords, probeGlyphs, symbolSites, withoutSymbols, type Cand, type PLine, type PSym, type RecChar } from '../src/server/books/figurines.ts';
-import { readSymbols, type GlyphModel } from '../src/server/books/glyphnet.ts';
+import { glyphBookStats, noGlyphStats, readSymbols, type GlyphModel } from '../src/server/books/glyphnet.ts';
 import { findGlyphs, findPpocr, PpOcr } from '../src/server/books/ppocr.ts';
 import type { Gray } from '../src/server/books/vision.ts';
 
@@ -153,8 +153,13 @@ describe('μοντέλο συμβόλων σε μία σελίδα (ψεύτικ
       },
     };
   };
-  /** οι δοκιμές της γραμμής (ως 8: όλες) με τη σωστή απάντηση, ή με λάθος */
-  const probes = (l: PLine, right = true) => probeGlyphs(l).map((p) => (right ? p.ch : 'x'));
+  /** οι δοκιμές της γραμμής (ως 8: όλες, έξω από τις θέσεις συμβόλων) με τη σωστή απάντηση, ή με λάθος */
+  const probes = (l: PLine, right = true) => {
+    const taken = new Set(symbolSites(l).map((s) => s.g));
+    return probeGlyphs(l)
+      .filter((p) => !taken.has(p.g))
+      .map((p) => (right ? p.ch : 'x'));
+  };
   const all = () => true;
 
   it('γράφει το σύμβολο που το μοντέλο ξέρει με σιγουριά εκεί όπου η ανάγνωση δεν διάβασε τίποτα', async () => {
@@ -173,6 +178,30 @@ describe('μοντέλο συμβόλων σε μία σελίδα (ψεύτικ
     const b = line(NF3(['sym', 3, '']));
     expect((await readSymbols([{ l: b.l, c: b.c }], model([...probes(b.l), '⩲']), all, false)).written).toEqual({});
     expect(b.l.syms).toBeUndefined();
+  });
+
+  it('λιγότερες από 4 δοκιμές: η γραμματοσειρά δεν ελέγχεται και τίποτα δεν γράφεται', async () => {
+    // «e4⩲»: μόνο το «e» και το «4» για δοκιμή
+    const { l, c } = line([...word('e4', 4), ['sym', 3, '']]);
+    const st = await readSymbols([{ l, c }], model([...probes(l), '⩲']), all);
+    expect(st).toMatchObject({ sites: 1, probes: 2, agree: 2, untrusted: 1, written: {} });
+    expect(l.syms).toBeUndefined();
+  });
+
+  it('ψηφίο κολλημένο στο τετράγωνο: θέση συμβόλου, όχι δοκιμή γραμματοσειράς', async () => {
+    // «Rf5⩲ White» με το σύμβολο διαβασμένο «2»: εκεί το μοντέλο διαβάζει, σωστά, άλλο από το «2», που ως δοκιμή θα
+    // μετρούσε κατά της γραμματοσειράς
+    const { l, c } = line([...word('Rf5', 4), ['sym', 3, '2'], ' ', ...word('White')]);
+    expect(sites(l)).toEqual(['3:suffix:2:glued']);
+    const st = await readSymbols([{ l, c }], model([...probes(l), '⩲']), all);
+    expect(st).toMatchObject({ sites: 1, probes: 8, agree: 8, untrusted: 0, written: { '⩲': 1 } });
+    expect(lineText(l)).toBe('Rf5⩲ White');
+  });
+
+  it('στα στατιστικά του βιβλίου: μόνο όσα έχουν κάτι να πουν', () => {
+    expect(glyphBookStats(noGlyphStats())).toEqual({});
+    const st = { ...noGlyphStats(), untrusted: 2, written: { '⩲': 3, '±': 1 }, error: 'error: Μοντέλο συμβόλων: 3 κλάσεις αντί για 314' };
+    expect(glyphBookStats(st)).toEqual({ glyphSymbols: 4, glyphUntrusted: 2, glyphError: 'Μοντέλο συμβόλων: 3 κλάσεις αντί για 314' });
   });
 
   it('πρόθεμα ανάμεσα σε δύο κινήσεις· ό,τι διάβασε ήδη σωστά η ανάγνωση μένει', async () => {
@@ -215,6 +244,12 @@ describe('το πακέτο του μοντέλου συμβόλων', () => {
     }
     return d;
   };
+  // (κάθε δοκιμή ορίζει μόνη της το περιβάλλον, όχι όπως το έχει το κέλυφος: π.χ. με το KNIGHTBASE_GLYPHS_DIR της
+  // δοκιμής με το πραγματικό μοντέλο πιο κάτω, που έχει ήδη πάρει τη δική της διαδρομή)
+  beforeEach(() => {
+    delete process.env.KNIGHTBASE_GLYPHS;
+    delete process.env.KNIGHTBASE_GLYPHS_DIR;
+  });
   afterEach(() => {
     for (const k of ['KNIGHTBASE_GLYPHS', 'KNIGHTBASE_GLYPHS_DIR', 'KNIGHTBASE_PPOCR_DIR', 'LOCALAPPDATA']) {
       if (saved[k] === undefined) delete process.env[k];
@@ -231,8 +266,13 @@ describe('το πακέτο του μοντέλου συμβόλων', () => {
     expect(findGlyphs('x')).toEqual({ onnx: path.join(env, MODEL[0]), json: path.join(env, MODEL[1]), mode: 'on' });
     process.env.KNIGHTBASE_GLYPHS = 'shadow';
     expect(findGlyphs('x')?.mode).toBe('shadow');
-    process.env.KNIGHTBASE_GLYPHS = 'off';
-    expect(findGlyphs('x')).toBeUndefined();
+    // (ό,τι δεν το ανάβει ρητά το σβήνει)
+    for (const off of ['off', '0', 'false', 'no', 'nein']) {
+      process.env.KNIGHTBASE_GLYPHS = off;
+      expect(findGlyphs('x')).toBeUndefined();
+    }
+    process.env.KNIGHTBASE_GLYPHS = 'true';
+    expect(findGlyphs('x')?.mode).toBe('on');
     delete process.env.KNIGHTBASE_GLYPHS;
     delete process.env.KNIGHTBASE_GLYPHS_DIR;
     const pack = dir(MODEL.map((f) => `models/glyphs/${f}`));
@@ -265,7 +305,7 @@ describe('το πακέτο του μοντέλου συμβόλων', () => {
       const pp = new PpOcr(real!, 1);
       try {
         await pp.ready;
-        expect(pp.glyphs).toBe('on');
+        expect(pp.glyphs).toBe(real!.glyphs!.mode);
         const page = await pp.read(1, { w: 400, h: 300, px: new Uint8Array(400 * 300).fill(255) });
         expect(page.sym?.pages).toBe(1);
       } finally {

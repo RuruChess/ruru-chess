@@ -61,11 +61,12 @@ export function resolveFigModel(dir?: string, fromManifest?: string): string | u
 /**
  * Το μοντέλο συμβόλων, αν υπάρχει: στον φάκελο του `KNIGHTBASE_GLYPHS_DIR` (δοκιμές), αλλιώς σε όποιον δίνει το
  * κλειδί `glyphs` του `ppocr.json` (σχετικά με τον φάκελο του πακέτου, `packDir`) ή στο `%LOCALAPPDATA%\Ruru\ocr\glyphs`.
- * `KNIGHTBASE_GLYPHS=off`: ποτέ· `=shadow`: τρέχει χωρίς να γράφει.
+ * `KNIGHTBASE_GLYPHS=shadow`: τρέχει χωρίς να γράφει· κενό, `on`, `1`, `true`, `yes`: κανονικά· οτιδήποτε άλλο (`off`,
+ * `0`, `false`, `no`…): ποτέ.
  */
 export function findGlyphs(packDir: string, key?: unknown): GlyphPack | undefined {
   const env = (process.env.KNIGHTBASE_GLYPHS ?? '').trim().toLowerCase();
-  if (env === 'off' || env === '0') return undefined;
+  if (env && !['on', '1', 'true', 'yes', 'shadow'].includes(env)) return undefined;
   const dirs = process.env.KNIGHTBASE_GLYPHS_DIR
     ? [process.env.KNIGHTBASE_GLYPHS_DIR]
     : [...(typeof key === 'string' && key ? [path.resolve(packDir, key)] : []), path.join(appLocalDir(), 'ocr', 'glyphs')];

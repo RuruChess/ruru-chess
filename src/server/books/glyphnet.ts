@@ -431,9 +431,22 @@ export function addGlyphStats(a: GlyphStats, b: GlyphStats): GlyphStats {
 /** πόσα σύμβολα γράφτηκαν */
 export const glyphsWritten = (s: GlyphStats): number => Object.values(s.written).reduce((a, b) => a + b, 0);
 
+/**
+ * Για τα στατιστικά του βιβλίου (`BookStats`), μόνο όσα έχουν κάτι να πουν: πόσα σύμβολα γράφτηκαν, αν το μοντέλο δεν
+ * φορτώθηκε (το σφάλμα: ο αναγνώστης δούλεψε χωρίς αυτό) και σε πόσες σελίδες δεν επιβεβαιώθηκε η γραμματοσειρά.
+ */
+export function glyphBookStats(s: GlyphStats): { glyphSymbols?: number; glyphError?: string; glyphUntrusted?: number } {
+  const written = glyphsWritten(s);
+  return {
+    ...(written ? { glyphSymbols: written } : {}),
+    ...(s.error ? { glyphError: s.error.replace(/^error:\s*/, '') } : {}),
+    ...(s.untrusted ? { glyphUntrusted: s.untrusted } : {}),
+  };
+}
+
 /** γλύφοι ανά κλήση του μοντέλου */
 const BATCH = 256;
-/** έλεγχος γραμματοσειράς: δοκιμές ανά σελίδα, πόσες χρειάζονται για να κριθεί, και η συμφωνία που αρκεί */
+/** έλεγχος γραμματοσειράς: δοκιμές ανά σελίδα, πόσες χρειάζονται για να κριθεί (λιγότερες: δεν γράφει), η συμφωνία που αρκεί */
 const PROBES = 8;
 const PROBES_MIN = 4;
 const PROBES_AGREE = 0.75;
@@ -457,8 +470,9 @@ function ruleOf(c: Gray, b: Box): string | null {
 
 /**
  * Τα σύμβολα αξιολόγησης μιας σελίδας (`page`: οι γραμμές της με το απόκομμά τους). Πρώτα ο έλεγχος γραμματοσειράς: σε
- * γράμματα που το μοντέλο ανάγνωσης διάβασε σίγουρα, αν το μοντέλο συμβόλων συμφωνεί σε λιγότερα από τα 3/4, η
- * γραμματοσειρά της σελίδας του είναι ξένη και δεν γράφει τίποτα. Μετά, σε κάθε θέση συμβόλου (`symbolSites`), η
+ * γράμματα που το μοντέλο ανάγνωσης διάβασε σίγουρα (όχι στις θέσεις συμβόλων), αν το μοντέλο συμβόλων συμφωνεί σε
+ * λιγότερα από τα 3/4, η γραμματοσειρά της σελίδας του είναι ξένη και δεν γράφει τίποτα· ούτε όταν τα γράμματα αυτά
+ * είναι λιγότερα από 4 και η γραμματοσειρά δεν μπορεί να κριθεί. Μετά, σε κάθε θέση συμβόλου (`symbolSites`), η
  * απόφαση (`decide`) με τη γνώμη του μοντέλου, του βέτο και των κανόνων σχήματος· ό,τι γράφεται μπαίνει στο `syms` της
  * γραμμής. Μία κλήση του μοντέλου ανά 256 γλύφους. `ocrCan`: όπως στην `decide`· `write` false: μόνο μετρά.
  */
@@ -469,8 +483,11 @@ export async function readSymbols(page: ReadonlyArray<{ l: PLine; c: Gray }>, mo
   const sites: Array<Job & { site: SymSite }> = [];
   const all: Array<Job & { ch: string }> = [];
   page.forEach(({ l }, li) => {
-    for (const site of symbolSites(l)) sites.push({ li, b: l.glyphs[site.g], site });
-    for (const p of probeGlyphs(l)) all.push({ li, b: l.glyphs[p.g], ch: p.ch });
+    const found = symbolSites(l);
+    for (const site of found) sites.push({ li, b: l.glyphs[site.g], site });
+    // (όχι γλύφος που είναι και θέση συμβόλου: εκεί το μοντέλο διαβάζει, σωστά, άλλο από το «2» του «Rf52»)
+    const taken = new Set(found.map((x) => x.g));
+    for (const p of probeGlyphs(l)) if (!taken.has(p.g)) all.push({ li, b: l.glyphs[p.g], ch: p.ch });
   });
   if (!sites.length) return st;
   // (οι δοκιμές απλωμένες σε όλη τη σελίδα)
@@ -497,7 +514,7 @@ export async function readSymbols(page: ReadonlyArray<{ l: PLine; c: Gray }>, mo
     if (sameReading(choose(tops[i], w, h, ref)?.cls ?? '', p.ch)) st.agree++;
   });
   st.probes = probes.length;
-  const trusted = st.probes < PROBES_MIN || st.agree >= PROBES_AGREE * st.probes;
+  const trusted = st.probes >= PROBES_MIN && st.agree >= PROBES_AGREE * st.probes;
   if (!trusted) st.untrusted = 1;
   st.sites = sites.length;
   sites.forEach(({ li, b, site }, i) => {
