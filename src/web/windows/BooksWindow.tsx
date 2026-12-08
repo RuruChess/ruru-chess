@@ -32,6 +32,7 @@ interface BookStats {
   diagrams?: number;
   verified?: number;
   ocrPages?: number;
+  glyphSymbols?: number;
 }
 
 interface BookImport {
@@ -551,6 +552,7 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
           ? ([[st.diagrams, L(`διαγράμματα-εικόνες · ${fmtNum(st.verified ?? 0)} επιβεβαιωμένα`, `picture diagrams · ${fmtNum(st.verified ?? 0)} confirmed`)]] as Array<[number, string]>)
           : []),
         ...(st.ocrPages ? ([[st.ocrPages, L('σελίδες με OCR', 'pages read with OCR')]] as Array<[number, string]>) : []),
+        ...(st.glyphSymbols ? ([[st.glyphSymbols, L('σύμβολα από το μοντέλο συμβόλων', 'symbols read by the glyph model')]] as Array<[number, string]>) : []),
         ...(st.arrows + st.circles > 0
           ? ([
               [st.arrows, L('βέλη πλάνων', 'plan arrows')],

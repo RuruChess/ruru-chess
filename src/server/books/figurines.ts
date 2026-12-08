@@ -86,6 +86,15 @@ export interface PLine {
   glyphs: Glyph[];
   /** χαρακτήρας → γλύφος (-1: κενό) */
   assign: Int32Array;
+  /** σύμβολα αξιολόγησης που έγραψε το μοντέλο συμβόλων (`glyphnet.ts`) στη θέση γλύφων (οι χαρακτήρες πάνω τους φεύγουν) */
+  syms?: PSym[];
+}
+
+/** Σύμβολο του μοντέλου συμβόλων στον γλύφο `g`: μετά από κίνηση (κολλά σε αυτή) ή, `pre`, πριν από κίνηση. */
+export interface PSym {
+  g: number;
+  s: string;
+  pre?: boolean;
 }
 
 export interface Cand {
@@ -727,6 +736,131 @@ export function decideFigurines(cands: Cand[], tau = TAU): { cluster: Int32Array
 /** Ο χαρακτήρας με τον οποίο γράφεται ένα σύμβολο της ομάδας (ή μοναχικό σύμβολο) `k`. */
 export const figChar = (k: number): string => (k === LONE ? FIG_LONE : String.fromCharCode(FIG_BASE + k));
 
+// ---------------------------------------------------------------------------- θέσεις συμβόλων αξιολόγησης
+/** γλύφος που το μοντέλο δεν διάβασε: χωρίς χαρακτήρα, ή μόνο με χαρακτήρες άλλης γραφής (ιδεογράμματα, πλήρους πλάτους, �) */
+const UNREAD_RE = /^[⺀-鿿豈-﫿＀-￯�]*$/;
+/** ανάγνωση που είναι σύμβολο και όχι κείμενο (καμία λέξη ή ψηφίο) */
+const SYMBOLIC_RE = /^[^\p{L}\p{N}\s]+$/u;
+/** σημεία στίξης: εκεί τελειώνει ή αρχίζει μια λέξη (όταν διαβάστηκαν με σιγουριά, δεν είναι σύμβολα αξιολόγησης) */
+const PUNCT_RE = /^[.,;()[\]]+$/;
+/** στο κείμενο ανά γλύφο: γλύφος που δεν διαβάστηκε (σύμβολο κομματιού, σύμβολο αξιολόγησης) */
+const UNREAD = '\ufffc';
+/** κίνηση (με τον αριθμό της) στο κείμενο ανά γλύφο· το κομμάτι και ως γλύφος που δεν διαβάστηκε */
+const SITE_MOVE_RE = new RegExp(
+  String.raw`(?<=^|[\s(\[.…,;:${UNREAD}])(?:\d{1,3} ?(?:\.(?: ?\. ?\.)?|…) ?)?(?:[KQRBN${UNREAD}]?[a-h]?[1-8]?x?[a-h](?:[18]=?[QRBN${UNREAD}]|[1-8lI])|[O0o]-[O0o](?:-[O0o])?)(?![a-z])`,
+  'g',
+);
+
+/** Γλύφος όπου μπορεί να είναι σύμβολο αξιολόγησης (για το μοντέλο συμβόλων, `glyphnet.ts`). */
+export interface SymSite {
+  g: number;
+  /** μετά από κίνηση, πριν από κίνηση (ή τον αριθμό της), ή και τα δύο («15.♘d2? ⌓ 15.♘f3») */
+  ctx: 'suffix' | 'prefix' | 'both';
+  /** ό,τι διάβασε πάνω του το μοντέλο ανάγνωσης ('' αν τίποτα) και η μικρότερη σιγουριά του */
+  ocr: string;
+  ocrP: number;
+  /** ψηφίο κολλημένο στο τετράγωνο της κίνησης («♖f52»: το σύμβολο διαβάστηκε «2») */
+  glued: boolean;
+}
+
+/**
+ * Οι γλύφοι μιας γραμμής όπου μπορεί να είναι σύμβολο αξιολόγησης που το μοντέλο ανάγνωσης δεν διάβασε σωστά: μετά από
+ * κίνηση ως τρεις γλύφοι, κολλητά ή μετά από ένα κενό, που δεν διαβάστηκαν, διαβάστηκαν ως σύμβολο, ή ο πρώτος ως ψηφίο
+ * κολλημένο στο τετράγωνο· και πριν από κίνηση (ή τον αριθμό της) ως δύο, στην αρχή λέξης. Κάθε γλύφος χωριστά («!?» =
+ * «!» και «?»). Γράμματα και ψηφία που διαβάστηκαν δεν είναι θέσεις: εκεί η λέξη έχει ήδη αρχίσει.
+ */
+export function symbolSites(l: PLine): SymSite[] {
+  const { glyphs, chars, em } = l;
+  const m = glyphs.length;
+  const rd = glyphs.map((g) => ({ s: g.chars.map((i) => chars[i].ch).join(''), p: g.chars.reduce((mn, i) => Math.min(mn, chars[i].p), 1) }));
+  const unread = (k: number) => UNREAD_RE.test(rd[k].s);
+  const symbolic = (k: number) => !unread(k) && SYMBOLIC_RE.test(rd[k].s) && !(PUNCT_RE.test(rd[k].s) && rd[k].p >= 0.9);
+  const tiny = (k: number) => glyphs[k].y1 - glyphs[k].y0 + 1 < 0.25 * em && glyphs[k].x1 - glyphs[k].x0 + 1 < 0.25 * em;
+  /** το κενό στο μελάνι ανάμεσα στους γλύφους k − 1 και k */
+  const gap = (k: number) => glyphs[k].x0 - glyphs[k - 1].x1 - 1;
+  // κενό ανάμεσα σε δύο γλύφους: όπου το έγραψε το μοντέλο (ανάμεσα σε διαδοχικούς γλύφους με χαρακτήρες), αλλιώς από το
+  // κενό στο μελάνι
+  const ocrSpace = new Set<number>();
+  let prevG = -1;
+  let sp = false;
+  chars.forEach((c, i) => {
+    if (c.ch === ' ') {
+      sp = true;
+      return;
+    }
+    const g = l.assign[i];
+    if (g < 0) return;
+    if (sp && g === prevG + 1) ocrSpace.add(g);
+    sp = false;
+    prevG = g;
+  });
+  const space = (k: number) => k > 0 && (!unread(k - 1) && !unread(k) ? ocrSpace.has(k) || gap(k) >= 0.45 * em : gap(k) >= 0.25 * em);
+  // το κείμενο ανά γλύφο και ο γλύφος κάθε χαρακτήρα του
+  let t = '';
+  const at: number[] = [];
+  for (let k = 0; k < m; k++) {
+    if (space(k)) {
+      t += ' ';
+      at.push(-1);
+    }
+    const s = unread(k) ? UNREAD : rd[k].s;
+    t += s;
+    for (let j = 0; j < s.length; j++) at.push(k);
+  }
+  const moves = [...t.matchAll(SITE_MOVE_RE)].map((mt) => ({ a: at[mt.index], b: at[mt.index + mt[0].length - 1], lead: t[mt.index] === UNREAD }));
+  const starts = new Set(moves.map((mv) => mv.a));
+  const out = new Map<number, SymSite>();
+  const add = (k: number, ctx: 'suffix' | 'prefix', glued = false) => {
+    if (glyphs[k].x1 - glyphs[k].x0 + 1 > 1.5 * em) return;
+    const o = out.get(k);
+    if (o) o.ctx = o.ctx === ctx ? ctx : 'both';
+    else out.set(k, { g: k, ctx, ocr: rd[k].s, ocrP: rd[k].p, glued });
+  };
+  for (const { b } of moves) {
+    // μετά την κίνηση: κολλητά ή μετά από ένα κενό, ως την επόμενη κίνηση ή λέξη
+    let spaced = false;
+    for (let k = b + 1, n = 0; k < m && n < 3; k++, n++) {
+      if (gap(k) >= 0.6 * em || starts.has(k) || tiny(k) || (space(k) && spaced)) break;
+      spaced ||= space(k);
+      // (όχι ο αριθμός της επόμενης κίνησης κολλημένος στο τετράγωνο, «c52.♘f3»)
+      const num = k + 1 < m && !space(k + 1) && /^[\d.…]/.test(rd[k + 1].s);
+      if (unread(k) || symbolic(k)) add(k, 'suffix');
+      else if (n === 0 && !spaced && /^\d$/.test(rd[k].s) && gap(k) < 0.15 * em && !num) add(k, 'suffix', true);
+      else break;
+    }
+  }
+  for (const { a, lead } of moves) {
+    // ο γλύφος που δεν διαβάστηκε στην αρχή της κίνησης είναι σύμβολο κομματιού ή πρόθεμα («∆e4»): το κρίνει το μοντέλο
+    if (lead) add(a, 'prefix');
+    // πριν από την κίνηση: ο πρώτος γλύφος κολλητά ή μετά από κενό, ο δεύτερος μόνο κολλητά
+    const chain: number[] = [];
+    let k = a - 1;
+    for (; k >= 0 && chain.length < 2; k--) {
+      if (gap(k + 1) >= 0.6 * em || (chain.length && space(k + 1)) || tiny(k) || !(unread(k) || symbolic(k))) break;
+      chain.push(k);
+    }
+    // (στην αρχή λέξης: αρχή της γραμμής, κενό ή παρένθεση πριν)
+    if (chain.length && (k < 0 || space(k + 1) || /[(\[]$/.test(rd[k].s))) for (const j of chain) add(j, 'prefix');
+  }
+  return [...out.values()];
+}
+
+/** Γλύφοι για τον έλεγχο γραμματοσειράς του μοντέλου συμβόλων: ένα γράμμα ή ψηφίο που το μοντέλο ανάγνωσης διάβασε σίγουρα. */
+export function probeGlyphs(l: PLine): Array<{ g: number; ch: string }> {
+  const out: Array<{ g: number; ch: string }> = [];
+  l.glyphs.forEach((g, k) => {
+    if (g.chars.length !== 1) return;
+    const c = l.chars[g.chars[0]];
+    if (/^[A-Za-z0-9]$/.test(c.ch) && c.p >= 0.98 && g.y1 - g.y0 + 1 >= 0.3 * l.em) out.push({ g: k, ch: c.ch });
+  });
+  return out;
+}
+
+/** Οι υποψήφιοι χωρίς όσους έγιναν σύμβολα αξιολόγησης («∆e4»: το «∆» δεν είναι κομμάτι)· `lines`: οι γραμμές της σελίδας. */
+export function withoutSymbols(cands: Cand[], lines: readonly PLine[]): Cand[] {
+  return cands.filter((c) => !lines[c.line]?.syms?.some((x) => x.g >= c.glyph && x.g < c.glyph + c.span));
+}
+
 // ---------------------------------------------------------------------------- κείμενο και λέξεις
 /** Ένας χαρακτήρας του τελικού κειμένου και ο γλύφος από τον οποίο βγήκε (-1: κενό). */
 interface Cell {
@@ -743,28 +877,58 @@ function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, numbe
   // (ενωμένο σύμβολο: οι υπόλοιποι γλύφοι του είναι σαν να μην υπάρχουν)
   const host = new Map<number, number>();
   for (const [k, n] of spans) for (let j = 1; j < n; j++) host.set(k + j, k);
+  // σύμβολα αξιολόγησης (όχι πάνω σε σύμβολο κομματιού: εκείνο κερδίζει)
+  const syms = new Map<number, PSym>();
+  for (const x of l.syms ?? []) if (!figs.has(x.g) && !host.has(x.g)) syms.set(x.g, x);
   const cells: Cell[] = [];
   const last = () => cells[cells.length - 1]?.s ?? '';
-  const order = [...figs.keys()].sort((a, b) => a - b);
+  const order = [...new Set([...figs.keys(), ...syms.keys()])].sort((a, b) => a - b);
   let next = 0;
   let prevG = -1;
+  // μετά από σύμβολο αξιολόγησης: κενό πριν από ό,τι ακολουθεί, εκτός από άλλο σύμβολο ή σημείο στίξης
+  let gap = false;
   const flush = (upto: number) => {
     while (next < order.length && order[next] < upto) {
-      if (cells.length && !/[\s.(\[…=]/.test(last())) cells.push({ s: ' ', g: -1 });
-      cells.push({ s: figs.get(order[next])!, g: order[next] });
-      next++;
+      const g = order[next++];
+      const fig = figs.get(g);
+      const sym = syms.get(g);
+      if (fig !== undefined) {
+        if (cells.length && !/[\s.(\[…=]/.test(last())) cells.push({ s: ' ', g: -1 });
+        cells.push({ s: fig, g });
+        gap = false;
+      } else if (sym?.pre) {
+        // «⌓ 15.♘f3», «(⌓ 15.♘f3»: το πρόθεμα αρχίζει λέξη
+        if (cells.length && !/[\s(\[]/.test(last())) cells.push({ s: ' ', g: -1 });
+        cells.push({ s: sym.s, g });
+        gap = true;
+      } else if (sym) {
+        // «15.♘f3 ⩲»: κολλά στην κίνηση, όπως στα ψηφιακά βιβλία
+        while (last() === ' ') cells.pop();
+        cells.push({ s: sym.s, g });
+        gap = true;
+      }
       prevG = -1;
     }
+  };
+  const push = (c: Cell) => {
+    if (gap && c.s !== ' ' && !/^[!?+#=±∓⩲⩱∞□.,;:)\]]/.test(c.s)) cells.push({ s: ' ', g: -1 });
+    gap = false;
+    cells.push(c);
   };
   l.chars.forEach((ch, i) => {
     const g = host.get(l.assign[i]) ?? l.assign[i];
     if (ch.ch === ' ') {
-      if (cells.length && last() !== ' ') cells.push({ s: ' ', g: -1 });
+      if (cells.length && last() !== ' ') push({ s: ' ', g: -1 });
       return;
     }
     if (figs.has(g)) {
       // («12.♘f3»: η τελεία μένει, πριν από το σύμβολο)
-      if ((ch.ch === '.' || ch.ch === '…') && next < order.length && order[next] === g) cells.push({ s: ch.ch, g: -1 });
+      if ((ch.ch === '.' || ch.ch === '…') && next < order.length && order[next] === g) push({ s: ch.ch, g: -1 });
+      flush(g + 1);
+      return;
+    }
+    // (οι χαρακτήρες του μοντέλου πάνω στο σύμβολο αξιολόγησης φεύγουν: «Rf52» → «Rf5±»)
+    if (syms.has(g)) {
       flush(g + 1);
       return;
     }
@@ -773,7 +937,7 @@ function lineCells(l: PLine, figs: Map<number, string>, spans: Map<number, numbe
     if (prevG >= 0 && g !== prevG && /[a-h]/.test(ch.ch) && /[KQRBN]/.test(last()) && /[!?+#\d]/.test(cells[cells.length - 2]?.s ?? '') && l.glyphs[g].x0 - l.glyphs[prevG].x1 >= 0.15 * l.em) {
       cells.push({ s: ' ', g: -1 });
     }
-    cells.push({ s: ch.ch, g });
+    push({ s: ch.ch, g });
     prevG = g;
   });
   flush(Infinity);
@@ -833,6 +997,7 @@ export interface PWord {
 /** Οι λέξεις μιας γραμμής με τη θέση τους στη σελίδα (από τους γλύφους τους). */
 export function lineWords(l: PLine, figs: Map<number, string> = new Map(), spans: Map<number, number> = new Map()): PWord[] {
   const cells = lineCells(l, figs, spans);
+  const symG = new Set(l.syms?.map((x) => x.g));
   const words: PWord[] = [];
   let cur: Cell[] = [];
   const end = () => {
@@ -854,9 +1019,9 @@ export function lineWords(l: PLine, figs: Map<number, string> = new Map(), spans
         y0 = Math.min(y0, g.y0);
         y1 = Math.max(y1, g.y1);
       }
-      // (τα σύμβολα κομματιών και τα σημεία στίξης δεν δείχνουν το πάχος των γραμμάτων)
+      // (τα σύμβολα κομματιών, τα σύμβολα αξιολόγησης και τα σημεία στίξης δεν δείχνουν το πάχος των γραμμάτων)
       const g = l.glyphs[c.g];
-      if (!figs.has(c.g) && g.sw > 0 && g.y1 - g.y0 + 1 >= 0.3 * l.em) sws.push(g.sw);
+      if (!figs.has(c.g) && !symG.has(c.g) && g.sw > 0 && g.y1 - g.y0 + 1 >= 0.3 * l.em) sws.push(g.sw);
     }
     if (x1 >= x0) {
       sws.sort((a, b) => a - b);

@@ -6,7 +6,7 @@
  * Είναι προαιρετικό πακέτο: αν δεν υπάρχει, μένει το OCR των Windows (`ocr.ts`). Το πακέτο είναι ένας φάκελος με
  * `ppocr.json` ({ runtime, det, rec, dict }, διαδρομές σχετικές με τον φάκελο: το onnxruntime-node, τα δύο μοντέλα
  * .onnx και το inference.yml με το λεξικό): `%LOCALAPPDATA%\Ruru\ocr\ppocr`, ή όποιος δίνεται στο
- * `KNIGHTBASE_PPOCR_DIR` (δοκιμές).
+ * `KNIGHTBASE_PPOCR_DIR` (δοκιμές). Προαιρετικά και ένα μοντέλο συμβόλων αξιολόγησης (`glyphnet.ts`, `findGlyphs`).
  *
  * Το μοντέλο τρέχει σε δική του διεργασία (`ppocr-worker.ts`), που τερματίζεται με `kill`: με φορτωμένο το onnxruntime
  * η κανονική έξοδος μιας διεργασίας κόλλησε (10/11/2026), και έτσι η μνήμη του επιστρέφει μόλις τελειώσει το βιβλίο.
@@ -17,8 +17,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Cand, PLine } from './figurines.ts';
+import type { GlyphStats } from './glyphnet.ts';
 import type { Gray } from './vision.ts';
 import { appLocalDir } from '../rename.ts';
+
+/** Το προαιρετικό μοντέλο συμβόλων αξιολόγησης (`glyphnet.ts`): `chess-glyphs.onnx` και το περιγραφικό του `chess-glyphs.json`. */
+export interface GlyphPack {
+  onnx: string;
+  json: string;
+  /** `shadow`: τρέχει και μετρά, αλλά δεν γράφει τίποτα */
+  mode: 'on' | 'shadow';
+}
 
 export interface PpPack {
   dir: string;
@@ -28,6 +37,7 @@ export interface PpPack {
   dict: string;
   /** προαιρετικό τοπικό μοντέλο ONNX ταξινόμησης συμβόλων κομματιών (N/B/R/Q/K/OTHER) */
   fig?: string;
+  glyphs?: GlyphPack;
 }
 
 /** Εύρεση του τοπικού μοντέλου figurines.onnx: env KNIGHTBASE_FIG_MODEL -> ppocr.json.fig -> προεπιλεγμένο figurines.onnx. */
@@ -48,15 +58,36 @@ export function resolveFigModel(dir?: string, fromManifest?: string): string | u
   return fs.existsSync(bundled) ? bundled : undefined;
 }
 
-/** Το πακέτο, αν είναι εγκατεστημένο (όλα τα αρχεία του υπάρχουν). */
+/**
+ * Το μοντέλο συμβόλων, αν υπάρχει: στον φάκελο του `KNIGHTBASE_GLYPHS_DIR` (δοκιμές), αλλιώς σε όποιον δίνει το
+ * κλειδί `glyphs` του `ppocr.json` (σχετικά με τον φάκελο του πακέτου, `packDir`) ή στο `%LOCALAPPDATA%\Ruru\ocr\glyphs`.
+ * `KNIGHTBASE_GLYPHS=off`: ποτέ· `=shadow`: τρέχει χωρίς να γράφει.
+ */
+export function findGlyphs(packDir: string, key?: unknown): GlyphPack | undefined {
+  const env = (process.env.KNIGHTBASE_GLYPHS ?? '').trim().toLowerCase();
+  if (env === 'off' || env === '0') return undefined;
+  const dirs = process.env.KNIGHTBASE_GLYPHS_DIR
+    ? [process.env.KNIGHTBASE_GLYPHS_DIR]
+    : [...(typeof key === 'string' && key ? [path.resolve(packDir, key)] : []), path.join(appLocalDir(), 'ocr', 'glyphs')];
+  for (const d of dirs) {
+    const onnx = path.join(d, 'chess-glyphs.onnx');
+    const json = path.join(d, 'chess-glyphs.json');
+    if (fs.existsSync(onnx) && fs.existsSync(json)) return { onnx, json, mode: env === 'shadow' ? 'shadow' : 'on' };
+  }
+  return undefined;
+}
+
+/** Το πακέτο, αν είναι εγκατεστημένο (όλα τα αρχεία του υπάρχουν), με το μοντέλο συμβόλων αν βρεθεί. */
 export function findPpocr(): PpPack | null {
   const dir = process.env.KNIGHTBASE_PPOCR_DIR || path.join(appLocalDir(), 'ocr', 'ppocr');
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(dir, 'ppocr.json'), 'utf8')) as Partial<PpPack>;
+    const m = JSON.parse(fs.readFileSync(path.join(dir, 'ppocr.json'), 'utf8')) as { runtime?: string; det?: string; rec?: string; dict?: string; fig?: string; glyphs?: unknown };
     if (!m.runtime || !m.det || !m.rec || !m.dict) return null;
     const fig = resolveFigModel(dir, m.fig);
     const pack: PpPack = { dir, runtime: path.resolve(dir, m.runtime), det: path.resolve(dir, m.det), rec: path.resolve(dir, m.rec), dict: path.resolve(dir, m.dict), ...(fig ? { fig } : {}) };
-    return [pack.runtime, pack.det, pack.rec, pack.dict].every((f) => fs.existsSync(f)) ? pack : null;
+    if (![pack.runtime, pack.det, pack.rec, pack.dict].every((f) => fs.existsSync(f))) return null;
+    const glyphs = findGlyphs(dir, m.glyphs);
+    return glyphs ? { ...pack, glyphs } : pack;
   } catch {
     return null;
   }
@@ -67,9 +98,11 @@ export interface PpPage {
   /** τα υποψήφια σύμβολα κομματιών της σελίδας (`line`: δείκτης στο `lines`) */
   cands: Cand[];
   ms: number;
+  /** τι έκανε το μοντέλο συμβόλων στη σελίδα (αν τρέχει) */
+  sym?: GlyphStats;
 }
 
-type Reply = { id: number; error?: string } & Partial<PpPage>;
+type Reply = { id: number; error?: string; glyphs?: string } & Partial<PpPage>;
 
 export class PpOcr {
   private p: ChildProcess;
@@ -78,6 +111,8 @@ export class PpOcr {
   private dead: Error | null = null;
   /** έτοιμο μόλις φορτωθούν τα μοντέλα (αλλιώς το σφάλμα) */
   readonly ready: Promise<void>;
+  /** μετά το `ready`, το μοντέλο συμβόλων: '' (κανένα), 'on', 'shadow', ή 'error: …' (ο αναγνώστης δουλεύει χωρίς αυτό) */
+  glyphs = '';
 
   /** `detSide`: η μεγαλύτερη πλευρά της εικόνας στον εντοπισμό γραμμών (μεγαλύτερη = πιο αργό, περισσότερη μνήμη) */
   constructor(pack: PpPack, threads = Number(process.env.KNIGHTBASE_PPOCR_THREADS) || Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2))), detSide = Number(process.env.KNIGHTBASE_PPOCR_DET) || 1600) {
@@ -97,8 +132,9 @@ export class PpOcr {
     });
     this.p.on('error', (e) => fail(new Error(`Ο αναγνώστης δεν ξεκίνησε: ${e.message}`)));
     this.p.on('exit', () => fail(new Error('Ο αναγνώστης σταμάτησε')));
-    this.ready = this.send({ init: { runtime: pack.runtime, det: pack.det, rec: pack.rec, dict: pack.dict, ...(pack.fig ? { fig: pack.fig } : {}), threads, detSide } }).then((r) => {
+    this.ready = this.send({ init: { runtime: pack.runtime, det: pack.det, rec: pack.rec, dict: pack.dict, ...(pack.fig ? { fig: pack.fig } : {}), threads, detSide, ...(pack.glyphs ? { glyphs: pack.glyphs } : {}) } }).then((r) => {
       if (r.error) throw new Error(`Ο αναγνώστης δεν φόρτωσε τα μοντέλα: ${r.error}`);
+      this.glyphs = r.glyphs ?? '';
     });
     // (χωρίς αυτό, ένα σφάλμα φόρτωσης που δεν το περιμένει κανείς ακόμη θα έριχνε τον server)
     this.ready.catch(() => {});
@@ -122,7 +158,7 @@ export class PpOcr {
     await this.ready;
     const r = await this.send({ page, w: img.w, h: img.h, px: img.px });
     if (r.error) throw new Error(r.error);
-    return { lines: r.lines ?? [], cands: r.cands ?? [], ms: r.ms ?? 0 };
+    return { lines: r.lines ?? [], cands: r.cands ?? [], ms: r.ms ?? 0, ...(r.sym ? { sym: r.sym } : {}) };
   }
 
   /** Τερματισμός (πάντα με kill: βλ. την κεφαλίδα). */

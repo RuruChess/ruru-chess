@@ -21,6 +21,7 @@ import { Position } from '../../core/chess.ts';
 import { Game } from '../../core/game.ts';
 import { writeGame } from '../../core/pgn.ts';
 import { validPlacement } from './diagrams.ts';
+import { glyphsWritten } from './glyphnet.ts';
 import { readEpubBook, type EpubBook } from './epub.ts';
 import { epubToPdf } from './epub2pdf.ts';
 import { decodePng } from './imgdecode.ts';
@@ -307,6 +308,7 @@ export function registerBooks(r: Router, lib: Library): void {
         const res = parseWithBoards(book.paragraphs, book.boards, { title: j.title, author: o.author || book.author, year: o.year ?? book.year, shapes: o.shapes });
         if (res.diagrams) Object.assign(res.stats, { diagrams: res.diagrams, verified: res.verified });
         if (book.ocrPages) res.stats.ocrPages = book.ocrPages;
+        if (book.glyphs && glyphsWritten(book.glyphs)) res.stats.glyphSymbols = glyphsWritten(book.glyphs);
         if (!res.games.length) {
           // σκαναρισμένο βιβλίο (σελίδες-εικόνες χωρίς κείμενο) ή κείμενο χωρίς κινήσεις σε μορφή που αναγνωρίζεται
           const chars = book.paragraphs.reduce((n, p) => n + p.text.length, 0);
@@ -469,6 +471,7 @@ export function registerBooks(r: Router, lib: Library): void {
       let res = parseWithBoards(book.paragraphs, book.boards, { title, author: book.author, shapes: false });
       if (res.diagrams) Object.assign(res.stats, { diagrams: res.diagrams, verified: res.verified });
       if (book.ocrPages) res.stats.ocrPages = book.ocrPages;
+      if (book.glyphs && glyphsWritten(book.glyphs)) res.stats.glyphSymbols = glyphsWritten(book.glyphs);
       let games = pageGames(res.games, title, movesOnly);
       // οι σελίδες που διαβάστηκαν (το «Έως» μπορεί να είναι μετά το τέλος του PDF)
       const read = Math.max(0, Math.min(to, book.pages) - from + 1);

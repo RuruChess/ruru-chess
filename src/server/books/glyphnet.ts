@@ -8,8 +8,9 @@
  * χρήσιμο (τίποτα, ιδεόγραμμα, ψηφίο κολλημένο στην κίνηση, χαμηλή σιγουριά) ή όπου δεν μπορούσε να το δώσει (⩲ ⩱ ⌓…
  * δεν υπάρχουν στο λεξικό της), με μεγάλη σιγουριά, και μόνο σύμβολο που ταιριάζει στη θέση του (μετά ή πριν από κίνηση).
  */
-import type { Box } from './figurines.ts';
-import type { Gray } from './vision.ts';
+import { probeGlyphs, symbolSites, type Box, type PLine, type SymSite } from './figurines.ts';
+import { symbolOf } from './symbols.ts';
+import { resize, type Gray } from './vision.ts';
 
 /** πλευρά της εικόνας εισόδου */
 export const GLYPH_SIDE = 32;
@@ -316,16 +317,16 @@ export function glyphText(cls: string): string {
 
 /** σύγκριση αναγνώσεων: οι παραλλαγές ενός συμβόλου γράφονται ίδια */
 const fold = (s: string) => s.replace(/[–−—]/g, '-').replace(/⇆/g, '⇄').replace(/Δ/g, '∆').replace(/⯹/g, '=/∞');
-/** χαρακτήρες που η ανάγνωση κειμένου βγάζει πάνω σε ό,τι δεν ξέρει (ιδεογράμματα, πλήρους πλάτους, �) */
-const JUNK_RE = /^[㐀-鿿豈-﫿＀-￯�]+$/;
+/** χαρακτήρες που η ανάγνωση κειμένου βγάζει πάνω σε ό,τι δεν ξέρει (ιδεογράμματα, κάνα, πλήρους πλάτους, �) */
+const JUNK_RE = /^[⺀-鿿豈-﫿＀-￯�]+$/;
 /** ανάγνωση που είναι σύμβολο και όχι κείμενο (καμία λέξη ή ψηφίο) */
 const SYMBOLIC_RE = /^[^\p{L}\p{N}\s]+$/u;
 /** ό,τι ο parser δέχεται μόνο πριν από κίνηση (`PREFIX_NAGS`): κολλητά μετά από κίνηση είναι λάθος ανάγνωση (το ⇄ ως «≤») */
 const PREFIX_ONLY_RE = /^[⌓≤]$/;
 
 export interface Site {
-  /** μετά από κίνηση (σύμβολο αξιολόγησης) ή πριν από κίνηση (πρόθεμα) */
-  ctx: 'suffix' | 'prefix';
+  /** μετά από κίνηση (σύμβολο αξιολόγησης), πριν από κίνηση (πρόθεμα), ή όποιο από τα δύο ταιριάζει */
+  ctx: SymSite['ctx'];
   /** οι υποψήφιες κλάσεις του μοντέλου, με τη σειρά του (ως `CANDIDATES`) */
   top: readonly Guess[];
   /** πλάτος και ύψος του γλύφου σε pixel */
@@ -364,7 +365,7 @@ export function decide(s: Site, ocrCan: (text: string) => boolean): Verdict {
   const kind = glyphKind(pick.cls);
   const text = glyphText(pick.cls);
   const v = (action: Verdict['action'], why: string): Verdict => ({ action, text, cls: pick.cls, p: pick.p, why });
-  if (kind !== s.ctx) return v('keep', 'kind');
+  if (s.ctx === 'both' ? kind !== 'suffix' && kind !== 'prefix' : kind !== s.ctx) return v('keep', 'kind');
   const ocr = s.ocr.trim();
   if (ocr && fold(ocr) === fold(text)) return v('same', 'same');
   if (s.rule && fold(s.rule) !== fold(text)) return v('keep', 'rule');
@@ -383,4 +384,130 @@ const PROBE_FOLD: Readonly<Record<string, string>> = { I: 'l', '1': 'l', '|': 'l
 export function sameReading(cls: string, ch: string): boolean {
   const f = (s: string) => [...s].map((c) => own(PROBE_FOLD, c) ?? c.toLowerCase()).join('');
   return cls !== '' && f(cls) === f(ch);
+}
+
+// ---------------------------------------------------------------------------
+// μία σελίδα
+
+/** Το μοντέλο, όπως το τρέχει ο αναγνώστης (`ppocr-worker.ts`) ή μια δοκιμή. */
+export interface GlyphModel {
+  classes: readonly string[];
+  temperature: number;
+  /** τα logits [n, κλάσεις] για n εικόνες εισόδου (`glyphTensor`) στη σειρά */
+  run(data: Float32Array, n: number): Promise<Float32Array>;
+}
+
+/** Τι έκανε το μοντέλο σε σελίδες ή σε ένα βιβλίο. */
+export interface GlyphStats {
+  pages: number;
+  /** σελίδες όπου ο έλεγχος γραμματοσειράς απέτυχε (εκεί δεν γράφτηκε τίποτα), και όπου το μοντέλο απέτυχε */
+  untrusted: number;
+  errors: number;
+  sites: number;
+  probes: number;
+  agree: number;
+  /** `${action}:${why}` της `decide` → πόσες φορές */
+  verdicts: Record<string, number>;
+  /** σύμβολα που γράφτηκαν */
+  written: Record<string, number>;
+  /** το μοντέλο δεν φόρτωσε (στο βιβλίο) */
+  error?: string;
+}
+
+export const noGlyphStats = (): GlyphStats => ({ pages: 0, untrusted: 0, errors: 0, sites: 0, probes: 0, agree: 0, verdicts: {}, written: {} });
+
+const bump = (r: Record<string, number>, k: string, n = 1) => {
+  r[k] = (own(r, k) ?? 0) + n;
+};
+
+/** Προσθέτει τα `b` στα `a` (σελίδα σε βιβλίο) και επιστρέφει τα `a`. */
+export function addGlyphStats(a: GlyphStats, b: GlyphStats): GlyphStats {
+  for (const k of ['pages', 'untrusted', 'errors', 'sites', 'probes', 'agree'] as const) a[k] += b[k];
+  for (const [k, n] of Object.entries(b.verdicts)) bump(a.verdicts, k, n);
+  for (const [k, n] of Object.entries(b.written)) bump(a.written, k, n);
+  return a;
+}
+
+/** πόσα σύμβολα γράφτηκαν */
+export const glyphsWritten = (s: GlyphStats): number => Object.values(s.written).reduce((a, b) => a + b, 0);
+
+/** γλύφοι ανά κλήση του μοντέλου */
+const BATCH = 256;
+/** έλεγχος γραμματοσειράς: δοκιμές ανά σελίδα, πόσες χρειάζονται για να κριθεί, και η συμφωνία που αρκεί */
+const PROBES = 8;
+const PROBES_MIN = 4;
+const PROBES_AGREE = 0.75;
+/** η γνώμη των κανόνων σχήματος (`symbolOf`) που μετρά: ό,τι αναγνωρίζουν από συγκεκριμένη δομή (όχι τα ↑ ↓ ←, που είναι χαλαρά) */
+const RULE_TEXT: Readonly<Record<string, string>> = { '±': '±', '∓': '∓', '⩲': '⩲', '⩱': '⩱', '=': '=', '+': '+', '□': '□', '→': '→', '⇄': '⇄', '©': '=/∞' };
+
+/** Η γνώμη των κανόνων σχήματος για έναν γλύφο (`b`, όρια μέσα, στο απόκομμα `c`), σε εικόνα ως 48 pixel. */
+function ruleOf(c: Gray, b: Box): string | null {
+  const x0 = Math.max(0, b.x0 - 1);
+  const y0 = Math.max(0, b.y0 - 1);
+  const w = Math.min(c.w - 1, b.x1 + 1) - x0 + 1;
+  const h = Math.min(c.h - 1, b.y1 + 1) - y0 + 1;
+  if (w < 1 || h < 1) return null;
+  let img: Gray = { w, h, px: new Uint8Array(w * h) };
+  for (let y = 0; y < h; y++) img.px.set(c.px.subarray((y0 + y) * c.w + x0, (y0 + y) * c.w + x0 + w), y * w);
+  const k = 48 / Math.max(w, h);
+  if (k < 1) img = resize(img, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+  const r = symbolOf(img);
+  return r === null ? null : (own(RULE_TEXT, r) ?? null);
+}
+
+/**
+ * Τα σύμβολα αξιολόγησης μιας σελίδας (`page`: οι γραμμές της με το απόκομμά τους). Πρώτα ο έλεγχος γραμματοσειράς: σε
+ * γράμματα που το μοντέλο ανάγνωσης διάβασε σίγουρα, αν το μοντέλο συμβόλων συμφωνεί σε λιγότερα από τα 3/4, η
+ * γραμματοσειρά της σελίδας του είναι ξένη και δεν γράφει τίποτα. Μετά, σε κάθε θέση συμβόλου (`symbolSites`), η
+ * απόφαση (`decide`) με τη γνώμη του μοντέλου, του βέτο και των κανόνων σχήματος· ό,τι γράφεται μπαίνει στο `syms` της
+ * γραμμής. Μία κλήση του μοντέλου ανά 256 γλύφους. `ocrCan`: όπως στην `decide`· `write` false: μόνο μετρά.
+ */
+export async function readSymbols(page: ReadonlyArray<{ l: PLine; c: Gray }>, model: GlyphModel, ocrCan: (text: string) => boolean, write = true): Promise<GlyphStats> {
+  const st = noGlyphStats();
+  st.pages = 1;
+  type Job = { li: number; b: Box };
+  const sites: Array<Job & { site: SymSite }> = [];
+  const all: Array<Job & { ch: string }> = [];
+  page.forEach(({ l }, li) => {
+    for (const site of symbolSites(l)) sites.push({ li, b: l.glyphs[site.g], site });
+    for (const p of probeGlyphs(l)) all.push({ li, b: l.glyphs[p.g], ch: p.ch });
+  });
+  if (!sites.length) return st;
+  // (οι δοκιμές απλωμένες σε όλη τη σελίδα)
+  const step = Math.max(1, all.length / PROBES);
+  const probes = Array.from({ length: Math.min(PROBES, all.length) }, (_, i) => all[Math.floor(i * step)]);
+  const jobs: Job[] = [...probes, ...sites];
+  const n = model.classes.length;
+  const side = GLYPH_SIDE * GLYPH_SIDE;
+  const tops: Guess[][] = [];
+  for (let i0 = 0; i0 < jobs.length; i0 += BATCH) {
+    const part = jobs.slice(i0, i0 + BATCH);
+    const data = new Float32Array(part.length * side);
+    part.forEach((j, i) => glyphTensor(page[j.li].c, j.b, data, i * side));
+    const logits = await model.run(data, part.length);
+    if (logits.length !== part.length * n) throw new Error(`Μοντέλο συμβόλων: ${logits.length} τιμές αντί για ${part.length * n}`);
+    for (let i = 0; i < part.length; i++) tops.push(topGuesses(glyphProbs(logits, i, n, model.temperature), model.classes));
+  }
+  const bands: Array<[number, number]> = [];
+  for (const { l } of page) for (const g of l.glyphs) bands.push([l.box.y0 + g.y0, l.box.y0 + g.y1]);
+  const ref = refHeight(bands);
+  const dims = (b: Box) => ({ w: b.x1 - b.x0 + 1, h: b.y1 - b.y0 + 1 });
+  probes.forEach((p, i) => {
+    const { w, h } = dims(p.b);
+    if (sameReading(choose(tops[i], w, h, ref)?.cls ?? '', p.ch)) st.agree++;
+  });
+  st.probes = probes.length;
+  const trusted = st.probes < PROBES_MIN || st.agree >= PROBES_AGREE * st.probes;
+  if (!trusted) st.untrusted = 1;
+  st.sites = sites.length;
+  sites.forEach(({ li, b, site }, i) => {
+    const { w, h } = dims(b);
+    const v = decide({ ctx: site.ctx, top: tops[probes.length + i], w, h, ref, ocr: site.ocr, ocrP: site.ocrP, glued: site.glued, rule: ruleOf(page[li].c, b) }, ocrCan);
+    bump(st.verdicts, `${v.action}:${v.why}`);
+    if (v.action !== 'write' || !write || !trusted) return;
+    bump(st.written, v.text);
+    const l = page[li].l;
+    (l.syms ??= []).push({ g: site.g, s: v.text, ...(glyphKind(v.cls) === 'prefix' ? { pre: true } : {}) });
+  });
+  return st;
 }
