@@ -320,6 +320,8 @@ const fold = (s: string) => s.replace(/[–−—]/g, '-').replace(/⇆/g, '⇄'
 const JUNK_RE = /^[㐀-鿿豈-﫿＀-￯�]+$/;
 /** ανάγνωση που είναι σύμβολο και όχι κείμενο (καμία λέξη ή ψηφίο) */
 const SYMBOLIC_RE = /^[^\p{L}\p{N}\s]+$/u;
+/** ό,τι ο parser δέχεται μόνο πριν από κίνηση (`PREFIX_NAGS`): κολλητά μετά από κίνηση είναι λάθος ανάγνωση (το ⇄ ως «≤») */
+const PREFIX_ONLY_RE = /^[⌓≤]$/;
 
 export interface Site {
   /** μετά από κίνηση (σύμβολο αξιολόγησης) ή πριν από κίνηση (πρόθεμα) */
@@ -346,15 +348,15 @@ export interface Verdict {
   text: string;
   cls: string;
   p: number;
-  /** γιατί (για την αναφορά): veto, kind, rule, ocr, junk, outside, same */
+  /** γιατί (για την αναφορά): veto, kind, rule, ocr, junk, outside, place, same */
   why: string;
 }
 
 /**
  * Η απόφαση για έναν γλύφο. `ocrCan`: αν η ανάγνωση κειμένου μπορεί να γράψει αυτό το κείμενο (το λεξικό της). Γράφει
  * μόνο όταν η πρώτη κλάση του μοντέλου (μετά το βέτο) είναι σύμβολο της θέσης, οι κανόνες σχήματος δεν διαφωνούν, η
- * σιγουριά φτάνει, και η ανάγνωση κειμένου είτε δεν έδωσε κάτι χρήσιμο είτε έδωσε σύμβολο που δεν θα μπορούσε να είναι
- * αυτό (λείπει από το λεξικό της).
+ * σιγουριά φτάνει, και η ανάγνωση κειμένου είτε δεν έδωσε κάτι χρήσιμο, είτε έδωσε σύμβολο που δεν θα μπορούσε να είναι
+ * αυτό (λείπει από το λεξικό της), είτε έδωσε μετά από κίνηση σύμβολο που μπαίνει μόνο πριν από κίνηση («e4≤»).
  */
 export function decide(s: Site, ocrCan: (text: string) => boolean): Verdict {
   const pick = choose(s.top, s.w, s.h, s.ref);
@@ -370,6 +372,7 @@ export function decide(s: Site, ocrCan: (text: string) => boolean): Verdict {
   if (pick.p < need) return v('keep', 'low');
   if (!ocr || JUNK_RE.test(ocr) || s.glued || s.ocrP < 0.5) return v('write', 'junk');
   if (SYMBOLIC_RE.test(ocr) && !ocrCan(text)) return v('write', 'outside');
+  if (s.ctx === 'suffix' && PREFIX_ONLY_RE.test(ocr)) return v('write', 'place');
   return v('keep', 'ocr');
 }
 

@@ -156,6 +156,10 @@ describe('μοντέλο συμβόλων', () => {
     expect(d({ ocr: '±', ocrP: 0.95, top: [{ cls: '∓', p: 0.95 }] })).toBe('keep:∓:ocr');
     expect(d({ ocr: '±', top: [{ cls: '±', p: 0.99 }] })).toBe('same:±:same');
     expect(d({ ocr: '+-', top: [{ cls: '+-', p: 0.99 }] })).toBe('same:+−:same');
+    // «≤» μπαίνει μόνο πριν από κίνηση: κολλητά μετά από κίνηση είναι το ⇄ που η ανάγνωση κειμένου διάβασε λάθος
+    expect(d({ ocr: '≤', ocrP: 0.95, top: [{ cls: '⇄', p: 0.95 }] })).toBe('write:⇄:place');
+    expect(d({ ocr: '≤', ocrP: 0.95, top: [{ cls: '⇄', p: 0.5 }] })).toBe('keep:⇄:low');
+    expect(d({ ctx: 'prefix', ocr: '≤', ocrP: 0.95, top: [{ cls: '⌓', p: 0.95 }] })).toBe('keep:⌓:ocr');
     // κλάση που δεν είναι σύμβολο της θέσης (κομμάτι, γράμμα): τίποτα
     expect(d({ top: [{ cls: '♔', p: 0.95 }] })).toBe('keep::kind');
     expect(d({ top: [{ cls: 'e', p: 0.99 }] })).toBe('keep::kind');
