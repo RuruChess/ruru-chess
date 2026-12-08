@@ -9,6 +9,7 @@ import { tokenize } from '../src/core/bookparse.ts';
 import { analyseLine, figChar, lineText, lineWords, probeGlyphs, symbolSites, withoutSymbols, type Cand, type PLine, type PSym, type RecChar } from '../src/server/books/figurines.ts';
 import { glyphBookStats, noGlyphStats, readSymbols, type GlyphModel } from '../src/server/books/glyphnet.ts';
 import { findGlyphs, findPpocr, PpOcr } from '../src/server/books/ppocr.ts';
+import { appLocalDir } from '../src/server/rename.ts';
 import type { Gray } from '../src/server/books/vision.ts';
 
 const H = 48;
@@ -270,6 +271,19 @@ describe('το πακέτο του μοντέλου συμβόλων', () => {
     }
     return d;
   };
+  // ο φάκελος τοπικών δεδομένων (appLocalDir) σε νέο προσωρινό φάκελο, σε κάθε λειτουργικό: LOCALAPPDATA στα Windows,
+  // XDG_DATA_HOME στο Linux, ~/Library/Application Support (από το HOME) στο macOS· τα `files` μπαίνουν μέσα του
+  const HOME = ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'XDG_DATA_HOME'];
+  const home = (files: string[] = []) => {
+    const d = dir();
+    for (const k of HOME) process.env[k] = d;
+    const local = appLocalDir();
+    for (const f of files) {
+      fs.mkdirSync(path.dirname(path.join(local, f)), { recursive: true });
+      fs.writeFileSync(path.join(local, f), '');
+    }
+    return local;
+  };
   // (κάθε δοκιμή ορίζει μόνη της το περιβάλλον, όχι όπως το έχει το κέλυφος: π.χ. με το KNIGHTBASE_GLYPHS_DIR της
   // δοκιμής με το πραγματικό μοντέλο πιο κάτω, που έχει ήδη πάρει τη δική της διαδρομή)
   beforeEach(() => {
@@ -277,7 +291,7 @@ describe('το πακέτο του μοντέλου συμβόλων', () => {
     delete process.env.KNIGHTBASE_GLYPHS_DIR;
   });
   afterEach(() => {
-    for (const k of ['KNIGHTBASE_GLYPHS', 'KNIGHTBASE_GLYPHS_DIR', 'KNIGHTBASE_PPOCR_DIR', 'LOCALAPPDATA']) {
+    for (const k of ['KNIGHTBASE_GLYPHS', 'KNIGHTBASE_GLYPHS_DIR', 'KNIGHTBASE_PPOCR_DIR', ...HOME]) {
       if (saved[k] === undefined) delete process.env[k];
       else process.env[k] = saved[k];
     }
@@ -286,7 +300,7 @@ describe('το πακέτο του μοντέλου συμβόλων', () => {
   const MODEL = ['chess-glyphs.onnx', 'chess-glyphs.json'];
 
   it('φάκελος δοκιμών, κλειδί του πακέτου, φάκελος του χρήστη· «off» και «shadow»', () => {
-    process.env.LOCALAPPDATA = dir();
+    home();
     const env = dir(MODEL);
     process.env.KNIGHTBASE_GLYPHS_DIR = env;
     expect(findGlyphs('x')).toEqual({ onnx: path.join(env, MODEL[0]), json: path.join(env, MODEL[1]), mode: 'on' });
@@ -304,13 +318,12 @@ describe('το πακέτο του μοντέλου συμβόλων', () => {
     const pack = dir(MODEL.map((f) => `models/glyphs/${f}`));
     expect(findGlyphs(pack, 'models/glyphs')?.onnx).toBe(path.join(pack, 'models', 'glyphs', MODEL[0]));
     expect(findGlyphs(pack, 'models/none')).toBeUndefined();
-    const user = dir(MODEL.map((f) => `Ruru/ocr/glyphs/${f}`));
-    process.env.LOCALAPPDATA = user;
-    expect(findGlyphs(pack, 'models/none')?.onnx).toBe(path.join(user, 'Ruru', 'ocr', 'glyphs', MODEL[0]));
+    const local = home(MODEL.map((f) => `ocr/glyphs/${f}`));
+    expect(findGlyphs(pack, 'models/none')?.onnx).toBe(path.join(local, 'ocr', 'glyphs', MODEL[0]));
   });
 
   it('το πακέτο του αναγνώστη το δίνει μαζί του, αν βρεθεί· τα παλιά πακέτα μένουν ίδια', () => {
-    process.env.LOCALAPPDATA = dir();
+    home();
     const files = ['rt/index.js', 'det.onnx', 'rec.onnx', 'rec.yml'];
     const pack = dir([...files, ...MODEL.map((f) => `glyphs/${f}`)]);
     const json = { runtime: 'rt', det: 'det.onnx', rec: 'rec.onnx', dict: 'rec.yml' };

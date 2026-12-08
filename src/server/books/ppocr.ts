@@ -60,7 +60,8 @@ export function resolveFigModel(dir?: string, fromManifest?: string): string | u
 
 /**
  * Το μοντέλο συμβόλων, αν υπάρχει: στον φάκελο του `KNIGHTBASE_GLYPHS_DIR` (δοκιμές), αλλιώς σε όποιον δίνει το
- * κλειδί `glyphs` του `ppocr.json` (σχετικά με τον φάκελο του πακέτου, `packDir`) ή στο `%LOCALAPPDATA%\Ruru\ocr\glyphs`.
+ * κλειδί `glyphs` του `ppocr.json` (σχετικά με τον φάκελο του πακέτου, `packDir`) ή στο `ocr/glyphs` του φακέλου τοπικών
+ * δεδομένων (`appLocalDir()`: `%LOCALAPPDATA%\Ruru` στα Windows).
  * `KNIGHTBASE_GLYPHS=shadow`: τρέχει χωρίς να γράφει· κενό, `on`, `1`, `true`, `yes`: κανονικά· οτιδήποτε άλλο (`off`,
  * `0`, `false`, `no`…): ποτέ.
  */
