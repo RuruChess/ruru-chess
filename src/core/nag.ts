@@ -111,7 +111,11 @@ export function sameNag(a: number, b: number): boolean {
   return a === b || (nagGroup(a) === nagGroup(b) && nagSymbol(a) === nagSymbol(b));
 }
 
-const TEXT_TO_NAG: Record<string, number> = {
+/**
+ * Σύμβολα κειμένου → NAG (πληκτρολόγηση, PGN). Όσα αφορούν πλευρά, με τον αριθμό των λευκών. Ίδια με όσα διαβάζει
+ * η `nagsOf` του βιβλίου (το ελέγχει το tests/nag.test.ts).
+ */
+export const TEXT_TO_NAG: Readonly<Record<string, number>> = {
   '!': 1,
   '?': 2,
   '!!': 3,
@@ -137,8 +141,19 @@ const TEXT_TO_NAG: Record<string, number> = {
   '−+': 19,
   '=/∞': 44,
   '=∞': 44,
+  '⯹': 44,
   '~': 13,
   '=/~': 44,
+  '⨀': 22,
+  '⊙': 22,
+  '⟳': 32,
+  '↻': 32,
+  '↑': 36,
+  '→': 40,
+  '⇄': 132,
+  '⇆': 132,
+  '⊕': 138,
+  '⨁': 138,
   N: 146,
 };
 

@@ -111,6 +111,12 @@ export interface BookStats {
   verified?: number;
   /** σελίδες που διαβάστηκαν με OCR */
   ocrPages?: number;
+  /** σύμβολα αξιολόγησης που έγραψε στο κείμενο το μοντέλο συμβόλων του αναγνώστη εικόνας */
+  glyphSymbols?: number;
+  /** το μοντέλο συμβόλων δεν φορτώθηκε (το σφάλμα): ο αναγνώστης εικόνας δούλεψε χωρίς αυτό */
+  glyphError?: string;
+  /** σελίδες όπου το μοντέλο συμβόλων δεν έγραψε τίποτα, γιατί δεν επιβεβαίωσε τη γραμματοσειρά τους */
+  glyphUntrusted?: number;
 }
 
 export interface BookWarning {
@@ -814,8 +820,13 @@ export function normalizeBookText(s: string): string {
     .replace(/([¢£¤¥¦§])\s?(?=[a-h1-8]?x?[a-h][1-8])/g, (_m, c: string) => FIGURINES_CB[c])
     // προαγωγή («31.g8=£†» = g8=Q+)
     .replace(/([a-h][18])=([£¤¥¦])/g, (_m, sq: string, c: string) => `${sq}=${FIGURINES_CB[c]}`)
+    // «+—», «—+», «+/—», «—/+»: το μείον με μεγάλη παύλα (έτσι το διαβάζει το PP-OCR, που δεν έχει «−»)· όχι η παύλα
+    // που ανοίγει φράση κολλητά μετά από σαχ («Rxh7+—a typical sacrifice»)
+    .replace(/(\+\/?)—(?![A-Za-z])|—(?=\/?\+)/g, (_m, p: string | undefined) => `${p ?? ''}−`)
     // σύμβολο αξιολόγησης χωρισμένο με κενό από την κίνηση («22.Bxf8 ±»): ανήκει στην κίνηση
-    .replace(/([a-h][1-8](?:=?[QRBN])?[+#†‡]?[!?]{0,2}|O-O(?:-O)?[+#†‡]?[!?]{0,2})\s+(?=(?:[²³±μµ∞÷]|\+[-–−]|[-–−]\+)(?:\s|$|[.,;)]))/g, '$1')
+    .replace(REGLUE_RE, '$1')
+    // σύμβολο πριν από την κίνηση κολλημένο σε αυτή («⌓15.Nf3», «∆Ng5»): χωριστά, όπως το διαβάζει η `tokenize`
+    .replace(PREFIX_GLUED_RE, '$1$2 ')
     // «f632...Ne5»: τετράγωνο κολλημένο στον αριθμό της επόμενης κίνησης
     .replace(/([a-h][1-8][+#†‡!?]*)(?=\d{1,3}\s?\.)/g, '$1 ')
     .replace(/[   ]/g, ' ')
@@ -845,8 +856,30 @@ export function normalizeBookText(s: string): string {
 }
 
 const SAN_SRC = String.raw`(?:O-O-O|O-O|0-0-0|0-0|[KQRBN\uE100-\uF8FF][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h](?:[18]=?[QRBN]|[1-8])|[a-h](?:[18]=?[QRBN]|[1-8]))`;
-// το «+» πριν από «/» είναι αξιολόγηση («+/=», όπως γράφουν τα ηλεκτρονικά βιβλία το ⩲), όχι σαχ
-const SUFFIX_SRC = String.raw`((?:[#†‡]|\+(?!\/|[-–−](?!\+)))?)((?:!!|\?\?|!\?|\?!|!|\?)?)((?:\+\/[-–−=]|[-–−=]\/\+|\+[-–−]|[-–−]\+|[²³±μµ∞™„‚ƒ©⩲⩱∓□=→↑⇄⇆⊡]|N(?![a-h1-8x]))*)`;
+/**
+ * Τα σύμβολα αξιολόγησης μετά από μια κίνηση (όσα διαβάζει η `nagsOf`): με χαρακτήρες Unicode, με τους χαρακτήρες των
+ * γραμματοσειρών του ChessBase («²» = ⩲, «÷» = ∞…) και με ASCII («+/=», «+=», «=/∞», «~»).
+ */
+const EVAL_SRC = String.raw`\+\/[-–−=]|[-–−=]\/\+|=\/[∞~]|\+=|=\+|\+[-–−]|[-–−]\+|[²³±μµ∞÷™„‚ƒ‰©⩲⩱∓□=→↑⇄⇆⊡⨀⊙ʘ⟳↻⊕⨁⯹~]|N(?![a-h1-8x])`;
+// το «+» πριν από «/» ή «=» είναι αξιολόγηση («+/=», «+=», όπως γράφουν τα ηλεκτρονικά βιβλία το ⩲), όχι σαχ· όταν η
+// κίνηση δίνει σαχ, το «+=» είναι σαχ και «=» (το ξέρει μόνο η θέση: `Builder.after`)
+const SUFFIX_SRC = String.raw`((?:[#†‡]|\+(?!\/|=|[-–−](?!\+)))?)((?:!!|\?\?|!\?|\?!|!|\?)?)((?:${EVAL_SRC})*)`;
+/**
+ * Σύμβολο αξιολόγησης χωρισμένο με κενό από την κίνηση («22.Bxf8 ±», «15.♕xa7» / «⩲» σε άλλη γραμμή): ανήκει στην κίνηση.
+ * Όχι τα βέλη και το «=» μόνο του, που γράφονται και μέσα στο κείμενο («Nb1→d2», «1.e4 = 1.d4»).
+ */
+const DETACHED_EVAL_SRC = String.raw`[²³±μµ∞÷∓⩲⩱⨀⊙ʘ⟳↻‰⊕⨁⯹]|=\/[∞~]|\+\/[-–−=]|[-–−=]\/\+|\+=|=\+|\+[-–−]|[-–−]\+`;
+/** Σύμβολα πριν από την κίνηση: «⌓ 15.Nf3» (καλύτερο είναι), «≤» (χειρότερο είναι), «RR» (σχόλιο σύνταξης). */
+const PREFIX_NAGS: Record<string, number> = { '⌓': 142, '≤': 143, RR: 145 };
+/** «∆ Ng5» (με την ιδέα), «∇ Ng4» (εναντίον): η κίνηση είναι σχέδιο, όχι συνέχεια της γραμμής. */
+const IDEA_RE = /^[∆Δ∇]$/;
+const REGLUE_RE = new RegExp(String.raw`([a-h][1-8](?:=?[QRBN])?[+#†‡]?[!?]{0,2}|O-O(?:-O)?[+#†‡]?[!?]{0,2})\s+(?=(?:${DETACHED_EVAL_SRC})+(?:\s|$|[.,;)]))`, 'g');
+/** η λεκτική μονάδα μετά από κίνηση και κενό που είναι μόνο σύμβολο αξιολόγησης (και σημεία στίξης) */
+const DETACHED_RE = new RegExp(String.raw`^((?:${DETACHED_EVAL_SRC})+)([.,;:)]*)$`);
+/** κίνηση στο τέλος ενός κομματιού με τα σύμβολά της (ομάδα 1), πριν από την κανονικοποίηση (και με figurines) */
+const RUN_MOVE_END_RE = new RegExp(String.raw`(?:O-O|0-0|[a-h][1-8](?:=?[QRBN♕♖♗♘♛♜♝♞])?)(${SUFFIX_SRC})$`);
+const RUN_SUFFIX_RE = new RegExp(String.raw`^${SUFFIX_SRC}`);
+const PREFIX_GLUED_RE = new RegExp(String.raw`(^|[\s(\[])([∆Δ∇⌓≤])(?=(?:\d{1,3}\s?\.(?:\s?\.\.)?\s?)?${SAN_SRC})`, 'g');
 const SAN_RE = new RegExp(SAN_SRC + SUFFIX_SRC, 'y');
 const NUM_RE = /(\d{1,3})\s?\.(\s?(?:\.\.\.|\.\.))?\s?/y;
 const DOTS_RE = /\.\.\.\s?/y;
@@ -860,7 +893,11 @@ const PAREN_LABEL_TOKEN_RE = /\(([A-Za-z]{1,2}\d{0,2})\)\s+(?=\d{1,3}\s)/y;
 const INLINE_LABEL_RE = /([a-hA-H]\d{0,3})\)\s+(?=\d{1,3}\s?\.)/y;
 
 export type Token =
-  | { k: 'move'; num: number | null; black: boolean; dots: boolean; san: string; check?: '+' | '#'; nags: string; raw: string; main: boolean; top?: boolean }
+  /**
+   * `pre`: σύμβολο πριν από την κίνηση (`PREFIX_NAGS`)· `plus`: «+=» κολλητά στην κίνηση, χωρίς σαχ πριν από αυτό (σαχ
+   * και «=» αν η κίνηση δίνει σαχ, αλλιώς ⩲)
+   */
+  | { k: 'move'; num: number | null; black: boolean; dots: boolean; san: string; check?: '+' | '#'; nags: string; raw: string; main: boolean; top?: boolean; pre?: string; plus?: true }
   | { k: 'open'; ch: string; raw: string; main: boolean }
   | { k: 'close'; ch: string; raw: string; main: boolean }
   | { k: 'label'; name: string; raw: string; main: boolean }
@@ -913,11 +950,37 @@ export function tokenize(runs: BookRun[], bare = false): Token[] {
     runs[i].text = '';
     runs[i + 1].text = `${m[1]} … ${runs[i + 1].text.trimStart()}`;
   }
+  // σύμβολα αξιολόγησης σε άλλη γραμματοσειρά, κολλητά στην κίνηση («7.Kf7» έντονα + «ʘ» + « 7...Kh7», «3.a5+» +
+  // «–, as…»): με την κίνηση, όπως στο ίδιο κομμάτι (αλλιώς γίνονταν σχόλιο, και το «+» του «+–» σαχ)· όχι μέρος λέξης
+  // («Nb1» + «→d2»)
+  for (let i = 1; i < runs.length; i++) {
+    const end = RUN_MOVE_END_RE.exec(runs[i - 1].text);
+    if (!end) continue;
+    const both = end[1] + runs[i].text;
+    const m = RUN_SUFFIX_RE.exec(both)!;
+    const n = m[0].length - end[1].length;
+    const after = both[m[0].length] ?? runs[i + 1]?.text[0] ?? '';
+    if (n <= 0 || (after && !/[\s.,;:)\]]/.test(after))) continue;
+    runs[i - 1].text += runs[i].text.slice(0, n);
+    runs[i].text = runs[i].text.slice(n);
+  }
   for (const run of runs) {
     const s = normalizeBookText(run.text);
     const move = (sm: RegExpExecArray, num: number | null, black: boolean, dots: boolean, from: number) => {
       const check = sm[1] ? (/[#‡]/.test(sm[1]) ? ('#' as const) : ('+' as const)) : undefined;
-      out.push({ k: 'move', num, black, dots, san: sm[0].slice(0, sm[0].length - (sm[1] + sm[2] + sm[3]).length), ...(check ? { check } : {}), nags: sm[2] + sm[3], raw: s.slice(from, SAN_RE.lastIndex), main: run.main, ...(run.top ? { top: true } : {}) });
+      out.push({
+        k: 'move',
+        num,
+        black,
+        dots,
+        san: sm[0].slice(0, sm[0].length - (sm[1] + sm[2] + sm[3]).length),
+        ...(check ? { check } : {}),
+        nags: sm[2] + sm[3],
+        raw: s.slice(from, SAN_RE.lastIndex),
+        main: run.main,
+        ...(run.top ? { top: true } : {}),
+        ...(!sm[1] && !sm[2] && sm[3].startsWith('+=') ? { plus: true as const } : {}),
+      });
     };
     let i = 0;
     while (i < s.length) {
@@ -1025,11 +1088,33 @@ export function tokenize(runs: BookRun[], bare = false): Token[] {
     const sp = out[i + 1];
     const ev = out[i + 2];
     if (t.k !== 'move' || sp.k !== 'text' || sp.raw !== ' ' || ev.k !== 'text') continue;
-    const m = /^((?:[±∓⩲⩱∞]|\+[-–−]|[-–−]\+)+)([.,;:)]*)$/.exec(ev.raw);
+    // (το «=» μόνο του μόνο στο τέλος της πρότασης ή της βαριάντας: «15.Nf3 =.», «(15.Nf3 =)», όχι «1.e4 = 1.d4»)
+    const lone = /^(=)([.,;:]*)$/.exec(ev.raw);
+    const end = !out[i + 3] || out[i + 3].k === 'close';
+    const m = DETACHED_RE.exec(ev.raw) ?? (lone && (lone[2] || end) ? lone : null);
     if (!m) continue;
     t.nags += m[1];
     t.raw += ` ${m[1]}`;
     out.splice(i + 1, 2, ...(m[2] ? [{ k: 'text' as const, raw: m[2], main: ev.main }] : []));
+  }
+  // σύμβολο πριν από την κίνηση («⌓ 15.Nf3», «(⌓ 15.Nf3)»): της κίνησης (το κείμενό της το κρατά, αν δεν μπει στο δέντρο)·
+  // «∆ Ng5» (η ιδέα της κίνησης που παίχτηκε) μένει κείμενο, αλλιώς το Ng5 έμπαινε ως η απάντηση του αντιπάλου. Σύμβολο
+  // κολλητά στο τέλος της προηγούμενης κίνησης («d5≤ 3.Nc3») δεν είναι πρόθεμα: εκεί το «≤» είναι συνήθως βέλος (⇄) που η
+  // ανάγνωση κειμένου διάβασε λάθος. Μένει στο κείμενο εκείνης της κίνησης, χωρίς NAG, για να μη σπάσει η σειρά των κινήσεων
+  for (let i = 0; i + 2 < out.length; i++) {
+    const t = out[i];
+    const sp = out[i + 1];
+    const mv = out[i + 2];
+    if (t.k !== 'text' || sp.k !== 'text' || sp.raw !== ' ' || mv.k !== 'move') continue;
+    const prev = out[i - 1];
+    if (Object.hasOwn(PREFIX_NAGS, t.raw) && prev?.k === 'move') {
+      prev.raw += t.raw;
+      out.splice(i, 1);
+    } else if (Object.hasOwn(PREFIX_NAGS, t.raw)) {
+      mv.pre = t.raw;
+      mv.raw = `${t.raw} ${mv.raw}`;
+      out.splice(i, 2);
+    } else if (IDEA_RE.test(t.raw)) out.splice(i, 3, { k: 'text', raw: `${t.raw} ${mv.raw}`, main: t.main });
   }
   for (const t of out) if (PUA_RE.test(t.raw)) t.raw = glyphShown(t.raw);
   return out;
@@ -1070,18 +1155,25 @@ export function nagsOf(s: string, white: boolean): number[] {
       take(/^[-–−]\/\+/, 17) ||
       take(/^\+[-–−]/, 18) ||
       take(/^[-–−]\+/, 19) ||
+      take(/^\+=/, 14) ||
+      take(/^=\+/, 15) ||
+      // «=/∞» (και «=∞», «=/~»): αντιστάθμισμα· «⯹» είναι το ίδιο σύμβολο, που δεν το σχεδιάζει καμία γραμματοσειρά των Windows
+      take(/^(?:=(?:\/[∞~]|∞)|[©⯹])/, (w) => (w ? 44 : 45)) ||
       take(/^[²⩲]/, 14) ||
       take(/^[³⩱]/, 15) ||
       take(/^±/, 16) ||
       take(/^[μµ∓]/, 17) ||
-      take(/^∞/, 13) ||
+      take(/^[∞÷~]/, 13) ||
       take(/^[™□]/, 7) ||
       take(/^=/, 10) ||
-      take(/^[„↑]/, (w) => (w ? 36 : 37)) ||
+      // οι κωδικοί των γραμματοσειρών SemFig του ChessBase, όπως τους σχεδιάζουν: «‚» →, «ƒ» ↑, «„» ⇄, «‰» ⟳
+      take(/^[ƒ↑]/, (w) => (w ? 36 : 37)) ||
       take(/^[‚→]/, (w) => (w ? 40 : 41)) ||
-      take(/^[ƒ⇄⇆]/, (w) => (w ? 132 : 133)) ||
-      take(/^⊡/, 22) ||
-      take(/^©/, (w) => (w ? 44 : 45)) ||
+      take(/^[„⇄⇆]/, (w) => (w ? 132 : 133)) ||
+      // τσουγκτσβάνγκ: σε αυτόν που έχει σειρά μετά την κίνηση (μετά από κίνηση των λευκών, τα μαύρα: $23)
+      take(/^[⊡⨀⊙ʘ]/, (w) => (w ? 23 : 22)) ||
+      take(/^[⟳↻‰]/, (w) => (w ? 32 : 33)) ||
+      take(/^[⊕⨁]/, (w) => (w ? 138 : 139)) ||
       take(/^N/, 146)
     )
       continue;
@@ -2590,7 +2682,7 @@ class Builder {
           const after = pending.slice(mention.end);
           pending = pending.slice(0, mention.start);
           const n0 = put(m0, before, false);
-          this.after(n0, mention.tok, mention.ply);
+          this.after(n0, mention.tok);
           last = n0;
           pending = after;
           before = n0;
@@ -2718,7 +2810,7 @@ class Builder {
       const keepMain = t.main && !altDemoted;
       const node = put(spot, before, keepMain);
       if (t.top) this.topTip = node;
-      this.after(node, t, ply);
+      this.after(node, t);
       // βιβλίο χωρίς έντονα για την κύρια γραμμή (OCR των Windows): μία εναλλακτική κίνηση και μετά σχόλιο («6 d3 is correct»)
       // είναι βαριάντα· η ανάγνωση συνεχίζει από την κίνηση της γραμμής («6…♘c5» μετά το 6.a3?)
       if (lone && letterCipher && boldless && !before.isRoot && spot.parent === before.parent && node !== before) this.cursor = before;
@@ -2787,9 +2879,14 @@ class Builder {
     return out;
   }
 
-  private after(node: GameNode, t: Extract<Token, { k: 'move' }>, ply: number): void {
-    const white = ply % 2 === 1;
-    for (const n of nagsOf(t.nags, white)) if (!node.nags.includes(n)) node.nags.push(n);
+  private after(node: GameNode, t: Extract<Token, { k: 'move' }>): void {
+    // ποιος έπαιξε, από τη θέση μετά την κίνηση: η ημικίνηση του κειμένου μετριέται από το διάγραμμα (`base`) και σε
+    // παρτίδα από διάγραμμα με τα μαύρα να παίζουν έδινε το ανάποδο χρώμα («26.♔f1→» ως $41)
+    const white = node.fen.split(' ')[1] === 'b';
+    // «Qh5+=»: σαχ και «=» όταν η κίνηση δίνει σαχ, αλλιώς «+=» = ⩲
+    const nags = t.plus && /[+#]$/.test(node.san) ? t.nags.slice(1) : t.nags;
+    const pre = t.pre ? [PREFIX_NAGS[t.pre]] : [];
+    for (const n of [...pre, ...nagsOf(nags, white)]) if (!node.nags.includes(n)) node.nags.push(n);
     this.cursor = node;
   }
 
@@ -2954,6 +3051,8 @@ function cleanComment(s: string): string {
     .replace(/‡/g, '#')
     .replace(/[²³÷]/g, (c) => ({ '²': '⩲', '³': '⩱', '÷': '∞' })[c] ?? c)
     .replace(/(?<!\p{Script=Greek})[μµ](?!\p{Script=Greek})/gu, '∓')
+    // (το «⯹» δεν το σχεδιάζει καμία γραμματοσειρά των Windows)
+    .replace(/⯹/g, '=/∞')
     .replace(/[{}]/g, (c) => (c === '{' ? '(' : ')'))
     .replace(/\s+/g, ' ')
     // (όχι πριν από τα «...» μιας μαύρης κίνησης: «idea is ...Nh4»)
@@ -3837,7 +3936,8 @@ function turnMarkers(paragraphs: BookParagraph[]): void {
       below = true;
       continue;
     }
-    const m = /^\(?([WB])\)?$/.exec(p.text.trim());
+    // («△»/«▼»: σειρά των λευκών/των μαύρων, σε βιβλία ασκήσεων)
+    const m = /^\(?([WB△▼])\)?$/.exec(p.text.trim());
     if (!m) {
       // (από εικόνα: γράμματα των συντεταγμένων της σκακιέρας αμέσως κάτω από το διάγραμμα, «g», «a C e g»· έμεναν σχόλιο
       // «{g}»)
@@ -3853,7 +3953,7 @@ function turnMarkers(paragraphs: BookParagraph[]): void {
     }
     const d = open.shift();
     if (!d) continue;
-    d.turn = m[1] === 'W' ? 'w' : 'b';
+    d.turn = m[1] === 'W' || m[1] === '△' ? 'w' : 'b';
     turnMarks.add(p);
   }
 }

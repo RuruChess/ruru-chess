@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MENU_NAGS, NAG_GROUPS, NAG_QUALITY, isMoveNag, isNagTextPrefix, isPrefixNag, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../src/core/nag.ts';
+import { nagsOf, tokenize } from '../src/core/bookparse.ts';
+import { MENU_NAGS, NAG_GROUPS, NAG_QUALITY, NAG_SYMBOLS, TEXT_TO_NAG, isMoveNag, isNagTextPrefix, isPrefixNag, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../src/core/nag.ts';
 
 describe('σύμβολα (NAG)', () => {
   it('κάθε επιλογή του μενού ανήκει στη σωστή ομάδα και έχει σύμβολο', () => {
@@ -47,5 +48,23 @@ describe('σύμβολα (NAG)', () => {
     expect(isMoveNag(14)).toBe(false);
     expect(isPrefixNag(140)).toBe(true);
     expect(isPrefixNag(146)).toBe(false);
+  });
+
+  it('ό,τι δείχνει και ό,τι δέχεται το Ruru το διαβάζει και το βιβλίο (οι πίνακες δεν αποκλίνουν)', () => {
+    // κάθε σύμβολο κολλητά στην κίνηση: όλο της κίνησης, και η `nagsOf` δίνει το ίδιο NAG (ή την παραλλαγή του άλλου χρώματος)
+    const read = (sym: string, white: boolean) => {
+      const mv = tokenize([{ text: `12.${white ? '' : '..'}Nf3${sym} a6`, main: false }]).find((t) => t.k === 'move');
+      expect(mv?.k === 'move' && mv.nags, sym).toBe(sym);
+      return mv?.k === 'move' ? nagsOf(mv.nags, white) : [];
+    };
+    for (const [k, sym] of Object.entries(NAG_SYMBOLS)) {
+      const n = Number(k);
+      if (isPrefixNag(n)) continue;
+      for (const white of [true, false]) expect(read(sym, white).some((m) => sameNag(m, n)), `${sym} → $${n}`).toBe(true);
+    }
+    for (const [text, n] of Object.entries(TEXT_TO_NAG)) {
+      expect(textToNag(text)).toBe(n);
+      expect(read(text, true).some((m) => sameNag(m, n)), `${text} → $${n}`).toBe(true);
+    }
   });
 });

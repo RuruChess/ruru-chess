@@ -23,6 +23,102 @@ describe('Βιβλίο σε βάση', () => {
     expect(nagsOf('²', true)).toEqual([14]);
     expect(nagsOf('+–', false)).toEqual([18]);
     expect(nagsOf('?!μ', false)).toEqual([6, 17]);
+    // ανάπτυξη, χρόνος, αντιστάθμισμα: αυτού που έπαιξε· τσουγκτσβάνγκ: του αντιπάλου (που έχει σειρά)
+    expect(nagsOf('⟳', true)).toEqual([32]);
+    expect(nagsOf('↻', false)).toEqual([33]);
+    expect(nagsOf('⊕', false)).toEqual([139]);
+    expect(nagsOf('⨁', true)).toEqual([138]);
+    expect(nagsOf('⨀', true)).toEqual([23]);
+    expect(nagsOf('⊙', false)).toEqual([22]);
+    expect(nagsOf('=/∞', true)).toEqual([44]);
+    expect(nagsOf('⯹', false)).toEqual([45]);
+    expect(nagsOf('!=∞', false)).toEqual([1, 45]);
+    // ASCII και γραμματοσειρές του ChessBase
+    expect(nagsOf('+=', true)).toEqual([14]);
+    expect(nagsOf('=+', false)).toEqual([15]);
+    expect(nagsOf('~', true)).toEqual([13]);
+    expect(nagsOf('÷', true)).toEqual([13]);
+    expect(nagsOf('=', true)).toEqual([10]);
+  });
+
+  it('σύμβολα χωρισμένα με κενό από την κίνηση και σύμβολα πριν από την κίνηση', () => {
+    const moves = (text: string) => tokenize([{ text, main: false }]).flatMap((t) => (t.k === 'move' ? [`${t.pre ?? ''}${t.san}:${t.nags}`] : []));
+    expect(moves('22.Bxf8 ⟳ Kxf8 23.Qd2 =/∞')).toEqual(['Bxf8:⟳', 'Kxf8:', 'Qd2:=/∞']);
+    expect(moves('22.Bxf8 +/= Kxf8 23.Qd2 ⊕;')).toEqual(['Bxf8:+/=', 'Kxf8:', 'Qd2:⊕']);
+    // «=» μόνο του: στο τέλος της πρότασης ή της βαριάντας, όχι μέσα στο κείμενο
+    expect(moves('15.Nf3 =.')).toEqual(['Nf3:=']);
+    expect(moves('(15.Nf3 =)')).toEqual(['Nf3:=']);
+    expect(moves('1.e4 = 1.d4')).toEqual(['e4:', 'd4:']);
+    // «⌓» (καλύτερο είναι) πριν από την κίνηση, και κολλητά
+    expect(moves('15.Nd2? ⌓ 15.Nf3')).toEqual(['Nd2:?', '⌓Nf3:']);
+    expect(moves('15.Nd2? (⌓15.Nf3!)')).toEqual(['Nd2:?', '⌓Nf3:!']);
+    expect(moves('15.Nd2? ≤ 15.Nf3')).toEqual(['Nd2:?', '≤Nf3:']);
+    // κολλητά στο τέλος της προηγούμενης κίνησης δεν είναι πρόθεμα (η ανάγνωση κειμένου βγάζει «≤» πάνω στο ⇄)
+    expect(moves('2.Bd2 d5≤ 3.Nc3')).toEqual(['Bd2:', 'd5:', 'Nc3:']);
+    expect(moves('4.e4≤ d5')).toEqual(['e4:', 'd5:']);
+    // «∆ Bc5»: η ιδέα της κίνησης μένει κείμενο· ελληνικό «Δ» μέσα στο κείμενο ή σε ετικέτα δεν αλλάζει
+    expect(moves('2.Nf3 ∆ Bc5 2...Nc6')).toEqual(['Nf3:', 'Nc6:']);
+    expect(moves('2.Nf3 ∆Bc5')).toEqual(['Nf3:']);
+    expect(moves('Δ) 12.Nf3 Δεν 12...Nc6')).toEqual(['Nf3:', 'Nc6:']);
+    // λέξη του κειμένου με όνομα ιδιότητας κάθε αντικειμένου: δεν είναι πρόθεμα
+    expect(moves('the constructor 12.Nf3 toString 12...Nc6')).toEqual(['Nf3:', 'Nc6:']);
+  });
+
+  it('«+—», «—+»: το μείον με μεγάλη παύλα, όχι η παύλα που ανοίγει φράση μετά από σαχ', () => {
+    const moves = (text: string) => tokenize([{ text, main: false }]).flatMap((t) => (t.k === 'move' ? [`${t.san}:${t.nags}`] : []));
+    expect(moves('17.h3+— Nf6 18.Rd1!—+')).toEqual(['h3:+−', 'Nf6:', 'Rd1:!−+']);
+    expect(moves('22.Bxf8 +— Kxf8 23.Qd2 —/+')).toEqual(['Bxf8:+−', 'Kxf8:', 'Qd2:−/+']);
+    expect(nagsOf('!−+', false)).toEqual([1, 19]);
+    // σαχ και μετά φράση: δεν είναι αξιολόγηση
+    expect(moves('25.Rxh7+—a typical sacrifice. 25...Kxh7')).toEqual(['Rxh7:', 'Kxh7:']);
+  });
+
+  it('«+=» κολλητά: σαχ και «=» αν η κίνηση δίνει σαχ, αλλιώς ⩲· το πρόθεμα «⌓» γίνεται NAG της κίνησης', () => {
+    const pgn = (...ps: Array<string | BookParagraph>) =>
+      parseBook([heading('Chapter 1 – Test'), ...ps.map((p) => (typeof p === 'string' ? para(p, true) : p))], { title: 'Test', author: '', shapes: false }).pgn.replace(/\s+/g, ' ');
+    expect(pgn('1.e4 f6 2.Qh5+= g6')).toContain('2. Qh5+ $10 g6');
+    expect(pgn('1.e4 e5 2.Nf3+= Nc6')).toContain('2. Nf3 $14 Nc6');
+    expect(pgn('1.e4 f6 2.Qh5+ += g6')).toContain('2. Qh5+ $14 g6');
+    expect(pgn('1.e4 e5 2.Nf3 Nc6 3.Bc4?!', para('⌓3.Bb5 a6 is the Spanish.'), '3...Bc5')).toContain('3. Bc4 $6 (3. Bb5 $142 a6 {is the Spanish.}) 3... Bc5');
+    expect(pgn('1.e4 e5 2.Nf3 ∆ Bc5 2...Nc6 3.Bb5 =/∞')).toContain('2. Nf3 {∆ Bc5} 2... Nc6 3. Bb5 $44');
+    // «≤» κολλητά στο τέλος της κίνησης: ούτε NAG της επόμενης ούτε σχόλιο που κόβει τη σειρά (το «Nc6» χωρίς αριθμό)
+    expect(pgn('1.e4 e5 2.Nf3≤ Nc6 3.Bb5')).toContain('2. Nf3 Nc6 3. Bb5');
+    expect(pgn('1.e4 e5 2.Nf3 Nc6 with ⯹ for the pawn.')).toContain('{with =/∞ for the pawn.}');
+  });
+
+  it('↑ → ⇄ για όποιον έπαιξε την κίνηση, και σε παρτίδα από διάγραμμα με τα μαύρα να παίζουν', () => {
+    const diagram = (turn: 'w' | 'b'): BookParagraph => ({ ...para(''), diagram: { placement: '3r2k1/5ppp/8/8/8/8/5PPP/3R2K1', turn, label: null, caption: '' } });
+    const pgn = (d: BookParagraph, text: string) => parseBook([heading('Chapter 1 – Test'), d, para(text, true)], { title: 'Test', author: '', shapes: false }).pgn.replace(/\s+/g, ' ');
+    expect(pgn(diagram('b'), '25...Kf8↑ 26.Kf1→ Ke7 27.Ke2⇄')).toContain('25... Kf8 $37 26. Kf1 $40 Ke7 27. Ke2 $132');
+    expect(pgn(diagram('w'), '25.Kf1→ Kf8↑ 26.Ke2')).toContain('25. Kf1 $40 Kf8 $37 26. Ke2');
+  });
+
+  it('κωδικοί των γραμματοσειρών SemFig: «‚» →, «ƒ» ↑, «„» ⇄, «‰» ⟳, όπως τους σχεδιάζει η γραμματοσειρά', () => {
+    expect([nagsOf('ƒ', true), nagsOf('ƒ', false)]).toEqual([[36], [37]]);
+    expect([nagsOf('„', true), nagsOf('„', false)]).toEqual([[132], [133]]);
+    expect([nagsOf('‚', true), nagsOf('‰', true), nagsOf('‰', false)]).toEqual([[40], [32], [33]]);
+    const pgn = (text: string) => parseBook([heading('Chapter 1 – Test'), para(text, true)], { title: 'Test', author: '', shapes: false }).pgn.replace(/\s+/g, ' ');
+    expect(pgn('1.e4 e5 2.Nf3ƒ Nc6„ 3.Bb5‰ a6‚')).toContain('2. Nf3 $36 Nc6 $133 3. Bb5 $32 a6 $41');
+  });
+
+  it('σύμβολο σε άλλη γραμματοσειρά, κολλητά στην κίνηση: της κίνησης, όχι σχόλιο', () => {
+    const moves = (runs: Array<[string, boolean]>) => tokenize(runs.map(([text, main]) => ({ text, main }))).flatMap((t) => (t.k === 'move' ? [`${t.san}:${t.nags}`] : []));
+    // «7.Kf7» έντονα, «ʘ» στη γραμματοσειρά των συμβόλων, « 7...Kh7» έντονα
+    expect(moves([['6.Kf8! Kh6 7.Kf7', true], ['ʘ', false], [' 7...Kh7 8.Ke6', true]])).toEqual(['Kf8:!', 'Kh6:', 'Kf7:ʘ', 'Kh7:', 'Ke6:']);
+    expect(moves([['2.Kf5!', true], ['ʘ', false], [' 2...f6', true]])).toEqual(['Kf5:!ʘ', 'f6:']);
+    // «+–» σε δύο κομμάτια: αξιολόγηση, όχι σαχ και κείμενο· και πριν από κείμενο της άλλης στήλης
+    expect(moves([['3.a5+', true], ['–, as Black cannot play 3...Kd5.', false]])).toEqual(['a5:+–', 'Kd5:']);
+    expect(moves([['8.Kc3', true], ['= the side of the new square', false]])).toEqual(['Kc3:=']);
+    // όχι μέρος λέξης ή γραμμής κίνησης του κειμένου
+    expect(moves([['12.Nb1', true], ['→d2 is the idea', false]])).toEqual(['Nb1:']);
+    expect(moves([['12.Nb1', true], ['→', false], ['d2', true]])[0]).toBe('Nb1:');
+    const runs = [
+      { text: '1.e4 e5 2.Nf3', main: true },
+      { text: '±', main: false },
+      { text: ' Nc6', main: true },
+    ];
+    const p: BookParagraph = { page: 1, indent: 0, heading: false, caption: false, runs, text: runs.map((r) => r.text).join('') };
+    expect(parseBook([heading('Chapter 1 – Test'), p], { title: 'Test', author: '', shapes: false }).pgn.replace(/\s+/g, ' ')).toContain('2. Nf3 $16 Nc6');
   });
 
   it('«0-0, a4 και Rc1»: βέλη για το ροκέ, το πιόνι και τον πύργο', () => {
