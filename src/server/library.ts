@@ -81,6 +81,8 @@ export interface Settings {
   /** «Οι παρτίδες μου» αυτόματα από Lichess / Chess.com (null ή χωρίς usernames: κλειστό) */
   myGames?: { lichess?: string; chesscom?: string } | null;
   bookPath?: string;
+  /** λεξικό ονομάτων παικτών της «Κεφαλίδας» του PDF (names.ts) */
+  namesPath?: string;
   [k: string]: unknown;
 }
 
