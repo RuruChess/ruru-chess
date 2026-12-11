@@ -21,9 +21,10 @@
  * εγγραφές της βάσης (σειρά αποθήκευσης)· «Αποθήκευση όλων» γράφει τα διαγράμματα της σελίδας ως ξεχωριστές θέσεις.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Bookmark, Check, ChevronLeft, ChevronRight, Crop, Database, FileInput, FileText, FolderOpen, Grid3x3, MoveHorizontal, Pencil, Save, SaveAll, ScanSearch, Scissors, Upload, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Bookmark, Check, ChevronLeft, ChevronRight, Crop, Database, FileInput, FileText, FolderOpen, Grid3x3, MoveHorizontal, Pencil, Save, SaveAll, ScanSearch, Scissors, Tag, Upload, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { ApiError, api, onServerEvent, pickFiles, type DbInfo } from '../api.ts';
+import { HEADER_TAGS, mergeHeaders, readHeaderText, textLines, type HeaderTag, type TextPiece } from '../../core/headerSnip.ts';
 import { L } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { openPdf } from './pdfjs.ts';
@@ -65,6 +66,21 @@ type PagesResult = { games: PageGame[]; cancelled?: boolean; usedBoard?: boolean
 /** η πρόοδος (γεγονός `bookPages` του server)· `upload`: το PDF ανεβαίνει */
 type Progress = { status: 'upload' | 'reading' | 'ocr' | 'parsing'; page: number; pages: number };
 
+/** «Κεφαλίδα»: τα ονόματα των πεδίων στη φόρμα */
+const HEAD_LABELS: Record<HeaderTag, [string, string]> = {
+  White: ['Λευκά', 'White'],
+  WhiteElo: ['Elo λευκών', 'White Elo'],
+  Black: ['Μαύρα', 'Black'],
+  BlackElo: ['Elo μαύρων', 'Black Elo'],
+  Event: ['Τουρνουά', 'Event'],
+  Site: ['Τόπος', 'Site'],
+  Date: ['Ημερομηνία', 'Date'],
+  Round: ['Γύρος', 'Round'],
+  Result: ['Αποτέλεσμα', 'Result'],
+  ECO: ['ECO', 'ECO'],
+  Annotator: ['Σχολιαστής', 'Annotator'],
+};
+
 /** «Απόκομμα»: τα περισσότερα αποκόμματα σε μία εισαγωγή (server: MAX_SNIPS) */
 const MAX_SNIPS = 8;
 /** Ένα απόκομμα, με τη σειρά που το έκοψε ο χρήστης: `box` σε κλάσματα της σελίδας, `png` σε base64. */
@@ -88,6 +104,25 @@ async function textIn(doc: PDFDocumentProxy, n: number, area: Diagram['box']): P
     return vx >= area.x * vp.width && vx <= (area.x + area.w) * vp.width && vy >= area.y * vp.height && vy <= (area.y + area.h) * vp.height;
   };
   return tc.items.some((it) => 'str' in it && it.str.trim() !== '' && (inside(it.transform[4], it.transform[5]) || inside(it.transform[4] + it.width / 2, it.transform[5] + it.height / 2)));
+}
+
+/** «Κεφαλίδα»: το κείμενο του PDF μέσα στην περιοχή `area` (κλάσματα) της σελίδας `n`, σε γραμμές (κενό: δεν έχει κείμενο). */
+async function linesIn(doc: PDFDocumentProxy, n: number, area: Diagram['box']): Promise<string[]> {
+  const p = await doc.getPage(n);
+  const vp = p.getViewport({ scale: 1 });
+  const tc = await p.getTextContent();
+  const pieces: TextPiece[] = [];
+  for (const it of tc.items) {
+    if (!('str' in it) || !it.str.trim()) continue;
+    const [x, y] = vp.convertToViewportPoint(it.transform[4], it.transform[5]);
+    const h = it.height || Math.hypot(it.transform[2], it.transform[3]);
+    const cx = x + it.width / 2;
+    const cy = y - h / 2;
+    if (cx >= area.x * vp.width && cx <= (area.x + area.w) * vp.width && cy >= area.y * vp.height && cy <= (area.y + area.h) * vp.height) {
+      pieces.push({ str: it.str, x, y, w: it.width, h });
+    }
+  }
+  return textLines(pieces);
 }
 
 /** Η σελίδα `n` σε ~`targetW` pixel πλάτος (όποια κι αν είναι η μεγέθυνση της προβολής), και πόσα pixel ανά pt. */
@@ -212,6 +247,8 @@ export function PdfPanel({
   onPosition,
   onGame,
   boardFen,
+  headers,
+  onHeaders,
   study,
 }: {
   onClose: () => void;
@@ -219,6 +256,9 @@ export function PdfPanel({
   onGame: (pgn: string) => boolean;
   /** η θέση που είναι τώρα στη σκακιέρα («Απόκομμα» με «Από τη θέση της σκακιέρας») */
   boardFen: () => string;
+  /** «Κεφαλίδα»: οι επικεφαλίδες της παρτίδας της σκακιέρας, και οι νέες (όλες μαζί) */
+  headers: () => Record<string, string>;
+  onHeaders: (h: Record<string, string>) => void;
   study: StudyLink;
 }) {
   const [file, setFile] = useState<File | null>(null);
@@ -259,6 +299,11 @@ export function PdfPanel({
   const [gamesFrom, setGamesFrom] = useState<'pages' | 'snip'>('pages');
   const [current, setCurrent] = useState(-1);
   const [impNote, setImpNote] = useState('');
+  /** «Κεφαλίδα»: το σύρσιμο ορθογωνίου ανοιχτό, οι γραμμές που διαβάστηκαν και τα πεδία της φόρμας */
+  const [heading, setHeading] = useState(false);
+  const [head, setHead] = useState<{ lines: string[]; unused: string[]; values: Partial<Record<HeaderTag, string>> } | null>(null);
+  const [headOverwrite, setHeadOverwrite] = useState(false);
+  const [headNote, setHeadNote] = useState('');
   /** «Απόκομμα»: η μπάρα του ανοιχτή (και το σύρσιμο ορθογωνίων), η ουρά, η εικόνα που ετοιμάζεται, η εισαγωγή που τρέχει */
   const [snipping, setSnipping] = useState(false);
   const [snips, setSnips] = useState<Snip[]>([]);
@@ -362,6 +407,9 @@ export function PdfPanel({
       setFound({});
       setHidden(new Set());
       setCropping(false);
+      setHeading(false);
+      setHead(null);
+      setHeadNote('');
       // (τα αποκόμματα είναι του προηγούμενου βιβλίου: η ουρά αδειάζει και η εισαγωγή τους σταματά)
       cancelSnips();
       snipId.current = null;
@@ -672,6 +720,41 @@ export function PdfPanel({
   const cancelPages = () => {
     stop.current = true;
     if (sid.current) void api.post(`/api/book/pdf-session/${sid.current}/cancel`).catch(() => {});
+  };
+
+  /** «Κεφαλίδα»: οι επικεφαλίδες από το κείμενο του PDF μέσα στην περιοχή `area` της σελίδας που φαίνεται. */
+  const readHead = async (area: Diagram['box']) => {
+    if (!doc) return;
+    const d = doc;
+    setHeadNote('');
+    try {
+      const lines = await linesIn(d, page, area);
+      if (docRef.current !== d) return;
+      if (!lines.length) {
+        setHead(null);
+        setHeadNote(
+          L(
+            'Δεν υπάρχει κείμενο του PDF εκεί (σκαναρισμένο βιβλίο;): η κεφαλίδα διαβάζεται προς το παρόν μόνο από ψηφιακά PDF.',
+            'There is no PDF text there (a scanned book?): for now the header is read only from digital PDFs.',
+          ),
+        );
+        return;
+      }
+      const r = readHeaderText(lines);
+      setHead({ lines, unused: r.unused, values: r.headers });
+      if (!Object.keys(r.headers).length) setHeadNote(L('Δεν αναγνωρίστηκε κανένα πεδίο: συμπλήρωσέ τα ή σύρε άλλο ορθογώνιο.', 'No field was recognised: fill them in or drag another rectangle.'));
+    } catch (e) {
+      setHeadNote(L(`Η ανάγνωση απέτυχε: ${(e as Error).message}`, `Reading failed: ${(e as Error).message}`));
+    }
+  };
+
+  /** «Εφαρμογή»: τα πεδία της φόρμας στην παρτίδα της σκακιέρας (μόνο στα κενά, εκτός αν ζητήθηκε αντικατάσταση). */
+  const applyHead = () => {
+    if (!head) return;
+    const values = Object.fromEntries(Object.entries(head.values).map(([k, v]) => [k, (v ?? '').trim()]).filter(([, v]) => v));
+    onHeaders(mergeHeaders(headers(), values, headOverwrite));
+    setHead(null);
+    setHeadNote(L('Η κεφαλίδα της παρτίδας ενημερώθηκε.', 'The game header was updated.'));
   };
 
   /** «Απόκομμα»: η περιοχή `area` της σελίδας που φαίνεται στο τέλος της ουράς (εικόνα σε ~1600 pixel η σελίδα). */
@@ -1096,12 +1179,32 @@ export function PdfPanel({
               onClick={() => {
                 setCropping((c) => !c);
                 setSnipping(false);
+                setHeading(false);
                 setPick(null);
               }}
             >
               {scanning && cropping ? <span className="spinner" /> : <Crop size={16} />}
             </button>
             <span className="bw-sep" />
+            <button
+              type="button"
+              className={`bw-tb${heading ? ' on' : ''}`}
+              aria-pressed={heading}
+              title={L(
+                'Κεφαλίδα: σύρε ένα ορθογώνιο γύρω από τους παίκτες, τον τόπο και τη χρονιά της παρτίδας, και τα στοιχεία της συμπληρώνονται',
+                'Header: drag a rectangle around the players, place and year of the game, and its data is filled in',
+              )}
+              onClick={() => {
+                setHeading((h) => !h);
+                setCropping(false);
+                setSnipping(false);
+                setPick(null);
+                setHeadNote('');
+              }}
+            >
+              <Tag size={16} />
+              <span>{L('Κεφαλίδα', 'Header')}</span>
+            </button>
             <button
               type="button"
               className={`bw-tb${snipping ? ' on' : ''}`}
@@ -1113,6 +1216,7 @@ export function PdfPanel({
               onClick={() => {
                 setSnipping((s) => !s);
                 setCropping(false);
+                setHeading(false);
                 setPick(null);
               }}
             >
@@ -1181,6 +1285,68 @@ export function PdfPanel({
                 {impNote || L(`Ξεκίνα από τη σελίδα όπου αρχίζει η παρτίδα · ως ${MAX_PAGES} σελίδες`, `Start from the page where the game begins · up to ${MAX_PAGES} pages`)}
               </p>
               {gamesFrom === 'pages' && gameList(L('Παρτίδες από τις σελίδες', 'Games from the pages'))}
+            </div>
+          )}
+          {heading && (
+            <div
+              className="pdf-imp pdf-head"
+              onKeyDown={(e) => {
+                if (e.key !== 'Escape') return;
+                e.stopPropagation();
+                setHeading(false);
+              }}
+            >
+              <div className="pdf-imp-row">
+                <span className="pdf-imp-hint">
+                  {head
+                    ? L('Έλεγξε τα πεδία και πάτησε «Εφαρμογή» (ή σύρε άλλο ορθογώνιο).', 'Check the fields and press “Apply” (or drag another rectangle).')
+                    : L('Σύρε ένα ορθογώνιο γύρω από τους παίκτες, τον τόπο και τη χρονιά.', 'Drag a rectangle around the players, place and year.')}
+                </span>
+                <button type="button" className="bw-tb ic pdf-imp-close" title={L('Κλείσιμο (Esc)', 'Close (Esc)')} onClick={() => setHeading(false)}>
+                  <X size={16} />
+                </button>
+              </div>
+              {head && (
+                <>
+                  <p className="pdf-head-read" title={L('Το κείμενο που διαβάστηκε', 'The text that was read')}>
+                    {head.lines.map((l, i) => (
+                      <span key={i} className={head.unused.includes(l) ? 'unused' : undefined}>
+                        {l}
+                      </span>
+                    ))}
+                  </p>
+                  <div className="pdf-head-grid">
+                    {HEADER_TAGS.map((t) => {
+                      const now = headers()[t];
+                      return (
+                        <label key={t}>
+                          <span>{L(...HEAD_LABELS[t])}</span>
+                          <input
+                            value={head.values[t] ?? ''}
+                            placeholder={now && !/^[?.\s]*$/.test(now) ? now : ''}
+                            title={now ? L(`Τώρα: ${now}`, `Now: ${now}`) : undefined}
+                            onChange={(e) => setHead({ ...head, values: { ...head.values, [t]: e.target.value } })}
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="pdf-imp-row">
+                    <label title={L('Χωρίς αυτό, αλλάζουν μόνο τα πεδία που είναι κενά ή «?»', 'Without this, only the fields that are empty or “?” change')}>
+                      <input type="checkbox" checked={headOverwrite} onChange={(e) => setHeadOverwrite(e.target.checked)} />
+                      {L('Αντικατάσταση των συμπληρωμένων πεδίων', 'Replace fields already filled in')}
+                    </label>
+                    <button type="button" className="kb-btn sm pdf-imp-close" onClick={() => setHead(null)}>
+                      {L('Άκυρο', 'Cancel')}
+                    </button>
+                    <button type="button" className="kb-btn sm primary" onClick={applyHead}>
+                      <Check size={14} />
+                      {L('Εφαρμογή', 'Apply')}
+                    </button>
+                  </div>
+                </>
+              )}
+              {headNote && <p className="pdf-imp-hint">{headNote}</p>}
             </div>
           )}
           {snipping && (
@@ -1296,11 +1462,12 @@ export function PdfPanel({
             tabIndex={-1}
             onWheel={onWheel}
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && (pick || cropping || snipping)) {
+              if (e.key === 'Escape' && (pick || cropping || snipping || heading)) {
                 e.stopPropagation();
                 setPick(null);
                 setCropping(false);
                 setSnipping(false);
+                setHeading(false);
                 setRect(null);
                 return;
               }
@@ -1319,13 +1486,13 @@ export function PdfPanel({
             <div className="pdf-sheet">
               <canvas ref={canvas} aria-label={L(`Σελίδα ${page} από ${pages}`, `Page ${page} of ${pages}`)} />
               <div
-                className={`pdf-layer${cropping ? ' crop cropping' : snipping ? ' crop' : ''}`}
+                className={`pdf-layer${cropping ? ' crop cropping' : snipping || heading ? ' crop' : ''}`}
                 onPointerDown={(e) => {
-                  if (!cropping && !snipping) {
+                  if (!cropping && !snipping && !heading) {
                     if (e.target === e.currentTarget) setPick(null);
                     return;
                   }
-                  if (cropping ? scanning : snipBusy || snips.length >= MAX_SNIPS) return;
+                  if (cropping ? scanning : snipping && (snipBusy || snips.length >= MAX_SNIPS)) return;
                   e.preventDefault();
                   e.currentTarget.setPointerCapture(e.pointerId);
                   const p = at(e);
@@ -1342,7 +1509,7 @@ export function PdfPanel({
                   setRect(null);
                   // (όχι ένα απλό κλικ: τουλάχιστον ~24 pixel σε κάθε πλευρά)
                   const r = e.currentTarget.getBoundingClientRect();
-                  if (a.w * r.width >= 24 && a.h * r.height >= 24) void (snipping ? addSnip(a) : scan(a));
+                  if (a.w * r.width >= 24 && a.h * r.height >= 24) void (heading ? readHead(a) : snipping ? addSnip(a) : scan(a));
                 }}
               >
                 {snipping &&
