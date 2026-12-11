@@ -82,6 +82,17 @@ describe('γραμμές και παράγραφοι', () => {
 });
 
 describe('δομή του βιβλίου', () => {
+  it('αριθμός κίνησης χωρισμένος στα δύο: «19.Nc3 Nf6 2 0.Nc2» = 20.Nc2', () => {
+    const moves = (text: string) => tokenize([{ text, main: true }]).flatMap((t) => (t.k === 'move' ? [`${t.num ?? ''}${t.black ? '...' : ''}${t.san}`] : []));
+    expect(moves('19.Nc3 Nf6 2 0.Nc2 b4 21.Nb1')).toEqual(['19Nc3', 'Nf6', '20Nc2', 'b4', '21Nb1']);
+    expect(moves('20.Nc2 2 0...b4 21.Nb1')).toEqual(['20Nc2', '20...b4', '21Nb1']);
+    // όχι ο αριθμός που περιμένουμε, ή όχι αμέσως μετά από κίνηση: τα ψηφία μένουν κείμενο
+    expect(moves('19.Nc3 Nf6 1 0.Nc2')).toEqual(['19Nc3', 'Nf6', '0Nc2']);
+    expect(moves('see page 2 0.Nc2')).toEqual(['0Nc2']);
+    expect(moves('Nf6 2 0.Nc2')).toEqual(['Nf6', '0Nc2']);
+  });
+
+
   it('αριθμός κίνησης κομμένος από αλλαγή γραμματοσειράς: «reaction 1» + «2.d4!» = 12.d4', () => {
     const moves = tokenize([
       { text: 'the typical reaction 1', main: false },

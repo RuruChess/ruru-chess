@@ -891,6 +891,8 @@ const PREFIX_GLUED_RE = new RegExp(String.raw`(^|[\s(\[])([∆Δ∇⌓≤])(?=(?
 const SAN_RE = new RegExp(SAN_SRC + SUFFIX_SRC, 'y');
 const NUM_RE = /(\d{1,3})\s?\.(\s?(?:\.\.\.|\.\.))?\s?/y;
 const DOTS_RE = /\.\.\.\s?/y;
+/** αριθμός κίνησης χωρισμένος στα δύο από τον αναγνώστη εικόνας («2 0.♘c2» = 20.♘c2) */
+const SPLIT_NUM_RE = /(\d{1,2}) (\d{1,2})\s?\.(\s?(?:\.\.\.|\.\.))?\s?/y;
 /** αριθμοί χωρίς τελεία: αριθμός πριν από κίνηση των λευκών («10 h4») */
 const NUM_BARE_RE = /(\d{1,3})\s/y;
 /** αριθμοί χωρίς τελεία: αριθμός ενότητας πριν από κίνηση («1.2 4 Qg4»), σημάδι της δομής του βιβλίου και όχι κείμενο */
@@ -1025,6 +1027,29 @@ export function tokenize(runs: BookRun[], bare = false): Token[] {
           if (SECTION_NUM_RE.exec(s)) {
             i = SECTION_NUM_RE.lastIndex;
             continue;
+          }
+        }
+        // αριθμός κίνησης χωρισμένος στα δύο («19.♘c3 ♘f6 2 0.♘c2»: ο αναγνώστης εικόνας είδε κενό μέσα στο «20.»): τα ψηφία
+        // μαζί, μόνο αμέσως μετά από κίνηση και όταν δίνουν τον αριθμό της τελευταίας κίνησης με αριθμό ή τον επόμενο
+        SPLIT_NUM_RE.lastIndex = i;
+        const split = SPLIT_NUM_RE.exec(s);
+        if (split) {
+          const n = Number(split[1] + split[2]);
+          let k = out.length - 1;
+          while (k >= 0 && out[k].k === 'text' && out[k].raw === ' ') k--;
+          let last: number | null = null;
+          for (let q = k; q >= 0 && last === null; q--) {
+            const t = out[q];
+            if (t.k === 'move' && t.num !== null) last = t.num;
+          }
+          if (k >= 0 && out[k].k === 'move' && last !== null && (n === last || n === last + 1)) {
+            SAN_RE.lastIndex = SPLIT_NUM_RE.lastIndex;
+            const sm = SAN_RE.exec(s);
+            if (sm && isBoundaryAfter(s, SAN_RE.lastIndex)) {
+              move(sm, n, Boolean(split[3]), Boolean(split[3]), i);
+              i = SAN_RE.lastIndex;
+              continue;
+            }
           }
         }
         // «13.Nf3», «13...Nf6», «13. Nf3» (και «13 ... Nf6» χωρίς τελεία)
