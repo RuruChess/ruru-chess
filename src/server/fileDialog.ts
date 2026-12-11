@@ -15,7 +15,7 @@ import { psQuote } from './psQuote.ts';
 import { documentsDir } from './rename.ts';
 import { askHost, type FileDialogRequest, type FileFilter } from './window.ts';
 
-export type DialogKind = 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'book';
+export type DialogKind = 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'book' | 'text';
 
 const isSave = (kind: DialogKind) => kind === 'save' || kind === 'savebook' || kind === 'savedb';
 
@@ -25,6 +25,8 @@ export function winFilter(kind: DialogKind): string {
     ? 'Βάση Ruru (*.kbdb)|*.kbdb'
     : kind === 'book' || kind === 'savebook'
     ? 'Βιβλία Polyglot (*.bin)|*.bin|Όλα τα αρχεία (*.*)|*.*'
+    : kind === 'text'
+    ? 'Κείμενο (*.txt)|*.txt|Όλα τα αρχεία (*.*)|*.*'
     : kind === 'exe'
     ? 'Μηχανές UCI (*.exe)|*.exe|Όλα τα αρχεία (*.*)|*.*'
     : kind === 'save'

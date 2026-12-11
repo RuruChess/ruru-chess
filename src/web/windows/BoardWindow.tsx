@@ -1528,6 +1528,8 @@ export function BoardWindow({
                 return !err;
               }}
               boardFen={() => ctrl.node.fen}
+              headers={() => ctrl.game.headers}
+              onHeaders={(h) => ctrl.setHeaders(h)}
               study={{
                 board: source && { dbId: source.dbId, gameId: source.gameId },
                 canSave: Boolean(source) || !ctrl.game.isStandardStart || ctrl.game.root.children.length > 0,

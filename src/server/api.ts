@@ -31,6 +31,7 @@ import { tiebreakOrder, tiebreaks } from '../core/tiebreak.ts';
 import { computeFills, planRenames, type Fills, type ImproveOptions, type RenamePlan } from './improve.ts';
 import { HOST_CAPS, askHostScreenSnip, hasHostCap, normalizeZoomFactor, openAppWindow, resolveHostReply, resolveHostSnipReply, setHostZoom, setWindowDelegate, showItem, type HostCap } from './window.ts';
 import { fileDialog, listFolder, revealCommand } from './fileDialog.ts';
+import { matchNames, namesStatus } from './names.ts';
 import { spawnDetached } from './desktop.ts';
 import { VERSION } from './about.ts';
 import { browserStatus, markAsked, maximizeOnOpen } from './browser.ts';
@@ -1457,7 +1458,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   // Ρυθμίσεις, αρχεία, διάλογοι
 
   r.get('/api/settings', () => lib.settings);
-  const SETTINGS_KEYS = ['language', 'boardTheme', 'pieceSet', 'showCoordinates', 'animationMs', 'onlineLookups', 'watchLive', 'myGames', 'updateCheck', 'autoUpdate', 'defaultEngine', 'ui', 'bookPath'];
+  const SETTINGS_KEYS = ['language', 'boardTheme', 'pieceSet', 'showCoordinates', 'animationMs', 'onlineLookups', 'watchLive', 'myGames', 'updateCheck', 'autoUpdate', 'defaultEngine', 'ui', 'bookPath', 'namesPath'];
   const settingsPatch = (body: Record<string, unknown> | null | undefined) => {
     const patch: Record<string, unknown> = {};
     for (const k of SETTINGS_KEYS) if (body && k in body) patch[k] = body[k];
@@ -1522,6 +1523,19 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     return { configured: true, name: path.basename(file), moves: bookMoves(file, req.query.get('fen') ?? START_FEN) };
   });
 
+  // Λεξικό ονομάτων παικτών της «Κεφαλίδας» του PDF (names.ts): η κατάσταση του (και φόρτωση) και οι αντιστοιχίες
+  r.get('/api/names', () => namesStatus(String(lib.settings.namesPath ?? '')));
+  r.post('/api/names/match', (req) => {
+    const list: unknown = req.body?.names;
+    if (!Array.isArray(list) || list.length > 12) throw new HttpError(400, 'Ως 12 ονόματα κάθε φορά');
+    const names = list.map((n) => String(n ?? '').slice(0, 120));
+    try {
+      return { matches: matchNames(String(lib.settings.namesPath ?? ''), names) };
+    } catch (e) {
+      throw new HttpError(400, `Το λεξικό ονομάτων δεν διαβάζεται: ${(e as Error).message}`);
+    }
+  });
+
   r.get('/api/openings.tsv', (req) => {
     req.res.writeHead(200, { 'Content-Type': 'text/tab-separated-values; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
     req.res.end(fs.readFileSync(OPENINGS_TSV));
@@ -1537,6 +1551,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   r.post('/api/dialog/save', async (req) => ({ paths: await fileDialog('save', String(req.body?.initialDir ?? ''), String(req.body?.name ?? 'export.pgn')) }));
   r.post('/api/dialog/exe', async () => ({ paths: await fileDialog('exe', '', '') }));
   r.post('/api/dialog/book', async () => ({ paths: await fileDialog('book', '', '') }));
+  r.post('/api/dialog/text', async () => ({ paths: await fileDialog('text', '', '') }));
   r.post('/api/dialog/savebook', async (req) => ({ paths: await fileDialog('savebook', '', String(req.body?.name ?? 'book.bin')) }));
   r.post('/api/dialog/savedb', async (req) => ({ paths: await fileDialog('savedb', String(req.body?.initialDir ?? ''), String(req.body?.name ?? 'Νέα βάση.kbdb')) }));
 

@@ -1,0 +1,86 @@
+/** Λεξικό ονομάτων της «Κεφαλίδας»: ευρετήριο από λίστα «Επώνυμο, Όνομα» και αντιστοίχιση ονομάτων που διαβάστηκαν. */
+import { describe, expect, it } from 'vitest';
+import { buildNameIndex, editDistance, matchName, nameKey, parseNameLine } from '../src/core/nameMatch.ts';
+
+const LIST = [
+  '﻿Euwe, Max',
+  'Euwe, Max',
+  'Euwe,Max',
+  'Euwe,M',
+  'Euwe, Willem',
+  'Euwe',
+  'Keres, Paul',
+  'Keres, Paul',
+  'Keres,P',
+  'Kasparov, Garry',
+  'Kasparov, Garry',
+  'Kasparov, Gregory',
+  'Capablanca, Jose Raul',
+  'Capablanca, José Raúl',
+  'Capablanca, José Raúl',
+  'Vallejo Pons, Francisco',
+  'Polgar, Judit',
+  'Polgar, Zsuzsa',
+  'Aljechin, Yuri',
+  'Van der Wiel, John',
+  'Berlin Seniors',
+  'Aarhus 1968',
+  'Ubijvovk?',
+];
+const index = buildNameIndex(LIST);
+const m = (q: string) => matchName(index, q);
+
+describe('Λεξικό ονομάτων', () => {
+  it('κλειδιά και γραμμές της λίστας', () => {
+    expect(nameKey('José Raúl')).toBe('joseraul');
+    expect(nameKey('Nimzowitsch-')).toBe('nimzowitsch');
+    expect(nameKey('Kaspar0v')).toBe('kasparov');
+    expect(parseNameLine('Aagaard,Jacob')).toEqual({ surname: 'Aagaard', given: 'Jacob' });
+    expect(parseNameLine('Berlin Seniors')).toBeNull();
+    expect(parseNameLine('Aarhus 1968')).toBeNull();
+    expect(parseNameLine('Ubijvovk?')).toEqual({ surname: 'Ubijvovk', given: '' });
+    expect(editDistance('keres', 'kcres', 2)).toBe(1);
+    expect(editDistance('kasparov', 'kaspraov', 2)).toBe(1);
+    expect(editDistance('abcdef', 'uvwxyz', 2)).toBe(3);
+  });
+
+  it('γραφές του ίδιου παίκτη μαζί, η πιο συχνή μένει· τα αρχικά πάνε στον μοναδικό με ίδια αρχικά', () => {
+    const euwe = index.surnames.get('euwe')!;
+    expect(euwe.map((p) => [p.display, p.count])).toEqual([
+      ['Euwe, Max', 4],
+      ['Euwe, Willem', 1],
+    ]);
+    expect(index.surnames.get('capablanca')![0].display).toBe('Capablanca, José Raúl');
+    expect(index.surnames.has('berlinseniors')).toBe(false);
+  });
+
+  it('πλήρες όνομα και αρχικά: ασφαλής αντιστοιχία', () => {
+    expect(m('Euwe, Max')).toMatchObject({ best: 'Euwe, Max', auto: true });
+    expect(m('Euwe, M.')).toMatchObject({ best: 'Euwe, Max', auto: true });
+    expect(m('Capablanca, Jose Raul')).toMatchObject({ best: 'Capablanca, José Raúl', auto: true });
+    expect(m('van der Wiel, J.')).toMatchObject({ best: 'Van der Wiel, John', auto: true });
+  });
+
+  it('λάθη ανάγνωσης στο επώνυμο', () => {
+    expect(m('Kcres, Paul')).toMatchObject({ best: 'Keres, Paul', auto: true });
+    expect(m('Euvve, Max')).toMatchObject({ best: 'Euwe, Max', auto: true });
+    expect(m('Kasparnv, Garry')).toMatchObject({ best: 'Kasparov, Garry', auto: true });
+  });
+
+  it('δύο παίκτες με τα ίδια αρχικά, ή μόνο επώνυμο: μόνο προτάσεις', () => {
+    expect(m('Kasparov, G.')).toMatchObject({ auto: false, suggestions: ['Kasparov, Garry', 'Kasparov, Gregory'] });
+    expect(m('Euwe')).toMatchObject({ best: 'Euwe, Max', auto: false });
+    // (ίσως άλλος παίκτης με την ίδια γραφή: «Aljechin» για τον Alekhine)
+    expect(m('Aljechin')).toMatchObject({ best: 'Aljechin, Yuri', auto: false });
+  });
+
+  it('άλλη διαίρεση του ονόματος: επώνυμο με δύο λέξεις, ανάποδη σειρά', () => {
+    expect(m('Pons, Vallejo').best).toBe('Vallejo Pons, Francisco');
+    expect(m('Judit, Polgar').best).toBe('Polgar, Judit');
+  });
+
+  it('χωρίς αντιστοιχία', () => {
+    expect(m('Zzyzx, Q.')).toEqual({ query: 'Zzyzx, Q.', best: '', auto: false, suggestions: [] });
+    expect(m('NN').best).toBe('');
+  });
+});
