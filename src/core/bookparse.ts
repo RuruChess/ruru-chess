@@ -1478,14 +1478,26 @@ class Builder {
     // δεν παίζεται ούτε στη θέση του διαγράμματος ούτε μετά από τον εαυτό της), και ένα διάγραμμα με ένα τετράγωνο
     // διαβασμένο λάθος ξεκινούσε απόσπασμα από τη λάθος θέση του, με όλη τη βαριάντα που ακολουθεί.
     let cap: Extract<Token, { k: 'move' }> | null = null;
+    // (οι κινήσεις χωρίς αριθμό μιας παραγράφου πρόζας πριν από την πρώτη αριθμημένη κίνηση δεν μετρούν όταν ακολουθεί
+    // αριθμημένη: «White's next move is ♕f4 and he will be fine.» κάτω από το διάγραμμα μιας άσκησης λέει μια κίνηση,
+    // δεν την παίζει. Όταν η κίνηση της πρόζας παιζόταν στο τέλος της προηγούμενης παρτίδας και όχι στη θέση του
+    // διαγράμματος, η άσκηση με τη λύση της, «35...♗c2!», έμενε σχόλιο της προηγούμενης)
+    const told: Array<Extract<Token, { k: 'move' }>> = [];
+    const words = (s: string) => s.match(/(?<![\p{L}\d])\p{L}{3,}(?![\p{L}\d])/gu)?.length ?? 0;
     for (const p of ps) {
       if (p.heading || p.diagram || toks.length >= 12) break;
       if (p.caption || CAPTION_RE.test(p.text)) {
-        if (!toks.length) cap ??= upcomingTokens(p, this.bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null) ?? null;
+        if (!toks.length && !told.length) cap ??= upcomingTokens(p, this.bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null) ?? null;
         continue;
       }
-      for (const t of upcomingTokens(p, this.bare)) if (t.k === 'move' && toks.length < 12) toks.push(t);
+      const mv = upcomingTokens(p, this.bare).filter((t): t is Extract<Token, { k: 'move' }> => t.k === 'move');
+      if (!toks.length && mv.length && mv.every((t) => t.num === null) && words(p.text) >= 2) {
+        told.push(...mv);
+        continue;
+      }
+      for (const t of mv) if (toks.length < 12) toks.push(t);
     }
+    if (told.length && !toks.some((t) => t.num !== null)) toks.splice(0, toks.length, ...[...told, ...toks].slice(0, 12));
     // (όχι σκέτα τετράγωνα χωρίς αριθμό στην αρχή: «a weakness on d5 and pressure on f7» μοιάζουν με κινήσεις πιονιού)
     while (toks.length && toks[0].num === null && /^[a-h][1-8]$/.test(toks[0].san)) toks.shift();
     const abs = (t: Extract<Token, { k: 'move' }>) => (t.num === null ? null : (t.num - 1) * 2 + (t.black ? 2 : 1));

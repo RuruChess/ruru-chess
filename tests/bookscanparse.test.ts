@@ -403,6 +403,18 @@ describe('διάγραμμα-εικόνα με θέση από το πακέτο
     expect(res.pgn).toMatch(/19\.\.\. d4 \$1 20\. exd4 Bxg2/);
   });
 
+  it("κίνηση της πρόζας χωρίς αριθμό δεν κρατά το διάγραμμα στην προηγούμενη παρτίδα όταν ακολουθεί η λύση με αριθμό («White's next move is ♕f4»)", () => {
+    const opts = { title: 'T', author: '', trusted: () => true, fixed: () => true };
+    const lead = [heading('Chapter 1'), para('1.e4 e5 2.Nf3', true)];
+    // (η άσκηση: παίζει ο μαύρος, που δεν έχει ίππο· το «Nc6» της πρόζας παίζεται μόνο στο τέλος της προηγούμενης παρτίδας)
+    const ex: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '6k1/5ppp/8/8/8/8/5PPP/3R2K1', turn: 'b' } };
+    const prose = para('His best move would be Nc6 and he will be fine.');
+    const res = parseBook([...lead, ex, para('Black to move'), prose, para('1...h6 2.Rd8+ Kh7', true)], opts);
+    expect(res.pgn).toMatch(/\[FEN "6k1\/5ppp\/8\/8\/8\/8\/5PPP\/3R2K1 b[^\]]*\][^[]*1\.\.\. h6\s+2\. Rd8\+\s+Kh7/);
+    // (χωρίς λύση με αριθμό μετά, όπως πριν: το «Nc6» μετρά και το διάγραμμα μένει στην παρτίδα)
+    expect(parseBook([...lead, ex, para('Black to move'), prose], opts).pgn).not.toMatch(/\[FEN /);
+  });
+
   it('όχι παράκαμψη όταν η κύρια γραμμή παίζεται περισσότερο από τη θέση του διαγράμματος («7.g3!! … 7...Ka4!? 8.Kc3!»)', () => {
     // διάγραμμα A, η αρχή της σπουδής, και από κάτω μόνο μια βαριάντα της 7ης κίνησης (στήλες που μπλέχτηκαν)· διάγραμμα B,
     // η θέση μετά το 6...Ka3, και η κύρια γραμμή του: το 7.g3 παίζεται και στο A, το 7...Ka4 μόνο στο B
