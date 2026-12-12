@@ -363,6 +363,28 @@ describe('figurines: κείμενο και λέξεις', () => {
     expect(words[1].sw).toBeLessThan(4);
   });
 
+  it('το πάχος χωρίς τον αριθμό κίνησης («swMove»): έντονο «7...♘e7» με λεπτά 7· όχι σε αριθμό χωρίς τελεία ή μόνο αριθμό', () => {
+    // 0 '7' λεπτό, 1-3 τελείες, 4 ίππος, 5 'e' έντονο, 6 '7' λεπτό· κενό, 7-8 '11'· κενό, 9-10 '12', 11 τελεία
+    const { c, mid } = drawLine([
+      ['tall', 4], ['dot', 3], ['dot', 3], ['dot', 3], ['knight', 4], ['bold', 4], ['tall', 3],
+      ['tall', 16], ['tall', 3],
+      ['tall', 16], ['tall', 3], ['dot', 3],
+    ]);
+    const spec: Array<[string, number]> = [
+      ['7', 0], ['.', 1], ['.', 2], ['.', 3], ['e', 5], ['7', 6], [' ', -1], ['1', 7], ['1', 8], [' ', -1], ['1', 9], ['2', 10], ['.', 11],
+    ];
+    const { l } = analyseLine(c, chars(c, mid, spec), { ...BOX, x1: BOX.x0 + c.w, y1: BOX.y0 + H }, 44, 1, 0);
+    const words = lineWords(l, new Map([[4, N]]));
+    expect(words.map((w) => w.text)).toEqual([`7...${N}e7`, '11', '12.']);
+    // όλοι οι γλύφοι: ο διάμεσος των 7, e, 7 είναι ένα λεπτό 7· χωρίς τον αριθμό, e και 7: το e
+    expect(words[0].sw).toBeLessThan(4);
+    expect(words[0].swMove).toBeGreaterThan(5);
+    expect(words[1].swMove).toBeUndefined();
+    expect(words[2].swMove).toBeUndefined();
+    expect(words[2].sw).toBeGreaterThan(2);
+    expect(words[2].sw).toBeLessThan(4);
+  });
+
   it('ψηφίο αριθμού κίνησης πριν από τελεία ή αποσιωπητικά («14.c1», «1...e5») δεν γίνεται ποτέ υποψήφιο figurine, ενώ το σύμβολο μετά την τελεία ναι', () => {
     // «14.c1» με το «4» φαρδύ όσο σύμβολο κομματιού: το after ξεκινά με «.» άρα απορρίπτεται
     const { c, mid } = drawLine([['tall', 8], ['wide', 4], ['dot', 4], ['low', 4], ['tall', 3]]);

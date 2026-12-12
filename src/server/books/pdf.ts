@@ -695,7 +695,19 @@ export function ppItems(h: PpHeld, weight: number, bodyPt = 0, boldThr = 1.22): 
       .map((w) => w.sw)
       .sort((a, b) => a - b);
     const lineRegSw = regSw.length ? regSw[regSw.length >> 1] : 0;
+    // (κίνηση με αριθμό που μετρήθηκε κανονική, ενώ χωρίς τον αριθμό στην αρχή της φτάνει τα έντονα, σε γραμμή χωρίς
+    // άλλη σίγουρη λέξη: έντονη, ποτέ βαριά. Σε έντονα με λεπτές οριζόντιες γραμμές, το 7 και το 4 μετριούνται πιο λεπτά
+    // από τα γράμματα, 5,5 έναντι 6,9 του e· η κίνηση «7...♘e7» της κύριας γραμμής, μόνη της σε γραμμή, έπαιρνε τον
+    // διάμεσο των 7, e, 7 και έβγαινε κανονική. Μόνο εδώ: με το πάχος χωρίς τον αριθμό για κάθε λέξη, κανονικές κινήσεις
+    // άλλου βιβλίου έβγαιναν βαριές, και με τις διπλανές να αποφασίζουν, κινήσεις μέσα σε πρόζα έπαιρναν το πάχος
+    // λέξεων που είχαν μετρηθεί λάθος έντονες)
+    const sureCount = rho.filter((r) => sure(r)).length;
+    const lifted = line.map((w, i) => {
+      const moveSw = w.swMove ?? 0;
+      return wOf(rho[i]) === 0 && sureCount === (sure(rho[i]) ? 1 : 0) && moveSw > 0 && weight > 0 && rhoEm > 0 && moveSw / rhoEm / weight >= boldThr;
+    });
     const cls = rho.map((r, i) => {
+      if (lifted[i]) return 1;
       if (sure(r) && !(digits[i] && line.length > 1)) return wOf(r);
       let left = -1;
       let right = -1;

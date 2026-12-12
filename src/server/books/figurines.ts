@@ -919,6 +919,9 @@ export interface PWord {
   y1: number;
   /** πάχος γραμμής των γραμμάτων της (pixel), 0 αν δεν μετρήθηκε */
   sw: number;
+  /** το ίδιο χωρίς τον αριθμό κίνησης στην αρχή της λέξης («7...», «12.»), όταν μετρήθηκε και ο αριθμός και κάτι
+   * ακόμη (βλ. `ppItems`) */
+  swMove?: number;
 }
 
 /** Οι λέξεις μιας γραμμής με τη θέση τους στη σελίδα (από τους γλύφους τους). */
@@ -933,8 +936,14 @@ export function lineWords(l: PLine, figs: Map<number, string> = new Map(), spans
     let x1 = -Infinity;
     let y1 = -Infinity;
     const sws: number[] = [];
+    // (ο αριθμός κίνησης στην αρχή της λέξης, «7...», «12.», και το πάχος των υπόλοιπων γλύφων)
+    let num = 0;
+    while (num < cur.length && /^\d$/.test(cur[num].s)) num++;
+    if (num >= cur.length || !/^[.…]/.test(cur[num].s)) num = 0;
+    const rest: number[] = [];
+    let numbered = false;
     const seen = new Set<number>();
-    for (const c of cur) {
+    for (const [i, c] of cur.entries()) {
       if (c.g < 0 || seen.has(c.g)) continue;
       seen.add(c.g);
       const n = spans.get(c.g) ?? 1;
@@ -947,11 +956,17 @@ export function lineWords(l: PLine, figs: Map<number, string> = new Map(), spans
       }
       // (τα σύμβολα κομματιών και τα σημεία στίξης δεν δείχνουν το πάχος των γραμμάτων)
       const g = l.glyphs[c.g];
-      if (!figs.has(c.g) && g.sw > 0 && g.y1 - g.y0 + 1 >= 0.3 * l.em) sws.push(g.sw);
+      if (!figs.has(c.g) && g.sw > 0 && g.y1 - g.y0 + 1 >= 0.3 * l.em) {
+        sws.push(g.sw);
+        if (i < num) numbered = true;
+        else rest.push(g.sw);
+      }
     }
     if (x1 >= x0) {
-      sws.sort((a, b) => a - b);
-      words.push({ text: cur.map((c) => c.s).join(''), x0: l.box.x0 + x0, y0: l.box.y0 + y0, x1: l.box.x0 + x1 + 1, y1: l.box.y0 + y1 + 1, sw: sws.length ? sws[sws.length >> 1] : 0 });
+      const median = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1];
+      const w: PWord = { text: cur.map((c) => c.s).join(''), x0: l.box.x0 + x0, y0: l.box.y0 + y0, x1: l.box.x0 + x1 + 1, y1: l.box.y0 + y1 + 1, sw: sws.length ? median(sws) : 0 };
+      if (numbered && rest.length) w.swMove = median(rest);
+      words.push(w);
     }
     cur = [];
   };

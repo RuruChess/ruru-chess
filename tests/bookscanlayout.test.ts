@@ -588,9 +588,9 @@ describe('4-στηλα δισέλιδα spreads (depth=1 hints) και εσοχ�
 });
 
 describe('ppItems & joinSegs: σταθερότητα έντονων σε μικρότερη bold γραμματοσειρά, άκρα γραμμής, 2-γράμματες κινήσεις και ocr-h', () => {
-  const mkLine = (words: Array<{ text: string; sw: number }>, y = 200) =>
-    words.map((w, i) => ({ text: w.text, x0: 50 + i * 90, y0: y, x1: 120 + i * 90, y1: y + 40, sw: w.sw }));
-  const mkHeld = (lines: Array<{ em: number; words: Array<{ text: string; sw: number }> }>): PpHeld => ({
+  const mkLine = (words: Array<{ text: string; sw: number; swMove?: number }>, y = 200) =>
+    words.map((w, i) => ({ text: w.text, x0: 50 + i * 90, y0: y, x1: 120 + i * 90, y1: y + 40, sw: w.sw, swMove: w.swMove }));
+  const mkHeld = (lines: Array<{ em: number; words: Array<{ text: string; sw: number; swMove?: number }> }>): PpHeld => ({
     job: { page: 1, pw: 600, ph: 800, view: [1, 0, 0, 1, 0, 0], scanned: true },
     fr: { x0: 0, y0: 0, w: 600, h: 800 },
     iw: 1200,
@@ -658,6 +658,28 @@ describe('ppItems & joinSegs: σταθερότητα έντονων σε μικ�
     expect(byStr('Bc7').font).toBe('ocr-b');
     expect(byStr('(44.Bf5)').font).toBe('ocr');
     expect(byStr('then').font).toBe('ocr');
+  });
+
+  it('κίνηση με αριθμό που μετρήθηκε κανονική αλλά χωρίς τον αριθμό («swMove») είναι έντονη, σε γραμμή χωρίς άλλη σίγουρη λέξη: έντονη, ποτέ βαριά', () => {
+    // weight = 0,08, body = 60 -> κανονικό sw = 4,8· «7...Ne7» μόνη της: rho = 1,07 (σίγουρα κανονική), χωρίς το 7: 1,34
+    const h = mkHeld([
+      ...bodyLines(10, 60, 4.8),
+      { em: 60, words: [{ text: '7...Ne7', sw: 5.13, swMove: 6.44 }] },
+      { em: 60, words: [{ text: '7.Nf6#', sw: 5.55, swMove: 7.68 }] }, // στο όριο (1,16), χωρίς το 7: 1,6
+      { em: 60, words: [{ text: '8...Nd5', sw: 5.13 }] }, // χωρίς swMove: μένει κανονική
+      { em: 60, words: [{ text: '9...Nf5', sw: 5.13, swMove: 5.6 }] }, // χωρίς τον αριθμό 1,17 < 1,22: μένει κανονική
+      { em: 60, words: [{ text: 'After', sw: 4.8 }, { text: '10...Ng5', sw: 5.13, swMove: 6.44 }] }, // άλλη σίγουρη λέξη
+      { em: 60, words: [{ text: '11...Nh5', sw: 5.13, swMove: 10 }] }, // χωρίς τον αριθμό 2,08: έντονη, όχι βαριά
+    ]);
+    const items = ppItems(h, 0.08);
+    const byStr = (s: string) => items.find((it) => it.str === s)!;
+    expect(byStr('7...Ne7').font).toBe('ocr-b');
+    expect(byStr('7.Nf6#').font).toBe('ocr-b');
+    expect(byStr('8...Nd5').font).toBe('ocr');
+    expect(byStr('9...Nf5').font).toBe('ocr');
+    expect(byStr('After').font).toBe('ocr');
+    expect(byStr('10...Ng5').font).toBe('ocr');
+    expect(byStr('11...Nh5').font).toBe('ocr-b');
   });
 
   it('joinSegs: ocr-h κινήσεις μένουν main όταν ocr-b είναι main και ocr-h έπεσε prose· επικεφαλίδες και top δεν επηρεάζονται', () => {
