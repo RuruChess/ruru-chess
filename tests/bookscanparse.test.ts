@@ -393,6 +393,26 @@ describe('διάγραμμα-εικόνα με θέση από το πακέτο
     }
   });
 
+  it('κεφαλίδα παρτίδας σε τρεις γραμμές κάτω από το διάγραμμα («V. Babula» / «M. Kaminski» / «Lazne Bohdanec 1996»): οι κινήσεις από τη θέση του μένουν στην παρτίδα του', () => {
+    const opts = { title: 'T', author: '', trusted: () => true, fixed: () => true };
+    const lead = [heading('Chapter 1'), para('1.e4 e5 2.Nf3 Nc6', true)];
+    const head = [para('V. Babula'), para('M. Kaminski'), para('Lazne Bohdanec 1996')];
+    const gameOf = (res: ReturnType<typeof parseBook>) => res.games.find((g) => g.headers.Site === 'Lazne Bohdanec')!;
+    // (λευκός αξιωματικός στο d2: το «1.Bc3» δεν παίζεται από την αρχική θέση)
+    const bishop: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '6k1/5ppp/8/8/8/8/3B1PPP/6K1' } };
+    let res = parseBook([...lead, bishop, ...head, para('1.Bc3 f6 2.Kf1 Kf7', true)], opts);
+    expect(gameOf(res).root.fen).toMatch(/^6k1\/5ppp\/8\/8\/8\/8\/3B1PPP\/6K1 w /);
+    expect(gameOf(res).headers.Date).toBe('1996.??.??');
+    expect(res.pgn).toMatch(/1\. Bc3 f6 2\. Kf1 Kf7/);
+    // (στην ισοπαλία το διάγραμμα: το «1.Nc3 f6» παίζεται και από τις δύο θέσεις)
+    const knight: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '6k1/5ppp/8/8/8/8/5PPP/1N4K1' } };
+    res = parseBook([...lead, knight, ...head, para('1.Nc3 f6', true)], opts);
+    expect(gameOf(res).root.fen).toMatch(/^6k1\/5ppp\/8\/8\/8\/8\/5PPP\/1N4K1 w /);
+    // (όχι όταν οι κινήσεις παίζονται περισσότερο από την αρχική θέση: νέα παρτίδα από εκεί, όπως πριν)
+    res = parseBook([...lead, bishop, ...head, para('1.e4 e5 2.Nf3 Nc6 3.Bb5', true)], opts);
+    expect(gameOf(res).root.fen.split(' ')[0]).toBe('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
+  });
+
   it('η πρώτη κίνηση με αριθμό ορίζει τη θέση και όταν είναι στην επόμενη παράγραφο («weakness on b3…», «19...d4!»)', () => {
     const ex: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '5rk1/pb2q1pp/1r1bpn2/2ppNp2/2P5/PP2P1P1/1BQ2PBP/2R2RK1', turn: null } };
     // (σύμβολο κομματιού από εικόνα κάπου στο βιβλίο: κείμενο από τον αναγνώστη εικόνας)

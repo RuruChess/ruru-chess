@@ -1524,6 +1524,18 @@ class Builder {
   }
 
   /**
+   * Παρτίδα που ξεκίνησε από διάγραμμα και δεν έχει ακόμη κινήσεις: παίζονται οι κινήσεις που ακολουθούν (ως την
+   * επικεφαλίδα ή το επόμενο διάγραμμα) από τη θέση του διαγράμματος, και τουλάχιστον όσες από την αρχική θέση; (στην
+   * ισοπαλία το διάγραμμα: σύμβολο κομματιού που δεν διαβάστηκε δέχεται και άλλο κομμάτι, «1.?c3» είναι ♗c3 στο
+   * διάγραμμα και ♘c3 στην αρχική θέση)
+   */
+  playsFromDiagram(ps: BookParagraph[]): boolean {
+    if (!this.empty || !this.lazy) return false;
+    const { tip, diagram } = new Builder({}, this.bare).runsAfter(ps, this.lazy.placement, this.lazy.turn);
+    return diagram > 0 && diagram >= tip;
+  }
+
+  /**
    * Συνεχίζει πιο κάτω η κύρια γραμμή από το τέλος της (ή σε ετικετοποιημένο κλάδο προγόνου της, π.χ. «A) 6.Bf4»);
    * Διάγραμμα σε θέση μιας υποβαριάντας που δεν μπήκε στο δέντρο: η βαριάντα πάει σε απόσπασμα και η παρτίδα
    * περιμένει την κύρια γραμμή της («8.c3 d5 … 10.cxd5 ♗f5», διάγραμμα, «11.♕b5 …», και μετά «9.e3»).
@@ -5578,12 +5590,22 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       }
       const prev = builder as Builder | null;
       const reuseEmpty = Boolean(prev && !prev.game.root.children.length && !prev.exercise);
-      const lead = reuseEmpty ? prev!.game.root.comment : '';
       const prevEvent = reuseEmpty ? prev!.game.headers.Event : '';
-      if (lead) prev!.game.root.comment = '';
-      started = true;
-      start(pgnName(stacked.white), pgnName(stacked.black));
-      if (lead) builder!.game.root.comment = lead;
+      // (κεφαλίδα κάτω από το διάγραμμα που ξεκίνησε την παρτίδα, χωρίς κινήσεις ακόμη: «V.Babula – M.Kaminski» / «Lazne
+      // Bohdanec 1996» και μετά «1.♗c3», που παίζεται μόνο από τη θέση του διαγράμματος. Οι παίκτες πάνε στην παρτίδα του
+      // διαγράμματος· νέα παρτίδα από την αρχική θέση έχανε τη θέση, και όλες οι κινήσεις μετά την πρώτη γίνονταν σχόλιο)
+      const rest = stacked.end < p.text.length ? sliceRuns(p.runs, stacked.end) : null;
+      const next: BookParagraph[] = rest ? [{ ...p, runs: rest, text: rest.map((r) => r.text).join(''), lineStarts: undefined }] : [];
+      for (let j = pi + stacked.skip + 1; j < paragraphs.length && next.length < 4; j++) if (!ex.consumed.has(j)) next.push(paragraphs[j]);
+      if (reuseEmpty && prev!.playsFromDiagram(next)) {
+        Object.assign(prev!.game.headers, { White: pgnName(stacked.white), Black: pgnName(stacked.black) });
+      } else {
+        const lead = reuseEmpty ? prev!.game.root.comment : '';
+        if (lead) prev!.game.root.comment = '';
+        started = true;
+        start(pgnName(stacked.white), pgnName(stacked.black));
+        if (lead) builder!.game.root.comment = lead;
+      }
       withPlayers.add(builder!);
       const h = builder!.game.headers;
       h.Event = prevEvent && prevEvent !== '?' ? prevEvent : chapterName();
