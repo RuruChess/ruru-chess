@@ -586,3 +586,154 @@
     display: none;
   }
 }
+
+/* «Κεφαλίδα»: το κείμενο που διαβάστηκε και τα πεδία της παρτίδας */
+.pdf-head-read {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 4px 8px;
+  border-left: 3px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+.pdf-head-read .unused {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.pdf-head-grid {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 4px 10px;
+}
+
+.pdf-head-grid label {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.pdf-head-grid input {
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  font-size: var(--fs-sm);
+}
+
+/* «Κεφαλίδα»: το πεδίο με το σημάδι του λεξικού ονομάτων, και η γραμμή του λεξικού */
+.pdf-head-field {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.pdf-head-field input {
+  flex: 1;
+}
+
+.pdf-head-mark {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: inline-flex;
+  transform: translateY(-50%);
+  pointer-events: auto;
+}
+
+.pdf-head-mark.fixed {
+  color: var(--accent);
+}
+
+.pdf-head-mark.pick {
+  color: var(--warn);
+}
+
+.pdf-head-names {
+  color: var(--text-2);
+}
+
+.pdf-head-names .pdf-imp-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* «Κεφαλίδα»: καρφίτσωμα του Event / Site για όλο το βιβλίο */
+.pdf-head-pin {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  opacity: 0.55;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.pdf-head-pin:hover:not(:disabled),
+.pdf-head-pin:focus-visible {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.pdf-head-pin.on {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.pdf-head-pin:disabled {
+  cursor: default;
+  opacity: 0.25;
+}
+
+/* η κεφαλίδα του «Αποκόμματος» και τα καρφιτσωμένα πεδία: σαν τα αποκόμματα της λίστας */
+.pdf-snip-head {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+}
+
+.pdf-snip-head .pdf-snip-chip {
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-pins {
+  flex-wrap: wrap;
+  color: var(--text-2);
+}
+
+.pdf-snip-head span.pdf-snip-chip {
+  cursor: default;
+}
+
+.pdf-head-field:has(.pdf-head-pin) input {
+  padding-right: 22px;
+}
+
+/* «Απόκομμα»: η υπόδειξη δίπλα στο κουμπί «Κεφαλίδα» και στα αποκόμματα σπάει σε γραμμές, και το Χ μένει στη θέση του */
+.pdf-snips .pdf-imp-row > span.pdf-imp-hint {
+  flex: 1 1 120px;
+  min-width: 0;
+}

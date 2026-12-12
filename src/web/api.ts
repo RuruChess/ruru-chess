@@ -251,6 +251,8 @@ export interface Settings {
   /** η νέα έκδοση κατεβαίνει μόνη της στο παρασκήνιο· η εγκατάσταση θέλει πάντα ένα κλικ (προεπιλογή: ναι) */
   autoUpdate?: boolean;
   bookPath?: string;
+  /** λεξικό ονομάτων παικτών της «Κεφαλίδας» του PDF */
+  namesPath?: string;
   ui?: Record<string, unknown>;
 }
 
@@ -276,7 +278,7 @@ export interface UpdateInfo {
 }
 
 /** Ανοίγει τον διάλογο αρχείων των Windows. */
-export async function pickFiles(kind: 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'book', opts: { initialDir?: string; name?: string } = {}): Promise<string[]> {
+export async function pickFiles(kind: 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'book' | 'text', opts: { initialDir?: string; name?: string } = {}): Promise<string[]> {
   const r = await api.post<{ paths: string[] }>(`/api/dialog/${kind}`, opts);
   return r.paths;
 }
