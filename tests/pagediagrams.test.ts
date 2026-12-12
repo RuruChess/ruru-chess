@@ -7,10 +7,11 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readDiagrams } from '../src/server/books/diagramnet.ts';
 import { registerBooks } from '../src/server/books/import.ts';
 import { closeWarm, pageDiagrams, warmReader } from '../src/server/books/pagediagrams.ts';
-import { cropGray } from '../src/server/books/pdf.ts';
-import { findBoards, resize, type Gray } from '../src/server/books/vision.ts';
+import { cropGray, netCrop } from '../src/server/books/pdf.ts';
+import { boardCells, findBoards, resize, type Gray } from '../src/server/books/vision.ts';
 import { grayPng } from '../src/server/books/vlm.ts';
 import { Router } from '../src/server/http.ts';
 import type { Library } from '../src/server/library.ts';
@@ -242,6 +243,24 @@ describe('διαγράμματα σελίδας με το πακέτο', () => {
       closeWarm();
       process.env.KNIGHTBASE_CDN_DIR = cdn;
     }
+  }, 30000);
+
+  it('και στην εισαγωγή βιβλίου: το απόκομμα κάθε σκακιέρας έχει το πλέγμα του κουτιού και τα τετράγωνα με κομμάτι', async () => {
+    const [b] = findBoards(img, 64);
+    const crop = netCrop(img, b, boardCells(img, b));
+    const high = b.h ?? b.side;
+    const plain = cropGray(img, b.x - b.side * 0.1, b.y - b.side * 0.1, b.x + b.side * 1.1, b.y + high + b.side * 0.1);
+    expect([crop.w, crop.h]).toEqual([plain.w, plain.h]);
+    // (οι γραμμές του πλέγματος σε pixel του αποκόμματος, που ξεκινά στο στρογγυλεμένο περιθώριο 10%)
+    near(crop.grid!.xs[0], b.x - Math.floor(b.x - b.side * 0.1), 0.01);
+    near(crop.grid!.ys[8] - crop.grid!.ys[0], high, 0.01);
+    // e8, h7, c5, d4, a2, e1 με τη σειρά της εικόνας (πάνω αριστερά πρώτα)
+    expect(crop.occ!.flatMap((o, i) => (o ? [i] : []))).toEqual([4, 15, 26, 35, 48, 60]);
+    // το πακέτο με το αυτόματο πλέγμα χάνει κομμάτια· με το δικό μας και τα τετράγωνα κρατά τη θέση που συμφωνεί μαζί τους
+    const entry = path.join(gridBetter, 'diagram', 'recognize.js');
+    const [withGrid, cropOnly] = await readDiagrams(entry, [crop, plain]);
+    expect(withGrid?.placement).toBe('4k3/7p/8/2p5/3P4/8/P7/4K3');
+    expect(cropOnly?.placement).toBe('4k3/8/8/8/8/8/8/4K3');
   }, 30000);
 
   it('χωρίς εγκατεστημένο πακέτο: κανένας αναγνώστης', () => {

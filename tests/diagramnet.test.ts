@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { findDiagramNet, readDiagrams } from '../src/server/books/diagramnet.ts';
-import { netPlacement, pickNetBoard } from '../src/server/books/netorient.ts';
+import { netPlacement, pickNetBoard, settledNetBoard } from '../src/server/books/netorient.ts';
 import { placements, type BookBoards } from '../src/server/books/pieces.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-cdn-'));
@@ -111,11 +111,33 @@ describe('επιλογή ανάμεσα σε αυτόματο πλέγμα κα�
     expect(picked?.placement).toBe(full);
   });
 
-  it('σε ίσο σφάλμα πληρότητας αποφασίζει η βεβαιότητα, με προεπιλογή το αυτόματο σε απόλυτη ισοπαλία', () => {
+  it('σε ίσο σφάλμα πληρότητας μένει το αυτόματο, όσο βέβαιο κι αν είναι το δοσμένο πλέγμα', () => {
     const alt = 'r1bQkbnr/pp3ppp/2np4/1N2p3/4PB2/8/PPP2PPP/RN1qKB1R';
-    expect(pickNetBoard({ placement: alt, confidence: 0.52 }, { placement: full, confidence: 0.55 }, occFull)?.placement).toBe(full);
+    expect(pickNetBoard({ placement: alt, confidence: 0.52 }, { placement: full, confidence: 0.55 }, occFull)?.placement).toBe(alt);
+    expect(pickNetBoard({ placement: alt, confidence: 0.45 }, { placement: full, confidence: 0.9 }, occFull)?.placement).toBe(alt);
     expect(pickNetBoard({ placement: full, confidence: 0.83 }, { placement: alt, confidence: 0.63 }, occFull)?.placement).toBe(full);
     expect(pickNetBoard({ placement: alt, confidence: 0.7 }, { placement: full, confidence: 0.7 }, occFull)?.placement).toBe(alt);
+  });
+
+  it('μία απόκλιση λιγότερη δεν αρκεί (θόρυβος της πληρότητας), εκτός με πολύ μεγαλύτερη βεβαιότητα', () => {
+    // βέλος πάνω στο άδειο h3: η πληρότητα το βλέπει κατειλημμένο, και το δοσμένο πλέγμα βάζει εκεί ένα ψευδές κομμάτι
+    const arrow = 'r1bqkbnr/pp3ppp/2np4/1N2p3/4PB2/7n/PPP2PPP/RN1QKB1R';
+    const occArrow = occOf(arrow);
+    expect(pickNetBoard({ placement: full, confidence: 0.75 }, { placement: arrow, confidence: 0.38 }, occArrow)?.placement).toBe(full);
+    expect(pickNetBoard({ placement: full, confidence: 0.79 }, { placement: arrow, confidence: 0.82 }, occArrow)?.placement).toBe(full);
+    expect(pickNetBoard({ placement: full, confidence: 0.71 }, { placement: arrow, confidence: 0.98 }, occArrow)?.placement).toBe(full);
+    // το αντίστροφο: ψευδές κομμάτι του αυτόματου σε άδειο τετράγωνο, που το δοσμένο πλέγμα αφήνει άδειο με πολύ μεγαλύτερη βεβαιότητα
+    expect(pickNetBoard({ placement: arrow, confidence: 0.53 }, { placement: full, confidence: 0.98 }, occFull)?.placement).toBe(full);
+    // δύο αποκλίσεις λιγότερες (δύο κομμάτια που το αυτόματο αφήνει άδεια): αρκούν και χωρίς μεγαλύτερη βεβαιότητα
+    const minus2 = 'r1bqkbnr/pp3ppp/2np4/1N6/4P3/8/PPP2PPP/RN1QKB1R';
+    expect(pickNetBoard({ placement: minus2, confidence: 0.75 }, { placement: full, confidence: 0.5 }, occFull)?.placement).toBe(full);
+  });
+
+  it('έγκυρη θέση του αυτόματου που συμφωνεί με όλα τα τετράγωνα: η ανάγνωση με το δοσμένο πλέγμα δεν χρειάζεται', () => {
+    expect(settledNetBoard({ placement: full, confidence: 0.4 }, occFull)).toBe(true);
+    expect(settledNetBoard({ placement: drop5, confidence: 0.98 }, occFull)).toBe(false);
+    expect(settledNetBoard({ placement: noBlackKing, confidence: 0.98 }, occOf(noBlackKing))).toBe(false);
+    expect(settledNetBoard(null, occFull)).toBe(false);
   });
 
   it('διάγραμμα από την πλευρά των Μαύρων (180°): συγκρίνει στη σειρά της εικόνας', () => {

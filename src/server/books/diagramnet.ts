@@ -88,7 +88,7 @@ export class DiagramNet {
  * Οι θέσεις όλων των αποκομμάτων, σε έως 3 διεργασίες (≈ 1″ ανά διάγραμμα η καθεμιά). `null` στη θέση ενός αποκόμματος:
  * δεν βρέθηκε ή δεν υπάρχει απόκομμα.
  */
-export async function readDiagrams(entry: string, crops: Array<Gray | null>, signal?: AbortSignal): Promise<Array<NetBoard | null>> {
+export async function readDiagrams(entry: string, crops: Array<NetCrop | null>, signal?: AbortSignal): Promise<Array<NetBoard | null>> {
   const todo = crops.filter(Boolean).length;
   if (!todo) return crops.map(() => null);
   const nets = Array.from({ length: netLanes(todo) }, () => new DiagramNet(entry));

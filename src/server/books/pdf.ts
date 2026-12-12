@@ -21,7 +21,7 @@ import { annotateDiagrams, findDiagrams, turnOf, type Item } from './diagrams.ts
 import { decideFigurines, figChar, lineWords, type Cand, type PLine, type PWord } from './figurines.ts';
 import { SystemOcr, ocrRuntimeAvailable, type OcrPage, type OcrWord } from './ocr.ts';
 import { findPpocr, PpOcr, type PpPack } from './ppocr.ts';
-import { findDiagramNet, readDiagrams } from './diagramnet.ts';
+import { findDiagramNet, readDiagrams, type NetCrop } from './diagramnet.ts';
 import { retext } from './retext.ts';
 import { findVlm, VlmOcr, type VlmPack } from './vlm.ts';
 import { placements, readBoards, type BookBoards } from './pieces.ts';
@@ -745,6 +745,23 @@ export function ppItems(h: PpHeld, weight: number, bodyPt = 0, boldThr = 1.22): 
 }
 
 /**
+ * Το απόκομμα μιας σκακιέρας για το πακέτο διαγραμμάτων: με περιθώριο 10% όπως στις δοκιμές του, το πλέγμα του κουτιού
+ * μας και τα τετράγωνα με κομμάτι (`boardCells`), όπως στα διαγράμματα σελίδας (`pagediagrams.ts`). Το πακέτο διαβάζει
+ * τότε και με το δικό του πλέγμα και με αυτό, και κρατά τη δεύτερη ανάγνωση όταν συμφωνεί σαφώς καλύτερα με τα
+ * τετράγωνα (`pickNetBoard`): με το δικό του μόνο, σε σελίδα από σκανάρισμα, άφηνε άδεια τα λευκά πιόνια στα
+ * γραμμοσκιασμένα τετράγωνα ενός διαγράμματος. Όταν δεν βρίσκει μόνο του τη σκακιέρα, διαβάζει με το δικό μας πλέγμα.
+ */
+export function netCrop(img: Gray, b: BoardBox, cells: Cell[]): NetCrop {
+  const high = b.h ?? b.side;
+  const c = cropGray(img, b.x - b.side * 0.1, b.y - b.side * 0.1, b.x + b.side * 1.1, b.y + high + b.side * 0.1);
+  // (η αρχή του αποκόμματος όπως τη στρογγυλεύει το `cropGray`)
+  const x0 = Math.max(0, Math.floor(b.x - b.side * 0.1));
+  const y0 = Math.max(0, Math.floor(b.y - b.side * 0.1));
+  const line = (from: number, len: number) => Array.from({ length: 9 }, (_, k) => from + (k * len) / 8);
+  return { ...c, grid: { xs: line(b.x - x0, b.side), ys: line(b.y - y0, high) }, occ: cells.map((x) => x.occ) };
+}
+
+/**
  * Οι σκακιέρες μιας εικόνας της σελίδας: «γραμμές» διαγράμματος (με τα τετράγωνα στο `cells`) και η περιοχή τους.
  * `soft`: στις περιοχές μπαίνουν και όσες μοιάζουν με σκακιέρα χωρίς να αναγνωριστούν (χωρίς διάγραμμα): ο αναγνώστης
  * εικόνας διαβάζει τα κομμάτια τους ως «κείμενο» («Q 8», «皇»), που γίνεται και επικεφαλίδα και κόβει τις παρτίδες.
@@ -756,7 +773,7 @@ function imageBoards(
   pageW = Infinity,
   target = 800,
   soft = false,
-  crops?: Array<Gray | null>,
+  crops?: Array<NetCrop | null>,
   skip?: Array<[number, number, number, number]>,
 ): { items: Item[]; areas: Array<[number, number, number, number]> } {
   // πολύ μικρές εικόνες (π.χ. συμπιεσμένα σκαναρίσματα): μεγέθυνση, ώστε κάθε τετράγωνο να έχει αρκετά pixel
@@ -781,8 +798,7 @@ function imageBoards(
     if (skip && inArea(skip, x + side / 2, top + high / 2)) continue;
     const id = cells.length;
     cells.push(boardCells(img, b));
-    // (το απόκομμα για το πακέτο διαγραμμάτων, με περιθώριο 10% όπως στις δοκιμές του)
-    if (crops) crops[id] = cropGray(img, b.x - b.side * 0.1, b.y - b.side * 0.1, b.x + b.side * 1.1, b.y + (b.h ?? b.side) + b.side * 0.1);
+    if (crops) crops[id] = netCrop(img, b, cells[id]);
     // ως 0,6 τετραγώνου γύρω: οι συντεταγμένες (a–h, 1–8), που δεν είναι κείμενο της σελίδας
     areas.push([x - side * 0.075, top - side * 0.075, x + side * 1.075, top + high * 1.075]);
     const y = pageH - top;
@@ -863,7 +879,7 @@ function openDocument(lib: NonNullable<typeof pdfjs>, file: string) {
  * μέσα στην ορατή σελίδα (όχι π.χ. η άλλη σελίδα ενός PDF με δύο σελίδες του βιβλίου ανά σελίδα και περικοπή), και η ίδια
  * εικόνα ζωγραφισμένη δύο φορές (π.χ. με μάσκα) μία σκακιέρα.
  */
-async function pictureBoards(imgs: Awaited<ReturnType<typeof pageImages>>, view: Mat, pw: number, ph: number, cells: Cell[][], crops?: Array<Gray | null>) {
+async function pictureBoards(imgs: Awaited<ReturnType<typeof pageImages>>, view: Mat, pw: number, ph: number, cells: Cell[][], crops?: Array<NetCrop | null>) {
   const out = { items: [] as Item[], areas: [] as Array<[number, number, number, number]> };
   for (const im of imgs) {
     const m = im.ctm;
@@ -904,7 +920,7 @@ async function finishBoards(
   lines: Line[],
   cells: Cell[][],
   net: string | null,
-  crops: Array<Gray | null> | undefined,
+  crops: Array<NetCrop | null> | undefined,
   signal?: AbortSignal,
   ocrPageSet?: ReadonlySet<number>,
 ): Promise<BookBoards | null> {
@@ -934,7 +950,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
   const cells: Cell[][] = [];
   // με το πακέτο διαγραμμάτων: το απόκομμα κάθε σκακιέρας-εικόνας (ίδια θέση με το `cells`)
   const net = images ? (opts.diagramNet === undefined ? findDiagramNet() : opts.diagramNet) : null;
-  const crops: Array<Gray | null> | undefined = net ? [] : undefined;
+  const crops: Array<NetCrop | null> | undefined = net ? [] : undefined;
   // σύμβολα αξιολόγησης ως μικρές εικόνες μέσα στο κείμενο (±, ⩲…): δοκιμή στις πρώτες σελίδες
   // με κείμενο, και αν υπάρχουν, σε όλο το βιβλίο (η λίστα εντολών κάθε σελίδας κοστίζει, ~7″ για 300 σελίδες)
   let symbolPages: 'probe' | 'yes' | 'no' = 'probe';
@@ -2523,7 +2539,7 @@ export async function readPdfClips(file: string, clips: PdfClip[], opts: Pick<Re
   // `min` λέξεις και πάνω (σε καθαρά ψηφιακά βιβλία, με 12 στις σελίδες τους, σχεδόν ποτέ)
   const badMoves = (s: { squares: number; clean: number }, min: number) => s.squares >= min && s.clean < s.squares * 0.6;
   const scan = { squares: 0, clean: 0 };
-  const crops: Array<Gray | null> | undefined = net ? [] : undefined;
+  const crops: Array<NetCrop | null> | undefined = net ? [] : undefined;
   const cells: Cell[][] = [];
   try {
     const doc = await task.promise.catch((e: unknown) => {

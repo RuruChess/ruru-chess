@@ -25,9 +25,14 @@ export interface NetPickCandidate {
 
 /**
  * Επιλογή ανάμεσα στην αυτόματη αναγνώριση (`auto`) και τη δεύτερη προσπάθεια με το δικό μας πλέγμα (`grid`), με βάση
- * την ανεξάρτητη πληρότητα των 64 τετραγώνων (`occ`, στη σειρά της εικόνας): προηγείται η έγκυρη θέση (`validPlacement`),
- * έπειτα το μικρότερο άθροισμα αποκλίσεων (`miss` χαμένα κατειλημμένα + `extra` ψευδή κομμάτια σε άδεια τετράγωνα),
- * και σε ισοπαλία η μεγαλύτερη βεβαιότητα (με προεπιλογή το `auto`).
+ * την ανεξάρτητη πληρότητα των 64 τετραγώνων (`occ`, στη σειρά της εικόνας): προηγείται η έγκυρη θέση (`validPlacement`).
+ * Έπειτα μετρά το άθροισμα αποκλίσεων (`miss` χαμένα κατειλημμένα + `extra` ψευδή κομμάτια σε άδεια τετράγωνα), αλλά η
+ * πληρότητα έχει θόρυβο: γραμμοσκιασμένα τετράγωνα, βέλη και κύκλοι μοιάζουν κατειλημμένα, λευκά πιόνια σε σκούρο
+ * τετράγωνο άδεια. Γι' αυτό το `grid` αντικαθιστά το `auto` μόνο με σαφή υπεροχή: τουλάχιστον δύο αποκλίσεις λιγότερες,
+ * ή μία λιγότερη με βεβαιότητα μεγαλύτερη κατά `SURER`. Με ίσες αποκλίσεις η πληρότητα δεν ξεχωρίζει τις δύο θέσεις
+ * και μένει το `auto`: σε βιβλία, σκαναρισμένα και ψηφιακά, η μεγαλύτερη βεβαιότητα έδινε εκεί πιο συχνά λάθος κομμάτι
+ * (ένα αχνό κομμάτι-«φάντασμα», το χρώμα ενός ίππου), και μία απόκλιση λιγότερη με μικρότερη διαφορά βεβαιότητας ένα
+ * ψευδές κομμάτι πάνω σε βέλος.
  */
 export function pickNetBoard(auto: NetPickCandidate | null, grid: NetPickCandidate | null, occ: readonly boolean[]): NetPickCandidate | null {
   if (!auto) return grid;
@@ -36,10 +41,20 @@ export function pickNetBoard(auto: NetPickCandidate | null, grid: NetPickCandida
   const vA = validPlacement(auto.placement);
   const vG = validPlacement(grid.placement);
   if (vA !== vG) return vG ? grid : auto;
-  const eA = occError(auto, occ);
-  const eG = occError(grid, occ);
-  if (eG !== eA) return eG < eA ? grid : auto;
-  return grid.confidence > auto.confidence ? grid : auto;
+  const fewer = occError(auto, occ) - occError(grid, occ);
+  if (fewer >= 2) return grid;
+  return fewer === 1 && grid.confidence >= auto.confidence + SURER ? grid : auto;
+}
+
+/** Πόσο πιο βέβαιο πρέπει να είναι το `grid` για να αντικαταστήσει το `auto` με μία μόνο απόκλιση λιγότερη. */
+const SURER = 0.35;
+
+/**
+ * Έγκυρη θέση του πακέτου που συμφωνεί με όλα τα τετράγωνα: η ανάγνωση με το δικό μας πλέγμα δεν θα την αντικαθιστούσε
+ * (`pickNetBoard`), και ο worker δεν τη ζητά (σε σκαναρισμένα βιβλία, τα περισσότερα αποκόμματα).
+ */
+export function settledNetBoard(auto: NetPickCandidate | null, occ: readonly boolean[]): boolean {
+  return auto !== null && validPlacement(auto.placement) && occError(auto, occ) === 0;
 }
 
 function imageCells(c: NetPickCandidate): string[] {

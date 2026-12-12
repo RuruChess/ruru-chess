@@ -1,7 +1,7 @@
 // Η διεργασία του πακέτου διαγραμμάτων (βλ. diagramnet.ts): φορτώνει το `recognize.js` του πακέτου (όρισμα) και
 // απαντά σε μηνύματα { id, w, h, px } με τη θέση. Τερματίζεται μόνο με kill.
 import { pathToFileURL } from 'node:url';
-import { netPlacement, pickNetBoard, type NetPickCandidate, type NetResult } from './netorient.ts';
+import { netPlacement, pickNetBoard, settledNetBoard, type NetPickCandidate, type NetResult } from './netorient.ts';
 
 type Grid = { xs: number[]; ys: number[] };
 type RawResult = NetResult & { ok: boolean; confidence?: number };
@@ -29,9 +29,10 @@ process.on('message', (m: { id: number; w: number; h: number; px: Uint8Array; gr
     for (let i = 0; i < d.length; i++) d[i] = m.px[i] / 255;
     const rA = recognize({ w: m.w, h: m.h, d });
     if (m.grid && m.occ) {
-      // με γνωστή πληρότητα τετραγώνων (π.χ. διαγράμματα σελίδας): δοκιμάζονται και τα δύο πλέγματα και κρατιέται το πιο πιστό
-      const rG = recognize({ w: m.w, h: m.h, d }, { grid: m.grid });
-      const picked = pickNetBoard(toCandidate(rA), toCandidate(rG), m.occ);
+      // με γνωστή πληρότητα τετραγώνων (π.χ. διαγράμματα σελίδας): δοκιμάζονται και τα δύο πλέγματα και κρατιέται το πιο πιστό,
+      // εκτός αν η θέση του πακέτου ήδη συμφωνεί με όλα τα τετράγωνα (`settledNetBoard`)
+      const auto = toCandidate(rA);
+      const picked = settledNetBoard(auto, m.occ) ? auto : pickNetBoard(auto, toCandidate(recognize({ w: m.w, h: m.h, d }, { grid: m.grid })), m.occ);
       process.send!({ id: m.id, ok: Boolean(picked), placement: picked?.placement, confidence: picked?.confidence ?? 0 });
       return;
     }
