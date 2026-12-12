@@ -3472,6 +3472,17 @@ const PLAYERS_RE = new RegExp(
   String.raw`^((?:(?:[A-Z]\.\s?){1,2}|[A-Z][\p{L}'.]+\s)?${PLAYER_PARTICLE_SRC}[A-Z][\p{L}'-]+(?:\s[A-Z][\p{L}'-]+)?)(?:\s[—–-]\s|\s?[—–]\s?)((?:(?:[A-Z]\.\s?){1,2})?${PLAYER_PARTICLE_SRC}[A-Z][\p{L}'-]+)(?:,?\s+([^\d]*?))?(?:,?\s*((?:1[5-9]|20)\d\d))?\.?$`,
   'u',
 );
+/**
+ * κεφαλίδα παρτίδας με αρχικά και στους δύο παίκτες, όλη η γραμμή, και με ενωτικό χωρίς κενά («G.Maroczy–F.Marshall»,
+ * «J.Zukertort-J.Blackburne»): οι δύο παίκτες στις ομάδες 1 και 2, όπως στο `PLAYERS_RE`
+ */
+const HEAD_PAIR_RE = /^((?:\p{Lu}\.\s?){1,2}\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?)\s?[–—-]\s?((?:\p{Lu}\.\s?){1,2}\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?)$/u;
+/** δύο επώνυμα, όλη η γραμμή («Sugar-Vegh»): κεφαλίδα παρτίδας μόνο με τον τόπο και τη χρονιά στην επόμενη γραμμή */
+const HEAD_SURNAMES_RE = /^(\p{Lu}[\p{Ll}'’]+(?:\s\p{Lu}[\p{Ll}'’]+)?)\s?[–—-]\s?(\p{Lu}[\p{Ll}'’]+(?:\s\p{Lu}[\p{Ll}'’]+)?)$/u;
+/** ο τόπος και η χρονιά μιας παρτίδας σε δική τους γραμμή κάτω από τους παίκτες («Monte Carlo 1903») */
+const NEXT_SITE_RE = /^(.*?),?\s*((?:1[5-9]|20)\d\d)(?:,\s*[^\d]{2,45})?\.?$/;
+/** όνομα με αρχικά μόνο του, όλη η γραμμή: ο συνθέτης μιας σπουδής ή ενός προβλήματος («S.Loyd», «N.Grigoriev») */
+const COMPOSER_RE = /^(?:\p{Lu}\.){1,2}\p{Lu}[\p{Ll}'’-]+(?:\s\p{Lu}[\p{Ll}'’-]+)?$/u;
 /** Κεφαλίδα αριθμημένου παραδείγματος σε βιβλίο από εικόνα («6.1 Alpha-Beta City 1924», και με σφιχτή παύλα χωρίς κενά) */
 const DECIMAL_NAME_SRC = String.raw`(?:(?:[A-Z]\.){1,2}\s?)?(?:(?:Van|Von|De|Di|Del|La|Le|El)\s+(?:den\s+|der\s+|de\s+)?)?\p{Lu}[\p{L}'.]{1,22}`;
 const DECIMAL_EXAMPLE_RE = new RegExp(String.raw`^[▶▸•]?\s*(\d{1,3}\.\d{1,2})\s+(${DECIMAL_NAME_SRC})\s*[-–—]\s*(${DECIMAL_NAME_SRC})(?:\s+(.*?))?(?:,?\s*((?:1[89]|20)\d\d(?:\/\d\d)?))?\.?$`, 'u');
@@ -4494,6 +4505,43 @@ function joinChapters(games: Game[]): number {
   return pruned;
 }
 
+/**
+ * Μπορεί η θέση `to` να έρθει αργότερα στην ίδια παρτίδα από τη θέση `from` (μόνο τα κομμάτια, χωρίς τη σειρά); Όχι όταν
+ * μια πλευρά έχει περισσότερα πιόνια, περισσότερα κομμάτια ενός είδους απ' όσα θα έδιναν οι προαγωγές, ή πιόνι πιο πίσω
+ * απ' όσο ήταν: τα πιόνια δεν γυρίζουν πίσω, άρα σε κάθε τάξη τα πιόνια ως εκεί δεν πληθαίνουν.
+ */
+export function canFollow(from: string, to: string): boolean {
+  const read = (pl: string) => {
+    const n = new Map<string, number>();
+    const ranks: Record<'w' | 'b', number[]> = { w: [], b: [] };
+    pl.split('/').forEach((row, ri) => {
+      for (const c of row) {
+        if (/\d/.test(c)) continue;
+        n.set(c, (n.get(c) ?? 0) + 1);
+        if (c === 'P') ranks.w.push(8 - ri);
+        else if (c === 'p') ranks.b.push(8 - ri);
+      }
+    });
+    return { n, ranks };
+  };
+  const a = read(from);
+  const b = read(to);
+  for (const side of ['w', 'b'] as const) {
+    const k = (c: string) => (side === 'w' ? c.toUpperCase() : c);
+    const pawnsA = a.n.get(k('p')) ?? 0;
+    const pawnsB = b.n.get(k('p')) ?? 0;
+    if (pawnsB > pawnsA) return false;
+    let extra = 0;
+    for (const t of 'qrbn') extra += Math.max(0, (b.n.get(k(t)) ?? 0) - (a.n.get(k(t)) ?? 0));
+    if (extra > pawnsA - pawnsB) return false;
+    for (let r = 2; r <= 7; r++) {
+      const behind = (xs: number[]) => xs.filter((x) => (side === 'w' ? x <= r : x >= 9 - r)).length;
+      if (behind(b.ranks[side]) > behind(a.ranks[side])) return false;
+    }
+  }
+  return true;
+}
+
 /** Σκαναρισμένη παρτίδα με παίκτες που έσπασε σε κομμάτια (`startPart`): επανενώνει όσα δένουν στο δέντρο της αρχικής παρτίδας. */
 function joinGameParts(games: Game[], gameGroup: WeakMap<Game, Builder>): void {
   const groups = new Map<Builder, Game[]>();
@@ -4719,6 +4767,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   let exercises = false;
   let started = false;
   let lastHeading = '';
+  /** το όνομα της ενότητας για παράδειγμα μετά από παρτίδα με παίκτες: το Black της τελευταίας παρτίδας χωρίς παίκτες */
+  let plainBlack = '';
   /** το κεφάλαιο του βιβλίου όσο διαβάζονται παρτίδες «Game N» (που είναι κι αυτές «κεφάλαια») */
   let outer: { no: string; title: string; section: number } | null = null;
   // «Trap 12 – Τίτλος», «Example 3», «Lesson 7»: λέξη με αριθμό που επαναλαμβάνεται (≥ 3) στις επικεφαλίδες = ενότητα,
@@ -4754,6 +4804,23 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       if (m) return m[1] === '1' && m.index < 3;
     }
     return false;
+  };
+  /** η επόμενη παράγραφος μετά την `at`, πάνω από τις κενές αλλά όχι πάνω από διάγραμμα: ο δείκτης της και το κείμενό της */
+  const nextLine = (at: number) => {
+    let ni = at + 1;
+    while (ni < paragraphs.length && !paragraphs[ni].text.trim() && !paragraphs[ni].diagram) ni++;
+    return { ni, next: paragraphs[ni]?.text.trim() ?? '' };
+  };
+  /** ο τόπος και η χρονιά μιας παρτίδας στη γραμμή `next` (όχι γραμμή κινήσεων) */
+  const siteOf = (next: string) => (next.length < 65 && !FIRST_NUM_RE.test(normalizeBookText(next)) ? NEXT_SITE_RE.exec(fixSplitYear(next)) : null);
+  // κεφαλίδα παρτίδας τυπωμένη μεγαλύτερη σε βιβλίο από εικόνα, που διαβάζεται επικεφαλίδα: δύο ονόματα με αρχικά, ή δύο
+  // επώνυμα με τον τόπο και τη χρονιά στην επόμενη γραμμή («Sugar-Vegh» / «Hungary 1979»)
+  const headPlayers = (text: string, at: number): RegExpExecArray | null => {
+    const pair = HEAD_PAIR_RE.exec(text);
+    if (pair) return pair;
+    const names = HEAD_SURNAMES_RE.exec(text);
+    if (!names || NON_PLAYER_WORD_RE.test(names[1]) || NON_PLAYER_WORD_RE.test(names[2])) return null;
+    return siteOf(nextLine(at).next) ? names : null;
   };
   const startsGameOrDiagram = (at: number): boolean => {
     if (startsGame(at)) return true;
@@ -4934,6 +5001,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     };
   };
   const start = (white: string, black: string, section = false) => {
+    if (builder && !withPlayers.has(builder)) plainBlack = builder.game.headers.Black;
     finish();
     builder = new Builder(headersFor(white, black), bare);
     builder.section = section;
@@ -4945,13 +5013,25 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   };
   // κομμάτι μιας παρτίδας από διάγραμμα που δείχνει άλλη θέση: η ενότητα της παρτίδας· σε βιβλίο από εικόνα, παρτίδα
   // με παίκτες κρατά τους παίκτες, τον τόπο και τη χρονιά της (έδειχνε «7. Evolution/Revolution – Petrik, Tomas»)
-  const startPart = (b: Builder) => {
+  // (όχι όμως διάγραμμα που δεν μπορεί να είναι θέση της ίδιας παρτίδας, `canFollow`: ούτε μετά από τη θέση όπου έφτασε,
+  // ούτε ανάμεσα στην αρχή της και σε αυτήν. Είναι άλλο παράδειγμα, με το όνομα της ενότητας· οι ασκήσεις στο τέλος του
+  // κεφαλαίου έπαιρναν όλες τους παίκτες, τον τόπο και τη χρονιά της τελευταίας παρτίδας πριν από αυτές)
+  const startPart = (b: Builder, placement?: string) => {
     if (!imageText || !withPlayers.has(b)) {
       start(chapterName(), b.game.headers.Black || '');
       return;
     }
-    const { White, Black, Site, Date, Event } = b.game.headers;
     const origin = partOf.get(b) ?? b;
+    if (placement) {
+      // (η αρχή της παρτίδας είναι η ρίζα του πρώτου της κομματιού: κάθε άλλο κομμάτι ξεκινά από το διάγραμμά του)
+      const at = (n: GameNode) => n.fen.split(' ')[0];
+      const could = (n: GameNode) => canFollow(at(n), placement) || (canFollow(at(origin.game.root), placement) && canFollow(placement, at(n)));
+      if (![b.mainTip, b.cursor].some(could)) {
+        start(chapterName(), plainBlack);
+        return;
+      }
+    }
+    const { White, Black, Site, Date, Event } = b.game.headers;
     start(White, Black);
     Object.assign(builder!.game.headers, { Site, Date, Event });
     withPlayers.add(builder!);
@@ -5188,14 +5268,16 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               more.push(q);
               if (!q.diagram && q.text.trim()) textCount++;
             }
+            let resumes = false;
             if (image && !suspended && b.mainResumes(more, d)) {
               flushProbe();
               if (!slots.has(b)) slots.set(b, games.length);
               suspended = { builder: b, gameChapter, chapterNo, chapterTitle, section, intro, introAlone, lastHeading };
               detour = true;
               builder = null;
+              resumes = true;
             }
-            startPart(b);
+            startPart(b, resumes ? undefined : d.placement);
           }
           if (sure && builder !== b) {
             (builder as Builder | null)?.startFrom(d.placement, d.turn, d.fen);
@@ -5207,7 +5289,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
           // από το διάγραμμά του και μετά το διάγραμμα της Σικελικής): το προηγούμενο μένει δική του παρτίδα με το
           // κείμενό του (αλλιώς η νέα θέση έπαιρνε το κείμενο του προηγούμενου διαγράμματος)
           const prev = builder as Builder | null;
-          if (prev && prev.fromImage && !prev.exercise && prev.game.root.comment.trim() && trusted && !(image && floating) && prev.game.root.fen.split(' ')[0] !== d.placement) startPart(prev);
+          if (prev && prev.fromImage && !prev.exercise && prev.game.root.comment.trim() && trusted && !(image && floating) && prev.game.root.fen.split(' ')[0] !== d.placement) startPart(prev, d.placement);
           if (!builder) start(chapterName(), '');
           flushProbe();
           // (όχι διάγραμμα που «αιωρείται»: η θέση του είναι αλλού στην παρτίδα)
@@ -5501,16 +5583,17 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       if (decEx.year) h.Date = `${decEx.year.slice(0, 4)}.??.??`;
       continue;
     }
-    const players = !exercises && text.length <= 80 ? PLAYERS_RE.exec(text) : null;
-    if (players && startsGame(pi)) {
+    const named = !exercises && text.length <= 80 ? PLAYERS_RE.exec(text) : null;
+    // (και κεφαλίδα παρτίδας που διαβάζεται επικεφαλίδα σε βιβλίο από εικόνα, `headPlayers`: δεν είναι ενότητα. Ως
+    // ενότητα έδινε το όνομά της στα επόμενα παραδείγματα)
+    const players = named && startsGame(pi) ? named : imageText && p.heading && !exercises && text.length <= 80 ? headPlayers(text, pi) : null;
+    if (players) {
       let site = players[3]?.trim() ?? '';
       let year = players[4] ?? '';
       let black = players[2];
-      let ni = pi + 1;
-      while (ni < paragraphs.length && !paragraphs[ni].text.trim() && !paragraphs[ni].diagram) ni++;
-      const next = paragraphs[ni]?.text.trim() ?? '';
-      const nextYear = /^(.*?),?\s*((?:1[5-9]|20)\d\d)(?:,\s*[^\d]{2,45})?\.?$/.exec(fixSplitYear(next));
-      if (!year && next.length < 65 && nextYear && !FIRST_NUM_RE.test(normalizeBookText(next))) {
+      const { ni, next } = nextLine(pi);
+      const nextYear = siteOf(next);
+      if (!year && nextYear) {
         // (όταν ο τόπος και η χρονιά είναι στην επόμενη γραμμή, ό,τι ακολουθεί τον μαύρο στην ίδια είναι το υπόλοιπο όνομά
         // του: π.χ. «First Last – First Last» / «City 2011»)
         if (site && nextYear[1].trim() && /^\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?$/u.test(site)) {
@@ -5627,7 +5710,10 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         continue;
       }
       const inGame = gameChapter && current && !current.empty && current.game.headers.Result === '*' && !current.exercise && !labelled;
-      if (bare || inGame) p = { ...p, heading: false };
+      // (όνομα συνθέτη τυπωμένο μεγαλύτερο σε βιβλίο από εικόνα, «S.Loyd», ανάμεσα στο διάγραμμα και στη λύση: κείμενο
+      // της θέσης του, όχι ενότητα. Ως ενότητα έπαιρνε τη λύση από τη θέση της, και το διάγραμμα χανόταν)
+      const composer = imageText && !!current?.fromImage && current.empty && COMPOSER_RE.test(text);
+      if (bare || inGame || composer) p = { ...p, heading: false };
       else {
         // ενότητα κεφαλαίου («a) 3.Bc4») ή άλλος τίτλος: νέα παρτίδα· το «Variation Index» παίρνει τον
         // τίτλο του κεφαλαίου πριν από αυτό

@@ -2,7 +2,7 @@
 // αριθμημένες ολόκληρες παρτίδες μέσα σε κεφάλαιο θεωρίας, σύμβολο κομματιού που χάθηκε σε κείμενο από εικόνα, και το
 // «W» / «B» αριστερά από τη σκακιέρα.
 import { describe, expect, it } from 'vitest';
-import { numberedGameHead, parseBook, swapColors, type BookParagraph } from '../src/core/bookparse.ts';
+import { canFollow, numberedGameHead, parseBook, swapColors, type BookParagraph } from '../src/core/bookparse.ts';
 import { annotateDiagrams } from '../src/server/books/diagrams.ts';
 import { dropStrayLabels } from '../src/server/books/pdf.ts';
 
@@ -1491,5 +1491,83 @@ describe('μάθηση συμβόλων εικόνας, αναμονές βαρ�
     expect(m).toMatch(/19\.\.\. Ne5 \$3 \(\s*19\.\.\. f5\s*\)/);
     expect(m).toMatch(/20\. dxe5 \(\s*20\. Bxc3 Nxf3\s*\) 20\.\.\. Nxe4/);
     expect(m).not.toContain('Qxf3');
+  });
+});
+
+describe('οι παίκτες μιας παρτίδας μένουν στη δική της παρτίδα (βιβλίο από εικόνα)', () => {
+  const N = '\uE000';
+  const B = '\uE001';
+  const opts = { title: 'T', author: '', trusted: () => true, fixed: () => true };
+  const diag = (id: number, placement: string): BookParagraph => ({ page: 1, indent: 0, heading: false, caption: false, runs: [], text: '', diagram: { placement, turn: 'w', label: null, caption: '', id } });
+  // ένα τέλος (πύργος και τρία πιόνια ο καθένας) και μια θέση ανοίγματος, μετά το 1.e4 e5 2.Nf3 Nc6
+  const end = '6k1/5ppp/8/8/8/8/5PPP/3R2K1';
+  const opening = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R';
+  const header = (g: string) => g.split(/\n(?!\[)/)[0];
+  // (η επικεφαλίδα αμέσως μετά το «Chapter 1» είναι ο τίτλος του κεφαλαίου· το κείμενο με τα σύμβολα το κάνει βιβλίο από εικόνα)
+  const chapter = [heading('Chapter 1'), heading('Simple endings'), para(`Compare 1.e4 e5 2.${N}f3 ${N}c6 3.${B}b5 in the opening.`)];
+
+  it('canFollow: τα πιόνια δεν γυρίζουν πίσω και τα κομμάτια δεν πληθαίνουν χωρίς προαγωγή', () => {
+    const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+    const e4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR';
+    expect(canFollow(start, e4)).toBe(true);
+    expect(canFollow(e4, start)).toBe(false);
+    expect(canFollow(opening, end)).toBe(true);
+    expect(canFollow(end, opening)).toBe(false);
+    // δεύτερη βασίλισσα: με ένα πιόνι λιγότερο (προαγωγή), όχι χωρίς
+    expect(canFollow('4k3/P7/8/8/8/8/8/4K3', 'Q3k3/8/8/8/8/8/8/4K3')).toBe(true);
+    expect(canFollow('4k3/8/8/8/8/8/8/3QK3', 'Q3k3/8/8/8/8/8/8/3QK3')).toBe(false);
+    // το πιόνι του e4 στο d5 (αιχμαλωσία), όχι στο d3· του μαύρου από το e7 στο e5, όχι πίσω
+    expect(canFollow('4k3/8/8/8/4P3/8/8/4K3', '4k3/8/8/3P4/8/8/8/4K3')).toBe(true);
+    expect(canFollow('4k3/8/8/8/4P3/8/8/4K3', '4k3/8/8/8/8/3P4/8/4K3')).toBe(false);
+    expect(canFollow('4k3/4p3/8/8/8/8/8/4K3', '4k3/8/8/4p3/8/8/8/4K3')).toBe(true);
+    expect(canFollow('4k3/8/8/4p3/8/8/8/4K3', '4k3/4p3/8/8/8/8/8/4K3')).toBe(false);
+  });
+
+  it('διάγραμμα που δεν μπορεί να είναι θέση της ίδιας παρτίδας: άλλο παράδειγμα, χωρίς τους παίκτες, τον τόπο και τη χρονιά', () => {
+    const res = parseBook(
+      [heading('Chapter 1'), para('Alpha One – Beta Two', true), para('North Town 2010'), diag(0, end), para('1.Rd8#', true), diag(1, opening), para(`3.${N}c3 ${N}f6 4.${N}xe5`, true)],
+      opts,
+    );
+    const gs = games(res.pgn);
+    const first = gs.find((g) => g.includes(`[FEN "${end} w`))!;
+    const next = gs.find((g) => g.includes(`[FEN "${opening} w`))!;
+    expect(header(first)).toContain('[White "One, Alpha"]');
+    expect(header(first)).toContain('[Site "North Town"]');
+    expect(moves(first)).toMatch(/1\. Rd8#/);
+    expect(moves(next)).toMatch(/3\. Nc3 Nf6 4\. Nxe5/);
+    expect(header(next)).not.toMatch(/Alpha|Beta|North Town|2010/);
+  });
+
+  it('επικεφαλίδα που είναι γραμμή παικτών: παρτίδα με παίκτες, τόπο και χρονιά, όχι ενότητα για τα επόμενα παραδείγματα', () => {
+    for (const [line, white, black] of [
+      ['A.Alpha–B.Beta', 'A.Alpha', 'B.Beta'],
+      ['A.Alpha-B.Beta', 'A.Alpha', 'B.Beta'],
+      // (δύο επώνυμα μόνο με τον τόπο και τη χρονιά στην επόμενη γραμμή)
+      ['Alpha-Beta', 'Alpha', 'Beta'],
+    ]) {
+      const res = parseBook([...chapter, heading(line), para('North Town 2010'), diag(0, end), para('1.Rd8#', true), diag(1, opening), para(`3.${N}c3 ${N}f6 4.${N}xe5`, true)], opts);
+      const gs = games(res.pgn);
+      const first = gs.find((g) => g.includes(`[FEN "${end} w`))!;
+      const next = gs.find((g) => g.includes(`[FEN "${opening} w`))!;
+      expect(header(first)).toContain(`[White "${white}"]`);
+      expect(header(first)).toContain(`[Black "${black}"]`);
+      expect(header(first)).toContain('[Site "North Town"]');
+      expect(header(first)).toContain('[Date "2010.??.??"]');
+      expect(moves(first)).toMatch(/1\. Rd8#/);
+      expect(header(next)).not.toMatch(/Alpha|Beta|North Town|2010/);
+    }
+    // χωρίς τον τόπο και τη χρονιά, δύο επώνυμα μένουν επικεφαλίδα
+    const plain = parseBook([...chapter, heading('Alpha-Beta'), diag(0, end), para('1.Rd8#', true)], opts);
+    expect(games(plain.pgn).find((g) => g.includes(`[FEN "${end} w`))).toContain('[Black "Alpha-Beta"]');
+  });
+
+  it('όνομα συνθέτη τυπωμένο μεγαλύτερο: κείμενο της θέσης του, και η λύση διαβάζεται σε αυτήν', () => {
+    // ματ σε δύο: 1.Qg5 Kh7 2.Qg7#
+    const mate2 = '7k/8/5K2/8/8/8/8/6Q1';
+    const res = parseBook([...chapter, diag(0, mate2), heading('T.Author'), para('1.Qg5 Kh7 2.Qg7#', true)], opts);
+    const g = games(res.pgn).find((x) => x.includes(`[FEN "${mate2} w`))!;
+    expect(g).toContain('T.Author');
+    expect(moves(g)).toMatch(/1\. Qg5 Kh7 2\. Qg7#/);
+    expect(res.pgn).not.toContain('[Black "T.Author"]');
   });
 });
