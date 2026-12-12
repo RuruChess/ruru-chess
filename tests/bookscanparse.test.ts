@@ -349,6 +349,87 @@ describe('διάγραμμα-εικόνα με θέση από το πακέτο
     expect(all).toMatch(/4\. d3 Bc5 5\. c3/);
   });
 
+  it('ετικέτα «Diagram 4-3» κολλημένη στην πρώτη γραμμή του κειμένου: δεν είναι λεζάντα, οι κινήσεις παίζονται από τη θέση του διαγράμματος', () => {
+    // λευκός βασιλιάς d4 και πιόνι d2, μαύρος βασιλιάς d6· η σειρά δεν διαβάστηκε
+    const kp: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '8/8/3k4/8/3K4/8/3P4/8', turn: null } };
+    const text: BookParagraph = {
+      ...para(''),
+      runs: [
+        { text: 'Diagram 4-3 1.d3! ', main: true },
+        { text: 'White has a tempo in reserve. ', main: false },
+        { text: '1...Ke6 2.Kc5! ', main: true },
+        { text: 'Flanking. ', main: false },
+        { text: '2...Kd7 3.Kd5 Kc7 4.Ke6!', main: true },
+      ],
+    };
+    text.text = text.runs.map((r) => r.text).join('');
+    const paras2 = [heading('Chapter 1'), para('1.e4 e5 2.Nf3 Nc6', true), kp, para('In order to seize the key square you often have to push the opposing king away.'), text];
+    const res = parseBook(paras2, { title: 'T', author: '', trusted: () => true, fixed: () => true });
+    expect(res.pgn).toMatch(/\[FEN "8\/8\/3k4\/8\/3K4\/8\/3P4\/8 w/);
+    expect(moves(res.pgn)).toMatch(/1\. d3 \$1 (?:1\.\.\. )?Ke6 2\. Kc5 \$1 (?:2\.\.\. )?Kd7 3\. Kd5 Kc7 4\. Ke6 \$1/);
+  });
+
+  it('και μένει λεζάντα όταν η κίνησή της είναι ήδη στη γραμμή («Diagram 4-3 3...Nf6») ή όταν δεν έχει κίνηση', () => {
+    // όπως η «Position after: 3...Nf6» πιο πάνω: η κίνηση οδηγεί στη θέση, και το διάγραμμα με το λάθος τετράγωνο δεν ξεκινά απόσπασμα
+    const misread: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: 'r1bqkb1r/pppp1ppp/2n2n2/1B2p2p/4P3/5N2/PPPP1PPP/RNBQK2R', turn: null } };
+    const paras2 = [heading('Chapter 1'), para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6', true), para('A) 3...Nf6'), misread, para('Diagram 4-3 3...Nf6'), para('A1) 4.O-O Nxe4 5.d4 with the main line.')];
+    const res = parseBook(paras2, { title: 'T', author: '', trusted: () => true, fixed: () => true });
+    expect(res.pgn).not.toMatch(/\[FEN /);
+    expect(moves(res.pgn)).toMatch(/3\. Bb5 a6 \(3\.\.\. Nf6 4\. O-O Nxe4 5\. d4/);
+    // (σκέτη ετικέτα: λεζάντα, ούτε σχόλιο ούτε κινήσεις)
+    const kp: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '8/8/3k4/8/3K4/8/3P4/8', turn: null } };
+    const res2 = parseBook([heading('Chapter 1'), para('1.e4 e5 2.Nf3 Nc6', true), kp, para('Diagram 4-3'), para('1.d3! Ke6 2.Kc5! Kd7', true)], { title: 'T', author: '', trusted: () => true, fixed: () => true });
+    expect(res2.pgn).toMatch(/\[FEN "8\/8\/3k4\/8\/3K4\/8\/3P4\/8 w/);
+    expect(res2.pgn).not.toMatch(/Diagram 4-3/);
+    expect(moves(res2.pgn)).toMatch(/1\. d3 \$1 Ke6 2\. Kc5 \$1 Kd7/);
+  });
+
+  it('κείμενο με ετικέτα διαγράμματος που διαβάστηκε πριν από τον πίνακά του («Diagram 4-7 … 1.Ka6!», μετά ο πίνακας): πρώτα το διάγραμμα, και το κείμενο του επόμενου («Diagram 4-8 1.Kb4!?») στον δικό του πίνακα', () => {
+    // (ένα σύμβολο κομματιού ως εικόνα κάπου στο βιβλίο: κείμενο από εικόνα)
+    const image = para('');
+    const text = (...runs: Array<[string, boolean]>): BookParagraph => {
+      const p: BookParagraph = { ...para(''), runs: runs.map(([t, main]) => ({ text: t, main })) };
+      p.text = p.runs.map((r) => r.text).join('');
+      return p;
+    };
+    // η προηγούμενη παρτίδα: λευκός βασιλιάς d4 και πιόνι d2, μαύρος βασιλιάς d6
+    const kp: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '8/8/3k4/8/3K4/8/3P4/8', turn: null, id: 1 } };
+    // 4-7: λευκός βασιλιάς b5 και πιόνι d5, μαύρος βασιλιάς c7 και πιόνι d6· 4-8: λευκός βασιλιάς b3 και πιόνι d4, μαύρος βασιλιάς f4 και πιόνι d5
+    const d47: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '8/2k5/3p4/1K1P4/8/8/8/8', turn: null, id: 2 } };
+    const d48: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '8/8/8/3p4/3P1k2/1K6/8/8', turn: null, id: 3 } };
+    const paras2 = [
+      heading('Chapter 1'),
+      kp,
+      para('1.d3! Ke6 2.Kc5! Kd7', true),
+      text(['Diagram 4-7 Evaluate this position quickly. ', false], ['1.Ka6! Kd7 2.Kb7 Ke7 3.Kc7 ', true], ['White takes the d-pawn. ', false], ['3...Ke8 4.Kxd6 Kd8', true]),
+      d47,
+      para('5.Ke6 Ke8 6.d6 Kd8 7.d7+-', true),
+      text(['Diagram 4-8 1.Kb4!? ', true], ['Other king moves also draw: 1.Kb2= 1.Kc2= 1.Kc3= ', false], ['1...Ke3! ', true], ['Black avoids the trap. ', false], ['2.Kc3! Ke4 3.Kc2! Kxd4 4.Kd2=', true]),
+      d48,
+      image,
+    ];
+    const gs = games(parseBook(paras2, { title: 'T', author: '', trusted: () => true, fixed: () => true }).pgn);
+    const g47 = gs.find((g) => g.includes('[FEN "8/2k5/3p4/1K1P4/8/8/8/8 w')) ?? '';
+    const g48 = gs.find((g) => g.includes('[FEN "8/8/8/3p4/3P1k2/1K6/8/8 w')) ?? '';
+    expect(moves(g47)).toMatch(/^1\. Ka6 \$1 Kd7 2\. Kb7 Ke7 3\. Kc7 (?:3\.\.\. )?Ke8 4\. Kxd6 Kd8 5\. Ke6 Ke8 6\. d6 Kd8 7\. d7/);
+    expect(moves(g48)).toMatch(/^1\. Kb4 \$5 .*1\.\.\. Ke3 \$1 2\. Kc3 \$1 Ke4 3\. Kc2 \$1 Kxd4 4\. Kd2/);
+  });
+
+  it('όχι όταν οι κινήσεις του συνεχίζουν την προηγούμενη παρτίδα και δεν παίζονται στη θέση του διαγράμματος («Diagram 4-4 4.d4?? Kd7»)', () => {
+    const image = para('');
+    const kp: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '8/8/3k4/8/3K4/8/3P4/8', turn: null, id: 1 } };
+    // λευκός βασιλιάς f1, μαύρος βασιλιάς h2 και πιόνι h3
+    const rook: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '8/8/8/8/8/7p/7k/5K2', turn: null, id: 2 } };
+    const label: BookParagraph = { ...para(''), runs: [{ text: 'Diagram 4-4 4.d4?? Kd7 ', main: true }, { text: 'Opposition!', main: false }] };
+    label.text = label.runs.map((r) => r.text).join('');
+    const paras2 = [heading('Chapter 1'), kp, para('1.d3! Ke6 2.Kc5! Kd7 3.Kd5 Kc7 4.Ke6!', true), label, rook, para('1.Kf2 Kh1 2.Kf1 h2 3.Kf2 stalemate.', true), image];
+    const gs = games(parseBook(paras2, { title: 'T', author: '', trusted: () => true, fixed: () => true }).pgn);
+    const g1 = gs.find((g) => g.includes('[FEN "8/8/3k4/8/3K4/8/3P4/8 w')) ?? '';
+    const g2 = gs.find((g) => g.includes('[FEN "8/8/8/8/8/7p/7k/5K2 w')) ?? '';
+    expect(moves(g1)).toMatch(/4\. Ke6 \$1 \( ?4\. d4 \$4 Kd7 ?\)/);
+    expect(moves(g2)).toMatch(/^1\. Kf2 Kh1 2\. Kf1 h2 3\. Kf2/);
+  });
+
   it('κίνηση που χάθηκε πριν από διάγραμμα με λεζάντα: συμπληρώνεται από τη θέση του, με την επόμενη κίνηση μετά τη λεζάντα', () => {
     // «4...Nf6» διαβάστηκε «4...6»· το διάγραμμα δείχνει τη θέση μετά το 4...Nf6 και η λεζάντα το λέει
     const afterNf6: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: 'r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R', turn: null } };

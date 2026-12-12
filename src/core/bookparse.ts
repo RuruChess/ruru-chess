@@ -1194,6 +1194,13 @@ export function nagsOf(s: string, white: boolean): number[] {
 // δέντρο μιας παρτίδας
 
 const CAPTION_RE = /^\s*(position after|(?:analysis )?diagram|θέση μετά|stellung nach)\b:?/i;
+/**
+ * ετικέτα διαγράμματος στην αρχή της παραγράφου («Diagram 4-3», «Diagram Ex. 3-10»): λεζάντα μόνο όταν η πρώτη αριθμημένη
+ * κίνηση της παραγράφου είναι ήδη στη γραμμή ή όταν δεν έχει καμία, `Builder.isCaption`
+ */
+const DIAGRAM_LABEL_RE = /^\s*(?:analysis\s+)?diagram\s+(?:ex\.?\s*)?\d/i;
+/** η πρώτη αριθμημένη κίνηση μιας παραγράφου λεζάντας */
+const captionMove = (p: BookParagraph, bare: boolean) => tokenize(p.runs, bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null);
 const LABEL_RE = /^\s*([A-Za-z]{1,2}\d{0,2}(?:\.\d{1,2}){0,3})\)\s+/;
 /** αριθμοί χωρίς τελεία: ετικέτα σε παρένθεση («(a) 4 b4») και αριθμός ενότητας στην αρχή της παραγράφου («1.41 6 Be2») */
 const PAREN_LABEL_RE = /^\s*\(([A-Za-z]{1,2}\d{0,2})\)\s+/;
@@ -1480,7 +1487,7 @@ class Builder {
     let cap: Extract<Token, { k: 'move' }> | null = null;
     for (const p of ps) {
       if (p.heading || p.diagram || toks.length >= 12) break;
-      if (p.caption || CAPTION_RE.test(p.text)) {
+      if (this.isCaption(p)) {
         if (!toks.length) cap ??= upcomingTokens(p, this.bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null) ?? null;
         continue;
       }
@@ -2256,7 +2263,7 @@ class Builder {
   paragraph(p: BookParagraph): void {
     const text = p.text.trim();
     if (!text || turnMarks.has(p)) return;
-    if (p.caption || CAPTION_RE.test(text)) return this.caption(p);
+    if (this.isCaption(p)) return this.caption(p);
     const section = this.bare ? SECTION_RE.exec(text) : null;
     const label = LABEL_RE.exec(text) ?? (this.bare ? PAREN_LABEL_RE.exec(text) : null) ?? (imageText ? DOT_LABEL_RE.exec(text) : null) ?? section;
     let runs = p.runs;
@@ -2961,10 +2968,23 @@ class Builder {
     this.cursor = node;
   }
 
-  /** «Position after: 13.0-0»: η θέση του διαγράμματος· η ανάγνωση συνεχίζει από εκεί. */
-  private caption(p: BookParagraph): void {
-    const mv = tokenize(p.runs, this.bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null);
-    if (!mv) return;
+  /**
+   * Λεζάντα κάτω από διάγραμμα, «Position after: 19...h5!?»: η κίνησή της οδηγεί στη θέση του. Μια ετικέτα «Diagram 4-3»
+   * είναι λεζάντα μόνο όταν η πρώτη αριθμημένη κίνησή της είναι ήδη στη γραμμή, ή όταν δεν έχει καμία. Σε σκαναρισμένο
+   * βιβλίο η ετικέτα πλάι στο διάγραμμα κολλά στην πρώτη γραμμή του κειμένου («Diagram 4-3 1.d3! White has a tempo…»): η
+   * κίνηση είναι τότε η πρώτη από τη θέση του διαγράμματος, και η παράγραφος διαβάζεται σαν κείμενο. Ως λεζάντα χανόταν
+   * ολόκληρη, με όλες τις κινήσεις της.
+   */
+  isCaption(p: BookParagraph): boolean {
+    if (p.caption) return true;
+    if (!CAPTION_RE.test(p.text)) return false;
+    if (!DIAGRAM_LABEL_RE.test(p.text)) return true;
+    const mv = captionMove(p, this.bare);
+    return !mv || this.captionNode(mv) !== null;
+  }
+
+  /** Ο κόμβος της κίνησης μιας λεζάντας: στον δρόμο του δρομέα ή της κύριας γραμμής, αλλιώς η πιο πρόσφατη ίδια κίνηση. */
+  private captionNode(mv: Extract<Token, { k: 'move' }>): GameNode | null {
     const ply = (mv.num! - 1) * 2 + (mv.black ? 2 : 1);
     const same = (n: GameNode | null) => n && n.ply === ply && sanKey(n.san) === sanKey(mv.san);
     const onPath = (from: GameNode) => {
@@ -2974,6 +2994,61 @@ class Builder {
     };
     let hit = onPath(this.cursor) ?? onPath(this.mainTip);
     if (!hit) for (let i = this.order.length - 1; i >= 0 && !hit; i--) if (same(this.order[i])) hit = this.order[i];
+    return hit;
+  }
+
+  /**
+   * Κείμενο διαγράμματος που διαβάστηκε πριν από τον πίνακά του: πόσες κινήσεις της `p` παίζονται η μία μετά την άλλη από
+   * τη θέση του διαγράμματος, και πόσες σε αυτή την παρτίδα, από όπου χωρά η πρώτη αριθμημένη. Όσες δεν συνεχίζουν τη
+   * γραμμή (οι εναλλακτικές «1.♔b2= 1.♔c2=» μετά από το «1.♔b4!?») ή δεν παίζονται παραλείπονται, χωρίς να τη σταματούν.
+   */
+  playsAhead(p: BookParagraph, placement: string, turn: 'w' | 'b' | null): { game: number; diagram: number } {
+    const all = upcomingTokens(p, this.bare).filter((t): t is Extract<Token, { k: 'move' }> => t.k === 'move');
+    const i0 = all.findIndex((t) => t.num !== null);
+    if (i0 < 0) return { game: 0, diagram: 0 };
+    const toks = all.slice(i0, i0 + 24);
+    const abs = (t: Extract<Token, { k: 'move' }>) => (t.num === null ? null : (t.num - 1) * 2 + (t.black ? 2 : 1));
+    const line = (fen: string, ply: number | null): number => {
+      let pos: Position;
+      try {
+        pos = Position.fromFen(fen);
+      } catch {
+        return 0;
+      }
+      let n = 0;
+      for (const t of toks) {
+        const at = abs(t);
+        if (at !== null && ply !== null && at !== ply + 1) {
+          if (!n) return 0;
+          continue;
+        }
+        const m = sanIn(pos, t.san);
+        if (!m) {
+          if (!n) return 0;
+          continue;
+        }
+        pos.makeMove(m);
+        ply = at ?? (ply === null ? null : ply + 1);
+        if (++n >= 12) break;
+      }
+      return n;
+    };
+    // (σε αυτή την παρτίδα: από κάθε κόμβο όπου ακολουθεί η πρώτη αριθμημένη κίνηση)
+    const want = abs(toks[0])! - 1 - this.base;
+    let game = 0;
+    const walk = (n: GameNode) => {
+      if (n.ply === want) game = Math.max(game, line(n.fen, n.ply + this.base));
+      else if (n.ply < want) for (const c of n.children) walk(c);
+    };
+    walk(this.game.root);
+    return { game, diagram: line(diagramFen(placement, turn ?? (toks[0].black ? 'b' : 'w')), null) };
+  }
+
+  /** «Position after: 13.0-0»: η θέση του διαγράμματος· η ανάγνωση συνεχίζει από εκεί. */
+  private caption(p: BookParagraph): void {
+    const mv = captionMove(p, this.bare);
+    if (!mv) return;
+    const hit = this.captionNode(mv);
     if (hit) this.cursor = hit;
   }
 
@@ -5108,9 +5183,41 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     return b;
   };
 
+  const aheadOfBoard = new Set<BookParagraph>();
   for (let pi = 0; pi < paragraphs.length; pi++) {
     if (ex.consumed.has(pi)) continue;
     let p = paragraphs[pi];
+    // κείμενο διαγράμματος που ο αναγνώστης εικόνας διάβασε πριν από τον πίνακά του (το κείμενο δίπλα στο διάγραμμα, με
+    // την ετικέτα κολλημένη στην πρώτη γραμμή, «Diagram 4-7 … 1.♔a6! ♔d7 2.♔b7 …», και μετά ο πίνακας): όταν οι κινήσεις
+    // του παίζονται από τη θέση του διαγράμματος που ακολουθεί περισσότερο απ' ό,τι σε αυτή την παρτίδα, πρώτα το
+    // διάγραμμα. Αλλιώς η λύση γινόταν σχόλιο της προηγούμενης παρτίδας, και το κείμενο του επόμενου διαγράμματος
+    // («Diagram 4-8 1.♔b4!? …») παιζόταν στον πίνακα αυτού. (Όχι το «Diagram 4-4 4.d4?? ♔d7», που συνεχίζει την
+    // προηγούμενη παρτίδα: στη θέση του 4-4 δεν παίζεται.)
+    const before = builder as Builder | null;
+    const board = paragraphs[pi + 1]?.diagram;
+    if (
+      imageText &&
+      before &&
+      board &&
+      !p.diagram &&
+      !p.heading &&
+      !aheadOfBoard.has(p) &&
+      !board.label &&
+      !exerciseRefs.has(board) &&
+      !ex.consumed.has(pi + 1) &&
+      board.placement !== '8/8/8/8/8/8/8/8' &&
+      DIAGRAM_LABEL_RE.test(p.text) &&
+      !before.isCaption(p)
+    ) {
+      const r = before.playsAhead(p, board.placement, board.turn);
+      if (r.diagram >= 3 && r.diagram > r.game) {
+        aheadOfBoard.add(p);
+        paragraphs[pi] = paragraphs[pi + 1];
+        paragraphs[pi + 1] = p;
+        pi--;
+        continue;
+      }
+    }
     if (p.heading || p.diagram) conclusion = null;
     const d = p.diagram;
     if (d) {
@@ -5171,7 +5278,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               const q = paragraphs[j];
               if (q.heading) break;
               // (όχι η λεζάντα του διαγράμματος, «Position after: 8...♕d7»: η κίνησή της οδηγεί στη θέση του, δεν ακολουθεί)
-              if (q.diagram || ex.consumed.has(j) || q.caption || CAPTION_RE.test(q.text)) continue;
+              if (q.diagram || ex.consumed.has(j) || b.isCaption(q)) continue;
               const mv = tokenize(q.runs, bare).find((x): x is Extract<Token, { k: 'move' }> => x.k === 'move' && x.num !== null);
               if (mv?.num != null) next = { num: mv.num, black: mv.black };
             }
