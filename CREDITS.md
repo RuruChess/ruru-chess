@@ -11,6 +11,7 @@
 | Κομμάτια «Cburnett» (`public/pieces/cburnett`) | Colin M.L. Burnett | GPLv2+ |
 | Κομμάτια «Merida» (`public/pieces/merida`) | Armando Hernandez Marroquin | GPLv2+ |
 | Ονόματα ανοιγμάτων ECO (`src/data/openings.tsv`) | ανοιχτά δεδομένα | CC0 1.0 |
+| Ονόματα σκακιστών, το ενσωματωμένο λεξικό της «Κεφαλίδας» του PDF (`src/data/players.txt`, από το `scripts/players-from-wikidata.ts`) | [Wikidata](https://www.wikidata.org/) | CC0 1.0 |
 | Τεκμηρίωση μορφής ChessBase (.cbh/.cbg/.cba/.cbp/.cbt) | [asdfjkl/cbh2pgn](https://github.com/asdfjkl/cbh2pgn) (Dominik Klein) και [itshak/cbvault](https://github.com/itshak/cbvault) | MIT |
 | Μορφή βάσεων Scid 4 (.si4/.sn4/.sg4): ευρετήριο, ονόματα, σχόλια, κωδικοποίηση κινήσεων και λίστες κομματιών, από τα οποία προέρχεται το `src/server/formats/scid.ts` (τροποποιήθηκε 2026-11-16 έως 2026-11-22) | [Scid](https://github.com/benini/scid): Shane Hudson (1999-2003), Pascal Georges (2006-2009), Fulvio Benini (2014-2017) και συνεργάτες (`codec_scid4.cpp`, `game.cpp`, `position.cpp`, `bytebuf.h`) | `bytebuf.h`: MIT. Τα άλλα: GPL χωρίς αριθμό έκδοσης στις κεφαλίδες· το §9 του COPYING (GPLv2) επιτρέπει τότε και την v3, που χρησιμοποιούμε. Δεν το έχουν επιβεβαιώσει οι δημιουργοί του Scid, που αλλού γράφουν «GPL-2.0» |
 | Περιγραφή της μορφής .cbv (μπλοκ, LZ, Huffman), από την οποία γράφτηκε το `src/server/formats/cbv.ts` | [itshak/cbvault](https://github.com/itshak/cbvault) (`cbvault-format`, γραμμένο κι αυτό από δημοσιευμένα στοιχεία, χωρίς κώδικα της ChessBase) | MIT |

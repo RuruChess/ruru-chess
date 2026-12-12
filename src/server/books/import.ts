@@ -23,6 +23,7 @@ import { writeGame } from '../../core/pgn.ts';
 import { validPlacement } from './diagrams.ts';
 import { readEpubBook, type EpubBook } from './epub.ts';
 import { epubToPdf } from './epub2pdf.ts';
+import { headerOcr } from './headerOcr.ts';
 import { decodePng } from './imgdecode.ts';
 import { ocrRuntimeAvailable } from './ocr.ts';
 import { pageDiagrams, warmReader } from './pagediagrams.ts';
@@ -559,6 +560,20 @@ export function registerBooks(r: Router, lib: Library): void {
   // μαζί ως 32 MB (σε base64 ~43 MB: κάτω από το όριο των 64 MB του `readBody`). `sid`: η συνεδρία του PDF της «Εισαγωγής
   // σελίδων»· `box`: κλάσματα της σελίδας, 0–1 από πάνω αριστερά· `movesOnly`: χωρίς τα σχόλια.
   const snipping = new Map<string, AbortController>();
+  // «Κεφαλίδα» σε σκαναρισμένη σελίδα: το απόκομμα (PNG, base64) γίνεται γραμμές κειμένου με OCR (headerOcr.ts)
+  r.post('/api/book/header-ocr', async (req) => {
+    const b64 = typeof req.body?.png === 'string' ? req.body.png : '';
+    if (!b64) throw new HttpError(400, 'Λείπει η εικόνα');
+    if (Math.floor((b64.length * 3) / 4) > MAX_SNIP_IMAGE) throw new HttpError(413, `Η εικόνα είναι πολύ μεγάλη (το όριο είναι ${MAX_SNIP_IMAGE / 1024 / 1024} MB)`);
+    const img = decodePng(Buffer.from(b64, 'base64'));
+    if (!img) throw new HttpError(400, 'Η εικόνα δεν διαβάζεται');
+    try {
+      return await headerOcr(img);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+  });
+
   r.post('/api/book/snip-import', async (req) => {
     const id = String(req.body?.id ?? '');
     if (!/^[\w-]{1,64}$/.test(id)) throw new HttpError(400, 'Λείπει η ταυτότητα της εισαγωγής');
