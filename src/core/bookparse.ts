@@ -113,6 +113,12 @@ export interface BookStats {
   verified?: number;
   /** σελίδες που διαβάστηκαν με OCR */
   ocrPages?: number;
+  /** σύμβολα αξιολόγησης που έγραψε στο κείμενο το μοντέλο συμβόλων του αναγνώστη εικόνας */
+  glyphSymbols?: number;
+  /** το μοντέλο συμβόλων δεν φορτώθηκε (το σφάλμα): ο αναγνώστης εικόνας δούλεψε χωρίς αυτό */
+  glyphError?: string;
+  /** σελίδες όπου το μοντέλο συμβόλων δεν έγραψε τίποτα, γιατί δεν επιβεβαίωσε τη γραμματοσειρά τους */
+  glyphUntrusted?: number;
 }
 
 export interface BookWarning {

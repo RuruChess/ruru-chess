@@ -1,7 +1,8 @@
 /**
  * Η διεργασία του αναγνώστη (βλ. `ppocr.ts`): φορτώνει το onnxruntime και τα δύο μοντέλα του PP-OCRv6 από το πακέτο και
  * διαβάζει μία σελίδα ανά μήνυμα: εντοπισμός γραμμών (det), ανάγνωση κάθε γραμμής (rec) με θέση και σιγουριά ανά
- * χαρακτήρα, και οι γλύφοι και τα υποψήφια σύμβολα κομματιών της (`figurines.ts`).
+ * χαρακτήρα, και οι γλύφοι και τα υποψήφια σύμβολα κομματιών της (`figurines.ts`). Αν το πακέτο έχει και το μοντέλο
+ * συμβόλων (`glyphnet.ts`), τα σύμβολα αξιολόγησης που η ανάγνωση δεν διάβασε σωστά (⩲ ⩱ ⌓ … δεν υπάρχουν στο λεξικό της).
  *
  * Προεπεξεργασία όπως στο PaddleX (inference.yml): rec ύψος 48, (x/255 − 0,5)/0,5, γέμισμα δεξιά· det πλευρές
  * πολλαπλάσια του 32, μέσος/απόκλιση του ImageNet, κατώφλι χάρτη 0,2, πλαισίου 0,45, διεύρυνση 1,4. Τα βιβλία είναι
@@ -10,9 +11,12 @@
  * Τελειώνει μόνο όταν τη σκοτώσει ο server (ή όταν χαθεί η σύνδεση μαζί του): ΠΟΤΕ με process.exit, γιατί με φορτωμένο
  * το onnxruntime η έξοδος κόλλησε τη διεργασία (έμεινε με ένα νήμα σε αναμονή και δεν τερματιζόταν ούτε με taskkill).
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { analyseLine, isDotLine, moveDots, V, type Box, type Cand, type PLine, type RecChar } from './figurines.ts';
+import { analyseLine, isDotLine, moveDots, V, withoutSymbols, type Box, type Cand, type PLine, type RecChar } from './figurines.ts';
+import { GLYPH_SIDE, noGlyphStats, readGlyphManifest, readSymbols, type GlyphModel, type GlyphStats } from './glyphnet.ts';
+import type { GlyphPack } from './ppocr.ts';
 import { resize, type Gray } from './vision.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -27,6 +31,8 @@ interface Init {
   threads: number;
   /** η μεγαλύτερη πλευρά της εικόνας στον εντοπισμό γραμμών */
   detSide: number;
+  /** το προαιρετικό μοντέλο συμβόλων αξιολόγησης */
+  glyphs?: GlyphPack;
 }
 
 const die = (): never => {
@@ -172,7 +178,11 @@ let det: Ort = null;
 let rec: Ort = null;
 let fig: Ort = null;
 let dict: string[] = [];
+/** οι χαρακτήρες που μπορεί να γράψει το μοντέλο ανάγνωσης */
+let known = new Set<string>();
 let detSide = 1600;
+/** το μοντέλο συμβόλων, αν φόρτωσε (`write` false: μόνο μετρά) */
+let glyph: { model: GlyphModel; write: boolean } | null = null;
 
 /** Ομαδική ταξινόμηση όλων των υποψήφιων συμβόλων της σελίδας σε μία κλήση ONNX (`[N,1,32,32]` -> softmax `[N,6]`). */
 async function classifyCands(o: Ort, s: Ort, cands: Cand[]): Promise<void> {
@@ -202,7 +212,24 @@ async function classifyCands(o: Ort, s: Ort, cands: Cand[]): Promise<void> {
   }
 }
 
-async function init(m: Init): Promise<void> {
+/** Το μοντέλο συμβόλων: σφάλμα αν δεν είναι αυτό που περιγράφει το αρχείο του ή αυτό που περιμένει ο κώδικας. */
+async function loadGlyphs(g: GlyphPack, opts: object): Promise<GlyphModel> {
+  const man = readGlyphManifest(JSON.parse(fs.readFileSync(g.json, 'utf8')));
+  if (man.onnxSha && createHash('sha256').update(fs.readFileSync(g.onnx)).digest('hex') !== man.onnxSha) throw new Error('Μοντέλο συμβόλων: το .onnx δεν είναι αυτό του περιγραφικού αρχείου (sha256)');
+  const s = await ort.InferenceSession.create(g.onnx, opts);
+  if (!s.inputNames.includes(man.input) || !s.outputNames.includes(man.output)) throw new Error('Μοντέλο συμβόλων: άλλα ονόματα εισόδου/εξόδου από του περιγραφικού αρχείου');
+  const run = async (data: Float32Array, n: number): Promise<Float32Array> => {
+    const out = await s.run({ [man.input]: new ort.Tensor('float32', data, [n, 1, GLYPH_SIDE, GLYPH_SIDE]) });
+    return out[man.output].data as Float32Array;
+  };
+  // (μία δοκιμή σε λευκή εικόνα: όσες κλάσεις λέει το περιγραφικό αρχείο)
+  const probe = await run(new Float32Array(GLYPH_SIDE * GLYPH_SIDE).fill(1), 1);
+  if (probe.length !== man.classes.length) throw new Error(`Μοντέλο συμβόλων: ${probe.length} κλάσεις αντί για ${man.classes.length}`);
+  return { classes: man.classes, temperature: man.temperature, run };
+}
+
+/** Φορτώνει τα μοντέλα· επιστρέφει την κατάσταση του μοντέλου συμβόλων (βλ. `PpOcr.glyphs`). */
+async function init(m: Init): Promise<string> {
   ort = createRequire(import.meta.url)(m.runtime);
   const opts = { intraOpNumThreads: m.threads, interOpNumThreads: 1, logSeverityLevel: 3 };
   det = await ort.InferenceSession.create(m.det, opts);
@@ -216,12 +243,24 @@ async function init(m: Init): Promise<void> {
     }
   }
   dict = loadDict(m.dict);
+  known = new Set(dict);
   detSide = m.detSide;
+  glyph = null;
+  if (!m.glyphs) return '';
+  // (προαιρετικό: αν δεν φορτώσει, ο αναγνώστης δουλεύει όπως χωρίς αυτό)
+  try {
+    glyph = { model: await loadGlyphs(m.glyphs, opts), write: m.glyphs.mode === 'on' };
+    return m.glyphs.mode;
+  } catch (e) {
+    return `error: ${(e as Error).message}`;
+  }
 }
 
-async function readPage(page: number, img: Gray): Promise<{ lines: PLine[]; cands: Cand[] }> {
+async function readPage(page: number, img: Gray): Promise<{ lines: PLine[]; cands: Cand[]; sym?: GlyphStats }> {
   const lines: PLine[] = [];
-  const cands: Cand[] = [];
+  let cands: Cand[] = [];
+  // οι γραμμές με το απόκομμά τους, για το μοντέλο συμβόλων
+  const cropped: Array<{ l: PLine; c: Gray }> = [];
   for (const box of await findLines(ort, det, img, detSide)) {
     if (box.y1 - box.y0 < 12 || box.x1 - box.x0 < 4) continue;
     const c = crop(img, box);
@@ -230,15 +269,28 @@ async function readPage(page: number, img: Gray): Promise<{ lines: PLine[]; cand
     const res = analyseLine(c, chars, box, c.h / 1.05, page, lines.length);
     // κουκκίδες μόνες τους («3 … f5»): το μοντέλο τις διαβάζει «..», «●» ή «…»
     if (isDotLine(res.l)) res.l.chars.splice(0, res.l.chars.length, { ch: '…', x: 0.5, p: 1 });
+    else if (glyph) cropped.push({ l: res.l, c });
     lines.push(res.l);
     cands.push(...res.cands);
   }
+  let sym: GlyphStats | undefined;
+  if (glyph) {
+    // σύμβολα αξιολόγησης· ένα σφάλμα του μοντέλου δεν χαλά τη σελίδα (μένει όπως τη διάβασε το μοντέλο ανάγνωσης)
+    try {
+      sym = await readSymbols(cropped, glyph.model, (t) => [...t].every((ch) => known.has(ch)), glyph.write);
+      cands = withoutSymbols(cands, lines);
+    } catch {
+      for (const { l } of cropped) delete l.syms;
+      sym = { ...noGlyphStats(), pages: 1, errors: 1 };
+    }
+  }
+  // (οι υποψήφιοι που έγιναν σύμβολα αξιολόγησης δεν περνούν από τον ταξινομητή κομματιών)
   if (fig && cands.length) await classifyCands(ort, fig, cands);
   // το unblurred patch χρειάζεται μόνο στον ταξινομητή· δεν περνά στο IPC
   for (const c of cands) delete c.raw;
   // και όσες δεν βρήκε καθόλου ο εντοπισμός
   lines.push(...moveDots(img, lines, page));
-  return { lines, cands };
+  return { lines, cands, ...(sym ? { sym } : {}) };
 }
 
 if (process.send) {
@@ -247,8 +299,8 @@ if (process.send) {
     queue = queue.then(async () => {
       try {
         if (m.init) {
-          await init(m.init);
-          process.send!({ id: m.id });
+          const glyphs = await init(m.init);
+          process.send!({ id: m.id, glyphs });
         } else {
           const t0 = Date.now();
           const res = await readPage(m.page!, { w: m.w!, h: m.h!, px: m.px! });

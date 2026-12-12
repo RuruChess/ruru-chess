@@ -19,6 +19,7 @@ import { DIGITAL_FIG_BASE, parseBook, type BookDiagram } from '../../core/bookpa
 import { moveTokens, textWarning, type TextScan } from '../../core/bookquality.ts';
 import { annotateDiagrams, findDiagrams, turnOf, type Item } from './diagrams.ts';
 import { decideFigurines, figChar, lineWords, type Cand, type PLine, type PWord } from './figurines.ts';
+import { addGlyphStats, noGlyphStats, type GlyphStats } from './glyphnet.ts';
 import { SystemOcr, ocrRuntimeAvailable, type OcrPage, type OcrWord } from './ocr.ts';
 import { findPpocr, PpOcr, type PpPack } from './ppocr.ts';
 import { findDiagramNet, readDiagrams } from './diagramnet.ts';
@@ -82,6 +83,8 @@ export interface PdfBook {
   fonts: Record<string, FontRole>;
   /** σελίδες που διαβάστηκαν με OCR */
   ocrPages: number;
+  /** τι έκανε το μοντέλο συμβόλων αξιολόγησης (`glyphnet.ts`), αν το έχει ο αναγνώστης εικόνας */
+  glyphs?: GlyphStats;
   /** τα διαγράμματα-εικόνες (ο δείκτης είναι το `diagram.id`), για τη διόρθωση από το κείμενο */
   boards: BookBoards | null;
 }
@@ -925,7 +928,7 @@ async function finishBoards(
 }
 
 /** Διαβάζει όλες τις σελίδες σε γραμμές. */
-export async function readPdfLines(file: string, opts: ReadOptions = {}): Promise<{ title: string; author: string; pages: number; lines: Line[]; ocrPages: number; boards: BookBoards | null }> {
+export async function readPdfLines(file: string, opts: ReadOptions = {}): Promise<{ title: string; author: string; pages: number; lines: Line[]; ocrPages: number; glyphs?: GlyphStats; boards: BookBoards | null }> {
   const { signal, onPage, onOcr } = opts;
   const images = opts.images !== false;
   const lib = await loadPdfjs();
@@ -951,6 +954,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
   const geo = new Map<number, { view: Mat; pw: number; ph: number }>();
   let ocrPages = 0;
   const ocrPageSet = new Set<number>();
+  let glyphStats: GlyphStats | null = null;
   try {
     const doc = await task.promise.catch((e: unknown) => {
       throw openError(e);
@@ -1076,6 +1080,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
       );
       if (!started) pp.close();
       else {
+        if (pack.glyphs) glyphStats = { ...noGlyphStats(), ...(pp.glyphs.startsWith('error') ? { error: pp.glyphs } : {}) };
         const win = ocrRuntimeAvailable() && ocrJobs.some((j) => j.scanned !== true) ? new SystemOcr(path.resolve(file)) : null;
         // (αν τα Windows δεν ανοίγουν το PDF, οι σελίδες που θα ζωγράφιζαν μένουν με το κείμενό τους· το ίδιο και εκτός
         // Windows, όπου δεν υπάρχει απόδοση σελίδων: διαβάζονται μόνο όσες έχουν εικόνα σε όλη τη σελίδα)
@@ -1176,6 +1181,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
                 } else h.words.push(lineWords(l));
               });
               for (const c of res.cands) cands.push({ ...c, page: held.length });
+              if (res.sym && glyphStats) addGlyphStats(glyphStats, res.sym);
               held.push(h);
             }
             onOcr?.(++done, ocrJobs.length);
@@ -1338,7 +1344,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
     }
     const lines = [...byPage.keys()].sort((a, b) => a - b).flatMap((p) => byPage.get(p)!);
     const boards = await finishBoards(lines, cells, net, crops, signal, ocrPageSet);
-    return { title: meta?.Title?.trim() ?? '', author: meta?.Author?.trim() ?? '', pages: doc.numPages, lines, ocrPages, boards };
+    return { title: meta?.Title?.trim() ?? '', author: meta?.Author?.trim() ?? '', pages: doc.numPages, lines, ocrPages, ...(glyphStats ? { glyphs: glyphStats } : {}), boards };
   } finally {
     await task.destroy();
   }
@@ -2482,9 +2488,9 @@ export function normalizePdfNotation(paragraphs: Paragraph[]): Paragraph[] {
 
 /** Ολόκληρο το βιβλίο σε παραγράφους. */
 export async function readPdfBook(file: string, opts: ReadOptions = {}): Promise<PdfBook> {
-  const { title, author, pages, lines, ocrPages, boards } = await readPdfLines(file, opts);
+  const { title, author, pages, lines, ocrPages, glyphs, boards } = await readPdfLines(file, opts);
   const fonts = fontRoles(lines);
-  return { title, author, pages, paragraphs: normalizePdfNotation(toParagraphs(lines, fonts)), fonts, ocrPages, boards };
+  return { title, author, pages, paragraphs: normalizePdfNotation(toParagraphs(lines, fonts)), fonts, ocrPages, ...(glyphs ? { glyphs } : {}), boards };
 }
 
 /** Ένα ορθογώνιο μιας σελίδας («Απόκομμα»): σε κλάσματα της σελίδας όπως φαίνεται, 0–1 από πάνω αριστερά. */
