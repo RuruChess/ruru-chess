@@ -1194,6 +1194,13 @@ export function nagsOf(s: string, white: boolean): number[] {
 // δέντρο μιας παρτίδας
 
 const CAPTION_RE = /^\s*(position after|(?:analysis )?diagram|θέση μετά|stellung nach)\b:?/i;
+/**
+ * ετικέτα διαγράμματος στην αρχή της παραγράφου («Diagram 4-3», «Diagram Ex. 3-10»): λεζάντα μόνο όταν η πρώτη αριθμημένη
+ * κίνηση της παραγράφου είναι ήδη στη γραμμή ή όταν δεν έχει καμία, `Builder.isCaption`
+ */
+const DIAGRAM_LABEL_RE = /^\s*(?:analysis\s+)?diagram\s+(?:ex\.?\s*)?\d/i;
+/** η πρώτη αριθμημένη κίνηση μιας παραγράφου λεζάντας */
+const captionMove = (p: BookParagraph, bare: boolean) => tokenize(p.runs, bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null);
 const LABEL_RE = /^\s*([A-Za-z]{1,2}\d{0,2}(?:\.\d{1,2}){0,3})\)\s+/;
 /** αριθμοί χωρίς τελεία: ετικέτα σε παρένθεση («(a) 4 b4») και αριθμός ενότητας στην αρχή της παραγράφου («1.41 6 Be2») */
 const PAREN_LABEL_RE = /^\s*\(([A-Za-z]{1,2}\d{0,2})\)\s+/;
@@ -1480,7 +1487,7 @@ class Builder {
     let cap: Extract<Token, { k: 'move' }> | null = null;
     for (const p of ps) {
       if (p.heading || p.diagram || toks.length >= 12) break;
-      if (p.caption || CAPTION_RE.test(p.text)) {
+      if (this.isCaption(p)) {
         if (!toks.length) cap ??= upcomingTokens(p, this.bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null) ?? null;
         continue;
       }
@@ -2256,7 +2263,7 @@ class Builder {
   paragraph(p: BookParagraph): void {
     const text = p.text.trim();
     if (!text || turnMarks.has(p)) return;
-    if (p.caption || CAPTION_RE.test(text)) return this.caption(p);
+    if (this.isCaption(p)) return this.caption(p);
     const section = this.bare ? SECTION_RE.exec(text) : null;
     const label = LABEL_RE.exec(text) ?? (this.bare ? PAREN_LABEL_RE.exec(text) : null) ?? (imageText ? DOT_LABEL_RE.exec(text) : null) ?? section;
     let runs = p.runs;
@@ -2961,10 +2968,23 @@ class Builder {
     this.cursor = node;
   }
 
-  /** «Position after: 13.0-0»: η θέση του διαγράμματος· η ανάγνωση συνεχίζει από εκεί. */
-  private caption(p: BookParagraph): void {
-    const mv = tokenize(p.runs, this.bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null);
-    if (!mv) return;
+  /**
+   * Λεζάντα κάτω από διάγραμμα, «Position after: 19...h5!?»: η κίνησή της οδηγεί στη θέση του. Μια ετικέτα «Diagram 4-3»
+   * είναι λεζάντα μόνο όταν η πρώτη αριθμημένη κίνησή της είναι ήδη στη γραμμή, ή όταν δεν έχει καμία. Σε σκαναρισμένο
+   * βιβλίο η ετικέτα πλάι στο διάγραμμα κολλά στην πρώτη γραμμή του κειμένου («Diagram 4-3 1.d3! White has a tempo…»): η
+   * κίνηση είναι τότε η πρώτη από τη θέση του διαγράμματος, και η παράγραφος διαβάζεται σαν κείμενο. Ως λεζάντα χανόταν
+   * ολόκληρη, με όλες τις κινήσεις της.
+   */
+  isCaption(p: BookParagraph): boolean {
+    if (p.caption) return true;
+    if (!CAPTION_RE.test(p.text)) return false;
+    if (!DIAGRAM_LABEL_RE.test(p.text)) return true;
+    const mv = captionMove(p, this.bare);
+    return !mv || this.captionNode(mv) !== null;
+  }
+
+  /** Ο κόμβος της κίνησης μιας λεζάντας: στον δρόμο του δρομέα ή της κύριας γραμμής, αλλιώς η πιο πρόσφατη ίδια κίνηση. */
+  private captionNode(mv: Extract<Token, { k: 'move' }>): GameNode | null {
     const ply = (mv.num! - 1) * 2 + (mv.black ? 2 : 1);
     const same = (n: GameNode | null) => n && n.ply === ply && sanKey(n.san) === sanKey(mv.san);
     const onPath = (from: GameNode) => {
@@ -2974,6 +2994,14 @@ class Builder {
     };
     let hit = onPath(this.cursor) ?? onPath(this.mainTip);
     if (!hit) for (let i = this.order.length - 1; i >= 0 && !hit; i--) if (same(this.order[i])) hit = this.order[i];
+    return hit;
+  }
+
+  /** «Position after: 13.0-0»: η θέση του διαγράμματος· η ανάγνωση συνεχίζει από εκεί. */
+  private caption(p: BookParagraph): void {
+    const mv = captionMove(p, this.bare);
+    if (!mv) return;
+    const hit = this.captionNode(mv);
     if (hit) this.cursor = hit;
   }
 
@@ -5171,7 +5199,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               const q = paragraphs[j];
               if (q.heading) break;
               // (όχι η λεζάντα του διαγράμματος, «Position after: 8...♕d7»: η κίνησή της οδηγεί στη θέση του, δεν ακολουθεί)
-              if (q.diagram || ex.consumed.has(j) || q.caption || CAPTION_RE.test(q.text)) continue;
+              if (q.diagram || ex.consumed.has(j) || b.isCaption(q)) continue;
               const mv = tokenize(q.runs, bare).find((x): x is Extract<Token, { k: 'move' }> => x.k === 'move' && x.num !== null);
               if (mv?.num != null) next = { num: mv.num, black: mv.black };
             }

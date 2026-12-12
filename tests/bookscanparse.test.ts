@@ -349,6 +349,41 @@ describe('διάγραμμα-εικόνα με θέση από το πακέτο
     expect(all).toMatch(/4\. d3 Bc5 5\. c3/);
   });
 
+  it('ετικέτα «Diagram 4-3» κολλημένη στην πρώτη γραμμή του κειμένου: δεν είναι λεζάντα, οι κινήσεις παίζονται από τη θέση του διαγράμματος', () => {
+    // λευκός βασιλιάς d4 και πιόνι d2, μαύρος βασιλιάς d6· η σειρά δεν διαβάστηκε
+    const kp: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '8/8/3k4/8/3K4/8/3P4/8', turn: null } };
+    const text: BookParagraph = {
+      ...para(''),
+      runs: [
+        { text: 'Diagram 4-3 1.d3! ', main: true },
+        { text: 'White has a tempo in reserve. ', main: false },
+        { text: '1...Ke6 2.Kc5! ', main: true },
+        { text: 'Flanking. ', main: false },
+        { text: '2...Kd7 3.Kd5 Kc7 4.Ke6!', main: true },
+      ],
+    };
+    text.text = text.runs.map((r) => r.text).join('');
+    const paras2 = [heading('Chapter 1'), para('1.e4 e5 2.Nf3 Nc6', true), kp, para('In order to seize the key square you often have to push the opposing king away.'), text];
+    const res = parseBook(paras2, { title: 'T', author: '', trusted: () => true, fixed: () => true });
+    expect(res.pgn).toMatch(/\[FEN "8\/8\/3k4\/8\/3K4\/8\/3P4\/8 w/);
+    expect(moves(res.pgn)).toMatch(/1\. d3 \$1 (?:1\.\.\. )?Ke6 2\. Kc5 \$1 (?:2\.\.\. )?Kd7 3\. Kd5 Kc7 4\. Ke6 \$1/);
+  });
+
+  it('και μένει λεζάντα όταν η κίνησή της είναι ήδη στη γραμμή («Diagram 4-3 3...Nf6») ή όταν δεν έχει κίνηση', () => {
+    // όπως η «Position after: 3...Nf6» πιο πάνω: η κίνηση οδηγεί στη θέση, και το διάγραμμα με το λάθος τετράγωνο δεν ξεκινά απόσπασμα
+    const misread: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: 'r1bqkb1r/pppp1ppp/2n2n2/1B2p2p/4P3/5N2/PPPP1PPP/RNBQK2R', turn: null } };
+    const paras2 = [heading('Chapter 1'), para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6', true), para('A) 3...Nf6'), misread, para('Diagram 4-3 3...Nf6'), para('A1) 4.O-O Nxe4 5.d4 with the main line.')];
+    const res = parseBook(paras2, { title: 'T', author: '', trusted: () => true, fixed: () => true });
+    expect(res.pgn).not.toMatch(/\[FEN /);
+    expect(moves(res.pgn)).toMatch(/3\. Bb5 a6 \(3\.\.\. Nf6 4\. O-O Nxe4 5\. d4/);
+    // (σκέτη ετικέτα: λεζάντα, ούτε σχόλιο ούτε κινήσεις)
+    const kp: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: '8/8/3k4/8/3K4/8/3P4/8', turn: null } };
+    const res2 = parseBook([heading('Chapter 1'), para('1.e4 e5 2.Nf3 Nc6', true), kp, para('Diagram 4-3'), para('1.d3! Ke6 2.Kc5! Kd7', true)], { title: 'T', author: '', trusted: () => true, fixed: () => true });
+    expect(res2.pgn).toMatch(/\[FEN "8\/8\/3k4\/8\/3K4\/8\/3P4\/8 w/);
+    expect(res2.pgn).not.toMatch(/Diagram 4-3/);
+    expect(moves(res2.pgn)).toMatch(/1\. d3 \$1 Ke6 2\. Kc5 \$1 Kd7/);
+  });
+
   it('κίνηση που χάθηκε πριν από διάγραμμα με λεζάντα: συμπληρώνεται από τη θέση του, με την επόμενη κίνηση μετά τη λεζάντα', () => {
     // «4...Nf6» διαβάστηκε «4...6»· το διάγραμμα δείχνει τη θέση μετά το 4...Nf6 και η λεζάντα το λέει
     const afterNf6: BookParagraph = { ...img, diagram: { ...img.diagram!, placement: 'r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R', turn: null } };
