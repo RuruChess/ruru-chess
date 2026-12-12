@@ -404,6 +404,22 @@ describe('ppBodyPt / ppSizes: σταθερό μέγεθος σε αραιές σ
     expect(ppSizes(heldPage(1, 2000, lines), 20).em[10]).toBe(65);
   });
 
+  it('γραμμή που μεγαλώνει μόνο από τα σύμβολα κομματιών (μέγεθος χωρίς αυτά στο `figEms`) γίνεται snap στο body· επικεφαλίδα όχι', () => {
+    // 10 γραμμές των 50px· «1.e4 c5 2.♘f3 d6 3.♗b5† ♗d7 4.♗xd7† ♕xd7» 65px (1,3·body) με τα σύμβολα, 56px χωρίς αυτά·
+    // επικεφαλίδα 65px χωρίς σύμβολα
+    const lines = [
+      ...Array.from({ length: 10 }, (_, i) => ({ em: 50, text: `Normal body line ${i}` })),
+      { em: 65, text: '1.e4 c5 2.Nf3 d6 3.Bb5+ Bd7 4.Bxd7+ Qxd7' },
+      { em: 65, text: 'Queen versus Pawns' },
+    ];
+    const sz = ppSizes({ ...heldPage(1, 2000, lines), figEms: [...lines.slice(0, 10).map((l) => l.em), 56, 65] }, 20);
+    expect(sz.body).toBe(50);
+    expect(sz.em[10]).toBe(50);
+    expect(sz.em[11]).toBe(65);
+    // (χωρίς `figEms`, όπως πριν)
+    expect(ppSizes(heldPage(1, 2000, lines), 20).em[10]).toBe(65);
+  });
+
   it('labelsFromImage: σελίδα OCR όπου όλες οι λέξεις καταναλώθηκαν από annotateDiagrams μένει scanned (δεν σβήνονται οι ετικέτες), ενώ ψηφιακή σελίδα όχι', () => {
     const diagLine = (page: number, id: number, label: string) => ({
       page,

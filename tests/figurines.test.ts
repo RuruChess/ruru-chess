@@ -127,6 +127,34 @@ describe('figurines: γλύφοι και στοίχιση', () => {
     expect(baseEm).toBeCloseTo(1.25 * 34, 5);
   });
 
+  it('`figEm`: το μέγεθος της γραμμής χωρίς τους υποψήφιους, όταν τα σύμβολα κομματιών είναι πιο ψηλά από τα γράμματα («3.♗b5 ♗d7»)', () => {
+    // γράμματα και ψηφία 28, δύο σύμβολα αξιωματικού 34 που το μοντέλο παρέλειψε: το `em` βγαίνει από τα σύμβολα, το
+    // `figEm` από τα γράμματα
+    const w = 260;
+    const c: Gray = { w, h: H, px: new Uint8Array(w * H).fill(255) };
+    const mid: number[] = [];
+    let x = 4;
+    const shape = (gw: number, gh: number, solid: boolean, gap = 4) => {
+      const y0 = BASE - gh + 1;
+      for (let dy = 0; dy < gh; dy++) for (let dx = 0; dx < gw; dx++) if (solid || dx < 3 || dx >= gw - 3 || dy < 3 || dy >= gh - 3) c.px[(y0 + dy) * w + x + dx] = 0;
+      mid.push(x + (gw - 1) / 2);
+      x += gw + gap;
+    };
+    const letter = (gap?: number) => shape(12, 28, false, gap);
+    const bishop = () => shape(28, 34, true);
+    // 0 '3', 1 '.', 2 αξιωματικός, 3 'b', 4 '5', 5 αξιωματικός, 6 'd', 7 '7'
+    letter(), shape(4, 4, true), bishop(), letter(), letter(16), bishop(), letter(), letter();
+    const { l, cands } = analyseLine(c, chars(c, mid, [['3', 0], ['.', 1], ['b', 3], ['5', 4], [' ', -1], ['d', 6], ['7', 7]]), { ...BOX, x1: BOX.x0 + w, y1: BOX.y0 + H }, 44, 1, 0);
+    expect(cands.map((k) => k.glyph)).toEqual([2, 5]);
+    expect(l.em).toBeCloseTo(1.25 * 34, 5);
+    expect(l.figEm).toBeCloseTo(1.25 * 28, 5);
+    // (γραμμή χωρίς υποψήφιους, «and He»: κανένα)
+    const p = drawLine([['tall', 4], ['tall', 3], ['tall', 3], ['wide', 16], ['tall', 3]]);
+    const prose = analyseLine(p.c, chars(p.c, p.mid, [['a', 0], ['n', 1], ['d', 2], [' ', -1], ['H', 3], ['e', 4]]), BOX, 44, 1, 7);
+    expect(prose.cands).toHaveLength(0);
+    expect(prose.l.figEm).toBeUndefined();
+  });
+
   it('το σύμβολο που το μοντέλο παρέλειψε μένει χωρίς χαρακτήρα και γίνεται υποψήφιος-σπόρος', () => {
     const { l, cands } = moveLine('knight', null);
     expect(Array.from(l.assign)).toEqual([0, 1, 3, 4, -1, 5, 6]);

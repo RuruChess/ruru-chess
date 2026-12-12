@@ -445,6 +445,8 @@ export interface PpHeld {
   ems: number[];
   /** ανά γραμμή: το μέγεθος χωρίς τους γλύφους που κατεβαίνουν κάτω από τη γραμμή βάσης (παρενθέσεις, αγκύλες, g, p, y) */
   baseEms?: number[];
+  /** ανά γραμμή: το μέγεθος χωρίς τους γλύφους των υποψήφιων συμβόλων κομματιών (`PLine.figEm`) */
+  figEms?: number[];
   /** ανά γραμμή: η γραμμή βάσης της (pixel), από τους γλύφους της (`lineBase`) */
   bases?: number[];
   /** γραμμές με υποψήφια σύμβολα κομματιών */
@@ -547,10 +549,13 @@ export function ppSizes(h: PpHeld, fallbackPt = 0): { em: number[]; body: number
   // της: έντονα, σαν κύρια γραμμή. Παίρνει κι αυτή το `body`, όπως οι άλλες, όταν είναι κοντά στη διάμεσο των γραμμών
   // κειμένου)
   const text = real.length >= MIN_BODY_LINES ? [...real].sort((p, q) => p - q)[real.length >> 1] : body;
+  // (και γραμμή που βγαίνει μεγαλύτερη μόνο από τα σύμβολα κομματιών, πιο ψηλά από τα γράμματα: «1.e4 c5 2.♘f3 d6 3.♗b5†
+  // ♗d7 4.♗xd7† ♕xd7» έβγαινε 1,28 φορές το μέγεθος της σελίδας, γινόταν επικεφαλίδα, και η παρτίδα χανόταν ολόκληρη)
   return {
     em: h.ems.map((e, i) => {
       const b = h.baseEms?.[i] ?? e;
-      return near(e, i, body) || (b < e && near(b, i, body)) || (text < body && e < body && near(e, i, text)) ? body : e;
+      const f = h.figEms?.[i] ?? e;
+      return near(e, i, body) || (b < e && near(b, i, body)) || (f < e && near(f, i, body)) || (text < body && e < body && near(e, i, text)) ? body : e;
     }),
     body,
   };
@@ -1163,11 +1168,12 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
               } else {
                 boards = imageBoards(frame, job.ph, cells, job.pw, 1400, true, crops);
               }
-              const h: PpHeld = { job, fr: { x0: frame.x0, y0: frame.y0, w: frame.w, h: frame.h }, iw: frame.img.w, ih: frame.img.h, boards, words: [], ems: [], baseEms: [], bases: [], pending: [] };
+              const h: PpHeld = { job, fr: { x0: frame.x0, y0: frame.y0, w: frame.w, h: frame.h }, iw: frame.img.w, ih: frame.img.h, boards, words: [], ems: [], baseEms: [], figEms: [], bases: [], pending: [] };
               const withCand = new Set(res.cands.map((c) => c.line));
               res.lines.forEach((l, li) => {
                 h.ems.push(l.em);
                 h.baseEms!.push(l.baseEm ?? l.em);
+                h.figEms!.push(l.figEm ?? l.em);
                 h.bases!.push(lineBase(l));
                 // οι γραμμές χωρίς υποψήφια σύμβολα γίνονται αμέσως λέξεις· οι άλλες περιμένουν την απόφαση
                 if (withCand.has(li)) {
