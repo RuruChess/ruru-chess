@@ -827,7 +827,7 @@ describe('λάθη του OCR που έσπαγαν ολόκληρες παρτ�
     expect(g3.some((g) => /\[FEN "r1bqk1nr\/pppp1ppp\/1bn5/.test(g) && /5\. d4 exd4 6\. cxd4 Nf6/.test(g))).toBe(true);
   });
 
-  it('reset από «1.» σε fromImage FEN με base >= 2: ξεκινά νέα παρτίδα μόνο σε ≥2 νόμιμες κινήσεις από την αρχή, ποτέ σε base === 0 ή πρόζα/παραπομπή', () => {
+  it('reset από «1.» σε fromImage FEN με base >= 2: ξεκινά νέα παρτίδα μόνο σε ≥2 νόμιμες κινήσεις από την αρχή, ποτέ σε base === 0 με κινήσεις μόνο πιονιών ή σε πρόζα/παραπομπή', () => {
     const opts = { title: 'T', author: '', trusted: () => true, fixed: () => true };
     const mid: BookParagraph = {
       page: 1,
@@ -866,10 +866,35 @@ describe('λάθη του OCR που έσπαγαν ολόκληρες παρτ�
     expect(games(noProse.pgn)).toHaveLength(1);
     expect(noProse.pgn).toMatch(/10\. c3 Nd7/);
 
-    // αρνητικό 2: φινάλε με base === 0 (1.Kb7) δεν κάνει reset
+    // αρνητικό 2: φινάλε με base === 0 (1.Kb7) δεν κάνει reset με κινήσεις μόνο πιονιών (σύμβολα βασιλιά που χάθηκαν)
     const end: BookParagraph = { ...mid, diagram: { ...mid.diagram!, placement: 'n7/P7/2K5/8/3k4/8/8/8', id: 1 } };
     const noEnd = parseBook([heading('Chapter 1'), end, para('1.Kb7 Kc5 2.Kxa8 Kc6', true), para('1.e4 c6 2.d4 d5', true), image], opts);
     expect(games(noEnd.pgn)).toHaveLength(1);
+  });
+
+  it('και σε παρτίδα από διάγραμμα που μετρά από το «1.» και έχει κινήσεις: παράγραφος που αρχίζει με άνοιγμα (≥6 ημικινήσεις, με κομμάτι) που δεν παίζεται στη θέση του', () => {
+    const opts = { title: 'T', author: '', trusted: () => true, fixed: () => true };
+    const ex = (placement: string): BookParagraph => ({ page: 1, indent: 0, heading: false, caption: false, runs: [], text: '', diagram: { placement, turn: 'w', label: null, caption: '', id: 0 } });
+    // πύργοι και βασιλιάδες: το «1.d4» δεν παίζεται στη θέση του διαγράμματος
+    const res = parseBook([heading('Chapter 1'), ex('4r2k/7p/8/8/8/8/6PP/R6K'), para('1.Ra7 h6 2.Ra8', true), para('The following game shows the idea.'), para('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7', true), image], opts);
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(2);
+    expect(gs[0]).toMatch(/\[FEN "4r2k\//);
+    expect(moves(gs[0])).toMatch(/1\. Ra7 h6 2\. Ra8/);
+    expect(gs[1]).not.toMatch(/\[FEN /);
+    expect(moves(gs[1])).toMatch(/^1\. d4 d5 2\. c4 e6 3\. Nc3 Nf6 4\. Bg5 Be7/);
+  });
+
+  it('όχι όταν το «1.» παίζεται στη θέση του διαγράμματος, όταν πριν από αυτό υπάρχει κείμενο, ή σε λιγότερες από 6 ημικινήσεις', () => {
+    const opts = { title: 'T', author: '', trusted: () => true, fixed: () => true };
+    const ex = (placement: string): BookParagraph => ({ page: 1, indent: 0, heading: false, caption: false, runs: [], text: '', diagram: { placement, turn: 'w', label: null, caption: '', id: 0 } });
+    // λευκό πιόνι στο c2: το «1.c4» μπορεί να είναι κίνηση του παραδείγματος
+    const c2 = parseBook([heading('Chapter 1'), ex('4r2k/7p/8/8/8/8/2P3PP/R6K'), para('1.Ra7 h6 2.Ra8', true), para('1.c4 e5 2.Nc3 Nf6 3.g3 d5', true), image], opts);
+    expect(games(c2.pgn)).toHaveLength(1);
+    const prose = parseBook([heading('Chapter 1'), ex('4r2k/7p/8/8/8/8/6PP/R6K'), para('1.Ra7 h6 2.Ra8', true), para('The game had begun 1.d4 d5 2.c4 e6 3.Nc3 Nf6.'), image], opts);
+    expect(games(prose.pgn)).toHaveLength(1);
+    const short = parseBook([heading('Chapter 1'), ex('4r2k/7p/8/8/8/8/6PP/R6K'), para('1.Ra7 h6 2.Ra8', true), para('1.d4 Nf6 2.c4', true), image], opts);
+    expect(games(short.pgn)).toHaveLength(1);
   });
 
   it('imageRepair χαμηλής ανάλυσης: «_» ως αποσιωπητικά, «S»/«$» ως «5» μόνο σε κίνηση (ποτέ σε πρόζα), και διπλό PUA+CJK', () => {

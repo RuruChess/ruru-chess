@@ -1623,6 +1623,17 @@ class Builder {
     return rel >= (this.base ? 1 : 3) && rel <= detourBase - this.base && rel <= this.mainTip.ply + 1 && this.fitsLine(rel, first.san);
   }
 
+  /** Παίζεται η κίνηση `san` του λευκού στην αρχική θέση της παρτίδας, ως «1.»; (όπως θα τη διάβαζε εκεί ο αναλυτής) */
+  playsFirst(san: string): boolean {
+    const fen = this.game.root.fen;
+    if (fen.split(' ')[1] !== 'w') return false;
+    try {
+      return sanIn(Position.fromFen(fen), san) !== 0;
+    } catch {
+      return false;
+    }
+  }
+
   /** Παίζεται η πρώτη αριθμημένη κίνηση της `p` στη θέση διαγράμματος που δεν έχει οριστικοποιηθεί ακόμη (`lazy`); */
   acceptsLazy(p: BookParagraph): boolean {
     const lazy = this.lazy;
@@ -4656,8 +4667,12 @@ export function parseBook(paragraphs: BookParagraph[], opts: BookOptions): BookR
   }
 }
 
-/** Ξεκινά η παράγραφος καθαρή ακολουθία ≥2 διαδοχικών νόμιμων κινήσεων από `1.` στην αρχική θέση σκακιού (εκτός παρενθέσεων και παραπομπών); */
-function startsFreshOpening(p: BookParagraph, bare: boolean): boolean {
+/**
+ * Ξεκινά η παράγραφος καθαρή ακολουθία ≥2 διαδοχικών νόμιμων κινήσεων από `1.` στην αρχική θέση σκακιού (εκτός παρενθέσεων
+ * και παραπομπών); Η πρώτη κίνηση, το κείμενο πριν από αυτήν, πόσες ημικινήσεις της ακολουθίας παίζονται η μία μετά την άλλη
+ * από την αρχική θέση, και αν μία από αυτές είναι κίνηση κομματιού ή ροκέ· αλλιώς null.
+ */
+function freshOpening(p: BookParagraph, bare: boolean): { move: Extract<Token, { k: 'move' }>; prefix: string; plies: number; piece: boolean } | null {
   const toks = tokenize(p.runs, bare);
   let depth = 0;
   let prefix = '';
@@ -4682,24 +4697,33 @@ function startsFreshOpening(p: BookParagraph, bare: boolean): boolean {
       break;
     }
   }
-  if (i0 < 0) return false;
+  if (i0 < 0) return null;
   const t0 = toks[i0];
-  if (t0.k !== 'move' || t0.num !== 1 || t0.black || REFERENCE_SEQ_RE.test(prefix)) return false;
+  if (t0.k !== 'move' || t0.num !== 1 || t0.black || REFERENCE_SEQ_RE.test(prefix)) return null;
   const pos = Position.fromFen(START_FEN);
-  const m0 = sanIn(pos, t0.san);
-  if (!m0) return false;
-  pos.makeMove(m0);
+  let plies = 0;
+  let piece = false;
+  const play = (san: string): boolean => {
+    const m = sanIn(pos, san);
+    if (!m) return false;
+    if (/^[NBRQKO]/.test(pos.san(m))) piece = true;
+    pos.makeMove(m);
+    plies++;
+    return true;
+  };
+  if (!play(t0.san)) return null;
   for (let i = i0 + 1; i < toks.length; i++) {
     const t = toks[i];
     if (t.k === 'text') {
       if (/^[\s!?†‡+#.,;–—-]*$/.test(t.raw)) continue;
-      return false;
+      break;
     }
-    if (t.k !== 'move') return false;
-    if (t.num !== null && (t.num !== 1 || !t.black)) return false;
-    return sanIn(pos, t.san) !== 0;
+    if (t.k !== 'move') break;
+    const num = Math.floor(plies / 2) + 1;
+    if (t.num !== null && (t.num !== num || t.black !== (plies % 2 === 1))) break;
+    if (!play(t.san)) break;
   }
-  return false;
+  return plies >= 2 ? { move: t0, prefix, plies, piece } : null;
 }
 
 function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResult {
@@ -5697,12 +5721,17 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     }
     // παρτίδα από διάγραμμα-εικόνα σε προχωρημένη κίνηση (`base >= 2`), ή άδειο διάγραμμα εισαγωγής που δεν δέχεται
     // το «1.»: αν ακολουθεί καθαρή ακολουθία ≥2 νόμιμων κινήσεων από `1.` στην αρχική θέση, ξεκινά νέα παρτίδα
+    // (και σε παρτίδα από διάγραμμα που μετρά από το «1.» και έχει ήδη κινήσεις, όταν η παράγραφος αρχίζει με την
+    // ακολουθία, το «1.» της δεν παίζεται στη θέση του διαγράμματος, και η ακολουθία είναι άνοιγμα: ≥6 ημικινήσεις από την
+    // αρχική θέση, με κίνηση κομματιού. «1.d4 d5 2.c4 e6 3.♘c3 ♘f6…» μετά από παράδειγμα με «1.♕h5!» από τη θέση του
+    // γινόταν σχόλιο του παραδείγματος, και η παρτίδα ξεκινούσε από το επόμενο διάγραμμά της, στην ένατη κίνηση. Όχι με
+    // κινήσεις μόνο πιονιών: «1.e4 c6 2.d4 d5» σε φινάλε είναι συνήθως κινήσεις βασιλιά που έχασαν το σύμβολό τους)
+    const fresh = builder && (builder as Builder).fromImage && !(builder as Builder).exercise ? freshOpening(p, bare) : null;
     if (
-      builder &&
-      (builder as Builder).fromImage &&
-      !(builder as Builder).exercise &&
-      (((builder as Builder).basePly >= 2 && !(builder as Builder).empty) || ((builder as Builder).empty && !(builder as Builder).acceptsLazy(p))) &&
-      startsFreshOpening(p, bare)
+      fresh &&
+      (((builder as Builder).basePly >= 2 && !(builder as Builder).empty) ||
+        ((builder as Builder).empty && !(builder as Builder).acceptsLazy(p)) ||
+        (!(builder as Builder).empty && !fresh.prefix.trim() && fresh.plies >= 6 && fresh.piece && !(builder as Builder).playsFirst(fresh.move.san)))
     ) {
       if (detour && suspended) finalize();
       const tailHead = (() => {
