@@ -1451,6 +1451,7 @@ function gutterOf(items: Item[]): { left: number; right: number; loose?: boolean
  * Πίνακας κινήσεων 2 στηλών («1 d4   e6», «2 ♘f3   f5» σε κλασικά βιβλία όπως ο Chernev ή αποκόμματα Lichess/Chess.com):
  * αριστερά του κενού υπάρχει αριθμός + κίνηση Λευκού (1-3 σύντομες λέξεις) και δεξιά μία μόνο κίνηση Μαύρου (1-2 σύντομες
  * λέξεις χωρίς αριθμό). Δεν είναι δύο στήλες βιβλίου· αν κοπεί, όλες οι λευκές κινήσεις διαβάζονται πριν από τις μαύρες.
+ * Ο αριθμός μπορεί να είναι κολλημένος στην κίνηση («3.b1-c3», έτσι τον διαβάζει το PP-OCR σε πίνακες πλήρους αλγεβρικής).
  */
 function isMoveTableGutter(rows: Iterable<Item[]>, left: number, right: number): boolean {
   let spanned = 0;
@@ -1470,7 +1471,8 @@ function isMoveTableGutter(rows: Iterable<Item[]>, left: number, right: number):
       lToks.length <= 3 &&
       rToks.length >= 1 &&
       rToks.length <= 2 &&
-      /^\d{1,3}\.?$/.test(lToks[0]) &&
+      // (και ο αριθμός κολλημένος στην κίνηση, όπως τον διαβάζει το PP-OCR: «3.b1-c3»)
+      /^\d{1,3}(?:\.?$|\.(?=\S))/.test(lToks[0]) &&
       !/^\d{1,3}\.?$/.test(rToks[0]) &&
       lText.length <= 16 &&
       rText.length <= 12
