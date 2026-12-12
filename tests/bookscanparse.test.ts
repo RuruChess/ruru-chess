@@ -97,6 +97,23 @@ describe('κείμενο από τον αναγνώστη εικόνας', () =>
     const res = parseBook([heading('Chapter 1'), para(line, true)], { title: 'T', author: '' });
     expect(moves(games(res.pgn)[0])).not.toMatch(/[NRQ]e1/);
   });
+
+  // ο μαύρος αξιωματικός του f8 φτάνει στο b4 με σαχ (το d2 είναι άδειο), και το πιόνι b5 μπορεί επίσης να πάει εκεί
+  const checked = '1.d4 b5 2.e4 e6 3.Nf3 Nf6 4.e5 Nd5 5.c4 b4+';
+
+  it('κίνηση πιονιού που δεν δίνει το σαχ του κειμένου, ενώ το δίνει ένα κομμάτι στο ίδιο τετράγωνο («5...b4+» = 5...♗b4+)', () => {
+    const res = parseBook([heading('Chapter 1'), para(`${checked} 6.Bd2 Bxd2+ 7.Qxd2 Nb6 8.Bd3`, true), para('The bishop  is strong.')], { title: 'T', author: '' });
+    expect(moves(games(res.pgn)[0])).toMatch(/5\. c4 Bb4\+ 6\. Bd2 Bxd2\+ 7\. Qxd2 Nb6 8\. Bd3/);
+  });
+
+  it('με λιγότερες από δύο επόμενες κινήσεις, ή σε ψηφιακό βιβλίο, μένει η κίνηση πιονιού', () => {
+    for (const short of [checked, `${checked} 6.Bd2`]) {
+      const res = parseBook([heading('Chapter 1'), para(short, true), para('The bishop  is strong.')], { title: 'T', author: '' });
+      expect(moves(games(res.pgn)[0])).toMatch(/5\. c4 b4/);
+    }
+    const res = parseBook([heading('Chapter 1'), para(`${checked} 6.Bd2 Bxd2+ 7.Qxd2`, true)], { title: 'T', author: '' });
+    expect(moves(games(res.pgn)[0])).toMatch(/5\. c4 b4/);
+  });
 });
 
 describe('«W» / «B» αριστερά από τη σκακιέρα', () => {

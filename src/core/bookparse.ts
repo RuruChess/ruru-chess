@@ -478,6 +478,12 @@ const glyphShown = (s: string): string =>
     return (glyphLetter(g) ?? (/^[-\uF100-\uF1FF]$/.test(g) ? '?' : g)) + m.slice(1);
   });
 
+/** Η κίνηση δίνει το σαχ (`+`) ή το ματ (`#`) του κειμένου. */
+function givesCheck(pos: Position, m: number, check: '+' | '#'): boolean {
+  const s = pos.san(m);
+  return check === '#' ? s.endsWith('#') : s.endsWith('+') || s.endsWith('#');
+}
+
 /**
  * `parseSan`, και για κομμάτι με άγνωστο σύμβολο: τα κομμάτια που έμαθε το βιβλίο για τη μορφή του, αλλιώς το κομμάτι
  * της μορφής και μετά όποιο κάνει την κίνηση νόμιμη.
@@ -516,11 +522,15 @@ function sanIn(pos: Position, san: string, ahead: string[] = [], far?: () => str
   const rank18 = /^[a-h][18][+#]?$/.test(san);
   if (!ph && (ocrText || imageText) && (bareCap || /^[a-h]?[1-8]?[a-h][1-8][+#]?$/.test(san))) {
     // OCR: σύμβολο κομματιού που χάθηκε εντελώς («6 e2» = 6.♗e2, «13 b1» = 13.♖b1, «30.f1» = 30.♔f1, «xd4+» = ♗xd4+):
-    // η κίνηση πιονιού δεν γίνεται (μόνο σε OCR/εικόνα), άρα κάποιο κομμάτι πάει εκεί
+    // η κίνηση πιονιού δεν γίνεται (μόνο σε OCR/εικόνα), άρα κάποιο κομμάτι πάει εκεί. Ή γίνεται, αλλά δεν δίνει το σαχ
+    // του κειμένου, που το δίνει ένα κομμάτι («14.f3†» = 14.♘f3†): τότε ανταγωνίζονται μόνο τα κομμάτια που το δίνουν,
+    // και αν δεν κερδίσει κανένα, μένει το πιόνι
+    let pawn = 0;
     if (!bareCap) {
       try {
         const m = pos.parseSan(san);
-        if (m) return m;
+        if (m && (!check || givesCheck(pos, m, check))) return m;
+        pawn = m;
       } catch {
         // όχι πιόνι
       }
@@ -534,14 +544,12 @@ function sanIn(pos: Position, san: string, ahead: string[] = [], far?: () => str
         // όχι αυτό το κομμάτι
       }
     }
+    if (pawn && check) cands = cands.filter((m) => givesCheck(pos, m, check));
     if (cands.length > 1 && check) {
-      const chks = cands.filter((m) => {
-        const s = pos.san(m);
-        return check === '#' ? s.endsWith('#') : s.endsWith('+') || s.endsWith('#');
-      });
+      const chks = cands.filter((m) => givesCheck(pos, m, check));
       if (chks.length) cands = chks;
     }
-    if (!cands.length) return bareCap ? 0 : pos.parseSan(san);
+    if (!cands.length) return pawn || (bareCap ? 0 : pos.parseSan(san));
     const mv = pick(cands);
     // κείμενο από εικόνα (όχι OCR): εκεί τα σύμβολα σχεδόν ποτέ δεν χάνονται, και ένα τετράγωνο του σχολίου ή μια κίνηση
     // πιονιού μετά από μικρή απόκλιση γινόταν κίνηση κομματιού («10.d5» → ♗d5) που έστελνε τη γραμμή αλλού: μόνο όταν
@@ -554,8 +562,8 @@ function sanIn(pos: Position, san: string, ahead: string[] = [], far?: () => str
       if (bareCap) {
         if (cands.length > 1 && cont < 1) return 0;
       } else if (rank18) {
-        if (cands.length > 1 && cont < 2) return 0;
-      } else if (cont < 2) return 0;
+        if (cands.length > 1 && cont < 2) return pawn;
+      } else if (cont < 2) return pawn;
     }
     return mv;
   }
