@@ -220,3 +220,34 @@ describe('Βιβλίο σε βάση', () => {
     expect(bxc6).toContain('11. Nc3 $14 {is the old main line.}');
   });
 });
+
+describe('η κύρια γραμμή συνεχίζει μετά από βαριάντες με ετικέτες', () => {
+  const mixed = (...runs: Array<[string, boolean]>): BookParagraph => {
+    const p = para('');
+    p.runs = runs.map(([text, main]) => ({ text, main }));
+    p.text = p.runs.map((r) => r.text).join('');
+    return p;
+  };
+  const moves = (pgn: string) =>
+    pgn
+      .replace(/\[[^\]]*\]\s*/g, '')
+      .replace(/\{[^}]*\}/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const book = [
+    heading('Game 1'),
+    mixed(['1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.c3 Nf6 5.d4 exd4 6.cxd4 Bb6 ', false], ['7.d5 Ne7 ', true], ['The other knight moves are worse:', false]),
+    mixed(
+      ['a) 7...Nxe4? 8.dxc6 Bxf2+ 9.Kf1 b) 7...Na5? 8.Bd3 c6 9.b4 Ng4 c) 7...Ba5+ 8.Bd2 ', false],
+      ['8.e5! Ne4?! ', true],
+      ['The knight is a target on that square. Better is 8...Ng4! 9.0-0 d6. ', false],
+      ['9.0-0 0-0 10.Qe2', true],
+    ),
+  ];
+
+  it('κίνηση του κειμένου στην ημικίνηση της τελευταίας κίνησης της κύριας γραμμής: εναλλακτική της, όχι συνέχεια της βαριάντας c)', () => {
+    const g = moves(parseBook(book, { title: 'T', author: '' }).pgn);
+    expect(g).toContain('(7... Ba5+ 8. Bd2)');
+    expect(g).toMatch(/8\. e5 \$1 Ne4 \$6 \( ?8\.\.\. Ng4 \$1 9\. O-O d6\) 9\. O-O O-O 10\. Qe2/);
+  });
+});

@@ -2461,8 +2461,10 @@ class Builder {
     // νέα κίνηση στο δέντρο, με το κείμενο που περίμενε
     const put = (at: { parent: GameNode; move: number }, from: GameNode, main: boolean): GameNode => {
       const existed = at.parent.children.some((c) => c.move === at.move);
-      // παρέκβαση από άλλο σημείο: η ανάγνωση μπορεί να επιστρέψει στη γραμμή όπου ήταν
-      if (at.parent !== from && !this.contexts.includes(from)) this.contexts.push(from);
+      // παρέκβαση από άλλο σημείο: η ανάγνωση μπορεί να επιστρέψει στη γραμμή όπου ήταν· όχι όταν η κίνηση συνεχίζει
+      // την κύρια γραμμή από το τέλος της («c) 7...♗a5† 8.♗d2±» και μετά «8.e5! ♘e4?!»): η βαριάντα που διαβαζόταν
+      // τελείωσε, και μια «8...♘g4!» στο κείμενο που ακολουθεί είναι εναλλακτική της 8...♘e4, όχι συνέχεια της 8.♗d2
+      if (at.parent !== from && !this.contexts.includes(from) && !(main && at.parent === this.mainTip)) this.contexts.push(from);
       const node = this.play(at.parent, at.move, main);
       if (label && !placed) {
         this.labels.set(label[1], { first: node, end: node });
