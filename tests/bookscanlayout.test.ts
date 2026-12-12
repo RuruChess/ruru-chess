@@ -104,6 +104,17 @@ describe('κεφαλίδες σελίδας', () => {
   });
 });
 
+describe('λέξεις του αναγνώστη εικόνας με το ίδιο κουτί', () => {
+  it('κρατούν το κενό του αναγνώστη ανάμεσά τους («V.Babula - M.Kaminski»): η απόσταση δεν μετριέται· όχι το ψηφιακό κείμενο', () => {
+    // (όλα τα γράμματα της γραμμής έγιναν ένα κομμάτι μελάνης, π.χ. λευκά γράμματα σε μαύρη ταινία: κάθε λέξη έχει το κουτί
+    // όλης της γραμμής)
+    const box = (text: string, font: string) => ({ text, font, x: 260, end: 373 });
+    const words = (font: string) => toParagraphs([row(1, 700, [box('V.Babula', font), box('-', font), box('M.Kaminski', font)])] as never, {})[0].text;
+    expect(words('ocr-h')).toBe('V.Babula - M.Kaminski');
+    expect(words('f1')).toBe('V.Babula-M.Kaminski');
+  });
+});
+
 describe('βιβλία με μία κίνηση ανά γραμμή, από εικόνα', () => {
   const ROLES = { ocr: 'prose', 'ocr-b': 'main' } as const;
   /** σελίδες με οκτώ ζεύγη «N κίνηση» / «N … κίνηση» ανάμεσα σε γραμμές κειμένου· ο αριθμός στο x 95 */

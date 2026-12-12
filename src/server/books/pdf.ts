@@ -1939,6 +1939,11 @@ function joinSegs(
         .replace(/([\uF100-\uF1FF])[ \t]+(?=[a-h]?[1-8]?[x×]?[a-h][1-8](?![a-z\d]))/g, '$1');
     }
     const gap = s.x - prevEnd;
+    // λέξεις του αναγνώστη εικόνας με το ίδιο ακριβώς κουτί: όλα τα γράμματα της γραμμής έγιναν ένα κομμάτι μελάνης (π.χ.
+    // κεφαλίδα παρτίδας με λευκά γράμματα σε μαύρη ταινία, «V.Babula – M.Kaminski»), και η απόσταση ανάμεσά τους δεν
+    // μετριέται. Το κενό του αναγνώστη ανάμεσά τους μένει· χωρίς αυτό γινόταν «V.Babula-M.Kaminski», που δεν διαβαζόταν
+    // πια ως γραμμή παικτών
+    const sameBox = i > 0 && s.font.startsWith('ocr') && segs[i - 1].font.startsWith('ocr') && s.x === segs[i - 1].x && s.end === segs[i - 1].end;
     // σαχ/σύμβολο κολλητά μετά από κίνηση, σε άλλη γραμματοσειρά («¦e1» + «†»): μένει με την κίνηση
     const tail = runs.length && gap < 0.3 * size ? /^[†‡+#!?]+/.exec(rawText) : null;
     if (tail) runs[runs.length - 1].text += tail[0];
@@ -1959,7 +1964,7 @@ function joinSegs(
       runs[runs.length - 1].text = runs[runs.length - 1].text.replace(/[ \t]+$/, '');
     }
     const body = glueFig || gluePromo ? trimmedStart : segText;
-    const space = !glueFig && !gluePromo && runs.length > 0 && gap > 0.18 * size && !/\s$/.test(runs[runs.length - 1].text) && !/^\s/.test(body);
+    const space = !glueFig && !gluePromo && runs.length > 0 && (gap > 0.18 * size || sameBox) && !/\s$/.test(runs[runs.length - 1].text) && !/^\s/.test(body);
     const main = r === 'main' || r === 'top';
     const top = r === 'top';
     const text = (space ? ' ' : '') + body;

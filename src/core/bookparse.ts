@@ -1524,6 +1524,18 @@ class Builder {
   }
 
   /**
+   * Παρτίδα που ξεκίνησε από διάγραμμα και δεν έχει ακόμη κινήσεις: παίζονται οι κινήσεις που ακολουθούν (ως την
+   * επικεφαλίδα ή το επόμενο διάγραμμα) από τη θέση του διαγράμματος, και τουλάχιστον όσες από την αρχική θέση; (στην
+   * ισοπαλία το διάγραμμα: σύμβολο κομματιού που δεν διαβάστηκε δέχεται και άλλο κομμάτι, «1.?c3» είναι ♗c3 στο
+   * διάγραμμα και ♘c3 στην αρχική θέση)
+   */
+  playsFromDiagram(ps: BookParagraph[]): boolean {
+    if (!this.empty || !this.lazy) return false;
+    const { tip, diagram } = new Builder({}, this.bare).runsAfter(ps, this.lazy.placement, this.lazy.turn);
+    return diagram > 0 && diagram >= tip;
+  }
+
+  /**
    * Συνεχίζει πιο κάτω η κύρια γραμμή από το τέλος της (ή σε ετικετοποιημένο κλάδο προγόνου της, π.χ. «A) 6.Bf4»);
    * Διάγραμμα σε θέση μιας υποβαριάντας που δεν μπήκε στο δέντρο: η βαριάντα πάει σε απόσπασμα και η παρτίδα
    * περιμένει την κύρια γραμμή της («8.c3 d5 … 10.cxd5 ♗f5», διάγραμμα, «11.♕b5 …», και μετά «9.e3»).
@@ -3598,6 +3610,12 @@ function matchPlayerLine(line: string): RegExpExecArray | null {
   return m;
 }
 
+/** Γραμμή μόνο με τους δύο παίκτες («V.Babula – M.Kaminski»), χωρίς τόπο και χρονιά. */
+function playersOnlyLine(line: string): RegExpExecArray | null {
+  const m = line.length <= 80 ? PLAYERS_RE.exec(line) : null;
+  return m && !m[3]?.trim() && !m[4] ? m : null;
+}
+
 function matchSiteLine(line: string): RegExpExecArray | null {
   if (!line || line.length > 70 || /\d\s?\.\s?[a-hKQRBNO]/.test(line)) return null;
   const s = SITE_LINE_RE.exec(fixSplitYear(line));
@@ -3657,6 +3675,13 @@ function stackedGameHead(
       if (w && b && s) {
         return { white: w[1], black: b[1], whiteElo: w[2] ?? '', blackElo: b[2] ?? '', site: s[1].trim(), year: s[2], round: s[3] ?? '', skip: 0, leadEnd: i0 ? starts[i0 - 1] : 0, end: p.text.length };
       }
+      // (όταν η «γραμμή του Μαύρου» έχει τους δύο παίκτες, η γραμμή από πάνω της δεν είναι ο Λευκός: π.χ. ό,τι διάβασε ο
+      // αναγνώστης εικόνας στο κοκκώδες πάνω άκρο της μαύρης ταινίας μιας κεφαλίδας, «SAOIAN» / «V.Babula – M.Kaminski» /
+      // «Lazne Bohdanec 1996». Η κεφαλίδα είναι οι δύο τελευταίες γραμμές, και η γραμμή από πάνω μένει κείμενο πριν από αυτήν)
+      const both = w && s ? playersOnlyLine(lineAt(i0 + 1)) : null;
+      if (both && s) {
+        return { white: both[1], black: both[2], whiteElo: '', blackElo: '', site: s[1].trim(), year: s[2], round: s[3] ?? '', skip: 0, leadEnd: starts[i0], end: p.text.length };
+      }
     }
   }
   // 2) τρεις διαδοχικές σύντομες παράγραφοι: White / Black / Site Year [(Round)]
@@ -3670,7 +3695,12 @@ function stackedGameHead(
   const w = matchPlayerLine(t0);
   const b = matchPlayerLine(t1);
   const s = matchSiteLine(t2);
-  if (!w || !b || !s) return null;
+  if (!w || !s) return null;
+  if (!b) {
+    // (το ίδιο σε τρεις παραγράφους: «HTEELT» / «A.Cramer – P.Zilverberg» / «Leeuwarden 1992». Η πρώτη μένει κείμενο)
+    const both = playersOnlyLine(t1);
+    return both ? { white: both[1], black: both[2], whiteElo: '', blackElo: '', site: s[1].trim(), year: s[2], round: s[3] ?? '', skip: 2, leadEnd: p.text.length, end: p.text.length } : null;
+  }
   return { white: w[1], black: b[1], whiteElo: w[2] ?? '', blackElo: b[2] ?? '', site: s[1].trim(), year: s[2], round: s[3] ?? '', skip: 2, leadEnd: 0, end: p.text.length };
 }
 
@@ -5523,11 +5553,20 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       }
       // η εισαγωγή του κεφαλαίου χωρίς κινήσεις (μόνο κείμενο) γίνεται το πρώτο σχόλιο της παρτίδας, όχι χωριστή παρτίδα
       const prev = builder as Builder | null;
-      const lead = prev && !prev.game.root.children.length && !prev.exercise ? prev.game.root.comment : '';
-      if (lead) prev!.game.root.comment = '';
-      started = true;
-      start(pgnName(players[1]), pgnName(black));
-      if (lead) builder!.game.root.comment = lead;
+      const reuseEmpty = Boolean(prev && !prev.game.root.children.length && !prev.exercise);
+      // (κεφαλίδα κάτω από το διάγραμμα που ξεκίνησε την παρτίδα, όπως στη στοιβαγμένη κεφαλίδα παρακάτω: «P.Keres –
+      // R.Fischer» και μετά «1.♕e5!!», που παίζεται μόνο από τη θέση του διαγράμματος)
+      const after: BookParagraph[] = [];
+      for (let j = pi + 1; j < paragraphs.length && after.length < 4; j++) if (!ex.consumed.has(j)) after.push(paragraphs[j]);
+      if (reuseEmpty && prev!.playsFromDiagram(after)) {
+        Object.assign(prev!.game.headers, { White: pgnName(players[1]), Black: pgnName(black) });
+      } else {
+        const lead = reuseEmpty ? prev!.game.root.comment : '';
+        if (lead) prev!.game.root.comment = '';
+        started = true;
+        start(pgnName(players[1]), pgnName(black));
+        if (lead) builder!.game.root.comment = lead;
+      }
       withPlayers.add(builder!);
       const h = builder!.game.headers;
       h.Event = chapterName();
@@ -5578,12 +5617,22 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       }
       const prev = builder as Builder | null;
       const reuseEmpty = Boolean(prev && !prev.game.root.children.length && !prev.exercise);
-      const lead = reuseEmpty ? prev!.game.root.comment : '';
       const prevEvent = reuseEmpty ? prev!.game.headers.Event : '';
-      if (lead) prev!.game.root.comment = '';
-      started = true;
-      start(pgnName(stacked.white), pgnName(stacked.black));
-      if (lead) builder!.game.root.comment = lead;
+      // (κεφαλίδα κάτω από το διάγραμμα που ξεκίνησε την παρτίδα, χωρίς κινήσεις ακόμη: «V.Babula – M.Kaminski» / «Lazne
+      // Bohdanec 1996» και μετά «1.♗c3», που παίζεται μόνο από τη θέση του διαγράμματος. Οι παίκτες πάνε στην παρτίδα του
+      // διαγράμματος· νέα παρτίδα από την αρχική θέση έχανε τη θέση, και όλες οι κινήσεις μετά την πρώτη γίνονταν σχόλιο)
+      const rest = stacked.end < p.text.length ? sliceRuns(p.runs, stacked.end) : null;
+      const next: BookParagraph[] = rest ? [{ ...p, runs: rest, text: rest.map((r) => r.text).join(''), lineStarts: undefined }] : [];
+      for (let j = pi + stacked.skip + 1; j < paragraphs.length && next.length < 4; j++) if (!ex.consumed.has(j)) next.push(paragraphs[j]);
+      if (reuseEmpty && prev!.playsFromDiagram(next)) {
+        Object.assign(prev!.game.headers, { White: pgnName(stacked.white), Black: pgnName(stacked.black) });
+      } else {
+        const lead = reuseEmpty ? prev!.game.root.comment : '';
+        if (lead) prev!.game.root.comment = '';
+        started = true;
+        start(pgnName(stacked.white), pgnName(stacked.black));
+        if (lead) builder!.game.root.comment = lead;
+      }
       withPlayers.add(builder!);
       const h = builder!.game.headers;
       h.Event = prevEvent && prevEvent !== '?' ? prevEvent : chapterName();
