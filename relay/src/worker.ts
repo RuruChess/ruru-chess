@@ -33,6 +33,7 @@ import {
   randomId,
   requestRematch,
   resign,
+  spectatorState,
   type ClientMsg,
   type Color,
   type OnlineChatMsg,
@@ -493,12 +494,26 @@ export class GameRoom extends DurableObject<Env> {
 
   private broadcast(): void {
     if (!this.room) return;
-    this.broadcastMsg({
-      t: 'state',
-      state: this.room,
-      online: { host: this.sockets('host').length > 0, guest: this.sockets('guest').length > 0 },
-      now: Date.now(),
-    });
+    const hosts = this.sockets('host');
+    const guests = this.sockets('guest');
+    const players = [...hosts, ...guests];
+    const viewers = this.sockets('spectator');
+    const online = { host: hosts.length > 0, guest: guests.length > 0 };
+    const now = Date.now();
+    // the chat stays between the two players: spectators get the game without it (PRIVACY.md)
+    const send = (list: WebSocket[], state: RoomState) => {
+      if (!list.length) return;
+      const text = JSON.stringify({ t: 'state', state, online, now } satisfies ServerMsg);
+      for (const w of list) {
+        try {
+          w.send(text);
+        } catch {
+          // already closing
+        }
+      }
+    };
+    send(players, this.room);
+    send(viewers, spectatorState(this.room));
   }
 
   private sendTo(ws: WebSocket, msg: ServerMsg): void {

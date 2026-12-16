@@ -18,12 +18,16 @@ If you create or open such a link, our server (Cloudflare Workers) receives:
 
 - the name you type (it can be a nickname),
 - the moves and clock of the game, or the shared game with its variations, comments, arrows and engine lines,
-- the chat messages of a shared analysis, with the name and time of each,
+- the chat messages of a game or a shared analysis, with the name and time of each,
 - your IP address and browser details, which Cloudflare processes to deliver and protect the connection.
 
 Anyone who has the link can open it, so share it only with the people you mean to. A room is deleted about one day after its last activity, once nobody is connected. Copies may remain in Cloudflare’s automatic recovery backups for up to 30 days. We do not sell this data or use it for anything else, and we look at content only for a report, a legal obligation or a security problem.
 
 Legal basis: providing the function you asked for (GDPR article 6(1)(b)) and keeping the service secure (article 6(1)(f)). Cloudflare acts as our processor and may process data outside the EU, under the safeguards of its data processing agreement.
+
+## Chat in a game
+
+Only the two players can read the chat of a game. Spectators who open the link do not receive it. It is not end-to-end encrypted. The room keeps the latest 80 messages and deletes them with the room, about 24 hours after the last move or message once nobody is connected. To report a message, write to the address above with the link, the text and the time, before the room is deleted.
 
 ## Chat in a shared analysis
 
@@ -118,12 +122,16 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 
 - το όνομα που γράφεις (μπορεί να είναι ψευδώνυμο),
 - τις κινήσεις και το ρολόι της παρτίδας, ή την παρτίδα της κοινής ανάλυσης με βαριάντες, σχόλια, βέλη και γραμμές της μηχανής,
-- τα μηνύματα του chat της κοινής ανάλυσης, με το όνομα και την ώρα του καθενός,
+- τα μηνύματα του chat της παρτίδας ή της κοινής ανάλυσης, με το όνομα και την ώρα του καθενός,
 - τη διεύθυνση IP και στοιχεία του browser σου, που επεξεργάζεται η Cloudflare για να λειτουργεί και να προστατεύεται η σύνδεση.
 
 Όποιος έχει το link μπορεί να το ανοίξει, γι’ αυτό δώσ’ το μόνο σε όσους θέλεις. Το δωμάτιο σβήνει περίπου μία μέρα μετά την τελευταία δραστηριότητα, όταν δεν είναι κανείς συνδεδεμένος. Αντίγραφα μπορεί να μείνουν στα αυτόματα αντίγραφα ασφαλείας της Cloudflare έως 30 μέρες. Δεν πουλάμε και δεν χρησιμοποιούμε αυτά τα δεδομένα για τίποτε άλλο, και βλέπουμε περιεχόμενο μόνο για αναφορά, νομική υποχρέωση ή πρόβλημα ασφάλειας.
 
 Νομική βάση: η παροχή της λειτουργίας που ζήτησες (ΓΚΠΔ άρθρο 6 παρ. 1 β) και η ασφάλεια της υπηρεσίας (άρθρο 6 παρ. 1 στ). Η Cloudflare είναι εκτελούσα την επεξεργασία και μπορεί να επεξεργάζεται δεδομένα εκτός ΕΕ, με τις εγγυήσεις της σύμβασης επεξεργασίας της.
+
+## Chat στην παρτίδα
+
+Το chat μιας παρτίδας το διαβάζουν μόνο οι δύο παίκτες. Οι θεατές που ανοίγουν το link δεν το λαμβάνουν. Δεν είναι κρυπτογραφημένο end-to-end. Το δωμάτιο κρατά τα τελευταία 80 μηνύματα και τα σβήνει μαζί του, περίπου 24 ώρες μετά την τελευταία κίνηση ή το τελευταίο μήνυμα, όταν δεν είναι κανείς συνδεδεμένος. Για αναφορά μηνύματος γράψε στη διεύθυνση πιο πάνω με το link, το κείμενο και την ώρα, πριν σβήσει το δωμάτιο.
 
 ## Chat στην κοινή ανάλυση
 

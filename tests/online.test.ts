@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyMove, checkFlag, declineDraw, declineTakeback, newRoom, offerDraw, offerTakeback, requestRematch, resign, roomPgn, timeLeft, type RoomState } from '../src/core/online.ts';
+import { applyMove, checkFlag, declineDraw, declineTakeback, newRoom, offerDraw, offerTakeback, requestRematch, resign, roomPgn, spectatorState, timeLeft, type RoomState } from '../src/core/online.ts';
 
 const T0 = 1_000_000;
 const room = (tc: RoomState['tc'] = { base: 60, inc: 2 }) => ({ ...newRoom({ id: 'abcdefgh', tc, hostColor: 'w', hostName: 'Ana' }, T0), guestJoined: true, names: { host: 'Ana', guest: 'Bob' } });
@@ -15,6 +15,17 @@ function play(s: RoomState, ucis: string[], t = T0): RoomState {
 }
 
 describe('online room', () => {
+  it('spectators get the game without the players’ chat', () => {
+    const s: RoomState = { ...play(room(), ['e2e4', 'e7e5'], T0), chat: [{ by: 'host', name: 'Ana', text: 'hi', at: T0 }] };
+    const v = spectatorState(s);
+    expect(v).not.toHaveProperty('chat');
+    expect(v.moves).toEqual(s.moves);
+    expect(v.fen).toBe(s.fen);
+    expect(v.clock).toEqual(s.clock);
+    // the players' state is left untouched
+    expect(s.chat).toHaveLength(1);
+  });
+
   it('accepts legal moves in turn and rejects others', () => {
     const s = room();
     expect(applyMove(s, 'b', 'e7e5', 0, T0)).toEqual({ ok: false, error: 'turn' });

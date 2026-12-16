@@ -175,6 +175,12 @@ function bareKing(fen: string, side: Color): boolean {
   return true;
 }
 
+/** What spectators receive: the game without the players' chat (PRIVACY.md). */
+export function spectatorState(s: RoomState): RoomState {
+  const { chat: _chat, ...rest } = s;
+  return rest;
+}
+
 export type Outcome = { ok: true; state: RoomState } | { ok: false; error: string };
 const fail = (error: string): Outcome => ({ ok: false, error });
 

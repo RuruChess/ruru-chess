@@ -582,14 +582,19 @@ export function OnlineGame({ conn, look, active, event, head, endActions, onJoin
           <div className="ol-chat-head">
             <span className="faint small">{L('Συνομιλία', 'Chat')}</span>
           </div>
-          <div className="sa-chat-list ol-chat-list" ref={chatListRef} aria-live="polite">
-            {chat.length === 0 && <div className="faint small">{me === null ? L('Κανένα μήνυμα ακόμη.', 'No messages yet.') : L('Γράψε ένα μήνυμα ή στείλε Owl Emote.', 'Send a message or an Owl Emote.')}</div>}
-            {chat.map((m, i) => (
-              <div key={i} className={`sa-msg${m.by === role ? ' me' : ''}`}>
-                <b>{m.name}:</b> {m.text}
-              </div>
-            ))}
-          </div>
+          {me === null ? (
+            // spectators: the chat stays between the two players (PRIVACY.md)
+            <div className="faint small">{L('Το chat το βλέπουν μόνο οι δύο παίκτες.', 'Only the two players can see the chat.')}</div>
+          ) : (
+            <div className="sa-chat-list ol-chat-list" ref={chatListRef} aria-live="polite">
+              {chat.length === 0 && <div className="faint small">{L('Γράψε ένα μήνυμα ή στείλε Owl Emote.', 'Send a message or an Owl Emote.')}</div>}
+              {chat.map((m, i) => (
+                <div key={i} className={`sa-msg${m.by === role ? ' me' : ''}`}>
+                  <b>{m.name}:</b> {m.text}
+                </div>
+              ))}
+            </div>
+          )}
           {me !== null && emojiOpen && <EmojiPicker onPick={addEmoji} />}
           {me !== null && (
             <form
