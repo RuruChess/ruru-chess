@@ -109,6 +109,11 @@ export interface TournamentState {
   absences: Absence[];
 }
 
+/**
+ * NO_LEGAL_PAIRING data: round and unpaired (players left out when the round itself has no pairing); with reason
+ * 'finish', the round has a pairing with strict colours, but none that lets the remaining rounds be played, while
+ * relaxed colours would.
+ */
 export type ErrCode =
   | 'BAD_INPUT'
   | 'BAD_STATE'
@@ -125,7 +130,10 @@ export type ErrCode =
   | 'NOT_ALLOWED'
   | 'LOCKED';
 
-/** NEXT_ROUND_AT_RISK: no pairing found that keeps the next round possible. COLOR_LIMIT_BROKEN: relaxed colours were needed. */
+/**
+ * NEXT_ROUND_AT_RISK: the next round may need relaxed colours, or the remaining rounds may not all be playable.
+ * COLOR_LIMIT_BROKEN: relaxed colours were needed.
+ */
 export type WarnCode = 'NEXT_ROUND_AT_RISK' | 'COLOR_LIMIT_BROKEN';
 
 export type Outcome<T> =

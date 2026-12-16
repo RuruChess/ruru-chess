@@ -156,6 +156,23 @@ export function undoRound(state: TournamentState): Outcome<TournamentState> {
   return ok(next);
 }
 
+/**
+ * Changes the number of Swiss rounds: from the rounds already paired up to maxSwissRounds for the number of players
+ * (the same limit as at creation). Ending early is this with the rounds paired so far. Announced absences for rounds
+ * that no longer exist are dropped.
+ */
+export function setRounds(state: TournamentState, rounds: number): Outcome<TournamentState> {
+  if (state.format !== 'swiss') return fail('NOT_ALLOWED');
+  const min = Math.max(1, state.rounds.length);
+  const max = maxSwissRounds(state.players.length);
+  if (!Number.isInteger(rounds) || rounds < min) return fail('BAD_INPUT', { min });
+  if (rounds > max) return fail('SWISS_TOO_MANY_ROUNDS', { max });
+  const next = structuredClone(state);
+  next.settings.rounds = rounds;
+  next.absences = next.absences.filter((a) => a.round <= rounds);
+  return ok(next);
+}
+
 /** Knockouts: recompute the bracket; a change must not move players of a match that already has results. */
 function settle(before: TournamentState, next: TournamentState): Outcome<TournamentState> {
   resolveBracket(next);

@@ -1,7 +1,9 @@
 // Measures, for each number of players, how many Swiss rounds the pairing completes without NO_LEGAL_PAIRING.
 // Two scenarios: random results, and results where the higher seed almost always wins (rigid score groups).
-// The safe limit for n is the smallest (first failing round - 1) over all simulated tournaments.
+// The pairing looks ahead to the last round, so each number of rounds R is simulated as a tournament of R rounds:
+// from the most possible (n - 1, at most maxRounds) down to the first R that every simulated tournament finishes.
 // Usage: node scripts/tournament-swiss-limit.mjs [trials=2000] [minN=2] [maxN=40] [maxRounds=20]
+import { pathToFileURL } from 'node:url';
 import { rng } from '../src/core/tournament/rng.ts';
 import { createTournament, nextRound } from '../src/core/tournament/state.ts';
 
@@ -31,20 +33,26 @@ export function simulate(n, rounds, seed, scenario) {
   return { failAt: null };
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const t0 = Date.now();
   const limits = [];
   for (let n = minN; n <= maxN; n++) {
-    const U = Math.min(n - 1, maxRounds);
-    const worst = { random: U, top: U };
-    for (const scenario of ['random', 'top']) {
-      for (let t = 0; t < trials; t++) {
-        const { failAt } = simulate(n, U, (n * 1_000_003 + t * 7919) >>> 0, scenario);
-        if (failAt !== null) worst[scenario] = Math.min(worst[scenario], failAt - 1);
+    const tried = [];
+    let limit = 0;
+    for (let R = Math.min(n - 1, maxRounds); R >= 1 && !limit; R--) {
+      let failed = null;
+      for (const scenario of ['random', 'top']) {
+        for (let t = 0; t < trials && !failed; t++) {
+          const { failAt } = simulate(n, R, (n * 1_000_003 + t * 7919) >>> 0, scenario);
+          if (failAt !== null) failed = `${scenario} #${t} at round ${failAt}`;
+        }
+        if (failed) break;
       }
+      tried.push(failed ? `${R}: ${failed}` : `${R}: ok`);
+      if (!failed) limit = R;
     }
-    limits[n] = Math.min(worst.random, worst.top);
-    console.log(`n=${n} random=${worst.random} top=${worst.top} limit=${limits[n]} (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+    limits[n] = limit;
+    console.log(`n=${n} limit=${limit} [${tried.join('; ')}] (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
   }
   console.log(JSON.stringify(limits.slice(minN)));
 }
