@@ -3,8 +3,8 @@
  * recorded by Ruru's creator; Wood: wooden piece on wooden board by el_boss (CC0); Piano and Retro
  * by Enigmahack (AGPL-3.0-or-later). Move, capture (distinct sound), check and checkmate (where supported by the set), and
  * notification; toggle, set, and volume in Settings and in the top bar speaker icon
- * (`ui.sound`). Files are preloaded on the first user interaction so the first sound plays
- * without delay.
+ * (`ui.sound`). The audio context is created and the files decoded while the window is idle once
+ * settings arrive (not inside the first pointerdown), so the first sound plays without delay.
  */
 
 export type SoundTheme = 'ruru' | 'wood' | 'piano' | 'nes' | 'custom';
@@ -77,9 +77,11 @@ function urlFor(c: SoundConfig, kind: MoveSound): string | null {
 
 let cfg: SoundConfig = DEFAULT_SOUND;
 let ctx: AudioContext | null = null;
+/** idle warm-up of the audio context is scheduled */
+let warmUp = false;
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
 
-function audio(): AudioContext | null {
+function create(): AudioContext | null {
   if (typeof window === 'undefined' || typeof AudioContext === 'undefined') return null;
   if (!ctx) {
     try {
@@ -88,9 +90,14 @@ function audio(): AudioContext | null {
       return null;
     }
   }
-  // browsers only allow audio after a user gesture (click, key): we are inside one here
-  if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
   return ctx;
+}
+
+function audio(): AudioContext | null {
+  const a = create();
+  // browsers only allow audio after a user gesture (click, key): we are inside one here
+  if (a?.state === 'suspended') void a.resume().catch(() => {});
+  return a;
 }
 
 function load(a: AudioContext, url: string): Promise<AudioBuffer | null> {
@@ -105,19 +112,23 @@ function load(a: AudioContext, url: string): Promise<AudioBuffer | null> {
   return p;
 }
 
-function preload(c: SoundConfig): void {
-  const a = audio();
-  if (!a) return;
+function preload(a: AudioContext, c: SoundConfig): void {
   const kinds: MoveSound[] = ['move', 'capture', 'check', 'mate', 'notify'];
   for (const u of new Set(kinds.map((k) => urlFor(c, k)))) if (u) void load(a, u);
 }
 
-// preload on the first user gesture (before the first move)
+// first user gesture: only resume (the browser keeps an early context suspended until then; Electron
+// starts it running); create it here only if the idle warm-up has not run yet
 if (typeof window !== 'undefined') {
   const first = () => {
     window.removeEventListener('pointerdown', first, true);
     window.removeEventListener('keydown', first, true);
-    if (cfg.on) preload(cfg);
+    if (ctx) {
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    } else if (cfg.on) {
+      const a = audio();
+      if (a) preload(a, cfg);
+    }
   };
   window.addEventListener('pointerdown', first, true);
   window.addEventListener('keydown', first, true);
@@ -127,7 +138,19 @@ if (typeof window !== 'undefined') {
 export function setSoundConfig(c: SoundConfig): void {
   const changed = c.theme !== cfg.theme || JSON.stringify(c.custom) !== JSON.stringify(cfg.custom);
   cfg = c;
-  if (changed && ctx && c.on) preload(c);
+  if (changed && ctx && c.on) preload(ctx, c);
+  if (c.on && !ctx && !warmUp) {
+    // new AudioContext() blocks the main thread for ~20 ms: do it while the window is idle, not in an event
+    warmUp = true;
+    const run = () => {
+      warmUp = false;
+      if (!cfg.on || ctx) return;
+      const a = create();
+      if (a) preload(a, cfg);
+    };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1000 });
+    else setTimeout(run, 0);
+  }
 }
 
 export interface SoundOptions {

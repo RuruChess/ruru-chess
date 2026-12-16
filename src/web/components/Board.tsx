@@ -3,6 +3,7 @@
  * highlights (Shift = red, Alt = yellow, Ctrl = blue), engine arrows, premoves during opponent's turn.
  */
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { BLACK_BIT, F_C960, F_CASTLE, KING, PAWN, Position, QUEEN, ROOK, BISHOP, KNIGHT, castleRookSquare, moveFrom, moveTo, squareName } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { oneClickFroms, premoveTargets, type Premove } from './quickMove.ts';
@@ -190,10 +191,11 @@ interface DragState {
   piece: number;
   startX: number;
   startY: number;
-  initX: number;
-  initY: number;
+  /** last pointer position (client px) */
   x: number;
   y: number;
+  /** square size in px, read once at pointerdown (no layout read per pointermove) */
+  size: number;
   moved: boolean;
   /** piece was already selected: second click deselects */
   again: boolean;
@@ -207,6 +209,9 @@ interface FadingBatch {
 }
 
 const SLIDE_EASING = 'cubic-bezier(0.25, 0.1, 0.25, 1)';
+
+/** Dragged piece centered under the pointer (overlay is position: fixed, so client px). */
+const dragTransform = (d: DragState) => `translate3d(${d.x - d.size / 2}px, ${d.y - d.size / 2}px, 0)`;
 
 function sqXY(sq: number, flipped: boolean): [number, number] {
   const f = sq & 7;
@@ -248,12 +253,12 @@ export const Board = memo(function Board(props: BoardProps) {
   const uid = useId().replace(/:/g, '');
   const svgRef = useRef<SVGSVGElement>(null);
   const dragRef = useRef<DragState | null>(null);
-  const dragImgRef = useRef<SVGImageElement>(null);
+  const dragImgRef = useRef<HTMLImageElement>(null);
   const hoverRef = useRef(-1);
   const animsRef = useRef<Animation[]>([]);
   const fadeSeqRef = useRef(0);
   const [selected, setSelected] = useState<number | null>(null);
-  const [dragging, setDragging] = useState<{ from: number; piece: number; x: number; y: number } | null>(null);
+  const [dragging, setDragging] = useState<{ from: number; piece: number; size: number } | null>(null);
   const [fading, setFading] = useState<FadingBatch | null>(null);
   const [promo, setPromo] = useState<{ from: number; to: number } | null>(null);
   const [drawFrom, setDrawFrom] = useState<{ sq: number; color: string } | null>(null);
@@ -351,10 +356,7 @@ export const Board = memo(function Board(props: BoardProps) {
 
   // sync dragged piece position right on mount (in case pointermove fired before commit)
   useLayoutEffect(() => {
-    if (dragging && dragImgRef.current && dragRef.current) {
-      const d = dragRef.current;
-      dragImgRef.current.style.transform = `translate(${d.x - d.initX}px, ${d.y - d.initY}px)`;
-    }
+    if (dragging && dragImgRef.current && dragRef.current) dragImgRef.current.style.transform = dragTransform(dragRef.current);
   }, [dragging]);
 
   const canMove = (piece: number) => {
@@ -476,10 +478,9 @@ export const Board = memo(function Board(props: BoardProps) {
         piece,
         startX: e.clientX,
         startY: e.clientY,
-        initX: p.x,
-        initY: p.y,
-        x: p.x,
-        y: p.y,
+        x: e.clientX,
+        y: e.clientY,
+        size: (svgRef.current?.getBoundingClientRect().width ?? 0) / 8,
         moved: false,
         again: selected === p.sq,
         pointerId: e.pointerId,
@@ -521,18 +522,15 @@ export const Board = memo(function Board(props: BoardProps) {
   const onPointerMove = (e: RPointerEvent<SVGSVGElement>) => {
     const d = dragRef.current;
     if (d) {
-      const p = pointToSquare(e.clientX, e.clientY);
-      if (!p) return;
-      d.x = p.x;
-      d.y = p.y;
+      // only a compositor transform on the overlay: no board repaint, no layout read
+      d.x = e.clientX;
+      d.y = e.clientY;
       if (!d.moved) {
         if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 3) return;
         d.moved = true;
-        d.initX = p.x;
-        d.initY = p.y;
-        setDragging({ from: d.from, piece: d.piece, x: p.x, y: p.y });
+        setDragging({ from: d.from, piece: d.piece, size: d.size });
       } else if (dragImgRef.current) {
-        dragImgRef.current.style.transform = `translate(${p.x - d.initX}px, ${p.y - d.initY}px)`;
+        dragImgRef.current.style.transform = dragTransform(d);
       }
     } else if (drawFrom) {
       const p = pointToSquare(e.clientX, e.clientY);
@@ -822,17 +820,18 @@ export const Board = memo(function Board(props: BoardProps) {
       {hints}
       {arrows}
       {badge}
-      {dragging && (
-        <image
-          ref={dragImgRef}
-          href={pieceUrl(pieceSet, dragging.piece)}
-          x={dragging.x - 0.5}
-          y={dragging.y - 0.5}
-          width={1}
-          height={1}
-          style={{ pointerEvents: 'none' }}
-        />
-      )}
+      {/* dragged piece: HTML overlay on its own compositor layer, so moving it does not repaint the board */}
+      {dragging &&
+        createPortal(
+          <img
+            ref={dragImgRef}
+            src={pieceUrl(pieceSet, dragging.piece)}
+            alt=""
+            draggable={false}
+            style={{ position: 'fixed', left: 0, top: 0, width: dragging.size, height: dragging.size, pointerEvents: 'none', willChange: 'transform', zIndex: 1000 }}
+          />,
+          document.body,
+        )}
       {promo && <rect x={0} y={0} width={8} height={8} fill="rgba(0,0,0,0.35)" onPointerDown={(e) => { e.stopPropagation(); setPromo(null); }} />}
       {promoChoices}
     </svg>

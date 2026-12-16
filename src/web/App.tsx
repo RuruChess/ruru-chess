@@ -214,11 +214,13 @@ export function App() {
     if (activeKind === 'watch') markEventsSeen();
   }, [activeKind, bigEvents]);
 
-  // sound: toggle, set, and volume from settings (including changes made in another window)
+  // sound: toggle, set, and volume from settings (including changes made in another window);
+  // waits for the settings so the idle audio warm-up only runs when sound is on
   useEffect(() => {
+    if (!hasSettings) return;
     const ui = useApp.getState().settings?.ui as Record<string, unknown> | undefined;
     setSoundConfig(soundConfig(ui));
-  }, [soundKey]);
+  }, [soundKey, hasSettings]);
 
   // Friends: single connection, in the main window
   useEffect(() => {
