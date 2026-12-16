@@ -1,0 +1,83 @@
+/**
+ * Standings: points and tie-breaks for round-robin and Swiss, places for the knockouts.
+ * Tie-break rules for rounds without a game are in src/core/tiebreak.ts.
+ */
+import { rankOrder, rankStandings, type TbRound, type Tiebreaks } from '../tiebreak.ts';
+import { matchOutcome } from './knockout.ts';
+import { gamePoints, isPlayed, type TournamentState } from './types.ts';
+
+/**
+ * Each player's rounds 1..upTo for the tie-breaks: games with a result, byes, rounds before a late entry
+ * (Swiss late points) and rounds after a withdrawal (0). Games still waiting for a result are left out,
+ * and so is the round-robin rest.
+ */
+export function roundEntries(state: TournamentState, upTo = state.rounds.length): Map<number, TbRound[]> {
+  const out = new Map(state.players.map((p) => [p.id, [] as TbRound[]]));
+  const late = state.format === 'swiss' ? state.settings.latePoints : 0;
+  state.rounds.slice(0, upTo).forEach((round, i) => {
+    const seen = new Set<number>();
+    for (const g of round.games) {
+      seen.add(g.white);
+      seen.add(g.black);
+      if (g.result === null) continue;
+      const played = isPlayed(g.result);
+      out.get(g.white)!.push({ opp: played ? String(g.black) : null, score: gamePoints(g.result, true) });
+      out.get(g.black)!.push({ opp: played ? String(g.white) : null, score: gamePoints(g.result, false) });
+    }
+    for (const b of round.byes) {
+      seen.add(b.player);
+      if (b.kind !== 'rest') out.get(b.player)!.push({ opp: null, score: b.points });
+    }
+    for (const p of state.players) if (!seen.has(p.id)) out.get(p.id)!.push({ opp: null, score: i + 1 < p.joined ? late : 0 });
+  });
+  return out;
+}
+
+export interface Standing {
+  player: number;
+  /** shared by players still tied after every tie-break */
+  rank: number;
+  points: number;
+  tb: Tiebreaks;
+  /** direct encounter points, 0 when it did not apply */
+  de: number;
+}
+
+/** Round-robin and Swiss standings (empty for the knockouts, see placements). */
+export function standings(state: TournamentState): Standing[] {
+  if (state.format !== 'rr' && state.format !== 'swiss') return [];
+  const entries = roundEntries(state);
+  const bySeed = [...state.players].sort((a, b) => a.seedNo - b.seedNo);
+  return rankStandings(
+    bySeed.map((p) => ({ name: String(p.id), rounds: entries.get(p.id)! })),
+    rankOrder(state.format),
+  ).map((x) => ({ player: Number(x.name), rank: x.rank, points: x.points, tb: x.tb, de: x.de }));
+}
+
+export interface Placement {
+  player: number;
+  /** players knocked out in the same round share the place; players still in share the top places */
+  rank: number;
+  /** time slot of the match that knocked the player out, null while still in (or the winner) */
+  out: number | null;
+}
+
+/** Knockout and double knockout places (empty for the other formats). */
+export function placements(state: TournamentState): Placement[] {
+  if (state.format !== 'ko' && state.format !== 'dko') return [];
+  const limit = state.format === 'dko' ? 2 : 1;
+  const losses = new Map<number, number>();
+  const out = new Map<number, number>();
+  for (const m of state.matches) {
+    const o = matchOutcome(m);
+    if (typeof o.winner !== 'number' || typeof o.loser !== 'number') continue;
+    const l = (losses.get(o.loser) ?? 0) + 1;
+    losses.set(o.loser, l);
+    if (l === limit) out.set(o.loser, m.round);
+  }
+  const when = (id: number) => out.get(id) ?? Infinity;
+  const seedNo = new Map(state.players.map((p) => [p.id, p.seedNo]));
+  return state.players
+    .map((p) => ({ player: p.id, rank: 1 + state.players.filter((q) => when(q.id) > when(p.id)).length, out: out.get(p.id) ?? null }))
+    .sort((a, b) => a.rank - b.rank || seedNo.get(a.player)! - seedNo.get(b.player)!);
+}
