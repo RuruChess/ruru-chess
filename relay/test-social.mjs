@@ -1,7 +1,7 @@
 // Test Friends on local wrangler with isolated temporary storage (does not touch .wrangler or the
 // live server): terms and age, reports, admin tool, export, and verifying that after account deletion
 // nothing belonging to them remains in any table or file. Plus file rules: plain-text PGN only
-// up to 1 MB, auto-deleted after 7 days. Plus open game challenges to a whole team.
+// up to 1 MB, auto-deleted after 7 days. Plus open game challenges to a whole team, and per-IP limits.
 //
 //   npm run build:web && node test-social.mjs
 //   node test-social.mjs --old <old relay wrangler.jsonc>   also tests account migration
@@ -521,6 +521,34 @@ async function teamGame(dir) {
   ok((await owner.ask({ t: 'team_game', team, room: 'abcd2345' }, (m) => m.t === 'error'))?.code === 'rate', 'κοινό όριο 20 προσκλήσεων ανά 10 λεπτά');
 }
 
+// a school behind one public IP: 40 sign-ups per hour, and voice (/ice) on its own counter of 60 per minute
+// instead of sharing the 20 new rooms per minute (fake IPs, since localhost is exempt from the sign-up limit)
+async function ipLimits(dir) {
+  await start(CONFIG, dir);
+  const school = { 'CF-Connecting-IP': '203.0.113.7' };
+  let signed = 0;
+  for (let n = 0; n < 40; n++) {
+    if ((await post('/api/social/register', { body: { name: `Pupil ${n}`, accept: ACCEPT }, headers: school })).status === 200) signed++;
+  }
+  ok(signed === 40, '40 εγγραφές από την ίδια IP την ίδια ώρα', signed);
+  const over = await post('/api/social/register', { body: { name: 'Pupil 41', accept: ACCEPT }, headers: school });
+  ok(over.status === 429 && over.data.error === 'rate', 'η 41η εγγραφή κόβεται', over);
+  const other = await post('/api/social/register', { body: { name: 'Elsewhere', accept: ACCEPT }, headers: { 'CF-Connecting-IP': '198.51.100.9' } });
+  ok(other.status === 200, 'άλλη IP εγγράφεται κανονικά', other);
+
+  // the local limiter counts per clock minute: start the 61 voice calls well inside one minute
+  const left = 60_000 - (Date.now() % 60_000);
+  if (left < 10_000) await sleep(left + 200);
+  const voice = { 'CF-Connecting-IP': '192.0.2.44' };
+  const ice = async () => (await post('/api/analysis/abcd2345/ice', { body: { token: 'x' }, headers: voice })).status;
+  const codes = [];
+  for (let n = 0; n < 60; n++) codes.push(await ice());
+  ok(codes.every((s) => s === 401), '60 κλήσεις φωνής το λεπτό περνούν το όριο', codes);
+  ok((await ice()) === 429, 'η 61η κλήση φωνής κόβεται');
+  const room = await post('/api/new', { body: { name: 'Teacher', color: 'random', tc: null }, headers: voice });
+  ok(room.status === 200, 'η φωνή δεν τρώει τα νέα δωμάτια', room);
+}
+
 async function upgrade(dir) {
   await start(OLD, dir);
   const u = {};
@@ -582,6 +610,7 @@ const run = async (name, fn) => {
 await run('διαγραφή', main);
 await run('αρχεία', fileRules);
 await run('πρόκληση ομάδας', teamGame);
+await run('όρια ανά IP', ipLimits);
 if (OLD) await run('αναβάθμιση', upgrade);
 console.log(`${passed} έλεγχοι εντάξει, ${failed} απέτυχαν`);
 process.exitCode = failed ? 1 : 0;

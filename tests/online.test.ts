@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { applyMove, checkFlag, declineDraw, declineTakeback, newRoom, offerDraw, offerTakeback, requestRematch, resign, roomPgn, spectatorState, timeLeft, type RoomState } from '../src/core/online.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { applyMove, checkFlag, declineDraw, declineTakeback, newRoom, offerDraw, offerTakeback, requestRematch, resign, retryDelay, roomPgn, spectatorState, timeLeft, type RoomState } from '../src/core/online.ts';
 
 const T0 = 1_000_000;
 const room = (tc: RoomState['tc'] = { base: 60, inc: 2 }) => ({ ...newRoom({ id: 'abcdefgh', tc, hostColor: 'w', hostName: 'Ana' }, T0), guestJoined: true, names: { host: 'Ana', guest: 'Bob' } });
@@ -186,5 +186,22 @@ describe('online room', () => {
       expect(r2.state.analysisId).toBeNull();
       expect(r2.state.takebackOffer).toBeNull();
     }
+  });
+});
+
+describe('retryDelay', () => {
+  afterEach(() => vi.restoreAllMocks());
+  it('1, 2, 4 ... δευτερόλεπτα ως το όριο, μετά τυχαίο 50% ως 100%', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    expect([0, 1, 2, 3, 4, 9].map((n) => retryDelay(n, 10_000))).toEqual([500, 1000, 2000, 4000, 5000, 5000]);
+    expect(retryDelay(9, 30_000)).toBe(15_000);
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    expect(retryDelay(0, 10_000)).toBe(750);
+    expect(retryDelay(9, 30_000)).toBe(22_500);
+  });
+  it('πάντα μέσα στο εύρος, και όχι όλοι μαζί', () => {
+    const all = Array.from({ length: 30 }, () => retryDelay(5, 30_000));
+    expect(all.every((d) => d >= 15_000 && d <= 30_000)).toBe(true);
+    expect(new Set(all.map((d) => Math.floor(d / 1000))).size).toBeGreaterThan(5);
   });
 });

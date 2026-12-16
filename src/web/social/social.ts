@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import type { Accounts, Activity, Consent, DmMsg, Friend, Invite, Person, ReportTarget, SocialClientMsg, SocialError, SocialServerMsg, TeamInfo, TeamRow } from '../../core/social.ts';
 import { PGN_MIME, checkPgnFile, readCapped } from '../../core/pgnFile.ts';
+import { retryDelay } from '../../core/online.ts';
 import { FILE_MAX, FILE_MAX_GAMES, TERMS_VERSION, cleanSocialName, parseFile, parseInvite, parseRecovery } from '../../core/social.ts';
 import type { LegalDoc } from '../components/LegalText.tsx';
 import { L, fmtNum } from '../i18n.ts';
@@ -318,7 +319,9 @@ function open(): void {
     if (ev.code === 4401) return set({ status: 'bad' });
     if (ev.code === 4404) return set({ status: 'gone' });
     set({ status: 'retrying' });
-    timer = setTimeout(open, Math.min(15_000, 1000 * 2 ** retry++));
+    // up to 30 s: at 15 s a class of 30 behind one IP would retry 120 times a minute, exactly the
+    // relay's SOCIAL_LIMIT, and could stay locked out once it hit it
+    timer = setTimeout(open, retryDelay(retry++, 30_000));
   };
 }
 

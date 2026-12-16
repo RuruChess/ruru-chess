@@ -362,6 +362,15 @@ export function roomPgn(s: RoomState, event: string, date = new Date(), site = '
   return `${head}\n\n${lines.join('\n')}\n`;
 }
 
+/**
+ * Wait before reconnect attempt n (0, 1, 2, ...): 1, 2, 4 ... seconds up to max, then a random 50 to 100%
+ * of that, so a class that lost Wi-Fi together does not hit the server again in the same second.
+ */
+export function retryDelay(n: number, max: number): number {
+  const d = Math.min(max, 1000 * 2 ** n);
+  return d / 2 + Math.random() * (d / 2);
+}
+
 /** Random identifier (room, key) from a cryptographically secure generator. */
 export function randomId(len: number): string {
   const abc = 'abcdefghijkmnpqrstuvwxyz23456789';

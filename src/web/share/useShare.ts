@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { OwlEmoteId } from '../../core/emotes.ts';
 import type { Game } from '../../core/game.ts';
+import { retryDelay } from '../../core/online.ts';
 import { parseGames, writeGame } from '../../core/pgn.ts';
 import { canEdit, cleanRules, nodeAt, pathOf, samePath, SHARE_ENDED, SHARE_KICKED, SHARE_LOCKED, type ChatMsg, type EngineInfo, type Pid, type Presence, type RtcSignal, type ShareClientMsg, type ShareLiveInfo, type ShareRules, type ShareServerMsg, type VideoSyncState, type VoiceState } from '../../core/share.ts';
 import type { GameController } from '../gameModel.ts';
@@ -275,7 +276,7 @@ export function useShare(ctrl: GameController, server: string, id: string, token
         }
         setHands([]);
         setStatus('retrying');
-        timer = setTimeout(connect, Math.min(10_000, 1000 * 2 ** retry++));
+        timer = setTimeout(connect, retryDelay(retry++, 10_000));
       };
     };
     connect();

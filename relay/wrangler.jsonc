@@ -34,7 +34,7 @@
 			"id": "d45186353cfc4aba810fd5eda3b6c10e"
 		}
 	],
-	// Όρια ανά IP και λεπτό, κατά της κατάχρησης: νέα δωμάτια, και κλήσεις / συνδέσεις των Φίλων.
+	// Per-IP limits per minute, against abuse: new rooms, Friends calls and connections, voice (/ice).
 	"ratelimits": [
 		{
 			"name": "ROOMS_LIMIT",
@@ -49,6 +49,14 @@
 			"namespace_id": "3002",
 			"simple": {
 				"limit": 120,
+				"period": 60
+			}
+		},
+		{
+			"name": "VOICE_LIMIT",
+			"namespace_id": "3003",
+			"simple": {
+				"limit": 60,
 				"period": 60
 			}
 		}

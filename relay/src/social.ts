@@ -223,8 +223,9 @@ export class Directory extends DurableObject<SocialEnv> {
     const now = Date.now();
     this.sql.exec('DELETE FROM regs WHERE at < ?', now - HOUR);
     const n = this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM regs WHERE ip = ?', ip).one().n;
+    // 40 per IP per hour: a whole school class behind one public IP can sign up in one lesson
     // (locally under wrangler dev, IP is localhost: no rate limit, for multi-user testing)
-    if (n >= 5 && !['local', '127.0.0.1', '::1'].includes(ip)) return { error: 'rate' };
+    if (n >= 40 && !['local', '127.0.0.1', '::1'].includes(ip)) return { error: 'rate' };
     const key = randomKey();
     const keyHash = await hashKey(key);
     const id = randomId(16);
