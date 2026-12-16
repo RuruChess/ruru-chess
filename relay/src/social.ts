@@ -39,6 +39,7 @@ import {
   hashKey,
   nameKey,
   randomKey,
+  teamInvite,
   validConsent,
   type Accounts,
   type Activity,
@@ -872,7 +873,8 @@ export class UserHub extends DurableObject<SocialEnv> {
         return;
       }
       case 'team_send':
-      case 'team_analysis': {
+      case 'team_analysis':
+      case 'team_game': {
         const t = this.myTeam(m.team);
         if (!t) return err('notmember');
         let kind: DmMsg['kind'] = 'text';
@@ -883,7 +885,7 @@ export class UserHub extends DurableObject<SocialEnv> {
           if (!text) return;
         } else {
           if (!this.allow('invite', 20, 10 * 60_000)) return err('rate');
-          const inv = cleanInvite({ kind: 'analysis', room: m.room, title: m.title });
+          const inv = teamInvite(m);
           if (!inv) return err('bad');
           kind = 'invite';
           text = JSON.stringify(inv);

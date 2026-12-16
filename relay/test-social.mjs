@@ -1,7 +1,7 @@
 // Test Friends on local wrangler with isolated temporary storage (does not touch .wrangler or the
 // live server): terms and age, reports, admin tool, export, and verifying that after account deletion
 // nothing belonging to them remains in any table or file. Plus file rules: plain-text PGN only
-// up to 1 MB, auto-deleted after 7 days.
+// up to 1 MB, auto-deleted after 7 days. Plus open game challenges to a whole team.
 //
 //   npm run build:web && node test-social.mjs
 //   node test-social.mjs --old <old relay wrangler.jsonc>   also tests account migration
@@ -490,6 +490,37 @@ async function main(dir) {
   ok(count('reports') === 0, 'οι αναφορές λήγουν');
 }
 
+// open game challenge to a whole team: reaches every member, any member may send it,
+// and it shares the invite limit (20 per 10 minutes) with the team shared analysis
+async function teamGame(dir) {
+  await start(CONFIG, dir);
+  const owner = await connect(await register('Owner'));
+  const member = await connect(await register('Member'));
+  const outsider = await connect(await register('Outsider'));
+  const team = await makeTeam(owner, 'Class team');
+  await befriend(owner, member);
+  await invite(owner, member, team);
+  const sent = (from, to, m) => {
+    const at = to.msgs.length;
+    from.send(m);
+    return until(() => to.msgs.slice(at).find((x) => x.t === 'tmsg' && x.team === team && x.m.kind === 'invite'));
+  };
+
+  const got = await sent(owner, member, { t: 'team_game', team, room: 'abcd2345', tc: '5+3', color: 'black', title: 'x' });
+  ok(got?.m.text === JSON.stringify({ kind: 'game', room: 'abcd2345', tc: '5+3', color: 'black' }), 'η πρόκληση φτάνει στο μέλος, καθαρή', got);
+  const back = await sent(member, owner, { t: 'team_game', team, room: 'efgh6789', tc: '' });
+  ok(back?.m.text === JSON.stringify({ kind: 'game', room: 'efgh6789', tc: '' }), 'κάθε μέλος στέλνει πρόκληση', back);
+  const an = await sent(owner, member, { t: 'team_analysis', team, room: 'abcd2345', title: 'Study' });
+  ok(an?.m.text === JSON.stringify({ kind: 'analysis', room: 'abcd2345', title: 'Study' }), 'η ανάλυση για την ομάδα δουλεύει όπως πριν', an);
+
+  ok((await owner.ask({ t: 'team_game', team, room: 'BAD' }, (m) => m.t === 'error'))?.code === 'bad', 'λάθος δωμάτιο κόβεται');
+  ok((await outsider.ask({ t: 'team_game', team, room: 'abcd2345' }, (m) => m.t === 'error'))?.code === 'notmember', 'ξένος δεν στέλνει πρόκληση στην ομάδα');
+
+  // owner has used 3 of 20 (the rejected room counts too): 17 more pass, the next is cut
+  for (let n = 0; n < 17; n++) owner.send({ t: n % 2 ? 'team_analysis' : 'team_game', team, room: 'abcd2345' });
+  ok((await owner.ask({ t: 'team_game', team, room: 'abcd2345' }, (m) => m.t === 'error'))?.code === 'rate', 'κοινό όριο 20 προσκλήσεων ανά 10 λεπτά');
+}
+
 async function upgrade(dir) {
   await start(OLD, dir);
   const u = {};
@@ -550,6 +581,7 @@ const run = async (name, fn) => {
 };
 await run('διαγραφή', main);
 await run('αρχεία', fileRules);
+await run('πρόκληση ομάδας', teamGame);
 if (OLD) await run('αναβάθμιση', upgrade);
 console.log(`${passed} έλεγχοι εντάξει, ${failed} απέτυχαν`);
 process.exitCode = failed ? 1 : 0;
