@@ -323,21 +323,23 @@ function clkText(ms: number): string {
   return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export function roomPgn(s: RoomState, event: string, date = new Date()): string {
+/** PGN of the room's current game. `site`: the relay's host (e.g. play.ruruchess.com). */
+export function roomPgn(s: RoomState, event: string, date = new Date(), site = 'Ruru Chess'): string {
   const white = s.hostColor === 'w' ? s.names.host : s.names.guest || '?';
   const black = s.hostColor === 'b' ? s.names.host : s.names.guest || '?';
   const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   const result = s.result ?? '*';
   const tags: Array<[string, string]> = [
     ['Event', event],
-    ['Site', 'Ruru Chess'],
+    ['Site', site],
     ['Date', pgnDate(date)],
     ['Round', String(s.game)],
     ['White', white],
     ['Black', black],
     ['Result', result],
   ];
-  if (s.tc) tags.push(['TimeControl', `${s.tc.base}+${s.tc.inc}`]);
+  // PGN standard: "-" for a game without a clock
+  tags.push(['TimeControl', s.tc ? `${s.tc.base}+${s.tc.inc}` : '-']);
   if (s.reason === 'flag') tags.push(['Termination', 'time forfeit']);
   const head = tags.map(([k, v]) => `[${k} "${esc(v)}"]`).join('\n');
   const parts: string[] = [];

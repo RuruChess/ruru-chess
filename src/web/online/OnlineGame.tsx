@@ -34,6 +34,8 @@ export interface OnlineGameProps {
   active: boolean;
   /** PGN "Event" tag */
   event: string;
+  /** PGN "Site" tag (the relay's host) */
+  site?: string;
   /** top of sidebar: e.g. the invite link for the friend */
   head?: ReactNode;
   /** end-of-game action buttons (analysis, download PGN...) */
@@ -102,7 +104,7 @@ function replay(moves: string[]): { fens: string[]; codes: number[] } {
   return { fens, codes };
 }
 
-export function OnlineGame({ conn, look, active, event, head, endActions, onJoinAnalysis }: OnlineGameProps) {
+export function OnlineGame({ conn, look, active, event, site, head, endActions, onJoinAnalysis }: OnlineGameProps) {
   const s = conn.state;
   const role = conn.role;
   const me: Color | null = s && (role === 'host' || role === 'guest') ? colorOf(s, role) : null;
@@ -493,7 +495,7 @@ export function OnlineGame({ conn, look, active, event, head, endActions, onJoin
           <div className="ol-offer ol-share-ready" role="status">
             <Radio className="ic" aria-hidden />
             <span>{L('Κοινή ανάλυση έτοιμη', 'Shared analysis ready')}</span>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => onJoinAnalysis(s.analysisId!, roomPgn(s, event))}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => onJoinAnalysis(s.analysisId!, roomPgn(s, event, undefined, site))}>
               {L('Μπες μαζί', 'Join together')}
             </button>
           </div>
@@ -516,7 +518,7 @@ export function OnlineGame({ conn, look, active, event, head, endActions, onJoin
                   {myRematch ? L('Περιμένουμε τον φίλο σου…', 'Waiting for your friend…') : oppRematch ? L('Δέξου το ρεβάνς', 'Accept the rematch') : L('Ρεβάνς', 'Rematch')}
                 </button>
               )}
-              {endActions?.(roomPgn(s, event))}
+              {endActions?.(roomPgn(s, event, undefined, site))}
             </div>
           </div>
         )}

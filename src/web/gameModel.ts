@@ -14,6 +14,8 @@ export class GameController {
   node: GameNode;
   version = 0;
   dirty = false;
+  /** counts changes to the game (not moving around in it), e.g. to save some time after the last one */
+  edits = 0;
   /** Shared analysis without edit permission: navigation only; any edit attempt calls `onLocked`. */
   locked = false;
   onLocked: (() => void) | null = null;
@@ -87,6 +89,7 @@ export class GameController {
     this.redoStack.push(this.serialize());
     this.restore(s);
     this.dirty = true;
+    this.edits++;
     this.emit();
   }
 
@@ -97,6 +100,7 @@ export class GameController {
     this.undoStack.push(this.serialize());
     this.restore(s);
     this.dirty = true;
+    this.edits++;
     this.emit();
   }
 
@@ -135,6 +139,7 @@ export class GameController {
     this.game = game;
     this.node = locate(game);
     this.dirty = true;
+    this.edits++;
     this.emit();
   }
 
@@ -188,6 +193,7 @@ export class GameController {
     const node = this.game.addMove(this.node, move);
     this.node = node;
     this.dirty = true;
+    this.edits++;
     this.emit();
     return node;
   }
@@ -203,6 +209,7 @@ export class GameController {
       pos.makeMove(m);
     }
     this.dirty = true;
+    this.edits++;
     this.emit();
     return n;
   }
@@ -212,6 +219,7 @@ export class GameController {
     this.snapshot();
     fn();
     this.dirty = true;
+    this.edits++;
     this.emit();
   }
 

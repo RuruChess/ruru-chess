@@ -96,6 +96,15 @@ describe('online room', () => {
     expect(pgn).toContain('2. Nf3');
   });
 
+  it('writes the headers a database needs (Event, Site, Date, Round, players, Result, TimeControl)', () => {
+    const s = resign(play(room(), ['e2e4', 'e7e5'], T0), 'b', T0 + 5000);
+    if (!s.ok) throw new Error(s.error);
+    const pgn = roomPgn(s.state, 'Game with a friend', new Date(2026, 11, 16), 'play.ruruchess.com');
+    for (const tag of ['[Event "Game with a friend"]', '[Site "play.ruruchess.com"]', '[Date "2026.12.16"]', '[Round "1"]', '[White "Ana"]', '[Black "Bob"]', '[Result "1-0"]', '[TimeControl "60+2"]']) expect(pgn).toContain(tag);
+    // untimed game: "-" as the PGN standard asks
+    expect(roomPgn(room(null), 'x')).toContain('[TimeControl "-"]');
+  });
+
   it('takeback: 1 ply when opponent has not replied, 2 plies when opponent already replied, preserving clock', () => {
     // Cannot request before making a move
     expect(offerTakeback(room(), 'w', T0)).toEqual({ ok: false, error: 'early' });

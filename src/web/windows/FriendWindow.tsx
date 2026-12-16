@@ -5,12 +5,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, Check, Copy, Dices, Eye, Link2, LogOut, Radio, RotateCcw, Save, Send, SlidersHorizontal, Users, X, type LucideIcon } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
-import { api } from '../api.ts';
 import { Board } from '../components/Board.tsx';
 import { Dialog } from '../components/ui.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L } from '../i18n.ts';
-import { newTabId, reportError, useApp } from '../store.ts';
+import { newTabId, useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { useBoardSettings } from '../tactics/common.tsx';
 import { OnlineGame } from '../online/OnlineGame.tsx';
@@ -21,7 +20,9 @@ import '../online/online.css';
 import '../online/friend.css';
 import { accountOf, activityOf, setActivity, useSocial } from '../social/social.ts';
 import { GameFriendList } from '../social/FriendPick.tsx';
-import { randomId } from '../../core/online.ts';
+import { randomId, roomPgn } from '../../core/online.ts';
+import { gameSaveKey, hostOf, type AutoSaved } from '../../core/autosave.ts';
+import { autoSaveOn, saveFor, savedFor } from '../autosave.ts';
 
 import { DEFAULT_PLAY_SERVER, playServer, serverBusy, serverDown } from '../online/server.ts';
 import { lastShare, rememberShare } from '../share/ShareHost.tsx';
@@ -361,26 +362,47 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
   }, [savePgn, saveDbId, writableDbs]);
 
   const openSaveDialog = (pgn: string) => {
-    const def = writableDbs.find((d) => d.kind === 'mygames')?.id ?? writableDbs[0]?.id ?? '';
+    // the database chosen for automatic saving, otherwise My Games
+    const def = writableDbs.find((d) => d.id === ui.autoSaveDb)?.id ?? writableDbs.find((d) => d.kind === 'mygames')?.id ?? writableDbs[0]?.id ?? '';
     setSaveDbId(def);
     setSavePgn(pgn);
     if (!writableDbs.length) void refreshLibrary().catch(() => {});
   };
 
+  // Save: same key as the automatic saving, so pressing it again never adds a second copy
   const saveGameToDb = async () => {
-    if (!savePgn || !saveDbId || savingDb) return;
+    if (!savePgn || !saveDbId || savingDb || !gameKey) return;
     setSavingDb(true);
-    try {
-      await api.post(`/api/db/${encodeURIComponent(saveDbId)}/games`, { pgn: savePgn });
-      await refreshLibrary();
-      setSavePgn(null);
-      toast(L('Η παρτίδα αποθηκεύτηκε.', 'Game saved.'), 'ok');
-    } catch (e) {
-      reportError(e);
-    } finally {
-      setSavingDb(false);
-    }
+    const r = await saveFor(gameKey, savePgn, { dbId: saveDbId });
+    setSavingDb(false);
+    if (!r) return;
+    setSaved(r);
+    setSavePgn(null);
   };
+
+  // automatic saving (Settings, on by default): the finished game once, to "My Games" or the chosen database
+  // (core/autosave.ts). Spectators and aborted games are not saved.
+  const event = L('Παρτίδα με φίλο', 'Game with a friend');
+  const site = hostOf(room.server);
+  const gameKey = s ? gameSaveKey(room.server, room.id, s.game) : '';
+  const [saved, setSaved] = useState<AutoSaved | null>(null);
+  const savedKey = useRef('');
+  const finished = Boolean(s?.result && s.reason !== 'abort' && s.moves.length > 0 && (conn.role === 'host' || conn.role === 'guest'));
+  useEffect(() => setSaved(null), [gameKey]);
+  useEffect(() => {
+    if (!finished || !s || savedKey.current === gameKey) return;
+    savedKey.current = gameKey;
+    const pgn = roomPgn(s, event, new Date(), site);
+    void (async () => {
+      // already saved (e.g. the window was reopened): show it, never write a second copy
+      const prev = await savedFor(gameKey).catch(() => null);
+      if (prev) return setSaved(prev);
+      if (!autoSaveOn(ui)) return;
+      const r = await saveFor(gameKey, pgn, { auto: true });
+      if (r) setSaved(r);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finished, gameKey]);
 
   useEffect(() => {
     if (!copied) return;
@@ -511,7 +533,8 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
       <OnlineGame
         conn={conn}
         active={active}
-        event={L('Παρτίδα με φίλο', 'Game with a friend')}
+        event={event}
+        site={site}
         look={{ ...bs, figurines: (ui.notation ?? 'figurine') === 'figurine' }}
         head={head}
         onJoinAnalysis={(aid, pgn) => void openSharedAnalysis(pgn, aid)}
@@ -538,10 +561,26 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
               <Activity className="ic ic-sm" aria-hidden />
               {L('Ανάλυση της παρτίδας', 'Analyse the game')}
             </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openSaveDialog(pgn)}>
-              <Save className="ic ic-sm" aria-hidden />
-              {L('Αποθήκευση σε βάση', 'Save to database')}
-            </button>
+            {saved ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                title={library.find((d) => d.id === saved.dbId)?.name}
+                onClick={() => {
+                  const w = /\[White "([^"]*)"\]/.exec(pgn)?.[1] ?? '';
+                  const b = /\[Black "([^"]*)"\]/.exec(pgn)?.[1] ?? '';
+                  openTab({ id: newTabId('game'), kind: 'game', title: `${w} - ${b}`, source: { dbId: saved.dbId, gameId: saved.gameId } });
+                }}
+              >
+                <Check className="ic ic-sm" aria-hidden />
+                {L('Αποθηκεύτηκε · Άνοιγμα', 'Saved · Open')}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => openSaveDialog(pgn)}>
+                <Save className="ic ic-sm" aria-hidden />
+                {L('Αποθήκευση σε βάση', 'Save to database')}
+              </button>
+            )}
           </>
         )}
       />

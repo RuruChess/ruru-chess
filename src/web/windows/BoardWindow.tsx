@@ -20,6 +20,9 @@ import { withEvent } from '../books/studyDb.ts';
 import { useSocial } from '../social/social.ts';
 import { liveError, liveRemaining, useLive, type LiveState } from '../watch/useLive.ts';
 import type { ShareLiveInfo } from '../../core/share.ts';
+import { analysisSaveKey } from '../../core/autosave.ts';
+import { autoSaveOn, saveFor, sendOnExit } from '../autosave.ts';
+
 import { lichessLogin } from '../watch/account.ts';
 import { Position, START_FEN, F_NULL, NULL_MOVE, moveFrom, moveTo } from '../../core/chess.ts';
 import type { GameNode, Shape } from '../../core/game.ts';
@@ -48,6 +51,8 @@ import { printGame, printScoresheet } from '../print.ts';
 import { OpeningReportDialog } from '../components/OpeningReport.tsx';
 
 type GameTab = Extract<Tab, { kind: 'game' }>;
+/** the same database game */
+const sameSource = (a: GameTab['source'], b: GameTab['source']): boolean => Boolean(a && b && a.dbId === b.dbId && a.gameId === b.gameId);
 
 function parseEvalText(e: string): EvalPoint | null {
   if (!e) return null;
@@ -871,6 +876,103 @@ export function BoardWindow({
   };
   const library = useApp((s) => s.library);
   const dbName = (id: string) => library.find((d) => d.id === id)?.name ?? '';
+
+  // Shared analysis, automatic saving (Settings, on by default; core/autosave.ts): quietly 30″ after the last
+  // change, and when leaving, when the host ends it and when the app closes. A game that came from a database gets
+  // its own copy, updated in place, and only Ctrl+S writes the original. A game saved by hand during the analysis is
+  // updated like Ctrl+S.
+  const shareFrom = useRef<GameTab['source']>(undefined);
+  /** the game automatic saving made for this room (always written through the room’s key, which checks it) */
+  const shareAuto = useRef<GameTab['source']>(undefined);
+  const wasShared = useRef(false);
+  /** leaving runs once (the room's "ended" message can follow the host's own "end") */
+  const shareLeaving = useRef(false);
+  useEffect(() => {
+    if (share && !wasShared.current) {
+      shareFrom.current = source;
+      shareAuto.current = undefined;
+      shareLeaving.current = false;
+    }
+    wasShared.current = Boolean(share);
+  }, [share, source]);
+  const shareKey = share && share !== 'new' ? analysisSaveKey(share.server, share.id) : '';
+  /** what to save now: nothing, the game saved during the analysis, or the copy under the room's key */
+  const shareSaveTarget = (): null | { own: NonNullable<GameTab['source']> } | { key: string } => {
+    if (!shareKey || !autoSaveOn(ui) || !ctrl.game.root.children.length) return null;
+    // already saved, or the original unchanged
+    if (source && !ctrl.dirty) return null;
+    if (source && !sameSource(source, shareFrom.current) && !sameSource(source, shareAuto.current)) return { own: source };
+    return { key: shareKey };
+  };
+  /** `quiet`: the save while the analysis lasts, without messages */
+  const autoSaveShare = async (quiet = false): Promise<void> => {
+    const t = shareSaveTarget();
+    if (!t) return;
+    const pgn = ctrl.pgn();
+    // a change made while saving keeps the game marked as not saved
+    const edits = ctrl.edits;
+    const saved = () => {
+      if (ctrl.edits === edits) ctrl.markSaved();
+    };
+    if ('own' in t) {
+      if (!quiet) return requestSave(false, false);
+      return api.put(`/api/db/${t.own.dbId}/game/${t.own.gameId}`, { pgn }).then(saved, () => {});
+    }
+    const r = await saveFor(t.key, pgn, { auto: true, quiet });
+    if (!r) return;
+    // no game in a database yet (or the key moved to a new one): from now on it is the window's game, so Ctrl+S
+    // never adds a second
+    if (!source || sameSource(source, shareAuto.current)) {
+      const game = { dbId: r.dbId, gameId: r.gameId };
+      shareAuto.current = game;
+      if (!sameSource(source, game)) setSource(game);
+      saved();
+    }
+  };
+  const quietShareSave = useRef(autoSaveShare);
+  quietShareSave.current = autoSaveShare;
+  // the save on leaving or closing can miss (the app may stop its local server before the windows close, and a
+  // request sent while closing carries at most 64 KB): so also quietly, 30″ after the last change
+  const autoOn = autoSaveOn(ui);
+  useEffect(() => {
+    if (!shareKey || !autoOn) return;
+    const t = setTimeout(() => void quietShareSave.current(true), 30_000);
+    return () => clearTimeout(t);
+  }, [shareKey, autoOn, ctrl.edits]);
+  /**
+   * Leaving the shared analysis: the game is read and the save starts right away. Ended or a window that keeps
+   * the game: the panel closes at once. Embedded in "Shared analysis": closes after saving, so the
+   * "not saved" question only comes when saving did not happen.
+   */
+  const leaveShare = (ended: boolean) => {
+    if (shareLeaving.current) return;
+    shareLeaving.current = true;
+    const saving = autoSaveShare();
+    if (ended && onShareEnded) {
+      setShare(null);
+      void saving.then(onShareEnded);
+    } else if (onShareExit)
+      void saving.then(() => {
+        onShareExit();
+        // still here: the user chose to stay, so leaving can be tried again
+        shareLeaving.current = false;
+      });
+    else setShare(null);
+  };
+  const saveShareOnClose = useRef(() => {});
+  saveShareOnClose.current = () => {
+    const t = shareSaveTarget();
+    if (!t) return;
+    const pgn = ctrl.pgn();
+    if ('own' in t) sendOnExit('PUT', `/api/db/${t.own.dbId}/game/${t.own.gameId}`, { pgn });
+    else sendOnExit('POST', '/api/autosave', { key: t.key, pgn });
+  };
+  useEffect(() => {
+    if (!shareKey) return;
+    const onHide = () => saveShareOnClose.current();
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+  }, [shareKey]);
 
   /** `dirty`: position from a PDF diagram that needs a "Save?" prompt on close even without moves */
   const newGame = (fenStr = START_FEN, dirty = false) => {
@@ -1942,18 +2044,8 @@ export function BoardWindow({
             }}
             leaveSignal={shareLeaveSignal}
             onRoom={setShare}
-            onStop={() => {
-              if (onShareExit) onShareExit();
-              else setShare(null);
-            }}
-            onEnded={
-              onShareEnded
-                ? () => {
-                    setShare(null);
-                    onShareEnded();
-                  }
-                : undefined
-            }
+            onStop={() => leaveShare(false)}
+            onEnded={onShareEnded ? () => leaveShare(true) : undefined}
           />
         ) : (
           videoOpen && (

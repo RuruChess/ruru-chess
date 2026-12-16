@@ -9,6 +9,7 @@ import { START_FEN, Position } from '../../core/chess.ts';
 import { parseGames } from '../../core/pgn.ts';
 import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
+import { autoSaveOn } from '../autosave.ts';
 import type { LiveSource } from '../watch/useLive.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { lastShare, type ShareStart } from '../share/ShareHost.tsx';
@@ -214,7 +215,12 @@ export function ShareWindow({ active }: { active: boolean }) {
       </>,
     ],
     [Users, L('Σχόλια, βαριάντες και βέλη της παρτίδας φαίνονται κανονικά. «Ίδια θέση»: όταν κάποιος παίζει ή αλλάζει θέση, πηγαίνετε όλοι εκεί.', 'The game’s comments, variations and arrows show as usual. “Same position”: when someone plays or moves, everyone goes there.')],
-    [Database, L('Στο τέλος πάτα «Αποθήκευση» για να μείνει η ανάλυση σε μια βάση σου.', 'At the end press “Save” to keep the analysis in one of your databases.')],
+    [
+      Database,
+      autoSaveOn(ui)
+        ? L('Η ανάλυση αποθηκεύεται αυτόματα σε μια βάση σου («Οι παρτίδες μου» ή όποια διάλεξες στις Ρυθμίσεις).', 'The analysis is saved automatically to one of your databases (“My games” or the one picked in Settings).')
+        : L('Στο τέλος πάτα «Αποθήκευση» για να μείνει η ανάλυση σε μια βάση σου.', 'At the end press “Save” to keep the analysis in one of your databases.'),
+    ],
   ];
   const pick = (pgn: string) => {
     saveName();
