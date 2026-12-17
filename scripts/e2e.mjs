@@ -471,6 +471,50 @@ async function main() {
     assert((await ok('GET', '/api/settings')).showCoordinates === false, 'η «Αποθήκευση» δεν κράτησε τη ρύθμιση');
   });
 
+  await check('Καρτέλα «Παίξε»: Ματς και Bots, τελευταία κατηγορία, απόκρυψη', async () => {
+    const playTab = () => page.locator('.tab .tab-title', { hasText: /^Παίξε$/ });
+    const cat = (name) => win().getByRole('tab', { name, exact: true });
+    const friend = () => win().locator('[data-guide="friend"]');
+    const bots = () => win().locator('[data-guide="bots"]');
+    const settled = async (what, fn) => {
+      for (let i = 0; i < 50; i++) {
+        if (fn((await ok('GET', '/api/settings')).ui ?? {})) return;
+        await sleep(100);
+      }
+      throw new Error(`οι ρυθμίσεις δεν έφτασαν: ${what}`);
+    };
+    assert((await page.locator('.tab', { hasText: 'Παίξε με bots' }).count()) === 0, 'η παλιά καρτέλα «Παίξε με bots» φαίνεται ακόμα');
+    // first open: Match, and Bots not loaded until opened
+    await playTab().click();
+    await friend().waitFor();
+    assert((await cat('Ματς').getAttribute('aria-selected')) === 'true', 'δεν άνοιξε στο Ματς');
+    assert((await bots().count()) === 0, 'τα Bots φόρτωσαν πριν ανοίξουν');
+    await cat('Bots').click();
+    await bots().waitFor();
+    assert(!(await friend().isVisible()), 'το Ματς φαίνεται μαζί με τα Bots');
+    await settled('playCat = bots', (ui) => ui.playCat === 'bots');
+    // after a restart it opens on the last category, and Match loads only when opened
+    await page.reload();
+    await page.getByRole('button', { name: 'Νέα βάση' }).waitFor();
+    await playTab().click();
+    await bots().waitFor();
+    assert((await friend().count()) === 0, 'το Ματς φόρτωσε χωρίς να ανοίξει');
+    await cat('Ματς').click();
+    await friend().waitFor();
+    assert((await bots().count()) === 1 && !(await bots().isVisible()), 'τα Bots δεν έμειναν φορτωμένα και κρυφά');
+    // hiding "Play" in Settings writes both ids and removes the tab; showing it again brings it back
+    await page.getByRole('button', { name: 'Ρυθμίσεις', exact: true }).click();
+    const box = win().getByRole('checkbox', { name: 'Παίξε', exact: true });
+    for (const visible of [false, true]) {
+      await (visible ? box.check() : box.uncheck());
+      await win().getByRole('button', { name: 'Αποθήκευση', exact: true }).click();
+      await settled(visible ? 'hiddenTabs χωρίς Παίξε' : 'hiddenTabs = friend, bots', (ui) =>
+        visible ? !ui.hiddenTabs : JSON.stringify(ui.hiddenTabs) === JSON.stringify(['friend', 'bots']),
+      );
+      await playTab().waitFor({ state: visible ? 'visible' : 'detached' });
+    }
+  });
+
   await check('8 παράθυρα μαζί: όλα ανοίγουν και παίρνουν τα γεγονότα', async () => {
     // until 28/11 each window held one SSE connection, and browsers allow up to 6 per origin: from the 6th window
     // onward every request hung forever (the window stayed stuck on "Ruru...")

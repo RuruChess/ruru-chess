@@ -1,5 +1,5 @@
 /**
- * "Play with a friend" tab: create a link, send it to your friend, and play. Your friend opens the link
+ * "Match" in the "Play" tab: create a link, send it to your friend, and play. Your friend opens the link
  * in their browser (no Ruru needed). Moves go through the lightweight relay/ server (Cloudflare).
  */
 import { useEffect, useRef, useState } from 'react';
@@ -57,6 +57,11 @@ function loadRoom(): Room | null {
   } catch {
     return null;
   }
+}
+
+/** A match room is remembered: waiting for the opponent, in progress, or over but not left yet. */
+export function hasSavedRoom(): boolean {
+  return loadRoom() !== null;
 }
 
 function saveRoom(r: Room | null): void {
@@ -343,7 +348,7 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
     if (joined === null) return;
     if (seen.current === false && joined && conn.role === 'host') {
       toast(L(`Ο/Η ${s?.names.guest || 'φίλος σου'} μπήκε στην παρτίδα.`, `${s?.names.guest || 'Your friend'} joined the game.`), 'ok');
-      if (!active) useApp.getState().activate('friend');
+      if (!active) useApp.getState().openPlay('match');
     }
     seen.current = joined;
     // eslint-disable-next-line react-hooks/exhaustive-deps

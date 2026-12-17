@@ -416,11 +416,11 @@ try {
     await page.screenshot({ path: libShot });
     check(fs.statSync(libShot).size > 10_000, `screenshot Βιβλιοθήκης: ${libShot}`);
 
-    // 8b. Walkthrough of the main tabs (Improve, Play bots, Books, OTB Tournaments)
+    // 8b. Walkthrough of the main tabs (Improve, Play with its Bots category, Books, OTB Tournaments)
     await page.locator('.tab').first().waitFor({ timeout: 20_000 });
     const tabClicks = [
       { label: /Improve|Βελτίωση/, shot: null },
-      { label: /Play bots|Παίξε με bots/, shot: null },
+      { label: /^(Play|Παίξε)$/, cat: 'Bots', shot: null },
       { label: /Books|Βιβλία/, shot: `ruru-books-mac-${arch}.png` },
       { label: /OTB Tournaments|OTB Τουρνουά/, shot: `ruru-otb-mac-${arch}.png` },
     ];
@@ -429,6 +429,16 @@ try {
       if ((await btn.count()) > 0) {
         await btn.click();
         await page.waitForTimeout(1200);
+        if (t.cat) {
+          // "Play" opens on Match; Bots is a category inside the tab
+          const shown = await page
+            .locator('section.window.active')
+            .getByRole('tab', { name: t.cat, exact: true })
+            .click({ timeout: 10_000 })
+            .then(() => page.locator('[data-guide="bots"]').waitFor({ timeout: 10_000 }))
+            .then(() => true, () => false);
+          check(shown, `κατηγορία ${t.cat} στην καρτέλα ${t.label}`);
+        }
         if (t.shot) await page.screenshot({ path: path.join(shots, t.shot) });
         check(true, `άνοιγμα καρτέλας ${t.label}`);
       } else {

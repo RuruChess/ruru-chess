@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import { api, onServerEvent, onServerOpen, type DbInfo, type JobInfo, type SearchCriteria, type Settings } from './api.ts';
 import { L, loadLanguage } from './i18n.ts';
-import { shouldOpenInNewWindow } from './uiPrefs.ts';
+import { shouldOpenInNewWindow, type PlayCat } from './uiPrefs.ts';
 import type { LiveSource } from './watch/useLive.ts';
 
 export type Tab =
@@ -69,7 +69,6 @@ export type Tab =
       /** increments on each new request so an already-open tab navigates back to the deck */
       deckSeq?: number;
     }
-  | { id: string; kind: 'bots'; title: string }
   | { id: string; kind: 'books'; title: string }
   | { id: string; kind: 'friend'; title: string }
   | { id: string; kind: 'share'; title: string }
@@ -81,16 +80,16 @@ export type Tab =
 /** Training (Tactics, Endgames, Strategy): permanent tab in the main window, next to Databases. */
 export const TACTICS_TAB: Tab = { id: 'tactics', kind: 'tactics', title: 'Βελτίωση' };
 
-/** "Play vs bots": permanent tab in the main window, next to Training. */
-export const BOTS_TAB: Tab = { id: 'bots', kind: 'bots', title: 'Παίξε με bots' };
-
-/** "Books" (PDF Study, Book to Database): permanent tab in the main window, next to "Play vs bots". */
+/** "Books" (PDF Study, Book to Database): permanent tab in the main window, next to Training. */
 export const BOOKS_TAB: Tab = { id: 'books', kind: 'books', title: 'Βιβλία' };
 
-/** "Play with a friend" (via link): permanent tab in the main window, next to "Books". */
-export const FRIEND_TAB: Tab = { id: 'friend', kind: 'friend', title: 'Παίξε με φίλο' };
+/**
+ * "Play": Match (with a friend, via link or Friends) and Bots, permanent tab next to "Books".
+ * The id stays 'friend' so settings, hidden tabs and the saved room (kb.friend.room) keep working.
+ */
+export const FRIEND_TAB: Tab = { id: 'friend', kind: 'friend', title: 'Παίξε' };
 
-/** "Shared analysis" (live, via link): permanent tab in the main window, next to "Play with a friend". */
+/** "Shared analysis" (live, via link): permanent tab in the main window, next to "Play". */
 export const SHARE_TAB: Tab = { id: 'share', kind: 'share', title: 'Κοινή ανάλυση' };
 
 /** "Watch Live" (ongoing games from Lichess): permanent tab in the main window, next to "Shared analysis". */
@@ -106,7 +105,7 @@ export const OTB_TAB: Tab = { id: 'otb', kind: 'otb', title: 'OTB Tournaments' }
 export const NOTES_TAB: Tab = { id: 'notes', kind: 'notes', title: 'Patch Notes' };
 
 /** Permanent tabs of the main window (cannot be closed). */
-export const FIXED_TABS = ['library', 'tactics', 'bots', 'books', 'friend', 'share', 'watch', 'prep', 'otb', 'notes'];
+export const FIXED_TABS = ['library', 'tactics', 'books', 'friend', 'share', 'watch', 'prep', 'otb', 'notes'];
 
 export interface Toast {
   id: number;
@@ -134,9 +133,13 @@ interface AppState {
   /** select a live game from Watch Live to open directly in Shared Analysis */
   watchPickForShare: boolean;
   shareLivePick: { title: string; live: LiveSource; orientation?: 'white' | 'black' } | null;
+  /** category shown in the "Play" tab; null until chosen this session (then the saved one, uiPrefs.playCatOf) */
+  playCat: PlayCat | null;
   openTab: (tab: Tab) => void;
   closeTab: (id: string) => void;
   activate: (id: string) => void;
+  /** brings the "Play" tab forward on this category (a match that starts always opens Match) */
+  openPlay: (cat: PlayCat) => void;
   updateTab: (id: string, patch: Partial<Tab>) => void;
   setWatchPickForShare: (on: boolean) => void;
   setShareLivePick: (p: { title: string; live: LiveSource; orientation?: 'white' | 'black' } | null) => void;
@@ -156,7 +159,7 @@ export function newTabId(prefix: string): string {
 }
 
 export const useApp = create<AppState>((set, get) => ({
-  tabs: OPEN_KEY ? [] : [{ id: 'library', kind: 'library', title: 'Βάσεις' }, TACTICS_TAB, BOTS_TAB, BOOKS_TAB, FRIEND_TAB, SHARE_TAB, WATCH_TAB, PREP_TAB, OTB_TAB, NOTES_TAB],
+  tabs: OPEN_KEY ? [] : [{ id: 'library', kind: 'library', title: 'Βάσεις' }, TACTICS_TAB, BOOKS_TAB, FRIEND_TAB, SHARE_TAB, WATCH_TAB, PREP_TAB, OTB_TAB, NOTES_TAB],
   active: OPEN_KEY ? '' : 'library',
   closeRequest: null,
   settings: null,
@@ -165,6 +168,7 @@ export const useApp = create<AppState>((set, get) => ({
   toasts: [],
   watchPickForShare: false,
   shareLivePick: null,
+  playCat: null,
   setWatchPickForShare: (on) => set({ watchPickForShare: on }),
   setShareLivePick: (p) => set({ shareLivePick: p }),
 
@@ -204,6 +208,8 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   activate: (id) => set({ active: id }),
+
+  openPlay: (cat) => set({ active: 'friend', playCat: cat }),
 
   updateTab: (id, patch) => set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? ({ ...t, ...patch } as Tab) : t)) })),
 

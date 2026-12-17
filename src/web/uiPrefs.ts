@@ -13,11 +13,15 @@ export function uiZoomOf(ui: Record<string, unknown> | undefined): number {
 }
 
 /** Permanent tabs that can be hidden from the top bar ("Databases" always remains visible). */
-export const HIDEABLE_TABS = ['tactics', 'bots', 'books', 'friend', 'share', 'watch', 'prep', 'otb', 'notes'] as const;
+export const HIDEABLE_TABS = ['tactics', 'books', 'friend', 'share', 'watch', 'prep', 'otb', 'notes'] as const;
 export type HideableTabId = (typeof HIDEABLE_TABS)[number];
 
 const HIDEABLE_SET = new Set<string>(HIDEABLE_TABS);
 
+/**
+ * Hidden top bar tabs. "Play" (id 'friend') now holds the former "Play a friend" and "Play bots" tabs,
+ * so it counts as hidden only if both were: nobody who kept "Play bots" visible loses the bots.
+ */
 export function hiddenTabsOf(ui: Record<string, unknown> | undefined): Set<string> {
   const raw = ui?.hiddenTabs;
   if (!Array.isArray(raw)) return new Set();
@@ -25,7 +29,25 @@ export function hiddenTabsOf(ui: Record<string, unknown> | undefined): Set<strin
   for (const x of raw) {
     if (typeof x === 'string' && HIDEABLE_SET.has(x)) out.add(x);
   }
+  if (!raw.includes('bots')) out.delete('friend');
   return out;
+}
+
+/** What Settings stores for these hidden tabs: hiding "Play" writes both ids, so older versions hide both tabs too. */
+export function hiddenTabsList(hidden: ReadonlySet<string>): string[] {
+  const list: string[] = HIDEABLE_TABS.filter((t) => hidden.has(t));
+  if (hidden.has('friend')) list.push('bots');
+  return list;
+}
+
+/** Categories of the "Play" tab. */
+export type PlayCat = 'match' | 'bots';
+
+/** Category the "Play" tab shows: the last one used; before any, Bots for whoever had hidden only "Play a friend". */
+export function playCatOf(ui: Record<string, unknown> | undefined): PlayCat {
+  if (ui?.playCat === 'match' || ui?.playCat === 'bots') return ui.playCat;
+  const raw = ui?.hiddenTabs;
+  return Array.isArray(raw) && raw.includes('friend') ? 'bots' : 'match';
 }
 
 export type NotationFont = 'default' | 'serif' | 'mono';

@@ -20,13 +20,12 @@ import { MyGamesSetting } from '../components/MyGamesSetting.tsx';
 import { previewSound, soundThemeName, soundThemeNote } from '../components/SoundControl.tsx';
 import { CUSTOM_SLOTS, SOUND_THEMES, playSound, soundConfig, type CustomSlot, type SoundConfig } from '../sounds.ts';
 import { boardFrameOf, snowOf, themeOf } from '../themes.ts';
-import { HIDEABLE_TABS, UI_ZOOM_OPTIONS, hiddenTabsOf, notationPrefsOf, uiZoomOf, windowPrefsOf, type HideableTabId } from '../uiPrefs.ts';
+import { HIDEABLE_TABS, UI_ZOOM_OPTIONS, hiddenTabsList, hiddenTabsOf, notationPrefsOf, uiZoomOf, windowPrefsOf, type HideableTabId } from '../uiPrefs.ts';
 
 const HIDEABLE_TAB_LABELS: Record<HideableTabId, [string, string]> = {
   tactics: ['Βελτίωση', 'Improve'],
-  bots: ['Παίξε με bots', 'Play bots'],
   books: ['Βιβλία', 'Books'],
-  friend: ['Παίξε με φίλο', 'Play a friend'],
+  friend: ['Παίξε', 'Play'],
   share: ['Κοινή ανάλυση', 'Shared analysis'],
   watch: ['Ζωντανά', 'Watch Live'],
   prep: ['Προετοιμασία', 'Prepare for opponent'],
@@ -145,7 +144,7 @@ export function SettingsWindow() {
     const next = new Set(hiddenTabs);
     if (visible) next.delete(id);
     else next.add(id);
-    const list = HIDEABLE_TABS.filter((t) => next.has(t));
+    const list = hiddenTabsList(next);
     setUi('hiddenTabs', list.length ? list : undefined);
   };
   const set = (patch: Partial<Draft>) => setDraft((d) => d && { ...d, ...patch });

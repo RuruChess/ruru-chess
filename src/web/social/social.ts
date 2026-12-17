@@ -865,7 +865,7 @@ export function inviteFriend(peer: string, kind: Invite['kind']): void {
     const waiting = [...sources.values()].find((x) => x.s === 'game' && x.open && x.room && sameServer(x.server));
     if (waiting?.room && socialSend({ t: 'invite', peer, kind: 'game', room: waiting.room, ...waiting.info })) {
       sentToast({ peers: [peer], teams: [] });
-      useApp.getState().activate('friend');
+      useApp.getState().openPlay('match');
       return;
     }
     set({ gameDialog: peer });
@@ -898,7 +898,7 @@ export async function inviteToGame(peer: string, opts: { color: 'white' | 'black
   const color = opts.color === 'white' ? 'black' : opts.color === 'black' ? 'white' : 'random';
   if (!socialSend({ t: 'invite', peer, kind: 'game', room: room.id, tc: opts.tc, color })) return L('Χάθηκε η σύνδεση με τους Φίλους· δοκίμασε ξανά.', 'The connection to Friends was lost; try again.');
   set({ hostGame: { server: a.server, id: room.id, token: room.token, invited: f.name }, gameDialog: null });
-  useApp.getState().activate('friend');
+  useApp.getState().openPlay('match');
   return null;
 }
 
@@ -907,9 +907,14 @@ export function joinRoom(kind: Invite['kind'], room: string, watch = false): voi
   if (!acc) return;
   const name = get().me?.name ?? acc.name;
   const j: RoomJoin = { server: acc.server, id: room, name, ...(watch ? { watch } : {}) };
-  if (kind === 'game') set({ joinGame: j });
-  else set({ joinAnalysis: j });
-  useApp.getState().activate(kind === 'game' ? 'friend' : 'share');
+  // a game opens "Play" on Match, even if Bots was shown last (otherwise it would run hidden, clock ticking)
+  if (kind === 'game') {
+    set({ joinGame: j });
+    useApp.getState().openPlay('match');
+  } else {
+    set({ joinAnalysis: j });
+    useApp.getState().activate('share');
+  }
 }
 
 /** ✓ on invite: join and notify the friend (in a team, everyone in the analysis sees "joined"). */

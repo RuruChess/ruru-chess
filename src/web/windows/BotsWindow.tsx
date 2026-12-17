@@ -1,5 +1,5 @@
 /**
- * "Play with bots" tab: opponent ladder (from beginner up to full-strength engine), options
+ * "Bots" in the "Play" tab: opponent ladder (from beginner up to full-strength engine), options
  * (color, clock, assists), and the bot game inline in the tab; post-game analysis, rematch, or
  * next opponent.
  */
