@@ -418,6 +418,8 @@ function ChatWin({ ckey, min, unread, avatar, title, sub, label, empty, names, t
                     team={team}
                     onDelete={() => onDelete(m.id)}
                     onReport={() => openReport(team ? { team, mid: m.id } : { id: ckey, mid: m.id }, `${L('Μήνυμα από', 'Message from')} ${names ? (m.name ?? '?') : title}`)}
+                    // the window would cover the game's own chat in "Play", even minimised
+                    onJoinGame={() => closeChat(ckey)}
                   />
                 </div>
               );
@@ -462,7 +464,7 @@ function ChatWin({ ckey, min, unread, avatar, title, sub, label, empty, names, t
   );
 }
 
-function Bubble({ m, mine, team, onDelete, onReport }: { m: DmMsg; mine: boolean; team?: string; onDelete: () => void; onReport: () => void }) {
+function Bubble({ m, mine, team, onDelete, onReport, onJoinGame }: { m: DmMsg; mine: boolean; team?: string; onDelete: () => void; onReport: () => void; onJoinGame: () => void }) {
   const inv = parseInvite(m);
   const file = parseFile(m);
   const del = mine ? (
@@ -521,7 +523,14 @@ function Bubble({ m, mine, team, onDelete, onReport }: { m: DmMsg; mine: boolean
           )}
         </span>
         {!mine && fresh && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => acceptInvite(m, team)}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              acceptInvite(m, team);
+              if (inv.kind === 'game') onJoinGame();
+            }}
+          >
             {L('Μπες', 'Join')}
           </button>
         )}
