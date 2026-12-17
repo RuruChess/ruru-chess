@@ -291,7 +291,7 @@ export default {
       fileInfo: 'Version {version} · {date} · {setupMB} MB · Windows 10/11 (64-bit)',
       portable: 'Prefer no installer? Download the <a href="{portableUrl}">Windows portable ZIP</a> ({portableMB} MB).',
       otherPlatforms:
-        'macOS: <a href="{macArmUrl}" data-dl-mac>Apple Silicon (.dmg)</a> · <a href="{macX64Url}" data-dl-mac>Intel (.dmg)</a> &nbsp;|&nbsp; Linux: <a href="{linuxAppImageUrl}">AppImage (x64)</a> · <a href="{linuxDebUrl}">Debian/Ubuntu (.deb)</a> · <a href="{linuxArmAppImageUrl}">ARM64 AppImage</a> · <a href="{linuxArmDebUrl}">ARM64 .deb</a>',
+        'macOS: <a href="{macArmUrl}" data-dl-mac>Apple Silicon (.dmg)</a> · <a href="{macX64Url}" data-dl-mac>Intel (.dmg)</a> &nbsp;|&nbsp; Linux: <a href="{linuxAppImageUrl}">AppImage (x64)</a> · <a href="{linuxDebUrl}">Debian/Ubuntu (.deb)</a> · <a href="{linuxRpmUrl}">Fedora/Nobara (.rpm)</a> · <a href="{linuxArmAppImageUrl}">ARM64 AppImage</a> · <a href="{linuxArmDebUrl}">ARM64 .deb</a> · <a href="{linuxArmRpmUrl}">ARM64 .rpm</a>',
       whatsNew: 'Release notes',
       allReleases: 'All releases',
       filesTitle: 'Files & SHA-256 checksums',
@@ -697,7 +697,7 @@ export default {
       fileInfo: 'Έκδοση {version} · {date} · {setupMB} MB · Windows 10/11 (64-bit)',
       portable: 'Προτιμάς χωρίς εγκατάσταση; Κατέβασε το <a href="{portableUrl}">φορητό ZIP για Windows</a> ({portableMB} MB).',
       otherPlatforms:
-        'macOS: <a href="{macArmUrl}" data-dl-mac>Apple Silicon (.dmg)</a> · <a href="{macX64Url}" data-dl-mac>Intel (.dmg)</a> &nbsp;|&nbsp; Linux: <a href="{linuxAppImageUrl}">AppImage (x64)</a> · <a href="{linuxDebUrl}">Debian/Ubuntu (.deb)</a> · <a href="{linuxArmAppImageUrl}">ARM64 AppImage</a> · <a href="{linuxArmDebUrl}">ARM64 .deb</a>',
+        'macOS: <a href="{macArmUrl}" data-dl-mac>Apple Silicon (.dmg)</a> · <a href="{macX64Url}" data-dl-mac>Intel (.dmg)</a> &nbsp;|&nbsp; Linux: <a href="{linuxAppImageUrl}">AppImage (x64)</a> · <a href="{linuxDebUrl}">Debian/Ubuntu (.deb)</a> · <a href="{linuxRpmUrl}">Fedora/Nobara (.rpm)</a> · <a href="{linuxArmAppImageUrl}">ARM64 AppImage</a> · <a href="{linuxArmDebUrl}">ARM64 .deb</a> · <a href="{linuxArmRpmUrl}">ARM64 .rpm</a>',
       whatsNew: 'Τι νέο φέρνει',
       allReleases: 'Όλες οι εκδόσεις',
       filesTitle: 'Αρχεία & SHA-256 checksums',

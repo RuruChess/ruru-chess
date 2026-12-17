@@ -49,10 +49,77 @@ export function debName(arch) {
   return `Ruru-Chess-Linux-${arch}.deb`;
 }
 
+/** The .rpm filename without version. */
+export function rpmName(arch) {
+  assertArch(arch);
+  return `Ruru-Chess-Linux-${arch}.rpm`;
+}
+
 /** Debian architecture name (x64 → amd64, arm64 → arm64). */
 export function debArch(arch) {
   assertArch(arch);
   return arch === 'x64' ? 'amd64' : 'arm64';
+}
+
+/** RPM architecture name (x64 → x86_64, arm64 → aarch64). */
+export function rpmArch(arch) {
+  assertArch(arch);
+  return arch === 'x64' ? 'x86_64' : 'aarch64';
+}
+
+/** Converts semver to a valid RPM version ("4.0.0-beta" → "4.0.0~beta"). */
+export function rpmVersion(version) {
+  const s = String(version).trim();
+  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.+-]+)?$/.test(s)) throw new Error(`Μη έγκυρη έκδοση για .rpm: «${s}»`);
+  return s.replace('-', '~');
+}
+
+/** Native RPM spec for Fedora / Nobara. */
+export function rpmSpec({ version, arch, homepage = 'https://ruruchess.com/' }) {
+  return [
+    'Name: ruru-chess',
+    `Version: ${rpmVersion(version)}`,
+    'Release: 1',
+    'Summary: Free chess database, analysis, books and training',
+    'License: GPL-3.0-or-later AND AGPL-3.0-or-later AND AGPL-3.0-only',
+    `URL: ${homepage}`,
+    `BuildArch: ${rpmArch(arch)}`,
+    'Requires: gtk3, nss, alsa-lib, mesa-libgbm, libdrm, libXScrnSaver, libXtst, libX11-xcb, xdg-utils',
+    'Source0: Ruru-Chess-Linux-root.tar.gz',
+    '',
+    '%description',
+    'Ruru Chess is a local-first desktop chess database, analysis, study,',
+    'books, tactics, bots and OTB tournaments application built with',
+    'Node.js, React and Electron.',
+    '',
+    '%prep',
+    '%setup -q -c -T',
+    '',
+    '%build',
+    '',
+    '%install',
+    'mkdir -p %{buildroot}',
+    'tar -xzf %{SOURCE0} -C %{buildroot}',
+    '',
+    '%post',
+    'if [ -f /opt/ruru-chess/chrome-sandbox ]; then',
+    '  chown root:root /opt/ruru-chess/chrome-sandbox || true',
+    '  chmod 4755 /opt/ruru-chess/chrome-sandbox || true',
+    'fi',
+    'if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi',
+    'if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true; fi',
+    '',
+    '%postun',
+    'if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications || true; fi',
+    'if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true; fi',
+    '',
+    '%files',
+    '/opt/ruru-chess',
+    '/usr/bin/ruru-chess',
+    '/usr/share/applications/ruru-chess.desktop',
+    '/usr/share/icons/hicolor/*/apps/ruru-chess.png',
+    '',
+  ].join('\n');
 }
 
 /** Node archive filename for Linux on nodejs.org. */

@@ -24,6 +24,9 @@ import {
   findBanned,
   icoPngFrames,
   linuxNodeTarball,
+  rpmArch,
+  rpmName,
+  rpmSpec,
   sha256From,
   thirdPartyNotices,
   walkFiles,
@@ -39,6 +42,7 @@ const draft = argv.includes('--draft');
 const arch = argv.includes('--arch') ? argv[argv.indexOf('--arch') + 1] : process.arch;
 const APPIMAGE = appImageName(arch);
 const DEB = debName(arch);
+const RPM = rpmName(arch);
 if (process.platform !== 'linux') throw new Error('Τα πακέτα Linux φτιάχνονται μόνο σε Linux (dpkg-deb, appimagetool).');
 if (!draft && ['PRIVACY.md', 'TERMS.md'].some((f) => /\[(CONTROLLER|EMAIL)\]/.test(fs.readFileSync(path.join(root, f), 'utf8'))))
   throw new Error('Το PRIVACY.md ή το TERMS.md δεν έχει υπεύθυνο / email. Συμπλήρωσέ το, ή --draft για δοκιμή που δεν δημοσιεύεται.');
@@ -48,6 +52,7 @@ const stage = path.join(outDir, `_stage-${arch}`);
 const runtimeDir = path.join(stage, 'runtime');
 const appDir = path.join(stage, 'AppDir');
 const debDir = path.join(stage, 'debroot');
+const rpmDir = path.join(stage, 'rpmroot');
 const tools = path.join(root, '.tools');
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
@@ -115,7 +120,7 @@ console.log('Χτίσιμο περιβάλλοντος…');
 execSync('npm run build', { cwd: root, stdio: 'inherit' });
 
 fs.rmSync(stage, { recursive: true, force: true });
-for (const f of [APPIMAGE, DEB, 'SHA256SUMS.txt']) fs.rmSync(path.join(outDir, f), { force: true });
+for (const f of [APPIMAGE, DEB, RPM, 'SHA256SUMS.txt']) fs.rmSync(path.join(outDir, f), { force: true });
 fs.mkdirSync(runtimeDir, { recursive: true });
 
 // 1. Electron runtime (preserving .so library symlinks)
@@ -234,10 +239,43 @@ for (const [name, content] of [
 const debOut = path.join(outDir, DEB);
 run('dpkg-deb', ['--build', '--root-owner-group', debDir, debOut]);
 
+// 5. RPM (Fedora / Nobara)
+console.log(`Δημιουργία ${RPM}…`);
+fs.mkdirSync(path.join(rpmDir, 'opt'), { recursive: true });
+fs.mkdirSync(path.join(rpmDir, 'usr', 'bin'), { recursive: true });
+fs.mkdirSync(path.join(rpmDir, 'usr', 'share', 'applications'), { recursive: true });
+fs.cpSync(runtimeDir, path.join(rpmDir, 'opt', PKG_NAME), { recursive: true, verbatimSymlinks: true });
+const rpmLauncherPath = path.join(rpmDir, 'usr', 'bin', PKG_NAME);
+fs.writeFileSync(rpmLauncherPath, debLauncherScript());
+fs.chmodSync(rpmLauncherPath, 0o755);
+fs.writeFileSync(path.join(rpmDir, 'usr', 'share', 'applications', `${PKG_NAME}.desktop`), desktopEntry({ exec: `/usr/bin/${PKG_NAME} %U` }));
+writeIcons(path.join(rpmDir, 'usr', 'share'));
+
+const rpmTop = path.join(stage, 'rpmbuild');
+const rpmSources = path.join(rpmTop, 'SOURCES');
+const rpmSpecs = path.join(rpmTop, 'SPECS');
+const rpmOutput = path.join(rpmTop, 'RPMS', rpmArch(arch));
+fs.mkdirSync(rpmSources, { recursive: true });
+fs.mkdirSync(rpmSpecs, { recursive: true });
+const rpmSource = path.join(rpmSources, 'Ruru-Chess-Linux-root.tar.gz');
+run('tar', ['-czf', rpmSource, '--owner=0', '--group=0', '--numeric-owner', '-C', rpmDir, '.']);
+const specPath = path.join(rpmSpecs, 'ruru-chess.spec');
+fs.writeFileSync(specPath, rpmSpec({ version: pkg.version, arch, homepage: pkg.homepage }));
+run('rpmbuild', [
+  '-bb', '--target', rpmArch(arch),
+  '--define', `_topdir ${rpmTop}`,
+  '--define', 'debug_package %{nil}',
+  '--define', '_enable_debug_packages 0',
+  specPath,
+]);
+const builtRpms = fs.readdirSync(rpmOutput).filter((f) => f.endsWith('.rpm'));
+if (builtRpms.length !== 1) throw new Error(`Esperava um RPM em ${rpmOutput}, encontrei ${builtRpms.length}`);
+fs.renameSync(path.join(rpmOutput, builtRpms[0]), path.join(outDir, RPM));
+
 // Clean up staging directory and SHA256SUMS.txt
 fs.rmSync(stage, { recursive: true, force: true });
-const artifacts = fs.readdirSync(outDir).filter((f) => /^Ruru-Chess-Linux-(x64|arm64)\.(AppImage|deb)$/.test(f)).sort();
+const artifacts = fs.readdirSync(outDir).filter((f) => /^Ruru-Chess-Linux-(x64|arm64)\.(AppImage|deb|rpm)$/.test(f)).sort();
 fs.writeFileSync(path.join(outDir, 'SHA256SUMS.txt'), artifacts.map((f) => `${sha256(fs.readFileSync(path.join(outDir, f)))}  ${f}`).join('\n') + '\n');
 console.log(
-  `Έτοιμο:\n  ${path.relative(root, appImageOut)} (${(fs.statSync(appImageOut).size / 1e6).toFixed(1)} MB)\n  ${path.relative(root, debOut)} (${(fs.statSync(debOut).size / 1e6).toFixed(1)} MB)\n  (${runtimeFiles.length} αρχεία runtime)`,
+  `Έτοιμο:\n  ${path.relative(root, appImageOut)} (${(fs.statSync(appImageOut).size / 1e6).toFixed(1)} MB)\n  ${path.relative(root, debOut)} (${(fs.statSync(debOut).size / 1e6).toFixed(1)} MB)\n  ${path.relative(root, path.join(outDir, RPM))} (${(fs.statSync(path.join(outDir, RPM)).size / 1e6).toFixed(1)} MB)\n  (${runtimeFiles.length} αρχεία runtime)`,
 );
