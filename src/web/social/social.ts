@@ -52,8 +52,9 @@ export interface HostGame {
   server: string;
   id: string;
   token: string;
-  /** name of the invited friend */
+  /** name of the invited friend, or of the team for an open challenge */
   invited: string;
+  team?: boolean;
 }
 
 export interface SocialState {
@@ -874,11 +875,14 @@ export function inviteFriend(peer: string, kind: Invite['kind']): void {
   set({ analysisDialog: { peer } });
 }
 
-/** New game (color, clock) and immediately invite the friend. Returns an error message or null. */
-export async function inviteToGame(peer: string, opts: { color: 'white' | 'black' | 'random'; tc: string }): Promise<string | null> {
+/**
+ * New game (color, clock) and immediately invite the friend, or the whole team as an open challenge (the
+ * first member to accept plays, the others watch). Returns an error message or null.
+ */
+export async function inviteToGame(to: { peer?: string; team?: string }, opts: { color: 'white' | 'black' | 'random'; tc: string }): Promise<string | null> {
   const a = acc;
-  const f = friendOf(peer);
-  if (!a || !f || get().status !== 'open') return L('Δεν υπάρχει σύνδεση με τους Φίλους· δοκίμασε σε λίγο.', 'Not connected to Friends; try again shortly.');
+  const invited = to.team ? teamOf(to.team)?.name : to.peer ? friendOf(to.peer)?.name : undefined;
+  if (!a || !invited || get().status !== 'open') return L('Δεν υπάρχει σύνδεση με τους Φίλους· δοκίμασε σε λίγο.', 'Not connected to Friends; try again shortly.');
   let room: { id: string; token: string };
   try {
     const res = await fetch(`${a.server}/api/new`, {
@@ -895,9 +899,13 @@ export async function inviteToGame(peer: string, opts: { color: 'white' | 'black
   } catch {
     return serverDown(a.server);
   }
+  // the invitation carries the colour of whoever accepts it
   const color = opts.color === 'white' ? 'black' : opts.color === 'black' ? 'white' : 'random';
-  if (!socialSend({ t: 'invite', peer, kind: 'game', room: room.id, tc: opts.tc, color })) return L('Χάθηκε η σύνδεση με τους Φίλους· δοκίμασε ξανά.', 'The connection to Friends was lost; try again.');
-  set({ hostGame: { server: a.server, id: room.id, token: room.token, invited: f.name }, gameDialog: null });
+  const sent = to.team
+    ? socialSend({ t: 'team_game', team: to.team, room: room.id, tc: opts.tc, color })
+    : socialSend({ t: 'invite', peer: to.peer ?? '', kind: 'game', room: room.id, tc: opts.tc, color });
+  if (!sent) return L('Χάθηκε η σύνδεση με τους Φίλους· δοκίμασε ξανά.', 'The connection to Friends was lost; try again.');
+  set({ hostGame: { server: a.server, id: room.id, token: room.token, invited, ...(to.team ? { team: true } : {}) }, gameDialog: null });
   useApp.getState().openPlay('match');
   return null;
 }

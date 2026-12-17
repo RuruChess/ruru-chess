@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyMove, checkFlag, declineDraw, declineTakeback, newRoom, offerDraw, offerTakeback, requestRematch, resign, retryDelay, roomPgn, spectatorState, timeLeft, type RoomState } from '../src/core/online.ts';
+import { applyMove, checkFlag, declineDraw, declineTakeback, newRoom, offerDraw, offerTakeback, parseRoomCode, randomId, requestRematch, resign, retryDelay, roomCode, roomPgn, spectatorState, timeLeft, type RoomState } from '../src/core/online.ts';
 
 const T0 = 1_000_000;
 const room = (tc: RoomState['tc'] = { base: 60, inc: 2 }) => ({ ...newRoom({ id: 'abcdefgh', tc, hostColor: 'w', hostName: 'Ana' }, T0), guestJoined: true, names: { host: 'Ana', guest: 'Bob' } });
@@ -203,5 +203,19 @@ describe('retryDelay', () => {
     const all = Array.from({ length: 30 }, () => retryDelay(5, 30_000));
     expect(all.every((d) => d >= 15_000 && d <= 30_000)).toBe(true);
     expect(new Set(all.map((d) => Math.floor(d / 1000))).size).toBeGreaterThan(5);
+  });
+});
+
+describe('κωδικός ματς (κάτω από το QR)', () => {
+  it('το id σε δύο τετράδες, και πίσω όπως κι αν γραφτεί', () => {
+    expect(roomCode('abcd2345')).toBe('abcd 2345');
+    for (const typed of ['abcd 2345', 'ABCD2345', '  abcd-2345 ', 'Abcd  2345']) expect(parseRoomCode(typed)).toBe('abcd2345');
+    for (let i = 0; i < 20; i++) {
+      const id = randomId(8);
+      expect(parseRoomCode(roomCode(id).toUpperCase())).toBe(id);
+    }
+  });
+  it('ό,τι δεν μπορεί να είναι id: null', () => {
+    for (const typed of ['', 'abcd 234', 'abcd 23456', 'abcd 2301', 'abcd/2345', 'αβγδ 2345']) expect(parseRoomCode(typed)).toBeNull();
   });
 });

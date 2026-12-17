@@ -489,6 +489,14 @@ async function main() {
     await friend().waitFor();
     assert((await cat('Ματς').getAttribute('aria-selected')) === 'true', 'δεν άνοιξε στο Ματς');
     assert((await bots().count()) === 0, 'τα Bots φόρτωσαν πριν ανοίξουν');
+    // invitation: Friend, Team, Link; without a Friends account it starts on Link
+    const via = (name) => win().getByRole('group', { name: 'Κάλεσε' }).getByRole('button', { name, exact: true });
+    assert((await via('Link').getAttribute('aria-pressed')) === 'true', 'η πρόσκληση δεν ξεκίνησε στο Link χωρίς λογαριασμό');
+    await win().getByRole('button', { name: 'Φτιάξε link' }).waitFor();
+    await via('Ομάδα').click();
+    await win().getByText('καλείς φίλους και ομάδες', { exact: false }).waitFor();
+    assert((await win().getByRole('button', { name: 'Φτιάξε link' }).count()) === 0, 'το «Φτιάξε link» φαίνεται στην Ομάδα');
+    await via('Link').click();
     await cat('Bots').click();
     await bots().waitFor();
     assert(!(await friend().isVisible()), 'το Ματς φαίνεται μαζί με τα Bots');

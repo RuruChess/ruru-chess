@@ -19,8 +19,9 @@ import '../play/play.css';
 import '../online/online.css';
 import '../online/friend.css';
 import { accountOf, activityOf, setActivity, useSocial } from '../social/social.ts';
-import { GameFriendList } from '../social/FriendPick.tsx';
-import { randomId, roomPgn } from '../../core/online.ts';
+import { InvitePanel, type InviteVia } from '../play/InvitePanel.tsx';
+import { randomId, roomCode, roomPgn } from '../../core/online.ts';
+import { qrSvg } from '../../core/qr.ts';
 import { gameSaveKey, hostOf, type AutoSaved } from '../../core/autosave.ts';
 import { autoSaveOn, saveFor, savedFor } from '../autosave.ts';
 
@@ -34,6 +35,8 @@ interface Remembered {
   name?: string;
   color?: 'white' | 'black' | 'random';
   tc?: string;
+  /** last way of inviting (InvitePanel) */
+  via?: InviteVia;
 }
 
 interface Room {
@@ -46,8 +49,9 @@ interface Room {
   name?: string;
   /** spectating a friend's game only */
   watch?: boolean;
-  /** created to invite this friend (name) */
+  /** created to invite this friend (name), or this team (open challenge) */
   invited?: string;
+  team?: boolean;
 }
 
 function loadRoom(): Room | null {
@@ -98,7 +102,7 @@ export function FriendWindow({ active }: { active: boolean }) {
   useEffect(() => {
     if (!host) return;
     useSocial.setState({ hostGame: null });
-    open({ server: host.server, id: host.id, token: host.token, invited: host.invited });
+    open({ server: host.server, id: host.id, token: host.token, invited: host.invited, ...(host.team ? { team: true } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host]);
   return room ? (
@@ -147,7 +151,7 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
     }
     setBusy(true);
     setError(null);
-    setUiLater({ friend: { name: name.trim(), color, tc } satisfies Remembered, ...(srv !== DEFAULT_PLAY_SERVER ? { playServer: srv } : { playServer: '' }) });
+    setUiLater({ friend: { name: name.trim(), color, tc, via: 'link' } satisfies Remembered, ...(srv !== DEFAULT_PLAY_SERVER ? { playServer: srv } : { playServer: '' }) });
     try {
       const res = await fetch(`${srv}/api/new`, {
         method: 'POST',
@@ -283,15 +287,8 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
               </details>
               {error && <div className="kb-callout danger">{error}</div>}
             </div>
-            <div className="kb-card-foot">
-              <button type="button" className="kb-btn primary lg" disabled={busy} onClick={() => void create()}>
-                <Link2 aria-hidden />
-                {busy ? L('Δημιουργία…', 'Creating…') : L('Φτιάξε link', 'Create link')}
-              </button>
-              <span className="faint small">{L('Το όνομα που γράφεις και οι κινήσεις περνούν από server (Cloudflare) και σβήνουν περίπου μία μέρα μετά.', 'The name you type and the moves pass through a server (Cloudflare) and are deleted about a day later.')}</span>
-            </div>
           </section>
-          <GameFriendList color={color} tc={tc} onSend={() => setUiLater({ friend: { name: name.trim(), color, tc } satisfies Remembered })} />
+          <InvitePanel color={color} tc={tc} creating={busy} onLink={() => void create()} onSend={(via) => setUiLater({ friend: { name: name.trim(), color, tc, via } satisfies Remembered })} />
         </div>
       </div>
 
@@ -466,7 +463,9 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
       {waiting && room.invited && (
         <div className="friend-invited" role="status">
           <Send size={16} aria-hidden />
-          {L(`Στάλθηκε πρόσκληση στον/στην ${room.invited}. Μόλις πατήσει ✓, ξεκινάτε.`, `Invitation sent to ${room.invited}. As soon as they press ✓, you start.`)}
+          {room.team
+            ? L(`Ανοιχτή πρόκληση στην ομάδα ${room.invited}. Παίζει όποιος δεχτεί πρώτος, οι άλλοι βλέπουν.`, `Open challenge to the team ${room.invited}. Whoever accepts first plays, the others watch.`)
+            : L(`Στάλθηκε πρόσκληση στον/στην ${room.invited}. Μόλις πατήσει ✓, ξεκινάτε.`, `Invitation sent to ${room.invited}. As soon as they press ✓, you start.`)}
         </div>
       )}
       <div className={`friend-link${waiting && !room.invited ? ' is-waiting' : ''}`}>
@@ -484,6 +483,20 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
             {copied ? L('Αντιγράφηκε', 'Copied') : L('Αντιγραφή', 'Copy')}
           </button>
         </div>
+        {waiting && !room.guest && !room.invited && (
+          <div className="friend-qr">
+            {/* always dark on white (also in the dark theme), so any phone can scan it */}
+            <img src={`data:image/svg+xml,${encodeURIComponent(qrSvg(link))}`} width={148} height={148} alt={L('QR με το link της παρτίδας', 'QR code with the game link')} />
+            <div className="friend-qr-txt">
+              <span className="friend-link-lbl">{L('Σκάναρε με το κινητό', 'Scan with a phone')}</span>
+              <span className="friend-link-note">{L('ή άνοιξε τη διεύθυνση και γράψε τον κωδικό:', 'or open this address and type the code:')}</span>
+              <b className="friend-qr-host">{hostOf(room.server)}</b>
+              <span className="friend-code tnum" aria-label={`${L('Κωδικός', 'Code')}: ${roomCode(room.id)}`}>
+                {roomCode(room.id)}
+              </span>
+            </div>
+          </div>
+        )}
         {waiting && room.server.startsWith('http://localhost') && (
           <span className="friend-link-note">{L('Τοπική δοκιμή: το link ανοίγει μόνο σε αυτόν τον υπολογιστή.', 'Local test: the link only opens on this computer.')}</span>
         )}

@@ -380,3 +380,12 @@ export function randomId(len: number): string {
   for (const b of bytes) s += abc[b % abc.length];
   return s;
 }
+
+/** A match room id as a code to type in (shown under the QR code, e.g. on a projector): "abcd efgh". */
+export const roomCode = (id: string): string => `${id.slice(0, 4)} ${id.slice(4)}`;
+
+/** A typed code back to the room id (any case, spaces and dashes ignored), or null if it cannot be one. */
+export function parseRoomCode(text: string): string | null {
+  const id = text.toLowerCase().replace(/[\s-]+/g, '');
+  return /^[a-z2-9]{8}$/.test(id) ? id : null;
+}

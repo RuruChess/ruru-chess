@@ -93,13 +93,13 @@ export function SocialNotices() {
           return note(
             key,
             <TeamAvatar t={t} size={34} />,
-            <Radio size={12} aria-hidden />,
-            L('Κοινή ανάλυση ομάδας', 'Team shared analysis'),
+            inv.kind === 'game' ? <Swords size={12} aria-hidden /> : <Radio size={12} aria-hidden />,
+            inv.kind === 'game' ? L('Ανοιχτή πρόκληση στην ομάδα', 'Open challenge to the team') : L('Κοινή ανάλυση ομάδας', 'Team shared analysis'),
             <>
               {nameTag(i.m.name ?? '', i.m.tag)}
               <span className="fr-tag"> · {t.name}</span>
             </>,
-            'nt-analysis',
+            `nt-${inv.kind}`,
             () => acceptInvite(i.m, i.team),
             () => declineInvite(i.m, i.team),
             L('Όχι τώρα', 'Not now'),
@@ -502,7 +502,9 @@ function Bubble({ m, mine, team, onDelete, onReport }: { m: DmMsg; mine: boolean
         {inv.kind === 'game' ? <Swords size={15} aria-hidden /> : <Radio size={15} aria-hidden />}
         <span>
           {inv.kind === 'game'
-            ? L('Πρόσκληση σε παρτίδα', 'Invitation to a game')
+            ? team
+              ? L('Ανοιχτή πρόκληση στην ομάδα', 'Open challenge to the team')
+              : L('Πρόσκληση σε παρτίδα', 'Invitation to a game')
             : team
               ? L('Κοινή ανάλυση για την ομάδα', 'Shared analysis for the team')
               : L('Πρόσκληση σε κοινή ανάλυση', 'Invitation to a shared analysis')}

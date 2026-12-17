@@ -845,7 +845,20 @@
   gap: 6px;
 }
 
-/* "or invite a friend" (GameFriendList) and "Invite friends" (AnalysisInvitePick) cards from the new design */
+/* "Invite" in "Match" (InvitePanel, GameInviteList) and "Invite friends" (AnalysisInvitePick) cards */
+.ff-via {
+  padding: var(--sp-2) 22px var(--sp-1);
+}
+.ff-link {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-3) 22px var(--sp-5);
+}
+.ff-link-txt {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
 .ff-hint {
   margin: 0;
   padding: 6px 22px var(--sp-5);

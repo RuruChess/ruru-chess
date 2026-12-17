@@ -8,6 +8,7 @@ import { Copy, Download, Radio, Swords } from 'lucide-react';
 import { CONTACT_EMAIL } from '../../src/core/features.ts';
 import { APP_LANGS, isAppLang, normalizeLang, type AppLang } from '../../src/core/lang.ts';
 import { L, language, loadLanguage, setLanguage } from '../../src/web/i18n.ts';
+import { parseRoomCode } from '../../src/core/online.ts';
 import { OnlineGame } from '../../src/web/online/OnlineGame.tsx';
 import { useOnlineRoom } from '../../src/web/online/useRoom.ts';
 import { AnalysisPage } from './analysis.tsx';
@@ -141,12 +142,50 @@ function Page() {
   );
 }
 
+// the code under the QR code (e.g. on a projector) is the game id: "abcd efgh" opens /g/abcdefgh
 function NoRoom() {
+  const [code, setCode] = useState('');
+  const [wrong, setWrong] = useState(false);
   return (
-    <div className="ol-join">
+    <form
+      className="ol-join"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const id = parseRoomCode(code);
+        if (id) location.assign(`/g/${id}`);
+        else setWrong(true);
+      }}
+    >
       <h1>{L('Παρτίδα με φίλο', 'Game with a friend')}</h1>
       <p className="muted">{L('Άνοιξε το link της παρτίδας που σου έστειλαν από το Ruru.', 'Open the game link you were sent from Ruru.')}</p>
-    </div>
+      <label className="field">
+        <span className="field-label">{L('Έχεις κωδικό;', 'Have a code?')}</span>
+        <input
+          className="input"
+          autoFocus
+          value={code}
+          maxLength={20}
+          placeholder="abcd efgh"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={wrong}
+          onChange={(e) => {
+            setCode(e.target.value);
+            setWrong(false);
+          }}
+        />
+      </label>
+      {wrong && (
+        <span className="ol-code-err" role="alert">
+          {L('Λάθος κωδικός. Έχει 8 γράμματα και ψηφία.', 'Wrong code. It has 8 letters and digits.')}
+        </span>
+      )}
+      <button type="submit" className="btn btn-primary bots-start" disabled={!code.trim()}>
+        <Swords className="ic" aria-hidden />
+        {L('Μπες στην παρτίδα', 'Join the game')}
+      </button>
+    </form>
   );
 }
 
