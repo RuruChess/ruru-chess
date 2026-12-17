@@ -49,7 +49,7 @@ Only if you create an account. You must be at least 16 and accept the terms of u
 - your friends, requests, blocked users, teams, roles and invitations,
 - your Lichess and Chess.com usernames if you add them. Your friends see them, and their apps may look up your public games there,
 - whether you are online, away, in a game or in a shared analysis. Your friends and team members see it, except people you have blocked, and friends can join or watch that room,
-- messages and invitations. They are not end-to-end encrypted, so we are technically able to access them. We do not monitor them and look only for a report, a legal obligation or a security problem,
+- messages and invitations. They are not end-to-end encrypted, so we are technically able to access them. We do not monitor them and look only for a report, a legal obligation or a security problem. An open game invitation sent to a team reaches every member. The first member to accept plays, and other members who open it watch the moves but not the chat,
 - the files you send (games only, as plain-text PGN up to 1 MB; our server checks their format automatically before storing them), readable by the people in that conversation,
 - your reports: reason, your text, and a copy of the reported message.
 
@@ -153,7 +153,7 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 - φίλους, αιτήματα, μπλοκαρισμένους, ομάδες, ρόλους και προσκλήσεις,
 - τα usernames σου σε Lichess και Chess.com, αν τα δηλώσεις. Τα βλέπουν οι φίλοι σου και η εφαρμογή τους μπορεί να ψάξει εκεί τις δημόσιες παρτίδες σου,
 - αν είσαι online, λείπεις, είσαι σε παρτίδα ή σε κοινή ανάλυση. Το βλέπουν φίλοι και μέλη των ομάδων σου, εκτός από όσους έχεις μπλοκάρει, και οι φίλοι μπορούν να μπουν ή να δουν το δωμάτιο,
-- μηνύματα και προσκλήσεις. Δεν είναι κρυπτογραφημένα end-to-end, άρα τεχνικά έχουμε δυνατότητα πρόσβασης. Δεν τα παρακολουθούμε και τα βλέπουμε μόνο για αναφορά, νομική υποχρέωση ή πρόβλημα ασφάλειας,
+- μηνύματα και προσκλήσεις. Δεν είναι κρυπτογραφημένα end-to-end, άρα τεχνικά έχουμε δυνατότητα πρόσβασης. Δεν τα παρακολουθούμε και τα βλέπουμε μόνο για αναφορά, νομική υποχρέωση ή πρόβλημα ασφάλειας. Μια ανοιχτή πρόσκληση σε παρτίδα που στέλνεται σε ομάδα φτάνει σε όλα τα μέλη. Παίζει το πρώτο μέλος που τη δέχεται, και όσα μέλη την ανοίξουν μετά βλέπουν τις κινήσεις αλλά όχι το chat,
 - τα αρχεία που στέλνεις (μόνο παρτίδες, σε PGN απλού κειμένου έως 1 MB· ο server μας ελέγχει αυτόματα τη μορφή τους πριν τα αποθηκεύσει), που τα διαβάζουν όσοι είναι στη συνομιλία,
 - τις αναφορές σου: λόγο, κείμενο και αντίγραφο του μηνύματος που ανέφερες.
 

@@ -196,8 +196,8 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
           </h1>
           <p className="kb-sub">
             {L(
-              'Φτιάξε ένα link και στείλ’ το. Ο φίλος σου παίζει από τον browser, στον υπολογιστή ή στο κινητό, χωρίς Ruru και χωρίς λογαριασμό.',
-              'Create a link and send it. Your friend plays in the browser, on a computer or a phone, with no Ruru and no account.',
+              'Κάλεσε έναν φίλο, μια ομάδα ή όποιον θέλεις με link. Με το link παίζει από τον browser, στον υπολογιστή ή στο κινητό, χωρίς Ruru και χωρίς λογαριασμό.',
+              'Invite a friend, a team or anyone you like by link. With the link they play in the browser, on a computer or a phone, with no Ruru and no account.',
             )}
           </p>
         </div>

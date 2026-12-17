@@ -78,8 +78,8 @@ const TOPICS: Topic[] = [
         title: () => L('Όλες οι λειτουργίες', 'All features'),
         text: () =>
           L(
-            'Στις πάνω καρτέλες βρίσκεις Βελτίωση, Bots, Βιβλία, Παίξε με φίλο, Κοινή ανάλυση, Ζωντανά, Προετοιμασία και Τουρνουά OTB. Την πρώτη φορά που ανοίγεις καθεμία, θα σου δείξω με δυο λόγια τι κάνει.',
-            'In the top tabs you will find Improve, Bots, Books, Play a friend, Shared analysis, Watch Live, Prepare and OTB Tournaments. The first time you open each one, a short note will explain it.',
+            'Στις πάνω καρτέλες βρίσκεις Βελτίωση, Βιβλία, Παίξε (Ματς και Bots), Κοινή ανάλυση, Ζωντανά, Προετοιμασία και Τουρνουά OTB. Την πρώτη φορά που ανοίγεις καθεμία, θα σου δείξω με δυο λόγια τι κάνει.',
+            'In the top tabs you will find Improve, Books, Play (Match and Bots), Shared analysis, Watch Live, Prepare and OTB Tournaments. The first time you open each one, a short note will explain it.',
           ),
       },
     ],
@@ -181,11 +181,11 @@ const TOPICS: Topic[] = [
     steps: [
       {
         at: [g('bots')],
-        title: () => L('Παίξε με bots', 'Play bots'),
+        title: () => L('Παίξε: Bots', 'Play: Bots'),
         text: () =>
           L(
-            'Διάλεξε αντίπαλο στο επίπεδο που θέλεις, από αρχάριο ως πολύ δυνατό, και τον ρυθμό του παιχνιδιού. Ιδανικό για να δοκιμάσεις όσα μαθαίνεις.',
-            'Pick an opponent at the level you want, from beginner to very strong, and the time control. A good way to try out what you learn.',
+            'Διάλεξε αντίπαλο στο επίπεδο που θέλεις, από αρχάριο ως πολύ δυνατό, και τον ρυθμό του παιχνιδιού. Ιδανικό για να δοκιμάσεις όσα μαθαίνεις. Με ανθρώπους παίζεις στο Ματς, δίπλα στα Bots.',
+            'Pick an opponent at the level you want, from beginner to very strong, and the time control. A good way to try out what you learn. To play people, open Match next to Bots.',
           ),
       },
     ],
@@ -196,11 +196,11 @@ const TOPICS: Topic[] = [
     steps: [
       {
         at: [g('friend')],
-        title: () => L('Παίξε με φίλο', 'Play a friend'),
+        title: () => L('Παίξε: Ματς', 'Play: Match'),
         text: () =>
           L(
-            'Διάλεξε χρώμα και ρολόι και φτιάξε ένα link. Ο φίλος σου παίζει από τον browser (υπολογιστή ή κινητό) χωρίς Ruru και χωρίς λογαριασμό, ή προσκάλεσέ τον κατευθείαν από τη λίστα Φίλων. Υποστηρίζει premove, takeback, chat και Owl Emotes, και στο τέλος κάνετε ρεβάνς ή Κοινή ανάλυση με ένα κλικ.',
-            'Pick colour and clock to create a link. Your friend plays right from their browser (computer or phone) with no Ruru and no account, or invite them straight from your Friends list. Includes premove, takeback, chat and Owl Emotes, and afterwards you can rematch or jump into Shared analysis in one click.',
+            'Διάλεξε χρώμα και ρολόι και κάλεσε: Φίλο ή Ομάδα από τη λίστα των Φίλων (στην ομάδα παίζει όποιος δεχτεί πρώτος και οι άλλοι βλέπουν), ή Link που ανοίγει στον browser χωρίς Ruru και χωρίς λογαριασμό, με QR για το κινητό και κωδικό για τον προβολέα. Υποστηρίζει premove, takeback, chat και Owl Emotes, και στο τέλος κάνετε ρεβάνς ή Κοινή ανάλυση με ένα κλικ. Για bot, άνοιξε τα Bots δίπλα στο Ματς.',
+            'Pick colour and clock, then invite: a Friend or a Team from your Friends list (in a team, whoever accepts first plays and the others watch), or a Link that opens in the browser with no Ruru and no account, with a QR code for phones and a code for the projector. Includes premove, takeback, chat and Owl Emotes, and afterwards you can rematch or jump into Shared analysis in one click. For a bot, open Bots next to Match.',
           ),
       },
     ],
