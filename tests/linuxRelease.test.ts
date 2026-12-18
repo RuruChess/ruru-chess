@@ -17,6 +17,10 @@ import {
   elfArch,
   findBanned,
   linuxNodeTarball,
+  rpmArch,
+  rpmName,
+  rpmSpec,
+  rpmVersion,
   sha256From,
 } from '../scripts/linux-release-lib.mjs';
 
@@ -26,10 +30,15 @@ describe('πακέτο Linux: ονόματα, αρχιτεκτονική, Node &
     expect(appImageName('arm64')).toBe('Ruru-Chess-Linux-arm64.AppImage');
     expect(debName('x64')).toBe('Ruru-Chess-Linux-x64.deb');
     expect(debName('arm64')).toBe('Ruru-Chess-Linux-arm64.deb');
+    expect(rpmName('x64')).toBe('Ruru-Chess-Linux-x64.rpm');
+    expect(rpmName('arm64')).toBe('Ruru-Chess-Linux-arm64.rpm');
     expect(debArch('x64')).toBe('amd64');
     expect(debArch('arm64')).toBe('arm64');
+    expect(rpmArch('x64')).toBe('x86_64');
+    expect(rpmArch('arm64')).toBe('aarch64');
     expect(() => appImageName('ia32')).toThrow();
     expect(() => debName('ia32')).toThrow();
+    expect(() => rpmName('ia32')).toThrow();
 
     for (const arch of ['x64', 'arm64']) {
       const name = appImageName(arch);
@@ -70,6 +79,16 @@ describe('πακέτο Linux: ονόματα, αρχιτεκτονική, Node &
 });
 
 describe('πακέτο Linux: .desktop, AppRun, .deb control και postinst/postrm', () => {
+  it('RPM spec tem arquitetura, dependências Fedora e sandbox 4755', () => {
+    expect(rpmVersion('4.0.0-beta.1')).toBe('4.0.0~beta.1');
+    expect(() => rpmVersion('bad')).toThrow();
+    const spec = rpmSpec({ version: '4.1.0', arch: 'x64' });
+    expect(spec).toContain('BuildArch: x86_64\n');
+    expect(spec).toContain('Requires: gtk3, nss, alsa-lib');
+    expect(spec).toContain('chmod 4755 /opt/ruru-chess/chrome-sandbox');
+    expect(spec).toContain('/usr/bin/ruru-chess');
+  });
+
   it('έγκυρο .desktop με LF, StartupWMClass, Categories και Keywords', () => {
     const d = desktopEntry({ exec: '/usr/bin/ruru-chess %U' });
     expect(d).not.toContain('\r');

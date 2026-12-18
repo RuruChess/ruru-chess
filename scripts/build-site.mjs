@@ -50,8 +50,10 @@ const links = {
   macX64: base ? `${base}Ruru-Chess-macOS-x64.dmg` : '#download',
   linuxAppImage: base ? `${base}Ruru-Chess-Linux-x64.AppImage` : '#download',
   linuxDeb: base ? `${base}Ruru-Chess-Linux-x64.deb` : '#download',
+  linuxRpm: base ? `${base}Ruru-Chess-Linux-x64.rpm` : '#download',
   linuxArmAppImage: base ? `${base}Ruru-Chess-Linux-arm64.AppImage` : '#download',
   linuxArmDeb: base ? `${base}Ruru-Chess-Linux-arm64.deb` : '#download',
+  linuxArmRpm: base ? `${base}Ruru-Chess-Linux-arm64.rpm` : '#download',
   release: gh ? `${gh}/releases/latest` : '#download',
   releases: gh ? `${gh}/releases` : '#download',
   repo: gh ?? '#',
@@ -174,8 +176,10 @@ for (const [i, { lang, dir }] of LANGS.entries()) {
       macX64Url: links.macX64,
       linuxAppImageUrl: links.linuxAppImage,
       linuxDebUrl: links.linuxDeb,
+      linuxRpmUrl: links.linuxRpm,
       linuxArmAppImageUrl: links.linuxArmAppImage,
       linuxArmDebUrl: links.linuxArmDeb,
+      linuxArmRpmUrl: links.linuxArmRpm,
       setupVt: setupVt ?? '',
       date,
       issues: links.issues,
@@ -299,7 +303,7 @@ if (site) {
 - Website (Greek / Ελληνικά): ${site}el/
 - Latest Release: v${pkg.version} (${lastmod})
 - Interface Languages (10, desktop app and browser guest pages): English, Greek, French, German, Spanish, Russian, Ukrainian, Turkish, Uzbek, Chinese
-- Platforms: Windows 10 and 11 (64-bit), macOS 12+ (Apple Silicon and Intel), Linux (x64 and arm64, .AppImage and .deb)
+- Platforms: Windows 10 and 11 (64-bit), macOS 12+ (Apple Silicon and Intel), Linux (x64 and arm64, .AppImage, .deb and .rpm)
 - License: Free and open source (GPL-3.0-or-later, with parts under AGPL-3.0)
 - Cost: Free and open source, with no subscriptions, no ads, and no telemetry
 - Live Shared Analysis Server: https://play.ruruchess.com/
@@ -322,8 +326,10 @@ ${
 - macOS Intel (.dmg): ${links.macX64}
 - Linux x64 (.AppImage): ${links.linuxAppImage}
 - Linux x64 (.deb): ${links.linuxDeb}
+- Linux x64 (.rpm): ${links.linuxRpm}
 - Linux arm64 (.AppImage): ${links.linuxArmAppImage}
 - Linux arm64 (.deb): ${links.linuxArmDeb}
+- Linux arm64 (.rpm): ${links.linuxArmRpm}
 - Optional Page Layout Model (PP-DocLayout-S ONNX, Apache-2.0, 4.7 MB): ${base}pp_doclayout_s.onnx
 - SHA-256 checksums: ${base}SHA256SUMS.txt
 - All releases and release notes: ${links.releases}
