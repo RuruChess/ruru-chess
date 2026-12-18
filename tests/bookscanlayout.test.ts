@@ -44,6 +44,30 @@ describe('στήλες σε σελίδες από εικόνα', () => {
     expect(first(lines).slice(1, 3)).toEqual(['0L0', '1L0']);
   });
 
+  it('λέξη της αριστερής στήλης που το κουτί της φτάνει πάνω στην πρώτη λέξη της δεξιάς: η γραμμή μένει σε δύο στήλες', () => {
+    const items = [];
+    let y = 700;
+    for (let r = 0; r < 20; r++, y -= 12) items.push(...colRow(`${r}L`, 50, y), ...colRow(`${r}R`, 260, y));
+    const k = items.findIndex((it) => it.str === '5L3');
+    items[k] = { ...items[k], w: 64 };
+    const order = first(pageLines(items as never, 1));
+    expect(order.slice(0, 20)).toEqual(Array.from({ length: 20 }, (_, r) => `${r}L0`));
+    expect(order.slice(20)).toEqual(Array.from({ length: 20 }, (_, r) => `${r}R0`));
+  });
+
+  it('λέξη που ο αναγνώστης ένωσε πάνω από το κενό («c512.f5»): κόβεται εκεί που αρχίζει ο αριθμός της κίνησης', () => {
+    const items = [];
+    let y = 700;
+    for (let r = 0; r < 20; r++, y -= 12) items.push(...colRow(`${r}L`, 50, y), ...colRow(`${r}R`, 260, y));
+    const k = items.findIndex((it) => it.str === '5L3');
+    items[k] = { ...items[k], str: 'c512.f5', x: 230, w: 60 };
+    items.splice(items.findIndex((it) => it.str === '5R0'), 1);
+    const lines = pageLines(items as never, 1).map((l) => l.segs.map((sg) => sg.text).join(' '));
+    expect(lines[5]).toBe('5L0 5L1 5L2 c5');
+    expect(lines[25]).toBe('12.f5 5R1 5R2 5R3');
+    expect(lines).toHaveLength(40);
+  });
+
   it('το κενό των στηλών του βιβλίου σε σελίδα όπου δεν βρίσκεται μόνο του (λίγες γραμμές σε στήλες στο τέλος)', () => {
     const items = [];
     let y = 700;
@@ -1201,6 +1225,14 @@ describe('σκαναρισμένη σελίδα σε στρώσεις: φόντ�
     expect([at(f, 15, 85), at(f, 65, 35), at(f, 40, 50)]).toEqual([0, 0, 255]);
     expect(at(layeredFrame(base, [{ frame: layer }], view), 50, 50)).toBe(0);
   });
+
+  it('στρώση έξω από το φόντο (οι δύο κάτω τάβλες): η εικόνα της σελίδας τις περιέχει, με χαρτί ανάμεσα', () => {
+    const top = { img: gray(100, 60, 128), x0: 0, y0: 0, w: 100, h: 60 };
+    const low = { img: gray(100, 30, 0), x0: 0, y0: 70, w: 100, h: 30 };
+    const f = layeredFrame(top, [{ frame: low }], view);
+    expect([f.y0, f.h]).toEqual([0, 100]);
+    expect([at(f, 50, 30), at(f, 50, 65), at(f, 50, 85)]).toEqual([128, 255, 0]);
+  });
 });
 
 describe('πρώτη σελίδα κεφαλαίου: πλαίσιο «Contents» αριστερά, τίτλος και κείμενο δεξιά', () => {
@@ -1278,3 +1310,19 @@ describe('σελίδα ασκήσεων: «Ex. 1-5» πάνω από κάθε τ
   });
 });
 
+describe('σελίδα λύσεων: η ετικέτα «Ex. 2-8» με έντονα', () => {
+  it('αρχίζει τη δική της παράγραφο, και στην κορυφή της επόμενης στήλης μετά από σημάδι που ο αναγνώστης χάλασε', () => {
+    const lines = [
+      row(1, 600, [seg('Ex.', 80, 'ocr-b'), seg('2-7', 98, 'ocr-b')]),
+      row(1, 588, [seg('1...b6!', 50, 'ocr-b')]),
+      row(1, 576, [seg('Black fianchettos his bishop', 50)]),
+      row(1, 564, [seg('and then plays', 50)]),
+      row(1, 552, [seg('6.dxc5', 50), seg('Bb5年', 85)]),
+      row(1, 600, [seg('Ex.', 300, 'ocr-b'), seg('2-8', 318, 'ocr-b')]),
+      row(1, 588, [seg('1.f3!', 270, 'ocr-b')]),
+      row(1, 576, [seg('Opening the long diagonal', 270)]),
+    ];
+    const paras = toParagraphs(lines as never, {}).map((q) => q.text);
+    expect(paras).toEqual(['Ex. 2-7 1...b6! Black fianchettos his bishop and then plays 6.dxc5 Bb5年', 'Ex. 2-8 1.f3! Opening the long diagonal']);
+  });
+});
