@@ -354,6 +354,30 @@ async function main() {
     return `${seen} από ${N} παρτίδες ορατές στη διάρκεια`;
   });
 
+  await check('Ιδιωτικό τουρνουά: αρχείο στον φάκελο της εφαρμογής, ίδιο rev απορρίπτεται, κανένα id έξω από τον φάκελο', async () => {
+    const players = ['Άννα', 'Νίκος', 'Μαρία', 'Γιώργος'].map((name) => ({ name }));
+    const c = await ok('POST', '/api/tournaments', { name: 'Smoke', format: 'swiss', players, clock: { minutes: 5, increment: 3 }, settings: { rounds: 3 } });
+    assert(c.ok && /^[0-9a-f]{16}$/.test(c.doc.id), `δημιουργία: ${JSON.stringify(c).slice(0, 200)}`);
+    const id = c.doc.id;
+    const n = await ok('POST', `/api/tournaments/${id}`, { rev: 1, op: 'nextRound' });
+    assert(n.ok && n.doc.rev === 2 && n.doc.state.rounds.length === 1, 'ζευγάρια γύρου 1');
+    const again = await api('POST', `/api/tournaments/${id}`, { rev: 1, op: 'undoRound' });
+    assert(again.status === 409 && again.json?.error === 'REV', `ίδιο rev: ${again.status} ${again.text.slice(0, 100)}`);
+    for (const p of ['..%2Fsettings', '..%5Csettings', '%2E%2E%2F%2E%2E%2Fsettings']) {
+      for (const method of ['GET', 'POST', 'DELETE']) {
+        const r = await api(method, `/api/tournaments/${p}`, method === 'POST' ? { rev: 1, op: 'rename', name: 'x' } : undefined);
+        assert(r.status === 400 && r.json?.error === 'BAD_ID', `${method} ${p}: ${r.status}`);
+      }
+    }
+    const files = fs.readdirSync(home, { recursive: true }).map(String).filter((f) => path.basename(f).startsWith(id));
+    assert(files.length === 2 && files.every((f) => path.basename(path.dirname(f)) === 'tournaments'), `αρχεία: ${files.join(', ')}`);
+    const list = await ok('GET', '/api/tournaments');
+    assert(list.tournaments.length === 1 && list.tournaments[0].name === 'Smoke', 'λίστα');
+    await ok('DELETE', `/api/tournaments/${id}`);
+    assert((await ok('GET', '/api/tournaments')).tournaments.length === 0, 'η διαγραφή δεν έσβησε το τουρνουά');
+    return path.dirname(files[0]);
+  });
+
   await check('Μηχανή (κίνηση σε 100 ms)', async () => {
     const e = await ok('GET', '/api/engines');
     if (!e.engines.length) return 'παραλείφθηκε: δεν υπάρχει μηχανή στον προσωρινό φάκελο';
