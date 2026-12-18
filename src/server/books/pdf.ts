@@ -328,18 +328,29 @@ export function clipPath(args: unknown[], ctm: Mat, rule: Clip['rule']): Clip | 
  */
 export function layeredFrame(base: Frame, layers: Array<{ frame: Frame; clip?: Clip | null }>, view: Mat): Frame {
   const scale = Math.min(4, Math.max(base.img.w / base.w, ...layers.map((l) => l.frame.img.w / l.frame.w)));
-  const W = Math.max(1, Math.round(base.w * scale));
-  const H = Math.max(1, Math.round(base.h * scale));
-  const px = new Uint8Array(W * H);
+  // (the page's whole picture: a layer may lie outside the background, the two lowest boards of an exercise page
+  // under a background that holds the four above; around them, paper)
+  const ux0 = Math.min(base.x0, ...layers.map((l) => l.frame.x0));
+  const uy0 = Math.min(base.y0, ...layers.map((l) => l.frame.y0));
+  const ux1 = Math.max(base.x0 + base.w, ...layers.map((l) => l.frame.x0 + l.frame.w));
+  const uy1 = Math.max(base.y0 + base.h, ...layers.map((l) => l.frame.y0 + l.frame.h));
+  const out = { x0: ux0, y0: uy0, w: ux1 - ux0, h: uy1 - uy0 };
+  const W = Math.max(1, Math.round(out.w * scale));
+  const H = Math.max(1, Math.round(out.h * scale));
+  const px = new Uint8Array(W * H).fill(255);
   for (let y = 0; y < H; y++) {
-    const sy = Math.min(base.img.h - 1, Math.floor(((y + 0.5) / H) * base.img.h));
-    for (let x = 0; x < W; x++) px[y * W + x] = base.img.px[sy * base.img.w + Math.min(base.img.w - 1, Math.floor(((x + 0.5) / W) * base.img.w))];
+    const sy = Math.floor(((out.y0 + ((y + 0.5) / H) * out.h - base.y0) / base.h) * base.img.h);
+    if (sy < 0 || sy >= base.img.h) continue;
+    for (let x = 0; x < W; x++) {
+      const sx = Math.floor(((out.x0 + ((x + 0.5) / W) * out.w - base.x0) / base.w) * base.img.w);
+      if (sx >= 0 && sx < base.img.w) px[y * W + x] = base.img.px[sy * base.img.w + sx];
+    }
   }
   const toView = (p: [number, number]): [number, number] => [view[0] * p[0] + view[2] * p[1] + view[4], view[1] * p[0] + view[3] * p[1] + view[5]];
   for (const { frame: f, clip } of layers) {
     const polys = clip ? clip.polys.map((q) => q.map(toView)) : null;
     for (let y = 0; y < H; y++) {
-      const vy = base.y0 + ((y + 0.5) / H) * base.h;
+      const vy = out.y0 + ((y + 0.5) / H) * out.h;
       const fy = Math.floor(((vy - f.y0) / f.h) * f.img.h);
       if (fy < 0 || fy >= f.img.h) continue;
       // the row's spans inside the clipping path (crossings of its edges, with their direction)
@@ -362,17 +373,17 @@ export function layeredFrame(base: Frame, layers: Array<{ frame: Frame; clip?: C
         }
       }
       for (const [a, b] of spans) {
-        const x0 = Math.max(0, Math.ceil(((Math.max(a, f.x0) - base.x0) / base.w) * W - 0.5));
-        const x1 = Math.min(W - 1, Math.floor(((Math.min(b, f.x0 + f.w) - base.x0) / base.w) * W - 0.5));
+        const x0 = Math.max(0, Math.ceil(((Math.max(a, f.x0) - out.x0) / out.w) * W - 0.5));
+        const x1 = Math.min(W - 1, Math.floor(((Math.min(b, f.x0 + f.w) - out.x0) / out.w) * W - 0.5));
         for (let x = x0; x <= x1; x++) {
-          const vx = base.x0 + ((x + 0.5) / W) * base.w;
+          const vx = out.x0 + ((x + 0.5) / W) * out.w;
           const fx = Math.floor(((vx - f.x0) / f.w) * f.img.w);
           if (fx >= 0 && fx < f.img.w) px[y * W + x] = f.img.px[fy * f.img.w + fx];
         }
       }
     }
   }
-  return { img: { w: W, h: H, px }, x0: base.x0, y0: base.y0, w: base.w, h: base.h };
+  return { img: { w: W, h: H, px }, ...out };
 }
 
 /** Images on a page (pdf.js) with their transform matrix; images inside forms (XObject) as well. */
@@ -1226,13 +1237,16 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
         const vp = page.getViewport({ scale: 1 });
         const view = vp.transform as Mat;
         const frame = frameOf(g, big!.ctm, view);
-        // (layers over it: images of at least 5% of the page drawn after it, except where their clip cannot be followed)
+        // (layers over it: images of at least 5% of the page drawn after it, except where their clip cannot be followed;
+        // only over a background that is the page's picture, not a heading strip on a text page whose other images
+        // would together pass for one)
         const layers: Array<{ frame: Frame; clip?: Clip | null }> = [];
-        for (const im of imgs.slice(imgs.indexOf(big!) + 1)) {
-          if (area(im.ctm) < 0.05 * vp.width * vp.height || im.clip === null) continue;
-          const li = await im.get();
-          if (li) layers.push({ frame: frameOf(li, im.ctm, view), clip: im.clip });
-        }
+        if (area(big!.ctm) >= 0.5 * vp.width * vp.height)
+          for (const im of imgs.slice(imgs.indexOf(big!) + 1)) {
+            if (area(im.ctm) < 0.05 * vp.width * vp.height || im.clip === null) continue;
+            const li = await im.get();
+            if (li) layers.push({ frame: frameOf(li, im.ctm, view), clip: im.clip });
+          }
         return layers.length ? layeredFrame(frame, layers, view) : frame;
       } finally {
         page.cleanup();
@@ -1904,12 +1918,35 @@ export function pageLines(items: Item[], page: number, depth = 0, hint?: GutterH
   const g = depth < 2 ? (gutterOf(items) ?? narrowOcrGutter(items) ?? (hint ? hintedGutter(items, hint) : null)) : null;
   if (!g) return depth === 0 && cells && cells.length > 1 ? cellLines(items, page, cells) : groupLines(items, page);
   const mid = (g.left + g.right) / 2;
+  // a word the page reader ran across the gutter, from the end of a left line into the start of the right one ("♕c5" and
+  // "1.♘d5!" read as one word): split where a move number begins, at the place nearest the right column's edge
+  items = items.flatMap((it) => {
+    if (it.diagram || !it.font.startsWith('ocr') || !(it.x < g.left - 1 && it.x + it.w > g.right + 1)) return [it];
+    const n = it.str.length;
+    let at = -1;
+    let dist = Infinity;
+    for (let k = 1; k < n; k++) {
+      // (not inside the number: "h4|12.f5" and "♕c5|1.♘d5", not "h41|2.f5" nor "c|51.♘d5")
+      if (/\s/.test(it.str[k - 1]) || !/^\d{1,3}\.(?:\.\.)?\S/.test(it.str.slice(k)) || /(?:[a-h][1-8]\d|[a-h])$/.test(it.str.slice(0, k))) continue;
+      const d = Math.abs(it.x + (it.w * k) / n - g.right);
+      if (d < dist) [at, dist] = [k, d];
+    }
+    if (at < 0 || dist > 2 * it.size) return [it];
+    const x = it.x + (it.w * at) / n;
+    return [
+      { ...it, str: it.str.slice(0, at), w: x - it.x },
+      { ...it, str: it.str.slice(at), x, w: it.x + it.w - x },
+    ];
+  });
   const nonDiag = items.filter((it) => !it.diagram);
   const ocrSizes = nonDiag.filter((it) => it.str.trim()).map((it) => it.size).sort((a, b) => a - b);
   const bodySize = ocrSizes[ocrSizes.length >> 1] ?? 10;
   const tightOcr = nonDiag.length > 0 && g.right - g.left < bodySize * 0.75 && nonDiag.every((it) => it.systemOcr === true);
   const pad = tightOcr ? bodySize * 0.6 : 1;
-  const wide = items.filter((it) => it.x < g.left - pad && it.x + it.w > g.right + pad);
+  const sameRow = (o: Item, it: Item) => Math.abs(o.y - it.y) <= Math.max(2, 0.35 * Math.min(o.size, it.size));
+  // (not a word whose box runs over the first word of the right column on its line, "principal|dxe5" read as
+  // "principald" reaching into it: the reader's box overshot the gutter, the line is two columns as the others)
+  const wide = items.filter((it) => it.x < g.left - pad && it.x + it.w > g.right + pad && (it.diagram || !it.font.startsWith('ocr') || !items.some((o) => o !== it && !o.diagram && o.str.trim() && sameRow(o, it) && o.x >= g.right - pad - 1 && o.x < it.x + it.w)));
   // word crossing the column gutter: its entire line is full-width (page header split into words,
   // "GAME 2: A. | KHALIFMAN | - E. SVESHNIKOV 17": otherwise its fragments went to the start of each column)
   for (const s of [...wide]) {
@@ -2971,6 +3008,9 @@ export function toParagraphs(lines: Line[], roles: Record<string, FontRole>): Pa
       moveLine(prev) ||
       gameLine(l) ||
       gameLine(prev) ||
+      // image page: an exercise's solution label in bold ("Ex. 2-8"), at the top of the next column or after a result the
+      // reader garbled, starts the solution and does not end the one before it
+      (scan && /^ocr-[bh]/.test(l.segs[0].font) && /^Ex\s?\.?\s?\d{1,2}\s?[-–]\s?\d{1,2}(?!\d)/.test(t)) ||
       // image page: section with a dotted label ("A. 8.a3", "B1. 11.f4"), and lines of the
       // section index before it ("A. 8.a3 - page 79")
       (ppBold && /^[A-Z]\d{0,2}[a-z]?\.\s*\d{1,3}\.\S/.test(t)) ||
