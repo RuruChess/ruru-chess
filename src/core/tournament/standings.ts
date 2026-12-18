@@ -43,10 +43,23 @@ export interface Standing {
   de: number;
 }
 
-/** Round-robin and Swiss standings (empty for the knockouts, see placements). */
-export function standings(state: TournamentState): Standing[] {
+/**
+ * Rounds 1..k in which every game has a result (an automatic forfeit counts): the rounds the current standings
+ * cover. A round-robin has every round from the start, and an announced absence or a withdrawal gives forfeits in
+ * rounds not played yet; those rounds count only once their other games have results too.
+ */
+export function completedRounds(state: TournamentState): number {
+  const k = state.rounds.findIndex((r) => r.games.some((g) => g.result === null));
+  return k < 0 ? state.rounds.length : k;
+}
+
+/**
+ * Round-robin and Swiss standings after round `upTo` (default: every round; the current standings use
+ * completedRounds). Empty for the knockouts, see placements.
+ */
+export function standings(state: TournamentState, upTo = state.rounds.length): Standing[] {
   if (state.format !== 'rr' && state.format !== 'swiss') return [];
-  const entries = roundEntries(state);
+  const entries = roundEntries(state, Math.max(0, Math.min(upTo, state.rounds.length)));
   const bySeed = [...state.players].sort((a, b) => a.seedNo - b.seedNo);
   return rankStandings(
     bySeed.map((p) => ({ name: String(p.id), rounds: entries.get(p.id)! })),

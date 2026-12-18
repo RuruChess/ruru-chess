@@ -1,13 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { createTournament, setAbsent, setResult, withdrawPlayer } from '../../src/core/tournament/state.ts';
-import { roundEntries, standings } from '../../src/core/tournament/standings.ts';
-import type { Format, Settings, TournamentState } from '../../src/core/tournament/types.ts';
+import { createTournament, nextRound, setAbsent, setResult, withdrawPlayer } from '../../src/core/tournament/state.ts';
+import { completedRounds, roundEntries, standings, type Standing } from '../../src/core/tournament/standings.ts';
+import type { Format, Result, Settings, TournamentState } from '../../src/core/tournament/types.ts';
 import { must } from './helpers.ts';
 
 function make(format: Format, n: number, settings: Partial<Settings> = {}): TournamentState {
   const players = Array.from({ length: n }, (_, i) => ({ name: `P${i + 1}` }));
   return must(createTournament({ name: 's', format, seed: 1, players, settings: { seeding: 'manual', ...settings } }));
 }
+
+/** Enters `result` in every game of the round that has none yet. */
+function fill(s: TournamentState, round: number, result: Result): TournamentState {
+  s.rounds[round - 1].games.forEach((g, b) => {
+    if (g.result === null) s = must(setResult(s, { round, board: b + 1 }, result));
+  });
+  return s;
+}
+
+const pts = (st: Standing[], id: number) => st.find((x) => x.player === id)!.points;
+const total = (st: Standing[]) => st.reduce((a, x) => a + x.points, 0);
 
 describe('standings', () => {
   it('Swiss: forfeit and tie-breaks from the rounds (same example as the tie-break test)', () => {
@@ -66,5 +77,52 @@ describe('standings', () => {
     expect(g).toMatchObject({ result: g.white === 1 ? '-+' : '+-', auto: true });
     s = must(setAbsent(s, g.white === 1 ? g.black : g.white, 2, 0));
     expect(s.rounds[1].games.find((x) => x.white === 1 || x.black === 1)!.result).toBe('--');
+  });
+});
+
+describe('standings after a round', () => {
+  it('round-robin absence: the forfeit of a round not played yet counts only from that round', () => {
+    let s = fill(make('rr', 4), 1, '1/2');
+    s = must(setAbsent(s, 1, 3, 0));
+    const g = s.rounds[2].games.find((x) => x.white === 1 || x.black === 1)!;
+    const opp = g.white === 1 ? g.black : g.white;
+    // every round exists from the start: round 3 already holds the forfeit, but round 2 has no result yet
+    expect(completedRounds(s)).toBe(1);
+    expect(pts(standings(s), opp)).toBe(1.5);
+    expect(pts(standings(s, completedRounds(s)), opp)).toBe(0.5);
+    s = fill(s, 2, '1/2');
+    expect(completedRounds(s)).toBe(2);
+    expect(pts(standings(s, completedRounds(s)), opp)).toBe(1);
+    s = fill(s, 3, '1/2');
+    expect(completedRounds(s)).toBe(3);
+    expect([pts(standings(s, 3), opp), pts(standings(s, 3), 1)]).toEqual([2, 1]);
+  });
+
+  it('round-robin withdrawal: the forfeits of the later rounds count only as those rounds are played', () => {
+    let s = fill(make('rr', 6), 1, '1-0');
+    const after1 = standings(s);
+    s = must(withdrawPlayer(s, 2));
+    expect(s.players[1].withdrawn).toBe(1);
+    // rounds 2 to 5 each hold one forfeit of player 2
+    expect(total(standings(s))).toBe(3 + 4);
+    expect(completedRounds(s)).toBe(1);
+    expect(standings(s, completedRounds(s))).toEqual(after1);
+    s = fill(s, 2, '1/2');
+    expect(completedRounds(s)).toBe(2);
+    expect(total(standings(s, completedRounds(s)))).toBe(3 + 3);
+  });
+
+  it('Swiss: a paired round without every result is left out; upTo outside the rounds is clamped', () => {
+    let s = make('swiss', 6, { rounds: 3 });
+    s = fill(must(nextRound(s)), 1, '1-0');
+    const after1 = standings(s);
+    s = must(nextRound(s));
+    s = must(setResult(s, { round: 2, board: 1 }, '0-1'));
+    expect(completedRounds(s)).toBe(1);
+    expect(standings(s, completedRounds(s))).toEqual(after1);
+    expect(standings(s)).not.toEqual(after1);
+    expect(standings(s, 99)).toEqual(standings(s));
+    expect(standings(s, -1).every((x) => x.points === 0 && x.rank === 1)).toBe(true);
+    expect(completedRounds(make('swiss', 6, { rounds: 3 }))).toBe(0);
   });
 });
