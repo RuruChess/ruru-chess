@@ -5,7 +5,7 @@ import type { GameNode } from '../../core/game.ts';
 import { EVAL_NAGS, MOVE_NAGS, NAG_NAMES, OTHER_NAGS, nagGroup, nagSymbol } from '../../core/nag.ts';
 import { MEDALS, medalsToText, textToMedals } from '../../core/medals.ts';
 import { api, pickFiles, type DbInfo } from '../api.ts';
-import { L, fmtNum } from '../i18n.ts';
+import { L, Ls, fmtNum } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import type { GameController } from '../gameModel.ts';
 import { Board, pieceUrl } from './Board.tsx';
@@ -244,7 +244,7 @@ export function setupProblem(fen: string): string | null {
     if (/[pP]/.test(rows[0] ?? '') || /[pP]/.test(rows[7] ?? '')) return L('Πιόνι στην πρώτη ή τελευταία γραμμή.', 'Pawn on first or last rank.');
     return null;
   } catch (e) {
-    return (e as Error).message;
+    return Ls((e as Error).message);
   }
 }
 

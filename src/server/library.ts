@@ -200,7 +200,8 @@ export class Library {
     const existing = this.entries.find((e) => e.kind === 'mygames');
     if (existing) return existing;
     const dir = this.settings.databasesDir;
-    const name = this.settings.language === 'el' ? 'Οι παρτίδες μου' : 'My Games';
+    const lang = this.settings.language;
+    const name = lang === 'el' ? 'Οι παρτίδες μου' : lang === 'pt' ? 'Minhas Partidas' : 'My Games';
     // legacy .skdb file with the same name: treat as the same (not a second one alongside it sharing .pos/.tree)
     const old = path.join(dir, `${name}.skdb`);
     const file = fs.existsSync(old) ? old : path.join(dir, name + DB_EXT);

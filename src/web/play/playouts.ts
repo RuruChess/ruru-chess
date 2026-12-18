@@ -5,7 +5,7 @@
  * Stockfish 19 and, up to 7 pieces, with endgame tablebases.
  */
 import data from '../../data/lessons/playouts.json';
-import { L } from '../i18n.ts';
+import { L, type Texts } from '../i18n.ts';
 
 export type PlayoutCat = 'pawns' | 'knight' | 'bishop' | 'bn' | 'rook' | 'exchange' | 'queen' | 'theory';
 
@@ -17,8 +17,8 @@ export interface Playout {
   /** difficulty 1-3 (how narrow the path to the goal is) */
   level: number;
   /** title and idea, only for theoretical positions */
-  title?: { el: string; en: string };
-  idea?: { el: string; en: string };
+  title?: Texts;
+  idea?: Texts;
   source: { kind: 'theory' } | { kind: 'game'; white: string; black: string; event: string; year: number; result: string };
   /** verification evaluation from the side-to-move's perspective (centipawns; checkmate = ±100000) */
   eval: number;

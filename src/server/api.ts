@@ -5,6 +5,7 @@ import os from 'node:os';
 import { once } from 'node:events';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { normalizeLang } from '../core/lang.ts';
 import { Position, START_FEN } from '../core/chess.ts';
 import { GF_COMMENTS, GF_NAGS, GF_SHAPES, GF_VARIATIONS, decodeGame, encodeGame, replayMainline, tokenToMove } from '../core/codec.ts';
 import type { Game, GameNode } from '../core/game.ts';
@@ -198,7 +199,7 @@ export function registerWindowHost(r: Router, onConnect?: (caps: HostCap[]) => v
   });
   r.get('/api/window/caps', () => ({ caps: HOST_CAPS.filter((c) => hasHostCap(c)) }));
   r.post('/api/window/screen-snip', async (req) => {
-    const lang = req.body?.lang === 'el' ? 'el' : 'en';
+    const lang = normalizeLang(req.body?.lang);
     const waitFirst = req.body?.waitFirst === true;
     const existingCount = Number.isFinite(Number(req.body?.existingCount))
       ? Math.max(0, Math.min(8, Math.round(Number(req.body.existingCount))))

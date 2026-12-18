@@ -14,7 +14,7 @@ import { BookDialog, ImproveDialog, ReferenceDownload, ReindexDialog, Unannotate
 import { NameEditorDialog } from '../components/NameEditorDialog.tsx';
 import { SupportButton, UpdateBanner } from '../components/About.tsx';
 import { BOARD_THEMES, DEFAULT_BOARD_THEME, pieceUrl } from '../components/Board.tsx';
-import { BIG_DB, LIB_FILTERS, LIB_SORTS, RECENT_DAYS, dbBadges, inFilter, visibleDbs, type BadgeKind, type LibFilter, type LibSort } from '../libraryView.ts';
+import { BIG_DB, LIB_FILTERS, LIB_SORTS, RECENT_DAYS, dbBadges, folderLabel, inFilter, visibleDbs, type BadgeKind, type LibFilter, type LibSort } from '../libraryView.ts';
 import { useLastStudy } from '../study.ts';
 import { LibraryPreview } from './LibraryPreview.tsx';
 import { QuickSearch } from '../components/QuickSearch.tsx';
@@ -629,7 +629,7 @@ export function LibraryWindow() {
               {folder.entries.map((e) => (
                 <div key={e.path} className={`file-row${e.dir ? ' dir' : ''}`} onClick={() => (e.dir ? void browse(e.path) : void openPaths([e.path]))} title={e.dir ? '' : L('Κλικ για άνοιγμα', 'Click to open')}>
                   {e.dir ? <Folder size={14} /> : /\.(7z|zip)$/i.test(e.name) ? <Archive size={14} /> : /\.(cbh|si4|si5)$/i.test(e.name) ? <Database size={14} /> : <FileText size={14} />}
-                  <span className="fname">{e.name}</span>
+                  <span className="fname">{e.dir ? folderLabel(e.name, folder.dir, settings?.databasesDir) : e.name}</span>
                   {!e.dir && <span className="fsize">{fmtBytes(e.size)}</span>}
                   {e.dir && <ChevronRight size={14} />}
                 </div>

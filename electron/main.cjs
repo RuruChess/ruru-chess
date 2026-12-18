@@ -381,27 +381,66 @@ function postHostReply(baseUrl, body) {
 let snipSessionReady = false;
 let snipInProgress = false;
 
+/** Texts of the snip overlay and its floating bar, by app language (others fall back to English). */
+const SNIP_TEXT = {
+  el: {
+    step: (n, max) => `Απόκομμα ${n}/${max}`,
+    hintLocked: 'Σύρε για απόκομμα · Esc επιστροφή στη μπάρα',
+    hint: 'Σύρε για απόκομμα · Esc ή δεξί κλικ για ακύρωση',
+    multiLabel: 'Πολλές σελίδες',
+    multiTitle: 'Κρατά το Ruru κρυμμένο με μικρή μπάρα ώστε να κάνεις scroll και να κόψεις κι άλλες σελίδες',
+    dragTip: 'Σύρε για μετακίνηση',
+    snipFirst: 'Κόψε απόκομμα',
+    snipNext: 'Κόψε επόμενο',
+    done: 'Τέλος',
+    undoTip: 'Αναίρεση τελευταίου αποκόμματος',
+    cancelTip: 'Ακύρωση και επιστροφή στο Ruru',
+    scrollHint: 'Κάνε scroll ->',
+  },
+  en: {
+    step: (n, max) => `Snip ${n}/${max}`,
+    hintLocked: 'Drag to snip · Esc back to bar',
+    hint: 'Drag to snip · Esc or right-click to cancel',
+    multiLabel: 'Multi-page',
+    multiTitle: 'Keeps Ruru hidden with a small floating bar so you can scroll and snip more pages',
+    dragTip: 'Drag to move',
+    snipFirst: 'Capture snip',
+    snipNext: 'Next snip',
+    done: 'Done',
+    undoTip: 'Undo last snip',
+    cancelTip: 'Cancel and return to Ruru',
+    scrollHint: 'Scroll page ->',
+  },
+  pt: {
+    step: (n, max) => `Recorte ${n}/${max}`,
+    hintLocked: 'Arraste para recortar · Esc volta para a barra',
+    hint: 'Arraste para recortar · Esc ou clique direito para cancelar',
+    multiLabel: 'Várias páginas',
+    multiTitle: 'Mantém o Ruru oculto com uma pequena barra flutuante para você rolar a página e recortar mais páginas',
+    dragTip: 'Arraste para mover',
+    snipFirst: 'Recortar',
+    snipNext: 'Próximo recorte',
+    done: 'Concluir',
+    undoTip: 'Desfazer o último recorte',
+    cancelTip: 'Cancelar e voltar ao Ruru',
+    scrollHint: 'Role a página ->',
+  },
+};
+const snipLang = (lang) => (Object.prototype.hasOwnProperty.call(SNIP_TEXT, lang) ? lang : 'en');
+
 function buildSnipOverlayHtml(imgFile, lang, opts = {}) {
+  const t = SNIP_TEXT[snipLang(lang)];
   const multiLocked = Boolean(opts.multiLocked);
   const canMulti = Boolean(opts.canMulti) && !multiLocked;
   const stepLabel = typeof opts.stepLabel === 'string' ? opts.stepLabel : '';
-  const hint = multiLocked
-    ? lang === 'el'
-      ? `${stepLabel ? stepLabel + ' · ' : ''}Σύρε για απόκομμα · Esc επιστροφή στη μπάρα`
-      : `${stepLabel ? stepLabel + ' · ' : ''}Drag to snip · Esc back to bar`
-    : lang === 'el'
-      ? 'Σύρε για απόκομμα · Esc ή δεξί κλικ για ακύρωση'
-      : 'Drag to snip · Esc or right-click to cancel';
-  const multiLabel = lang === 'el' ? 'Πολλές σελίδες' : 'Multi-page';
-  const multiTitle =
-    lang === 'el'
-      ? 'Κρατά το Ruru κρυμμένο με μικρή μπάρα ώστε να κάνεις scroll και να κόψεις κι άλλες σελίδες'
-      : 'Keeps Ruru hidden with a small floating bar so you can scroll and snip more pages';
+  const hint = multiLocked ? `${stepLabel ? stepLabel + ' · ' : ''}${t.hintLocked}` : t.hint;
+  const multiLabel = t.multiLabel;
+  const multiTitle = t.multiTitle;
   const multiBtnHtml = canMulti
     ? `<button id="multiBtn" type="button" aria-pressed="false" title="${multiTitle}"><span class="dot"></span><span>${multiLabel}</span></button>`
     : '';
   return `<!DOCTYPE html>
-<html lang="${lang === 'el' ? 'el' : 'en'}">
+<html lang="${snipLang(lang)}">
 <head>
 <meta charset="utf-8" />
 <title>Ruru Snip</title>
@@ -505,16 +544,16 @@ function buildSnipOverlayHtml(imgFile, lang, opts = {}) {
 }
 
 function buildSnipBarHtml(lang, initTotal, initMax, initBatch) {
-  const el = lang === 'el';
-  const dragTip = el ? 'Σύρε για μετακίνηση' : 'Drag to move';
-  const snipFirstTxt = el ? 'Κόψε απόκομμα' : 'Capture snip';
-  const snipNextTxt = el ? 'Κόψε επόμενο' : 'Next snip';
-  const doneTxt = el ? 'Τέλος' : 'Done';
-  const undoTip = el ? 'Αναίρεση τελευταίου αποκόμματος' : 'Undo last snip';
-  const cancelTip = el ? 'Ακύρωση και επιστροφή στο Ruru' : 'Cancel and return to Ruru';
-  const scrollHint = el ? 'Κάνε scroll ->' : 'Scroll page ->';
+  const t = SNIP_TEXT[snipLang(lang)];
+  const dragTip = t.dragTip;
+  const snipFirstTxt = t.snipFirst;
+  const snipNextTxt = t.snipNext;
+  const doneTxt = t.done;
+  const undoTip = t.undoTip;
+  const cancelTip = t.cancelTip;
+  const scrollHint = t.scrollHint;
   return `<!DOCTYPE html>
-<html lang="${el ? 'el' : 'en'}">
+<html lang="${snipLang(lang)}">
 <head>
 <meta charset="utf-8" />
 <title>Ruru Snip Bar</title>
@@ -599,7 +638,7 @@ async function captureScreenSnip(msg, reply) {
   }
 
   snipInProgress = true;
-  const lang = msg.lang === 'el' ? 'el' : 'en';
+  const lang = snipLang(msg.lang);
   const waitFirst = msg.waitFirst === true;
   const existingCount = Number.isFinite(Number(msg.existingCount))
     ? Math.max(0, Math.min(8, Math.round(Number(msg.existingCount))))
@@ -918,7 +957,7 @@ async function captureScreenSnip(msg, reply) {
         if (barWin && !barWin.isDestroyed()) barWin.hide();
         await delay(170);
         const nextNum = existingCount + collected.length + 1;
-        const stepLabel = lang === 'el' ? `Απόκομμα ${nextNum}/${maxSnips}` : `Snip ${nextNum}/${maxSnips}`;
+        const stepLabel = SNIP_TEXT[lang].step(nextNum, maxSnips);
         const next = await captureOverlayOnce(round++, { canMulti: false, multiLocked: true, stepLabel });
         if (next.error) {
           if (collected.length > 0) finishReply(collected);

@@ -6,7 +6,7 @@ import { parseGames } from '../../../core/pgn.ts';
 import type { GameNode } from '../../../core/game.ts';
 import type { TiebreakKey, Tiebreaks } from '../../../core/tiebreak.ts';
 import { api, type GameRow } from '../../api.ts';
-import { L, fmtDate, fmtNum, resultText } from '../../i18n.ts';
+import { L, Lo, fmtDate, fmtNum, resultText } from '../../i18n.ts';
 import { reportError, useApp } from '../../store.ts';
 import { Board } from '../../components/Board.tsx';
 import { useDrawnShapes } from '../../components/drawnShapes.ts';
@@ -164,7 +164,7 @@ export function PlayersPane({
                       {dossier.openings[c].map((o) => (
                         <tr key={o.eco}>
                           <td>
-                            <b>{o.eco}</b> <span className="muted">{ecoName(o.eco)}</span>
+                            <b>{o.eco}</b> <span className="muted">{Lo(ecoName(o.eco))}</span>
                           </td>
                           <td className="num">{o.games}</td>
                           <td className="num">{Math.round(((o.w + o.d / 2) / Math.max(1, o.games)) * 100)}%</td>
@@ -523,7 +523,7 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
         </div>
         {opening && (
           <div className="opening-line">
-            <b>{opening.eco}</b> {opening.name}
+            <b>{opening.eco}</b> {Lo(opening.name)}
           </div>
         )}
         {engine && visible && (

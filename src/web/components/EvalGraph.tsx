@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { winChance } from './EnginePanel.tsx';
-import { L, language } from '../i18n.ts';
+import { L, decimalSep } from '../i18n.ts';
 
 export interface EvalPoint {
   cp: number | null;
@@ -23,7 +23,7 @@ export function graphEval(p: EvalPoint): string {
   if (p.mate !== null) return p.mate < 0 ? `−#${-p.mate}` : `#${p.mate}`;
   const v = (p.cp ?? 0) / 100;
   const s = `${v > 0.04 ? '+' : v < -0.04 ? '−' : ''}${Math.abs(v).toFixed(1)}`;
-  return language() === 'el' ? s.replace('.', ',') : s;
+  return s.replace('.', decimalSep());
 }
 
 interface Props {

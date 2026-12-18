@@ -9,7 +9,7 @@ import { AppWindow, Check, Cpu, Globe, Info, LayoutGrid, Palette, Plus, RefreshC
 import { START_FEN } from '../../core/chess.ts';
 import { WINDOW_ID, api, pickFiles, type EngineConfig, type Settings } from '../api.ts';
 import { APP_LANGS, intlLocale, type AppLang } from '../../core/lang.ts';
-import { L, language, loadLanguage } from '../i18n.ts';
+import { L, Ls, language, loadLanguage } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { BOARD_THEMES, Board } from '../components/Board.tsx';
 import { Field } from '../components/ui.tsx';
@@ -665,7 +665,7 @@ function CustomSounds({ snd, onChange }: { snd: SoundConfig; onChange: (custom: 
     try {
       const r = await fetch(`/api/sounds/custom/${k}`, { method: 'POST', headers: { 'Content-Type': file.type || 'audio/mpeg' }, body: file });
       const out = (await r.json()) as { version?: number; error?: string };
-      if (!r.ok || !out.version) throw new Error(out.error || L('Δεν ανέβηκε ο ήχος', 'The sound was not uploaded'));
+      if (!r.ok || !out.version) throw new Error(Ls(out.error ?? '') || L('Δεν ανέβηκε ο ήχος', 'The sound was not uploaded'));
       const next = { ...custom, [k]: out.version };
       onChange(next);
       hear(k, next);

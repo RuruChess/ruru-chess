@@ -1,5 +1,5 @@
 /**
- * Full-game analysis "coach brain": 1-2 natural sentences per move (Greek and English), derived strictly from
+ * Full-game analysis "coach brain": 1-2 natural sentences per move (Greek, English and Portuguese), derived strictly from
  * facts verified on the board (attacks, alignments, material, pawns) and the engine lines.
  * No LLM and no guesswork: every tactical claim (fork, skewer, hanging piece, material gain)
  * is verified both statically and by the material that actually changes hands in the engine line.
@@ -69,20 +69,30 @@ interface PieceName {
   sto: string;
   g: Gender;
   en: string;
+  /** Portuguese: with article ("o cavalo"), alone ("cavalo"), gender */
+  po: string;
+  pb: string;
+  pg: 'm' | 'f';
 }
 const NAMES: PieceName[] = [
-  { nom: '', acc: '', bare: '', gen: '', sto: '', g: 'n', en: '' },
-  { nom: 'το πιόνι', acc: 'το πιόνι', bare: 'πιόνι', gen: 'πιονιού', sto: 'στο πιόνι', g: 'n', en: 'pawn' },
-  { nom: 'ο ίππος', acc: 'τον ίππο', bare: 'ίππο', gen: 'ίππου', sto: 'στον ίππο', g: 'm', en: 'knight' },
-  { nom: 'ο αξιωματικός', acc: 'τον αξιωματικό', bare: 'αξιωματικό', gen: 'αξιωματικού', sto: 'στον αξιωματικό', g: 'm', en: 'bishop' },
-  { nom: 'ο πύργος', acc: 'τον πύργο', bare: 'πύργο', gen: 'πύργου', sto: 'στον πύργο', g: 'm', en: 'rook' },
-  { nom: 'η βασίλισσα', acc: 'τη βασίλισσα', bare: 'βασίλισσα', gen: 'βασίλισσας', sto: 'στη βασίλισσα', g: 'f', en: 'queen' },
-  { nom: 'ο βασιλιάς', acc: 'τον βασιλιά', bare: 'βασιλιά', gen: 'βασιλιά', sto: 'στον βασιλιά', g: 'm', en: 'king' },
+  { nom: '', acc: '', bare: '', gen: '', sto: '', g: 'n', en: '', po: '', pb: '', pg: 'm' },
+  { nom: 'το πιόνι', acc: 'το πιόνι', bare: 'πιόνι', gen: 'πιονιού', sto: 'στο πιόνι', g: 'n', en: 'pawn', po: 'o peão', pb: 'peão', pg: 'm' },
+  { nom: 'ο ίππος', acc: 'τον ίππο', bare: 'ίππο', gen: 'ίππου', sto: 'στον ίππο', g: 'm', en: 'knight', po: 'o cavalo', pb: 'cavalo', pg: 'm' },
+  { nom: 'ο αξιωματικός', acc: 'τον αξιωματικό', bare: 'αξιωματικό', gen: 'αξιωματικού', sto: 'στον αξιωματικό', g: 'm', en: 'bishop', po: 'o bispo', pb: 'bispo', pg: 'm' },
+  { nom: 'ο πύργος', acc: 'τον πύργο', bare: 'πύργο', gen: 'πύργου', sto: 'στον πύργο', g: 'm', en: 'rook', po: 'a torre', pb: 'torre', pg: 'f' },
+  { nom: 'η βασίλισσα', acc: 'τη βασίλισσα', bare: 'βασίλισσα', gen: 'βασίλισσας', sto: 'στη βασίλισσα', g: 'f', en: 'queen', po: 'a dama', pb: 'dama', pg: 'f' },
+  { nom: 'ο βασιλιάς', acc: 'τον βασιλιά', bare: 'βασιλιά', gen: 'βασιλιά', sto: 'στον βασιλιά', g: 'm', en: 'king', po: 'o rei', pb: 'rei', pg: 'm' },
 ];
 /** pronouns: accusative ("wins him / her / it"), genitive ("behind him / her"), accusative adjective ending */
 const PRON: Record<Gender, string> = { m: 'τον', f: 'την', n: 'το' };
 const GEN: Record<Gender, string> = { m: 'του', f: 'της', n: 'του' };
 const ADJ: Record<Gender, string> = { m: 'ο', f: 'η', n: 'ο' };
+/** Portuguese: "do cavalo" / "da torre", "no" / "na", "um" / "uma", object pronoun "o" / "a", adjective ending */
+const doPt = (n: PieceName) => `${n.pg === 'f' ? 'da' : 'do'} ${n.pb}`;
+const noPt = (n: PieceName) => `${n.pg === 'f' ? 'na' : 'no'} ${n.pb}`;
+const umPt = (n: PieceName) => `${n.pg === 'f' ? 'uma' : 'um'} ${n.pb}`;
+const oPt = (n: PieceName) => (n.pg === 'f' ? 'a' : 'o');
+const endPt = (n: PieceName) => (n.pg === 'f' ? 'a' : 'o');
 
 const VAL = [0, 1, 3, 3, 5, 9, 100];
 const DIAG = [15, 17, -15, -17];
@@ -116,13 +126,13 @@ export function coachPlain(s: string, fmt: (san: string) => string = (x) => x): 
  */
 export function evalBand(e: CoachEval, pov: number): Text {
   const v = e.mate !== null ? (e.mate === 0 ? 0 : Math.sign(pov * e.mate) * 10_000) : pov * (e.cp ?? 0);
-  if (v >= 250) return { el: 'κερδισμένη', en: 'winning' };
-  if (v >= 120) return { el: 'καθαρά καλύτερη', en: 'clearly better' };
-  if (v >= 40) return { el: 'λίγο καλύτερη', en: 'slightly better' };
-  if (v > -40) return { el: 'ίση', en: 'equal' };
-  if (v > -120) return { el: 'λίγο χειρότερη', en: 'slightly worse' };
-  if (v > -250) return { el: 'καθαρά χειρότερη', en: 'clearly worse' };
-  return { el: 'χαμένη', en: 'lost' };
+  if (v >= 250) return { el: 'κερδισμένη', en: 'winning', pt: 'ganha' };
+  if (v >= 120) return { el: 'καθαρά καλύτερη', en: 'clearly better', pt: 'claramente melhor' };
+  if (v >= 40) return { el: 'λίγο καλύτερη', en: 'slightly better', pt: 'ligeiramente melhor' };
+  if (v > -40) return { el: 'ίση', en: 'equal', pt: 'igual' };
+  if (v > -120) return { el: 'λίγο χειρότερη', en: 'slightly worse', pt: 'ligeiramente pior' };
+  if (v > -250) return { el: 'καθαρά χειρότερη', en: 'clearly worse', pt: 'claramente pior' };
+  return { el: 'χαμένη', en: 'lost', pt: 'perdida' };
 }
 
 // ---------------------------------------------------------------------------
@@ -709,6 +719,7 @@ interface Fact {
   key: string;
   el: string;
   en: string;
+  pt: string;
 }
 
 interface Move {
@@ -747,13 +758,14 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
   const t = typeAt(m.pos, from);
   const S = san(m.san);
   const key = (k: string) => (ctx === 'played' ? k : `b-${k}`);
-  const say = (k: string, el: string, en: string, elBest: string, enBest: string) => out.push(ctx === 'played' ? { key: key(k), el, en } : { key: key(k), el: elBest, en: enBest });
-  /** [el, en] phrasings for the played move, ordered by repetition */
-  const pick = (k: string, forms: Array<[string, string]>) => forms[vary(key(k), forms.length)];
+  const say = (k: string, el: string, en: string, pt: string, elBest: string, enBest: string, ptBest: string) =>
+    out.push(ctx === 'played' ? { key: key(k), el, en, pt } : { key: key(k), el: elBest, en: enBest, pt: ptBest });
+  /** [el, en, pt] phrasings for the played move, ordered by repetition */
+  const pick = (k: string, forms: Array<[string, string, string]>) => forms[vary(key(k), forms.length)];
   const movePov = ctx === 'played' ? o.povA : o.povB;
 
   if (m.after.isCheckmate()) {
-    say('mate', 'Ματ!', 'Checkmate!', `Το ${S} θα έκανε ματ.`, `${S} would have been checkmate.`);
+    say('mate', 'Ματ!', 'Checkmate!', 'Xeque-mate!', `Το ${S} θα έκανε ματ.`, `${S} would have been checkmate.`, `${S} teria dado xeque-mate.`);
     return out;
   }
   const repCheck = play(m.pos, m.line, 2);
@@ -769,7 +781,7 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     if (wonTarget) {
       const [a, b] = fork.map((s) => NAMES[typeAt(m.after, s)]);
       const who = NAMES[t];
-      say('fork', `Πιρούνι: ${who.nom} χτυπά ${a.acc} και ${b.acc}.`, `A fork: the ${who.en} hits the ${a.en} and the ${b.en}.`, `Το ${S} θα έκανε πιρούνι ${a.sto} και ${b.sto}.`, `${S} would have forked the ${a.en} and the ${b.en}.`);
+      say('fork', `Πιρούνι: ${who.nom} χτυπά ${a.acc} και ${b.acc}.`, `A fork: the ${who.en} hits the ${a.en} and the ${b.en}.`, `Garfo: ${who.po} ataca ${a.po} e ${b.po}.`, `Το ${S} θα έκανε πιρούνι ${a.sto} και ${b.sto}.`, `${S} would have forked the ${a.en} and the ${b.en}.`, `${S} teria atacado ${a.po} e ${b.po} com um garfo.`);
     }
   }
   // discovered attack - not when the "target" simply recaptures the moved piece (and leaves the line)
@@ -784,14 +796,14 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
         say(
           'discovered',
           double ? `Διπλό σαχ: ${n.nom} στο ${at} και ${NAMES[t].nom} μαζί!` : `Ανακαλυπτικό σαχ από ${n.acc} στο ${at}.`,
-          double ? `Double check: the ${n.en} on ${at} and the ${NAMES[t].en} together!` : `A discovered check from the ${n.en} on ${at}.`,
+          double ? `Double check: the ${n.en} on ${at} and the ${NAMES[t].en} together!` : `A discovered check from the ${n.en} on ${at}.`, double ? `Xeque duplo: ${n.po} em ${at} e ${NAMES[t].po} juntos!` : `Xeque descoberto ${doPt(n)} em ${at}.`,
           `Το ${S} θα έκανε ${double ? 'διπλό' : 'ανακαλυπτικό'} σαχ.`,
-          `${S} would have given a ${double ? 'double' : 'discovered'} check.`,
+          `${S} would have given a ${double ? 'double' : 'discovered'} check.`, `${S} teria dado xeque ${double ? 'duplo' : 'descoberto'}.`,
         );
     } else if (gain >= 1) {
       const x = NAMES[typeAt(m.after, disc.target)];
       const xt = squareName(disc.target);
-      say('discovered', `Ανακαλυπτική επίθεση: ${n.nom} στο ${at} χτυπά τώρα ${x.acc} στο ${xt}.`, `A discovered attack: the ${n.en} on ${at} now hits the ${x.en} on ${xt}.`, `Το ${S} θα έκανε ανακαλυπτική επίθεση ${x.sto} στο ${xt}.`, `${S} would have been a discovered attack on the ${x.en} on ${xt}.`);
+      say('discovered', `Ανακαλυπτική επίθεση: ${n.nom} στο ${at} χτυπά τώρα ${x.acc} στο ${xt}.`, `A discovered attack: the ${n.en} on ${at} now hits the ${x.en} on ${xt}.`, `Ataque descoberto: ${n.po} em ${at} agora ataca ${x.po} em ${xt}.`, `Το ${S} θα έκανε ανακαλυπτική επίθεση ${x.sto} στο ${xt}.`, `${S} would have been a discovered attack on the ${x.en} on ${xt}.`, `${S} teria sido um ataque descoberto contra ${x.po} em ${xt}.`);
     }
   }
   const lm = lineMotif(m.after, to);
@@ -800,11 +812,11 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     const f = NAMES[typeAt(m.after, lm.front)];
     const b = NAMES[typeAt(m.after, lm.back)];
     if (lm.kind === 'pin') {
-      const tgt = typeAt(m.after, lm.back) === KING ? { el: 'στον βασιλιά', en: 'to the king' } : { el: 'στη βασίλισσα', en: 'to the queen' };
+      const tgt = typeAt(m.after, lm.back) === KING ? { el: 'στον βασιλιά', en: 'to the king', pt: 'contra o rei' } : { el: 'στη βασίλισσα', en: 'to the queen', pt: 'contra a dama' };
       const at = squareName(lm.front);
-      say('pin', `Καρφώνει ${f.acc} στο ${at} ${tgt.el}.`, `Pins the ${f.en} on ${at} ${tgt.en}.`, `Το ${S} θα κάρφωνε ${f.acc} στο ${at} ${tgt.el}.`, `${S} would have pinned the ${f.en} on ${at} ${tgt.en}.`);
+      say('pin', `Καρφώνει ${f.acc} στο ${at} ${tgt.el}.`, `Pins the ${f.en} on ${at} ${tgt.en}.`, `Crava ${f.po} em ${at} ${tgt.pt}.`, `Το ${S} θα κάρφωνε ${f.acc} στο ${at} ${tgt.el}.`, `${S} would have pinned the ${f.en} on ${at} ${tgt.en}.`, `${S} teria cravado ${f.po} em ${at} ${tgt.pt}.`);
     } else {
-      say('skewer', `Σούβλα: χτυπά ${f.acc} και πίσω ${GEN[f.g]} ${b.acc}.`, `A skewer: it hits the ${f.en} with the ${b.en} behind it.`, `Το ${S} θα έκανε σούβλα: ${f.acc} και πίσω ${GEN[f.g]} ${b.acc}.`, `${S} would have skewered the ${f.en} and the ${b.en} behind it.`);
+      say('skewer', `Σούβλα: χτυπά ${f.acc} και πίσω ${GEN[f.g]} ${b.acc}.`, `A skewer: it hits the ${f.en} with the ${b.en} behind it.`, `Espeto: ataca ${f.po}, com ${b.po} atrás.`, `Το ${S} θα έκανε σούβλα: ${f.acc} και πίσω ${GEN[f.g]} ${b.acc}.`, `${S} would have skewered the ${f.en} and the ${b.en} behind it.`, `${S} teria dado um espeto em ${f.po}, com ${b.po} atrás.`);
     }
   }
   if (m.move & F_CAPTURE && !(m.move & F_EP) && !isRecapture) {
@@ -823,10 +835,10 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
       }
       if (contestedPawn) {
         if (ctx === 'best') {
-          say('capturePawn', '', '', `Καλύτερο ήταν το ${S}, παίρνοντας το πιόνι στο ${at}.`, `${S} was better, capturing the pawn on ${at}.`);
+          say('capturePawn', '', '', '', `Καλύτερο ήταν το ${S}, παίρνοντας το πιόνι στο ${at}.`, `${S} was better, capturing the pawn on ${at}.`, `${S} era melhor, capturando o peão em ${at}.`);
         }
       } else {
-        say('free', `Παίρνει δωρεάν ${n.acc} στο ${at}.`, `Wins the ${n.en} on ${at} for free.`, `Έχασες ${ct === PAWN ? 'ένα δωρεάν πιόνι' : `δωρεάν ${n.bare}`} στο ${at}: το ${S} θα ${PRON[n.g]} κέρδιζε.`, `You missed a free ${n.en} on ${at}: ${S} would have won it.`);
+        say('free', `Παίρνει δωρεάν ${n.acc} στο ${at}.`, `Wins the ${n.en} on ${at} for free.`, `Ganha de graça ${n.po} em ${at}.`, `Έχασες ${ct === PAWN ? 'ένα δωρεάν πιόνι' : `δωρεάν ${n.bare}`} στο ${at}: το ${S} θα ${PRON[n.g]} κέρδιζε.`, `You missed a free ${n.en} on ${at}: ${S} would have won it.`, `Você deixou escapar ${umPt(n)} de graça em ${at}: ${S} ${oPt(n)} ganharia.`);
       }
     }
   }
@@ -835,7 +847,7 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     if (out.some((f) => f.key === key('trapped')) || !m.after.pieceAttacks(to, s) || !trapped(m.after, s) || gain < VAL[ts] - 1) return;
     const n = NAMES[ts];
     const at = squareName(s);
-    say('trapped', `Παγιδεύει ${n.acc} στο ${at}: δεν έχει ασφαλές τετράγωνο.`, `Traps the ${n.en} on ${at}: it has no safe square.`, `Το ${S} θα παγίδευε ${n.acc} στο ${at}.`, `${S} would have trapped the ${n.en} on ${at}.`);
+    say('trapped', `Παγιδεύει ${n.acc} στο ${at}: δεν έχει ασφαλές τετράγωνο.`, `Traps the ${n.en} on ${at}: it has no safe square.`, `Prende ${n.po} em ${at}: não há casa segura para ${n.pg === 'f' ? 'ela' : 'ele'}.`, `Το ${S} θα παγίδευε ${n.acc} στο ${at}.`, `${S} would have trapped the ${n.en} on ${at}.`, `${S} teria prendido ${n.po} em ${at}.`);
   });
   // temporary tactical sacrifice / 2-3 move combination
   if (!isRecapture) {
@@ -846,17 +858,17 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
         say(
           'tacticalSac',
           `Τακτική θυσία ${who.gen} που οδηγεί στο ${san(sac.s3)} και κερδίζει υλικό.`,
-          `A tactical ${who.en} sacrifice leading to ${san(sac.s3)} and winning material.`,
+          `A tactical ${who.en} sacrifice leading to ${san(sac.s3)} and winning material.`, `Sacrifício tático ${doPt(who)} que leva a ${san(sac.s3)} e ganha material.`,
           `Το ${S} ήταν τακτική θυσία ${who.gen} που οδηγεί στο ${san(sac.s3)} και κερδίζει υλικό.`,
-          `${S} was a tactical ${who.en} sacrifice leading to ${san(sac.s3)} and winning material.`,
+          `${S} was a tactical ${who.en} sacrifice leading to ${san(sac.s3)} and winning material.`, `${S} era um sacrifício tático ${doPt(who)} que leva a ${san(sac.s3)} e ganha material.`,
         );
       } else {
         say(
           'tacticalSac',
           `Τακτικός συνδυασμός με θυσία ${who.gen} που αποδίδει υλικό.`,
-          `A tactical sacrifice of the ${who.en} that pays off in material.`,
+          `A tactical sacrifice of the ${who.en} that pays off in material.`, `Combinação tática com sacrifício ${doPt(who)} que rende material.`,
           `Το ${S} ήταν τακτικός συνδυασμός με θυσία ${who.gen} που αποδίδει υλικό.`,
-          `${S} was a tactical sacrifice of the ${who.en} that pays off in material.`,
+          `${S} was a tactical sacrifice of the ${who.en} that pays off in material.`, `${S} era uma combinação tática com sacrifício ${doPt(who)} que rende material.`,
         );
       }
     }
@@ -868,23 +880,23 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     const sliderSq = squareName(ddef.from);
     const tgt = NAMES[typeAt(m.after, ddef.target)];
     const tgtSq = squareName(ddef.target);
-    const ray = ddef.diag ? { el: 'τη διαγώνιο', en: 'diagonal' } : { el: 'τη γραμμή', en: 'line' };
+    const ray = ddef.diag ? { el: 'τη διαγώνιο', en: 'diagonal', pt: 'diagonal' } : { el: 'τη γραμμή', en: 'line', pt: 'linha' };
     say(
       'discoveredDef',
       `Ανοίγει ${ray.el} για ${slider.acc} στο ${sliderSq}, που προστατεύει ${tgt.acc} στο ${tgtSq}.`,
-      `Opens the ${ray.en} for the ${slider.en} on ${sliderSq} to defend the ${tgt.en} on ${tgtSq}.`,
+      `Opens the ${ray.en} for the ${slider.en} on ${sliderSq} to defend the ${tgt.en} on ${tgtSq}.`, `Abre a ${ray.pt} para ${slider.po} em ${sliderSq} defender ${tgt.po} em ${tgtSq}.`,
       `Καλύτερο ήταν το ${S}, που ανοίγει ${ray.el} για ${slider.acc} στο ${sliderSq} να προστατεύσει ${tgt.acc} στο ${tgtSq}.`,
-      `${S} was better, opening the ${ray.en} for the ${slider.en} on ${sliderSq} to defend the ${tgt.en} on ${tgtSq}.`,
+      `${S} was better, opening the ${ray.en} for the ${slider.en} on ${sliderSq} to defend the ${tgt.en} on ${tgtSq}.`, `${S} era melhor, abrindo a ${ray.pt} para ${slider.po} em ${sliderSq} defender ${tgt.po} em ${tgtSq}.`,
     );
   }
   if (!out.length && gain >= 2 && !isRecapture) {
     // the gain comes from a promotion in the line: say so, not "+8"
     const r = play(m.pos, m.line, 10);
-    if (r.moves.some((mv, i) => i % 2 === 0 && movePromo(mv))) say('promoRun', 'Το πιόνι προχωράει για προαγωγή.', 'The pawn is running through to promote.', `Το ${S} θα έστελνε το πιόνι για προαγωγή.`, `${S} would have sent the pawn through to promote.`);
-    else say('gain', `Κερδίζει υλικό (+${gain}).`, `Wins material (+${gain}).`, `Το ${S} θα κέρδιζε υλικό (+${gain}).`, `${S} would have won material (+${gain}).`);
+    if (r.moves.some((mv, i) => i % 2 === 0 && movePromo(mv))) say('promoRun', 'Το πιόνι προχωράει για προαγωγή.', 'The pawn is running through to promote.', 'O peão avança para promover.', `Το ${S} θα έστελνε το πιόνι για προαγωγή.`, `${S} would have sent the pawn through to promote.`, `${S} teria levado o peão à promoção.`);
+    else say('gain', `Κερδίζει υλικό (+${gain}).`, `Wins material (+${gain}).`, `Ganha material (+${gain}).`, `Το ${S} θα κέρδιζε υλικό (+${gain}).`, `${S} would have won material (+${gain}).`, `${S} teria ganhado material (+${gain}).`);
   }
 
-  if (m.move & F_CASTLE && o.phase !== 'endgame') say('castle', 'Ροκέ: ο βασιλιάς σε ασφάλεια και ο πύργος μπαίνει στο παιχνίδι.', 'Castles: the king is safe and the rook joins the game.', `Καλύτερο ήταν το ροκέ ${S}, για την ασφάλεια του βασιλιά.`, `Castling with ${S} was better, for king safety.`);
+  if (m.move & F_CASTLE && o.phase !== 'endgame') say('castle', 'Ροκέ: ο βασιλιάς σε ασφάλεια και ο πύργος μπαίνει στο παιχνίδι.', 'Castles: the king is safe and the rook joins the game.', 'Roque: o rei fica em segurança e a torre entra no jogo.', `Καλύτερο ήταν το ροκέ ${S}, για την ασφάλεια του βασιλιά.`, `Castling with ${S} was better, for king safety.`, `O roque com ${S} era melhor, pela segurança do rei.`);
 
   // activating a passive / walled-in minor piece (mobility <= 2) outside the opening and not when retreating from an attack
   if (!o.early && o.phase !== 'opening' && (t === BISHOP || t === KNIGHT) && !isRecapture && !isHomeMinor(me, t, from) && danger(m.pos, from) === null && danger(m.after, to) === null && keepsMaterial(m)) {
@@ -903,17 +915,17 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
           say(
             'activate',
             `Ενεργοποιεί τον κλεισμένο ${n.bare} από το ${fromSq} και προκαλεί ανταλλαγή με ${n.acc} στο ${targetSq}.`,
-            `Activates the passive ${n.en} from ${fromSq} and challenges the ${n.en} on ${targetSq}.`,
+            `Activates the passive ${n.en} from ${fromSq} and challenges the ${n.en} on ${targetSq}.`, `Ativa ${n.po} passiv${endPt(n)} de ${fromSq} e desafia ${n.po} em ${targetSq}.`,
             `Καλύτερο ήταν το ${S}, βγάζοντας τον κλεισμένο ${n.bare} από το ${fromSq} για να προκαλέσει ${n.acc} στο ${targetSq}.`,
-            `${S} was better, activating the walled-in ${n.en} on ${fromSq} to challenge the ${n.en} on ${targetSq}.`,
+            `${S} was better, activating the walled-in ${n.en} on ${fromSq} to challenge the ${n.en} on ${targetSq}.`, `${S} era melhor, ativando ${n.po} bloquead${endPt(n)} em ${fromSq} para desafiar ${n.po} em ${targetSq}.`,
           );
         } else {
           say(
             'activate',
             `Ενεργοποιεί τον κλεισμένο ${n.bare} από το ${fromSq}.`,
-            `Activates the passive ${n.en} from ${fromSq}.`,
+            `Activates the passive ${n.en} from ${fromSq}.`, `Ativa ${n.po} passiv${endPt(n)} de ${fromSq}.`,
             `Καλύτερο ήταν το ${S}, για να βγει ${n.nom} από το ${fromSq} όπου ήταν κλεισμένος.`,
-            `${S} was better, freeing the walled-in ${n.en} on ${fromSq}.`,
+            `${S} was better, freeing the walled-in ${n.en} on ${fromSq}.`, `${S} era melhor, libertando ${n.po} bloquead${endPt(n)} em ${fromSq}.`,
           );
         }
       }
@@ -947,17 +959,17 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
       say(
         'centreBreak',
         `Χτυπάει δυναμικά στο κέντρο, πιέζοντας ${n.acc} στο ${sq}.`,
-        `Strikes dynamically in the centre, attacking the ${n.en} on ${sq}.`,
+        `Strikes dynamically in the centre, attacking the ${n.en} on ${sq}.`, `Golpe dinâmico no centro, atacando ${n.po} em ${sq}.`,
         `Καλύτερο ήταν το ${S}, χτυπώντας δυναμικά στο κέντρο και πιέζοντας ${n.acc} στο ${sq}.`,
-        `${S} was better, striking dynamically in the centre and attacking the ${n.en} on ${sq}.`,
+        `${S} was better, striking dynamically in the centre and attacking the ${n.en} on ${sq}.`, `${S} era melhor, com um golpe dinâmico no centro que ataca ${n.po} em ${sq}.`,
       );
     } else if (hitCentralPawn) {
       say(
         'centreBreak',
         'Χτυπάει δυναμικά στο κέντρο και ανοίγει τη θέση.',
-        'Strikes dynamically in the centre, challenging the pawn structure.',
+        'Strikes dynamically in the centre, challenging the pawn structure.', 'Golpe dinâmico no centro, desafiando a estrutura de peões.',
         `Καλύτερο ήταν το ${S}, για να χτυπήσει δυναμικά στο κέντρο και να ανοίξει τη θέση.`,
-        `${S} was better, striking dynamically in the centre to open the position.`,
+        `${S} was better, striking dynamically in the centre to open the position.`, `${S} era melhor, com um golpe dinâmico no centro para abrir a posição.`,
       );
     }
   }
@@ -981,13 +993,13 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
       if (!worseAfter) {
         const enPiece = NAMES[hit.type];
         const enSq = squareName(hit.sq);
-        const lineWord = hit.isDiag ? { el: 'διαγώνιο', en: 'diagonal' } : { el: 'γραμμή', en: 'line' };
+        const lineWord = hit.isDiag ? { el: 'διαγώνιο', en: 'diagonal', pt: 'diagonal' } : { el: 'γραμμή', en: 'line', pt: 'linha' };
         say(
           'kingSidestep',
           `Βγάζει τον βασιλιά από την ίδια ${lineWord.el} με ${enPiece.acc} στο ${enSq}.`,
-          `Steps the king off the same ${lineWord.en} as the ${enPiece.en} on ${enSq}.`,
+          `Steps the king off the same ${lineWord.en} as the ${enPiece.en} on ${enSq}.`, `Tira o rei da mesma ${lineWord.pt} ${doPt(enPiece)} em ${enSq}.`,
           `Καλύτερο ήταν το ${S}, για να φύγει ο βασιλιάς από την ίδια ${lineWord.el} με ${enPiece.acc} στο ${enSq}.`,
-          `${S} was better, stepping the king off the same ${lineWord.en} as the ${enPiece.en} on ${enSq}.`,
+          `${S} was better, stepping the king off the same ${lineWord.en} as the ${enPiece.en} on ${enSq}.`, `${S} era melhor, tirando o rei da mesma ${lineWord.pt} ${doPt(enPiece)} em ${enSq}.`,
         );
       }
     }
@@ -996,20 +1008,20 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
   const promo = movePromo(m.move);
   if (t === PAWN && promo) {
     const n = NAMES[promo];
-    say('promote', `Προάγεται σε ${n.bare}!`, `Promotes to a ${n.en}!`, `Το ${S} θα προήγαγε το πιόνι σε ${n.bare}.`, `${S} would have promoted the pawn to a ${n.en}.`);
+    say('promote', `Προάγεται σε ${n.bare}!`, `Promotes to a ${n.en}!`, `Promove a ${n.pb}!`, `Το ${S} θα προήγαγε το πιόνι σε ${n.bare}.`, `${S} would have promoted the pawn to a ${n.en}.`, `${S} teria promovido o peão a ${n.pb}.`);
   } else if (t === PAWN && passed(m.after, to)) {
     // only if the pawn survives the engine reply (otherwise it is a lost pawn, not a "passed pawn")
     const r = play(m.pos, m.line, 2);
     const survives = r.pos.length >= 2 ? r.pos[1].board[to] === m.after.board[to] : danger(m.after, to) === null;
     const rel = me === 0 ? rank(to) : 7 - rank(to);
     const at = squareName(to);
-    if (survives && !(passed(m.pos, from) && !(m.move & F_CAPTURE))) say('passed', `Δημιουργεί ελεύθερο πιόνι στο ${at}.`, `Creates a passed pawn on ${at}.`, `Το ${S} θα δημιουργούσε ελεύθερο πιόνι στο ${at}.`, `${S} would have created a passed pawn on ${at}.`);
+    if (survives && !(passed(m.pos, from) && !(m.move & F_CAPTURE))) say('passed', `Δημιουργεί ελεύθερο πιόνι στο ${at}.`, `Creates a passed pawn on ${at}.`, `Cria um peão passado em ${at}.`, `Το ${S} θα δημιουργούσε ελεύθερο πιόνι στο ${at}.`, `${S} would have created a passed pawn on ${at}.`, `${S} teria criado um peão passado em ${at}.`);
     else if (survives && rel >= 4) {
-      const [el, en] = pick('passed', [
-        [`Προωθεί το ελεύθερο πιόνι στο ${at}.`, `Pushes the passed pawn to ${at}.`],
-        [`Το ελεύθερο πιόνι προχωρά στο ${at}.`, `The passed pawn advances to ${at}.`],
+      const [el, en, pt] = pick('passed', [
+        [`Προωθεί το ελεύθερο πιόνι στο ${at}.`, `Pushes the passed pawn to ${at}.`, `Avança o peão passado para ${at}.`],
+        [`Το ελεύθερο πιόνι προχωρά στο ${at}.`, `The passed pawn advances to ${at}.`, `O peão passado chega a ${at}.`],
       ]);
-      say('passed', el, en, `Το ${S} θα προωθούσε το ελεύθερο πιόνι στο ${at}.`, `${S} would have pushed the passed pawn to ${at}.`);
+      say('passed', el, en, pt, `Το ${S} θα προωθούσε το ελεύθερο πιόνι στο ${at}.`, `${S} would have pushed the passed pawn to ${at}.`, `${S} teria avançado o peão passado para ${at}.`);
     }
   }
 
@@ -1019,16 +1031,17 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     const f = FILES[file(to)];
     const rel = me === 0 ? rank(to) : 7 - rank(to);
     if (file(to) !== file(from) && own === 0) {
-      const k = all === 0 ? { el: 'ανοιχτή', en: 'open' } : { el: 'ημιανοιχτή', en: 'half-open' };
-      const [el, en] = pick('file', [
-        [`Φέρνει τον πύργο στην ${k.el} στήλη ${f}.`, `Brings the rook to the ${k.en} ${f}-file.`],
-        [`Ο πύργος πιάνει την ${k.el} στήλη ${f}.`, `The rook takes the ${k.en} ${f}-file.`],
+      const k = all === 0 ? { el: 'ανοιχτή', en: 'open', pt: 'aberta' } : { el: 'ημιανοιχτή', en: 'half-open', pt: 'semiaberta' };
+      const [el, en, pt] = pick('file', [
+        [`Φέρνει τον πύργο στην ${k.el} στήλη ${f}.`, `Brings the rook to the ${k.en} ${f}-file.`, `Leva a torre à coluna ${f} ${k.pt}.`],
+        [`Ο πύργος πιάνει την ${k.el} στήλη ${f}.`, `The rook takes the ${k.en} ${f}-file.`, `A torre ocupa a coluna ${f} ${k.pt}.`],
       ]);
-      say('file', el, en, `Η καλύτερη κίνηση ήταν το ${S}, φέρνοντας τον πύργο στην ${k.el} στήλη ${f}.`, `The best move was ${S}, bringing the rook to the ${k.en} ${f}-file.`);
+      say('file', el, en, pt, `Η καλύτερη κίνηση ήταν το ${S}, φέρνοντας τον πύργο στην ${k.el} στήλη ${f}.`, `The best move was ${S}, bringing the rook to the ${k.en} ${f}-file.`, `O melhor lance era ${S}, levando a torre à coluna ${f} ${k.pt}.`);
     } else if (rel === 6 && rank(from) !== rank(to)) {
       const el = me === 0 ? '7η' : '2η';
       const en = me === 0 ? '7th' : '2nd';
-      say('seventh', `Ο πύργος μπαίνει στην ${el} γραμμή.`, `The rook reaches the ${en} rank.`, `Το ${S} θα έφερνε τον πύργο στην ${el} γραμμή.`, `${S} would have brought the rook to the ${en} rank.`);
+      const ord = me === 0 ? '7ª' : '2ª';
+      say('seventh', `Ο πύργος μπαίνει στην ${el} γραμμή.`, `The rook reaches the ${en} rank.`, `A torre chega à ${ord} fileira.`, `Το ${S} θα έφερνε τον πύργο στην ${el} γραμμή.`, `${S} would have brought the rook to the ${en} rank.`, `${S} teria levado a torre à ${ord} fileira.`);
     }
   }
 
@@ -1037,8 +1050,8 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
   if (m.move & F_CAPTURE && !isRecapture && !m.pos.inCheck() && VAL[typeAt(m.pos, to)] >= 3 && material(m.pos, me) >= 2) {
     const r = play(m.pos, m.line, 2);
     if (r.pos.length === 2 && r.moves[1] & F_CAPTURE && material(r.pos[1], me) === material(m.pos, me)) {
-      if (queens(m.pos) === 2 && queens(r.pos[1]) === 0) say('simplify', 'Ανταλλάσσει τις βασίλισσες με υλικό πλεονέκτημα: πιο απλό φινάλε.', 'Trades queens while ahead in material: a simpler ending.', `Το ${S} θα οδηγούσε σε ανταλλαγή βασιλισσών με υλικό πλεονέκτημα.`, `${S} would have led to a queen trade while ahead in material.`);
-      else say('simplify', 'Απλοποιεί με ανταλλαγή, έχοντας υλικό πλεονέκτημα.', 'Simplifies with a trade while ahead in material.', `Το ${S} θα απλοποιούσε με ανταλλαγή.`, `${S} would have simplified with a trade.`);
+      if (queens(m.pos) === 2 && queens(r.pos[1]) === 0) say('simplify', 'Ανταλλάσσει τις βασίλισσες με υλικό πλεονέκτημα: πιο απλό φινάλε.', 'Trades queens while ahead in material: a simpler ending.', 'Troca as damas com vantagem material: um final mais simples.', `Το ${S} θα οδηγούσε σε ανταλλαγή βασιλισσών με υλικό πλεονέκτημα.`, `${S} would have led to a queen trade while ahead in material.`, `${S} teria levado à troca das damas com vantagem material.`);
+      else say('simplify', 'Απλοποιεί με ανταλλαγή, έχοντας υλικό πλεονέκτημα.', 'Simplifies with a trade while ahead in material.', 'Simplifica com uma troca, tendo vantagem material.', `Το ${S} θα απλοποιούσε με ανταλλαγή.`, `${S} would have simplified with a trade.`, `${S} teria simplificado com uma troca.`);
     }
   }
 
@@ -1048,35 +1061,35 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     const rm = r.moves[0];
     if (rm && rm & F_CAPTURE && moveTo(rm) === to && typeAt(m.after, moveFrom(rm)) === PAWN) {
       const now = pawnFiles(r.pos[0], me ^ 1)[file(to)];
-      if (now >= 2 && now > pawnFiles(m.after, me ^ 1)[file(to)]) say('doubled', `Ο αντίπαλος μένει με διπλωμένα πιόνια στη στήλη ${FILES[file(to)]}.`, `The opponent is left with doubled pawns on the ${FILES[file(to)]}-file.`, '', '');
+      if (now >= 2 && now > pawnFiles(m.after, me ^ 1)[file(to)]) say('doubled', `Ο αντίπαλος μένει με διπλωμένα πιόνια στη στήλη ${FILES[file(to)]}.`, `The opponent is left with doubled pawns on the ${FILES[file(to)]}-file.`, `O adversário fica com peões dobrados na coluna ${FILES[file(to)]}.`, '', '', '');
     }
   }
 
   if (o.early && (t === KNIGHT || t === BISHOP) && rank(from) === (me === 0 ? 0 : 7)) {
     const n = NAMES[t];
     const at = squareName(to);
-    const [el, en] = pick('develop', [
-      [`Αναπτύσσει ${n.acc} στο ${at}.`, `Develops the ${n.en} to ${at}.`],
-      [`${ucFirst(n.nom)} βγαίνει στο ${at}.`, `The ${n.en} comes out to ${at}.`],
-      [`Φέρνει ${n.acc} στο παιχνίδι (${at}).`, `Brings the ${n.en} into play (${at}).`],
+    const [el, en, pt] = pick('develop', [
+      [`Αναπτύσσει ${n.acc} στο ${at}.`, `Develops the ${n.en} to ${at}.`, `Desenvolve ${n.po} para ${at}.`],
+      [`${ucFirst(n.nom)} βγαίνει στο ${at}.`, `The ${n.en} comes out to ${at}.`, `${ucFirst(n.po)} sai para ${at}.`],
+      [`Φέρνει ${n.acc} στο παιχνίδι (${at}).`, `Brings the ${n.en} into play (${at}).`, `Coloca ${n.po} em jogo (${at}).`],
     ]);
-    say('develop', el, en, `Καλύτερο ήταν να αναπτύξεις ${n.acc} με το ${S}.`, `Developing the ${n.en} with ${S} was better.`);
+    say('develop', el, en, pt, `Καλύτερο ήταν να αναπτύξεις ${n.acc} με το ${S}.`, `Developing the ${n.en} with ${S} was better.`, `Era melhor desenvolver ${n.po} com ${S}.`);
   }
   if (o.early && t === PAWN && (me === 0 ? [0x33, 0x34] : [0x43, 0x44]).includes(to)) {
     const at = squareName(to);
-    const [el, en] = pick('centre', [
-      [`Πιάνει το κέντρο με το πιόνι στο ${at}.`, `Takes the centre with the pawn on ${at}.`],
-      [`Το πιόνι στο ${at} κερδίζει χώρο στο κέντρο.`, `The pawn on ${at} claims space in the centre.`],
+    const [el, en, pt] = pick('centre', [
+      [`Πιάνει το κέντρο με το πιόνι στο ${at}.`, `Takes the centre with the pawn on ${at}.`, `Ocupa o centro com o peão em ${at}.`],
+      [`Το πιόνι στο ${at} κερδίζει χώρο στο κέντρο.`, `The pawn on ${at} claims space in the centre.`, `O peão em ${at} ganha espaço no centro.`],
     ]);
-    say('centre', el, en, `Καλύτερο ήταν το ${S}, για να πιάσεις το κέντρο.`, `${S} was better, taking the centre.`);
+    say('centre', el, en, pt, `Καλύτερο ήταν το ${S}, για να πιάσεις το κέντρο.`, `${S} was better, taking the centre.`, `${S} era melhor, ocupando o centro.`);
   }
   if (isRecapture) {
     const at = squareName(to);
-    const [el, en] = pick('recapture', [
-      [`Ξαναπαίρνει στο ${at}.`, `Recaptures on ${at}.`],
-      [`Παίρνει πίσω το υλικό στο ${at}.`, `Wins the material back on ${at}.`],
+    const [el, en, pt] = pick('recapture', [
+      [`Ξαναπαίρνει στο ${at}.`, `Recaptures on ${at}.`, `Recaptura em ${at}.`],
+      [`Παίρνει πίσω το υλικό στο ${at}.`, `Wins the material back on ${at}.`, `Recupera o material em ${at}.`],
     ]);
-    say('recapture', el, en, `Καλύτερο ήταν να ξαναπάρεις με το ${S}.`, `Recapturing with ${S} was better.`);
+    say('recapture', el, en, pt, `Καλύτερο ήταν να ξαναπάρεις με το ${S}.`, `Recapturing with ${S} was better.`, `Era melhor recapturar com ${S}.`);
   }
   return out.filter((f) => f.el);
 }
@@ -1098,37 +1111,37 @@ function setupFact(m: Move, povAfter: number, vary: Vary): Fact | null {
   if (np && t && !t.targets.includes(taker) && !(taker >= 0 && threatFrom === to)) {
     if (!threatHolds(m.pos, t)) {
       const S = san(t.san);
-      if (t.kind === 'mate') return { key: 'threatMate', el: `Απειλεί ματ με το ${S}.`, en: `Threatens mate with ${S}.` };
+      if (t.kind === 'mate') return { key: 'threatMate', el: `Απειλεί ματ με το ${S}.`, en: `Threatens mate with ${S}.`, pt: `Ameaça mate com ${S}.` };
       if (t.kind === 'fork') {
         const [a, b] = t.targets.map((s) => NAMES[typeAt(np, s)]);
-        return { key: 'threatFork', el: `Στήνει πιρούνι: το ${S} θα χτυπούσε ${a.acc} και ${b.acc}.`, en: `Sets up a fork: ${S} would hit the ${a.en} and the ${b.en}.` };
+        return { key: 'threatFork', el: `Στήνει πιρούνι: το ${S} θα χτυπούσε ${a.acc} και ${b.acc}.`, en: `Sets up a fork: ${S} would hit the ${a.en} and the ${b.en}.`, pt: `Prepara um garfo: ${S} atacaria ${a.po} e ${b.po}.` };
       }
       const n = NAMES[typeAt(np, t.targets[0])];
       const at = squareName(t.targets[0]);
-      const forms: Array<[string, string]> = [
-        [`Απειλεί ${n.acc} στο ${at}.`, `Threatens the ${n.en} on ${at}.`],
-        [`Βάζει στο στόχαστρο ${n.acc} στο ${at}.`, `Takes aim at the ${n.en} on ${at}.`],
+      const forms: Array<[string, string, string]> = [
+        [`Απειλεί ${n.acc} στο ${at}.`, `Threatens the ${n.en} on ${at}.`, `Ameaça ${n.po} em ${at}.`],
+        [`Βάζει στο στόχαστρο ${n.acc} στο ${at}.`, `Takes aim at the ${n.en} on ${at}.`, `Mira ${n.po} em ${at}.`],
       ];
-      const [el, en] = forms[vary('threatWin', forms.length)];
-      return { key: 'threatWin', el, en };
+      const [el, en, pt] = forms[vary('threatWin', forms.length)];
+      return { key: 'threatWin', el, en, pt };
     }
   }
   if (taker >= 0) return null;
   const bat = battery(m.after, to);
   if (bat && !battery(m.pos, moveFrom(m.move))) {
     return bat === 'bishop'
-      ? { key: 'battery', el: 'Στήνει μπαταρία βασίλισσας και αξιωματικού προς τον βασιλιά.', en: 'Lines up a queen-bishop battery against the king.' }
-      : { key: 'battery', el: 'Στήνει μπαταρία βασίλισσας και πύργου προς τον βασιλιά.', en: 'Lines up a queen-rook battery against the king.' };
+      ? { key: 'battery', el: 'Στήνει μπαταρία βασίλισσας και αξιωματικού προς τον βασιλιά.', en: 'Lines up a queen-bishop battery against the king.', pt: 'Forma uma bateria de dama e bispo contra o rei.' }
+      : { key: 'battery', el: 'Στήνει μπαταρία βασίλισσας και πύργου προς τον βασιλιά.', en: 'Lines up a queen-rook battery against the king.', pt: 'Forma uma bateria de dama e torre contra o rei.' };
   }
   if (povAfter >= 150 && queens(m.after, me) && exposedKing(m.after, me ^ 1)) {
     const a1 = kingZoneAttackers(m.after, me);
     if (a1 >= 3 && a1 > kingZoneAttackers(m.pos, me)) {
-      const forms: Array<[string, string]> = [
-        ['Ανεβάζει την πίεση στον εκτεθειμένο βασιλιά.', 'Steps up the pressure on the exposed king.'],
-        ['Ακόμη ένα κομμάτι στην επίθεση κατά του εκτεθειμένου βασιλιά.', 'One more piece joins the attack on the exposed king.'],
+      const forms: Array<[string, string, string]> = [
+        ['Ανεβάζει την πίεση στον εκτεθειμένο βασιλιά.', 'Steps up the pressure on the exposed king.', 'Aumenta a pressão sobre o rei exposto.'],
+        ['Ακόμη ένα κομμάτι στην επίθεση κατά του εκτεθειμένου βασιλιά.', 'One more piece joins the attack on the exposed king.', 'Mais uma peça entra no ataque ao rei exposto.'],
       ];
-      const [el, en] = forms[vary('kingAttack', forms.length)];
-      return { key: 'kingAttack', el, en };
+      const [el, en, pt] = forms[vary('kingAttack', forms.length)];
+      return { key: 'kingAttack', el, en, pt };
     }
   }
   return null;
@@ -1157,8 +1170,8 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
       }
     }
     return backRank
-      ? { key: 'allowsMate', el: `Επιτρέπει ματ σε ${mateIn}: η τελευταία γραμμή είναι αδύναμη.`, en: `Allows mate in ${mateIn}: the back rank is weak.` }
-      : { key: 'allowsMate', el: `Επιτρέπει ματ σε ${mateIn}.`, en: `Allows mate in ${mateIn}.` };
+      ? { key: 'allowsMate', el: `Επιτρέπει ματ σε ${mateIn}: η τελευταία γραμμή είναι αδύναμη.`, en: `Allows mate in ${mateIn}: the back rank is weak.`, pt: `Permite mate em ${mateIn}: a última fileira está fraca.` }
+      : { key: 'allowsMate', el: `Επιτρέπει ματ σε ${mateIn}.`, en: `Allows mate in ${mateIn}.`, pt: `Permite mate em ${mateIn}.` };
   }
   const loss = settled(m.pos, m.line, 10);
   const r2 = play(m.after, reply, 2);
@@ -1177,14 +1190,14 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
         return {
           key: 'allowsMateThreat',
           el: `Επιτρέπει το ${R}, που απειλεί ασταμάτητο ματ με ${san(th.san)}.`,
-          en: `Allows ${R}, threatening unstoppable mate with ${san(th.san)}.`,
+          en: `Allows ${R}, threatening unstoppable mate with ${san(th.san)}.`, pt: `Permite ${R}, que ameaça mate imparável com ${san(th.san)}.`,
         };
       }
       if (povA <= -400 && (povB - povA >= 200 || loss <= -2)) {
         return {
           key: 'allowsMateAttack',
           el: `Επιτρέπει το ${R}, που απειλεί ματ με ${san(th.san)}.`,
-          en: `Allows ${R}, threatening mate with ${san(th.san)}.`,
+          en: `Allows ${R}, threatening mate with ${san(th.san)}.`, pt: `Permite ${R}, que ameaça mate com ${san(th.san)}.`,
         };
       }
     }
@@ -1197,7 +1210,7 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
     const wonTarget = rf.moves.some((m2, j) => j % 2 === 0 && j > 0 && Boolean(m2 & F_CAPTURE) && fork.includes(moveTo(m2)));
     if (wonTarget) {
       const [a, b] = fork.map((s) => NAMES[typeAt(pos3, s)]);
-      return { key: 'allowsFork', el: `Επιτρέπει πιρούνι: το ${R} χτυπά ${a.acc} και ${b.acc}.`, en: `Allows a fork: ${R} hits the ${a.en} and the ${b.en}.` };
+      return { key: 'allowsFork', el: `Επιτρέπει πιρούνι: το ${R} χτυπά ${a.acc} και ${b.acc}.`, en: `Allows a fork: ${R} hits the ${a.en} and the ${b.en}.`, pt: `Permite um garfo: ${R} ataca ${a.po} e ${b.po}.` };
     }
   }
   // discovered attack - unless the reply itself captures something at least as valuable as its target
@@ -1208,16 +1221,16 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
   if (disc) {
     const x = NAMES[typeAt(pos3, disc.target)];
     return typeAt(pos3, disc.target) === KING
-      ? { key: 'allowsDiscovered', el: `Επιτρέπει ανακαλυπτικό σαχ με το ${R}.`, en: `Allows a discovered check with ${R}.` }
-      : { key: 'allowsDiscovered', el: `Επιτρέπει ανακαλυπτική επίθεση: με το ${R} χτυπιέται ${x.nom} στο ${squareName(disc.target)}.`, en: `Allows a discovered attack: ${R} uncovers an attack on the ${x.en} on ${squareName(disc.target)}.` };
+      ? { key: 'allowsDiscovered', el: `Επιτρέπει ανακαλυπτικό σαχ με το ${R}.`, en: `Allows a discovered check with ${R}.`, pt: `Permite um xeque descoberto com ${R}.` }
+      : { key: 'allowsDiscovered', el: `Επιτρέπει ανακαλυπτική επίθεση: με το ${R} χτυπιέται ${x.nom} στο ${squareName(disc.target)}.`, en: `Allows a discovered attack: ${R} uncovers an attack on the ${x.en} on ${squareName(disc.target)}.`, pt: `Permite um ataque descoberto: ${R} revela um ataque contra ${x.po} em ${squareName(disc.target)}.` };
   }
   const lm = lineMotif(pos3, rto);
   if (lm && (lm.kind === 'pin' || !replyRecaptured)) {
     const f = NAMES[typeAt(pos3, lm.front)];
     const b = NAMES[typeAt(pos3, lm.back)];
     return lm.kind === 'pin'
-      ? { key: 'allowsPin', el: `Επιτρέπει κάρφωμα: το ${R} καρφώνει ${f.acc} ${typeAt(pos3, lm.back) === KING ? 'στον βασιλιά' : 'στη βασίλισσα'}.`, en: `Allows a pin: ${R} pins the ${f.en} to the ${b.en}.` }
-      : { key: 'allowsSkewer', el: `Επιτρέπει σούβλα: το ${R} χτυπά ${f.acc} και πίσω ${GEN[f.g]} ${b.acc}.`, en: `Allows a skewer: ${R} hits the ${f.en} with the ${b.en} behind it.` };
+      ? { key: 'allowsPin', el: `Επιτρέπει κάρφωμα: το ${R} καρφώνει ${f.acc} ${typeAt(pos3, lm.back) === KING ? 'στον βασιλιά' : 'στη βασίλισσα'}.`, en: `Allows a pin: ${R} pins the ${f.en} to the ${b.en}.`, pt: `Permite uma cravada: ${R} crava ${f.po} contra ${b.po}.` }
+      : { key: 'allowsSkewer', el: `Επιτρέπει σούβλα: το ${R} χτυπά ${f.acc} και πίσω ${GEN[f.g]} ${b.acc}.`, en: `Allows a skewer: ${R} hits the ${f.en} with the ${b.en} behind it.`, pt: `Permite um espeto: ${R} ataca ${f.po}, com ${b.po} atrás.` };
   }
   let trap: number | null = null;
   forEachPiece(pos3, me, (s) => {
@@ -1225,7 +1238,7 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
   });
   if (trap !== null) {
     const n = NAMES[typeAt(pos3, trap)];
-    return { key: 'allowsTrap', el: `Επιτρέπει το ${R}, που παγιδεύει ${n.acc} στο ${squareName(trap)}.`, en: `Allows ${R}, trapping the ${n.en} on ${squareName(trap)}.` };
+    return { key: 'allowsTrap', el: `Επιτρέπει το ${R}, που παγιδεύει ${n.acc} στο ${squareName(trap)}.`, en: `Allows ${R}, trapping the ${n.en} on ${squareName(trap)}.`, pt: `Permite ${R}, que prende ${n.po} em ${squareName(trap)}.` };
   }
   // hanging / underdefended piece - not when something just captured is simply recaptured (an equal or favorable trade)
   const exchange = Boolean(m.move & F_CAPTURE) && rto === moveTo(m.move) && VAL[typeAt(m.pos, rto)] >= VAL[typeAt(m.after, rto)];
@@ -1234,13 +1247,13 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
     const n = NAMES[ct];
     const at = squareName(rto);
     const d = danger(m.after, rto);
-    if (d === 'free') return { key: 'hanging', el: `Αφήνει ${n.acc} στο ${at} ανυπεράσπιστ${ADJ[n.g]}: το ${R} ${PRON[n.g]} κερδίζει.`, en: `Leaves the ${n.en} on ${at} undefended: ${R} wins it.` };
-    if (d === 'cheaper') return { key: 'hanging', el: `Χάνει ${n.acc} στο ${at} από το ${R}.`, en: `Loses the ${n.en} on ${at} to ${R}.` };
+    if (d === 'free') return { key: 'hanging', el: `Αφήνει ${n.acc} στο ${at} ανυπεράσπιστ${ADJ[n.g]}: το ${R} ${PRON[n.g]} κερδίζει.`, en: `Leaves the ${n.en} on ${at} undefended: ${R} wins it.`, pt: `Deixa ${n.po} em ${at} sem defesa: ${R} ${oPt(n)} ganha.` };
+    if (d === 'cheaper') return { key: 'hanging', el: `Χάνει ${n.acc} στο ${at} από το ${R}.`, en: `Loses the ${n.en} on ${at} to ${R}.`, pt: `Perde ${n.po} em ${at} para ${R}.` };
     if (attackers(m.after, rto, me ^ 1).length > defenders(m.after, rto, me).length) {
-      return { key: 'hanging', el: `Στήνει ${n.acc} στο ${at}: δεν αρκούν οι υπερασπιστές και το ${R} ${PRON[n.g]} κερδίζει.`, en: `Leaves the ${n.en} on ${at} underdefended: ${R} wins it.` };
+      return { key: 'hanging', el: `Στήνει ${n.acc} στο ${at}: δεν αρκούν οι υπερασπιστές και το ${R} ${PRON[n.g]} κερδίζει.`, en: `Leaves the ${n.en} on ${at} underdefended: ${R} wins it.`, pt: `Deixa ${n.po} em ${at} mal defendid${endPt(n)}: ${R} ${oPt(n)} ganha.` };
     }
     if (!replyRecaptured && loss <= -VAL[ct]) {
-      return { key: 'hanging', el: `Χάνει ${n.acc} στο ${at} από το ${R}.`, en: `Loses the ${n.en} on ${at} to ${R}.` };
+      return { key: 'hanging', el: `Χάνει ${n.acc} στο ${at} από το ${R}.`, en: `Loses the ${n.en} on ${at} to ${R}.`, pt: `Perde ${n.po} em ${at} para ${R}.` };
     }
   }
   // opponent pawn promotes along the reply line
@@ -1250,12 +1263,12 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
       ? {
           key: 'allowsPromo',
           el: `Επιτρέπει την προαγωγή με το ${R}.`,
-          en: `Allows pawn promotion with ${R}.`,
+          en: `Allows pawn promotion with ${R}.`, pt: `Permite a promoção com ${R}.`,
         }
       : {
           key: 'allowsPromo',
           el: `Επιτρέπει στο αντίπαλο πιόνι να προαχθεί μετά το ${R}.`,
-          en: `Allows the opponent's pawn to promote after ${R}.`,
+          en: `Allows the opponent's pawn to promote after ${R}.`, pt: `Permite que o peão adversário promova depois de ${R}.`,
         };
   }
   // 2-3 move tactical loss along the reply line (up to 5 plies)
@@ -1282,7 +1295,7 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
         return {
           key: 'allowsDeflect',
           el: `Μετά το ${R1}, ${defPiece.nom} στο ${defAt} διώχνεται και πέφτει ${lostPiece.nom} στο ${lostAt}.`,
-          en: `After ${R1}, the ${defPiece.en} on ${defAt} is driven away and the ${lostPiece.en} on ${lostAt} falls.`,
+          en: `After ${R1}, the ${defPiece.en} on ${defAt} is driven away and the ${lostPiece.en} on ${lostAt} falls.`, pt: `Depois de ${R1}, ${defPiece.po} em ${defAt} é expuls${endPt(defPiece)} e cai ${lostPiece.po} em ${lostAt}.`,
         };
       }
       // Case B: 2-move tactical sequence winning a piece or >=2 material (e.g. 19. Bxb6 cxb6 20. Qxe7)
@@ -1291,7 +1304,7 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
         return {
           key: 'allowsTactic',
           el: `Επιτρέπει το τακτικό ${R1} και μετά το ${R3} πέφτει ${lostPiece.nom} στο ${lostAt}.`,
-          en: `Allows the tactical ${R1}, after which ${R3} wins the ${lostPiece.en} on ${lostAt}.`,
+          en: `Allows the tactical ${R1}, after which ${R3} wins the ${lostPiece.en} on ${lostAt}.`, pt: `Permite o lance tático ${R1}, e depois ${R3} ganha ${lostPiece.po} em ${lostAt}.`,
         };
       }
       // Case C: 2-move pawn loss where the pawn already stood on lostSq
@@ -1300,7 +1313,7 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
         return {
           key: 'allowsPawnLoss',
           el: `Μετά το ${R1}, πέφτει το πιόνι στο ${lostAt} (${R3}).`,
-          en: `After ${R1}, the pawn on ${lostAt} falls (${R3}).`,
+          en: `After ${R1}, the pawn on ${lostAt} falls (${R3}).`, pt: `Depois de ${R1}, cai o peão em ${lostAt} (${R3}).`,
         };
       }
     }
@@ -1309,7 +1322,7 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
     return {
       key: 'allowsLoss',
       el: `Επιτρέπει το ${R}, που κοστίζει υλικό (-${-loss}).`,
-      en: `Allows ${R}, losing material (-${-loss}).`,
+      en: `Allows ${R}, losing material (-${-loss}).`, pt: `Permite ${R}, que custa material (-${-loss}).`,
     };
   }
   return null;
@@ -1329,13 +1342,13 @@ function ignoredThreat(m: Move, inp: CoachInput, matedIn: number | null): Fact |
   if (!rm) return null;
   const R = san(m.after.san(rm));
   let desc: Text;
-  if (t.kind === 'mate') desc = matedIn === 1 ? { el: `το ${R} κάνει ματ.`, en: `${R} is mate.` } : { el: `το ${R} οδηγεί σε ματ.`, en: `${R} leads to mate.` };
+  if (t.kind === 'mate') desc = matedIn === 1 ? { el: `το ${R} κάνει ματ.`, en: `${R} is mate.`, pt: `${R} é mate.` } : { el: `το ${R} οδηγεί σε ματ.`, en: `${R} leads to mate.`, pt: `${R} leva ao mate.` };
   else if (t.kind === 'fork') {
     const [a, b] = t.targets.map((s) => NAMES[typeAt(np, s)]);
-    desc = { el: `το ${R} κάνει πιρούνι ${a.sto} και ${b.sto}.`, en: `${R} forks the ${a.en} and the ${b.en}.` };
+    desc = { el: `το ${R} κάνει πιρούνι ${a.sto} και ${b.sto}.`, en: `${R} forks the ${a.en} and the ${b.en}.`, pt: `${R} dá um garfo ${noPt(a)} e ${noPt(b)}.` };
   } else {
     const n = NAMES[typeAt(np, t.targets[0])];
-    desc = { el: `το ${R} κερδίζει ${n.acc} στο ${squareName(t.targets[0])}.`, en: `${R} wins the ${n.en} on ${squareName(t.targets[0])}.` };
+    desc = { el: `το ${R} κερδίζει ${n.acc} στο ${squareName(t.targets[0])}.`, en: `${R} wins the ${n.en} on ${squareName(t.targets[0])}.`, pt: `${R} ganha ${n.po} em ${squareName(t.targets[0])}.` };
   }
   // the threat was created by the opponent's previous move: it did not exist before it
   let by = '';
@@ -1345,8 +1358,8 @@ function ignoredThreat(m: Move, inp: CoachInput, matedIn: number | null): Fact |
     if (pm && !threatHolds(pp, t)) by = pp.san(pm);
   }
   return by
-    ? { key: 'ignoresThreat', el: `Αγνοεί την απειλή που έστησε το ${san(by)}: ${desc.el}`, en: `Ignores the threat set up by ${san(by)}: ${desc.en}` }
-    : { key: 'ignoresThreat', el: `Αγνοεί την απειλή: ${desc.el}`, en: `Ignores the threat: ${desc.en}` };
+    ? { key: 'ignoresThreat', el: `Αγνοεί την απειλή που έστησε το ${san(by)}: ${desc.el}`, en: `Ignores the threat set up by ${san(by)}: ${desc.en}`, pt: `Ignora a ameaça criada por ${san(by)}: ${desc.pt}` }
+    : { key: 'ignoresThreat', el: `Αγνοεί την απειλή: ${desc.el}`, en: `Ignores the threat: ${desc.en}`, pt: `Ignora a ameaça: ${desc.pt}` };
 }
 
 // ---------------------------------------------------------------------------
@@ -1357,9 +1370,11 @@ export interface CoachText extends Text {
   key: string;
 }
 
-/** "Missed win: ...", "Leaves theory (...): ..." - or two sentences if either language already contains a colon */
-const prefixed = (f: Fact, el: string, en: string): Fact =>
-  f.el.includes(':') || f.en.includes(':') ? { key: f.key, el: `${el}. ${f.el}`, en: `${en}. ${f.en}` } : { key: f.key, el: `${el}: ${lcFirst(f.el)}`, en: `${en}: ${lcFirst(f.en)}` };
+/** "Missed win: ...", "Leaves theory (...): ..." - or two sentences if any language already contains a colon */
+const prefixed = (f: Fact, el: string, en: string, pt: string): Fact =>
+  f.el.includes(':') || f.en.includes(':') || f.pt.includes(':')
+    ? { key: f.key, el: `${el}. ${f.el}`, en: `${en}. ${f.en}`, pt: `${pt}. ${f.pt}` }
+    : { key: f.key, el: `${el}: ${lcFirst(f.el)}`, en: `${en}: ${lcFirst(f.en)}`, pt: `${pt}: ${lcFirst(f.pt)}` };
 
 /** Concrete tactical best-move motifs that serve as the primary explanation when the played move did not directly blunder material. */
 const MISSED_TACTIC = new Set(['b-free', 'b-fork', 'b-discovered', 'b-skewer', 'b-trapped', 'b-tacticalSac', 'b-promoRun', 'b-gain']);
@@ -1376,7 +1391,7 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
   const me = pos.turn;
   const pov = me === 0 ? 1 : -1;
   const m = makeMove(pos, inp.uci, inp.reply);
-  if (!m) return { key: 'none', el: '', en: '' };
+  if (!m) return { key: 'none', el: '', en: '', pt: '' };
   const k = mem.n++;
   const cooling = (key: string) => routine(key) && mem.last.has(key) && k - mem.last.get(key)! < COOLDOWN;
   const vary: Vary = (key, n) => (mem.times.get(key) ?? 0) % n;
@@ -1388,7 +1403,7 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
       mem.last.set(f.key, k);
       mem.times.set(f.key, (mem.times.get(f.key) ?? 0) + 1);
     }
-    return { key: a?.key ?? b?.key ?? inp.cls, el: [a?.el, b?.el].filter(Boolean).join(' '), en: [a?.en, b?.en].filter(Boolean).join(' ') };
+    return { key: a?.key ?? b?.key ?? inp.cls, el: [a?.el, b?.el].filter(Boolean).join(' '), en: [a?.en, b?.en].filter(Boolean).join(' '), pt: [a?.pt, b?.pt].filter(Boolean).join(' ') };
   };
   const best = inp.best[0] && inp.best[0] !== inp.uci ? makeMove(pos, inp.best[0], inp.best.slice(1)) : null;
   const recapture = inp.prev?.capture ? parseSq(inp.prev.uci.slice(2, 4)) : -1;
@@ -1402,7 +1417,8 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
   // theory: the opening name on the last ECO book move and what the move does (the header already says "Theory")
   if (inp.cls === 'book') {
     const name = inp.opening ? `${inp.opening.eco} ${inp.opening.name.replace(/:\s*/g, ', ')}` : '';
-    const head: Fact | null = inp.lastBook && name ? { key: 'book', el: `Άνοιγμα: ${name}.`, en: `Opening: ${name}.` } : null;
+    const namePt = inp.opening ? `${inp.opening.eco} ${(inp.opening.pt ?? inp.opening.name).replace(/:\s*/g, ', ')}` : '';
+    const head: Fact | null = inp.lastBook && name ? { key: 'book', el: `Άνοιγμα: ${name}.`, en: `Opening: ${name}.`, pt: `Abertura: ${namePt}.` } : null;
     return done(head, fresh(moveFacts(m, 'played', o, vary)));
   }
 
@@ -1416,12 +1432,12 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
     if (mA !== null && mA < 0) problem = ignoredThreat(m, inp, -mA) ?? allowedFact(m, -mA, povB, povA);
     else if (mB !== null && mB > 0 && !(mA !== null && mA > 0)) {
       problem = best?.after.isCheckmate()
-        ? { key: 'missedMate', el: `Υπήρχε ματ: ${san(best.san)}!`, en: `There was mate: ${san(best.san)}!` }
-        : { key: 'missedMate', el: `Χάνει το ματ σε ${mB}${best ? `, που ξεκινούσε με ${san(best.san)}` : ''}.`, en: `Misses mate in ${mB}${best ? `, starting with ${san(best.san)}` : ''}.` };
+        ? { key: 'missedMate', el: `Υπήρχε ματ: ${san(best.san)}!`, en: `There was mate: ${san(best.san)}!`, pt: `Havia mate: ${san(best.san)}!` }
+        : { key: 'missedMate', el: `Χάνει το ματ σε ${mB}${best ? `, που ξεκινούσε με ${san(best.san)}` : ''}.`, en: `Misses mate in ${mB}${best ? `, starting with ${san(best.san)}` : ''}.`, pt: `Perde o mate em ${mB}${best ? `, que começava com ${san(best.san)}` : ''}.` };
     } else problem = ignoredThreat(m, inp, null) ?? allowedFact(m, null, povB, povA);
     if (!problem && inp.cls === 'inaccuracy' && typeAt(pos, moveFrom(m.move)) === PAWN && m.move & F_CAPTURE) {
       const f = file(moveTo(m.move));
-      if (pawnFiles(m.after, me)[f] >= 2 && !cooling('ownDoubled')) problem = { key: 'ownDoubled', el: `Μένεις με διπλωμένα πιόνια στη στήλη ${FILES[f]}.`, en: `It leaves you with doubled pawns on the ${FILES[f]}-file.` };
+      if (pawnFiles(m.after, me)[f] >= 2 && !cooling('ownDoubled')) problem = { key: 'ownDoubled', el: `Μένεις με διπλωμένα πιόνια στη στήλη ${FILES[f]}.`, en: `It leaves you with doubled pawns on the ${FILES[f]}-file.`, pt: `Você fica com peões dobrados na coluna ${FILES[f]}.` };
     }
     // 2) what was better
     if (best && problem?.key !== 'missedMate') {
@@ -1439,32 +1455,32 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
         !cooling('betterSquare');
       if (sameSquare) {
         const at = squareName(moveTo(m.move));
-        better = { key: 'betterCapture', el: `Είχες καλύτερο τρόπο να πάρεις στο ${at}: το ${san(best.san)} ήταν πιο δυνατό.`, en: `There was a better way to capture on ${at}: ${san(best.san)} was stronger.` };
+        better = { key: 'betterCapture', el: `Είχες καλύτερο τρόπο να πάρεις στο ${at}: το ${san(best.san)} ήταν πιο δυνατό.`, en: `There was a better way to capture on ${at}: ${san(best.san)} was stronger.`, pt: `Havia uma forma melhor de capturar em ${at}: ${san(best.san)} era mais forte.` };
       } else if (rightIdea) {
-        const pt = typeAt(pos, moveFrom(m.move));
-        const n = NAMES[pt];
-        const active = pt !== PAWN && pt !== KING && mobility(best.after, moveTo(best.move)) > mobility(m.after, moveTo(m.move));
+        const type = typeAt(pos, moveFrom(m.move));
+        const n = NAMES[type];
+        const active = type !== PAWN && type !== KING && mobility(best.after, moveTo(best.move)) > mobility(m.after, moveTo(m.move));
         const what = fresh(moveFacts(best, 'played', { ...o, povA: o.povB }, vary).filter((f) => f.key !== 'develop'));
-        const adj = active ? { el: 'πιο ενεργό', en: 'more active' } : { el: 'καλύτερο', en: 'better' };
-        const forms: Array<[string, string]> = [
-          [`Σωστή ιδέα να κινήσεις ${n.acc}, αλλά το ${san(best.san)} ήταν ${adj.el}`, `Right idea to move the ${n.en}, but ${san(best.san)} was ${adj.en}`],
-          [`${ucFirst(n.nom)} ήταν το σωστό κομμάτι, όμως το ${san(best.san)} ήταν ${adj.el}`, `The ${n.en} was the right piece, but ${san(best.san)} was ${adj.en}`],
+        const adj = active ? { el: 'πιο ενεργό', en: 'more active', pt: 'mais ativo' } : { el: 'καλύτερο', en: 'better', pt: 'melhor' };
+        const forms: Array<[string, string, string]> = [
+          [`Σωστή ιδέα να κινήσεις ${n.acc}, αλλά το ${san(best.san)} ήταν ${adj.el}`, `Right idea to move the ${n.en}, but ${san(best.san)} was ${adj.en}`, `Boa ideia mover ${n.po}, mas ${san(best.san)} era ${adj.pt}`],
+          [`${ucFirst(n.nom)} ήταν το σωστό κομμάτι, όμως το ${san(best.san)} ήταν ${adj.el}`, `The ${n.en} was the right piece, but ${san(best.san)} was ${adj.en}`, `${ucFirst(n.po)} era a peça certa, mas ${san(best.san)} era ${adj.pt}`],
         ];
-        const [el, en] = forms[vary('betterSquare', forms.length)];
+        const [el, en, pt] = forms[vary('betterSquare', forms.length)];
         const tail = what
-          ? what.el.includes(':') || what.en.includes(':')
-            ? { el: `. ${what.el}`, en: `. ${what.en}` }
-            : { el: `: ${lcFirst(what.el)}`, en: `: ${lcFirst(what.en)}` }
-          : { el: '.', en: '.' };
-        better = { key: 'betterSquare', el: `${el}${tail.el}`, en: `${en}${tail.en}` };
+          ? what.el.includes(':') || what.en.includes(':') || what.pt.includes(':')
+            ? { el: `. ${what.el}`, en: `. ${what.en}`, pt: `. ${what.pt}` }
+            : { el: `: ${lcFirst(what.el)}`, en: `: ${lcFirst(what.en)}`, pt: `: ${lcFirst(what.pt)}` }
+          : { el: '.', en: '.', pt: '.' };
+        better = { key: 'betterSquare', el: `${el}${tail.el}`, en: `${en}${tail.en}`, pt: `${pt}${tail.pt}` };
       } else {
-        const forms: Array<[string, string]> = [
-          [`Καλύτερο ήταν το ${san(best.san)}.`, `${san(best.san)} was better.`],
-          [`Προτιμότερο ήταν το ${san(best.san)}.`, `${san(best.san)} was preferable.`],
+        const forms: Array<[string, string, string]> = [
+          [`Καλύτερο ήταν το ${san(best.san)}.`, `${san(best.san)} was better.`, `${san(best.san)} era melhor.`],
+          [`Προτιμότερο ήταν το ${san(best.san)}.`, `${san(best.san)} was preferable.`, `${san(best.san)} era preferível.`],
         ];
-        const [el, en] = forms[vary('better', forms.length)];
+        const [el, en, pt] = forms[vary('better', forms.length)];
         const bestFacts = moveFacts(best, 'best', o, vary);
-        better = fresh(bestFacts) ?? bestFacts.find((f) => MISSED_TACTIC.has(f.key)) ?? { key: 'better', el, en };
+        better = fresh(bestFacts) ?? bestFacts.find((f) => MISSED_TACTIC.has(f.key)) ?? { key: 'better', el, en, pt };
       }
     }
     // if the error missed a concrete winning tactic or free piece without directly blundering material, lead with that missed tactic
@@ -1477,32 +1493,32 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
       const a = evalBand(inp.before, pov);
       const b = evalBand(inp.after, pov);
       const little = inp.cls === 'inaccuracy';
-      const forms: Array<[string, string]> =
+      const forms: Array<[string, string, string]> =
         a.el === b.el
-          ? [[`Χάνεις ${little ? 'λίγο' : 'αρκετό'} έδαφος· η θέση μένει ${b.el}.`, `You give away ${little ? 'a little' : 'a lot of'} ground; the position stays ${b.en}.`]]
+          ? [[`Χάνεις ${little ? 'λίγο' : 'αρκετό'} έδαφος· η θέση μένει ${b.el}.`, `You give away ${little ? 'a little' : 'a lot of'} ground; the position stays ${b.en}.`, `Você perde ${little ? 'um pouco de' : 'bastante'} terreno; a posição continua ${b.pt}.`]]
           : [
-              [`Η θέση σου πέφτει από ${a.el} σε ${b.el}.`, `Your position goes from ${a.en} to ${b.en}.`],
-              [`Από ${a.el}, η θέση σου γίνεται ${b.el}.`, `From ${a.en}, your position becomes ${b.en}.`],
+              [`Η θέση σου πέφτει από ${a.el} σε ${b.el}.`, `Your position goes from ${a.en} to ${b.en}.`, `Sua posição passa de ${a.pt} a ${b.pt}.`],
+              [`Από ${a.el}, η θέση σου γίνεται ${b.el}.`, `From ${a.en}, your position becomes ${b.en}.`, `De ${a.pt}, sua posição fica ${b.pt}.`],
             ];
-      const [el, en] = forms[vary('drop', forms.length)];
-      problem = { key: 'drop', el, en };
+      const [el, en, pt] = forms[vary('drop', forms.length)];
+      problem = { key: 'drop', el, en, pt };
       // the thread: had built an advantage over the previous moves and now loses it
       const built = series.slice(0, -1).filter((v) => v >= 120).length >= 2 && povB >= 100 && povA <= 60;
-      if (built && !cooling('trendLost')) problem = { ...prefixed(problem, 'Χάνει το πλεονέκτημα που είχε χτίσει', 'Throws away the advantage built up'), key: 'trendLost' };
+      if (built && !cooling('trendLost')) problem = { ...prefixed(problem, 'Χάνει το πλεονέκτημα που είχε χτίσει', 'Throws away the advantage built up', 'Joga fora a vantagem que tinha construído'), key: 'trendLost' };
     }
     if (inp.cls === 'missed') {
       const lead = problem ?? better!;
-      return done(prefixed(lead, 'Χαμένη νίκη', 'Missed win'), problem ? better : null);
+      return done(prefixed(lead, 'Χαμένη νίκη', 'Missed win', 'Vitória perdida'), problem ? better : null);
     }
     return done(problem, better);
   }
 
   // good / best / ! / !!
-  const reason: Fact | null = inp.reason && (inp.cls === 'brilliant' || inp.cls === 'great') ? { key: inp.cls, el: `${inp.reason.el}.`, en: `${inp.reason.en}.` } : null;
+  const reason: Fact | null = inp.reason && (inp.cls === 'brilliant' || inp.cls === 'great') ? { key: inp.cls, el: `${inp.reason.el}.`, en: `${inp.reason.en}.`, pt: `${inp.reason.pt}.` } : null;
   if (mA !== null && mA < 0) return done(reason);
   if (mA !== null && mA > 0 && !m.after.isCheckmate()) {
     // checkmate on the horizon: stated once, and Ruru stays quiet while the move sequence continues
-    const mate: Fact = { key: 'forcesMate', el: `Οδηγεί σε ματ σε ${mA}.`, en: `Forces mate in ${mA}.` };
+    const mate: Fact = { key: 'forcesMate', el: `Οδηγεί σε ματ σε ${mA}.`, en: `Forces mate in ${mA}.`, pt: `Força mate em ${mA}.` };
     if (cooling('forcesMate')) {
       mem.last.set('forcesMate', k);
       return done(reason);
@@ -1517,7 +1533,7 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
   // (checkmate, tactics, material) or the position is now clearly better - not via a simple recapture or retreat
   const wins = Boolean(top && ['mate', 'fork', 'discovered', 'pin', 'skewer', 'free', 'trapped', 'tacticalSac', 'gain', 'promoRun'].includes(top.key));
   if (inp.prev && (inp.prev.nag === 2 || inp.prev.nag === 4) && inp.cls !== 'good' && top?.key !== 'recapture' && (wins || povB >= 150) && povA >= povB - 75) {
-    return done({ key: 'punish', el: 'Τιμωρεί το λάθος του αντιπάλου.', en: "Punishes the opponent's mistake." }, top ?? reason);
+    return done({ key: 'punish', el: 'Τιμωρεί το λάθος του αντιπάλου.', en: "Punishes the opponent's mistake.", pt: 'Pune o erro do adversário.' }, top ?? reason);
   }
   if (reason) return done(reason, top && top.key !== 'free' && top.key !== 'gain' ? top : null);
   if (top) return done(top);
@@ -1528,20 +1544,20 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
     const rise = s[3] - s[0];
     if (steady && rise >= 70 && s[3] < 1000) {
       if (s[0] < 100 && s[3] >= 120 && !cooling('trendBuild')) {
-        const forms: Array<[string, string]> = [
-          ['Χτίζει σταδιακά πλεονέκτημα.', 'Builds up an advantage step by step.'],
-          ['Το πλεονέκτημα μεγαλώνει κίνηση με κίνηση.', 'The advantage grows move by move.'],
+        const forms: Array<[string, string, string]> = [
+          ['Χτίζει σταδιακά πλεονέκτημα.', 'Builds up an advantage step by step.', 'Constrói vantagem passo a passo.'],
+          ['Το πλεονέκτημα μεγαλώνει κίνηση με κίνηση.', 'The advantage grows move by move.', 'A vantagem cresce lance a lance.'],
         ];
-        const [el, en] = forms[vary('trendBuild', forms.length)];
-        return done({ key: 'trendBuild', el, en });
+        const [el, en, pt] = forms[vary('trendBuild', forms.length)];
+        return done({ key: 'trendBuild', el, en, pt });
       }
       if (s[0] >= 150 && !cooling('trendPress')) {
-        const forms: Array<[string, string]> = [
-          ['Αυξάνει την πίεση.', 'Keeps increasing the pressure.'],
-          ['Σφίγγει κι άλλο τη θέση.', 'Tightens the grip further.'],
+        const forms: Array<[string, string, string]> = [
+          ['Αυξάνει την πίεση.', 'Keeps increasing the pressure.', 'Continua aumentando a pressão.'],
+          ['Σφίγγει κι άλλο τη θέση.', 'Tightens the grip further.', 'Aperta ainda mais o cerco.'],
         ];
-        const [el, en] = forms[vary('trendPress', forms.length)];
-        return done({ key: 'trendPress', el, en });
+        const [el, en, pt] = forms[vary('trendPress', forms.length)];
+        return done({ key: 'trendPress', el, en, pt });
       }
     }
   }

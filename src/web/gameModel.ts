@@ -7,6 +7,7 @@ import { NULL_MOVE, Position, START_FEN } from '../core/chess.ts';
 import { Game, GameNode, type Shape, type StripOptions } from '../core/game.ts';
 import { parseGames, writeGame } from '../core/pgn.ts';
 import { nagGroup } from '../core/nag.ts';
+import { L } from './i18n.ts';
 import { playMoveSound } from './sounds.ts';
 
 export class GameController {
@@ -28,7 +29,7 @@ export class GameController {
 
   static fromPgn(pgn: string): { ctrl: GameController; error: string | null } {
     const parsed = parseGames(pgn);
-    if (!parsed.length) return { ctrl: new GameController(), error: 'Δεν βρέθηκε παρτίδα' };
+    if (!parsed.length) return { ctrl: new GameController(), error: L('Δεν βρέθηκε παρτίδα', 'No game found') };
     return { ctrl: new GameController(parsed[0].game), error: parsed[0].error };
   }
 
@@ -121,7 +122,7 @@ export class GameController {
 
   loadPgn(pgn: string): string | null {
     const parsed = parseGames(pgn);
-    if (!parsed.length) return 'Δεν βρέθηκε παρτίδα';
+    if (!parsed.length) return L('Δεν βρέθηκε παρτίδα', 'No game found');
     this.load(parsed[0].game);
     return parsed[0].error;
   }

@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { BookOpen, Check, ChevronRight, Crop, Database, FileInput, FileText, FolderOpen, GitBranch, Info, Lock, ScanLine, ScanSearch, Upload, X } from 'lucide-react';
 import { ApiError, api, onServerEvent } from '../api.ts';
-import { L, fmtBytes, fmtNum } from '../i18n.ts';
+import { L, fmtBytes, fmtNum, localizeServer } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { START_FEN } from '../../core/chess.ts';
 import { setUiLater } from '../tactics/store.ts';
@@ -102,12 +102,12 @@ function uploadPdf(url: string, pdf: File, onProgress: (sent: number) => void, r
     x.onload = () => {
       let data: { job?: BookImport; error?: string } | null = null;
       try {
-        data = JSON.parse(x.responseText);
+        data = localizeServer(JSON.parse(x.responseText));
       } catch {
         /* non-JSON */
       }
       if (x.status >= 200 && x.status < 300 && data?.job) resolve({ job: data.job });
-      else reject(new ApiError(x.status, data?.error ?? `Σφάλμα ${x.status}`));
+      else reject(new ApiError(x.status, data?.error ?? L(`Σφάλμα ${x.status}`, `Error ${x.status}`)));
     };
     x.onerror = () =>
       reject(new Error(L('Το βιβλίο δεν έφτασε στο Ruru. Έλεγξε ότι το αρχείο υπάρχει ακόμη και δοκίμασε ξανά.', 'The book did not reach Ruru. Check that the file still exists and try again.')));
