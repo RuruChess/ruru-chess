@@ -51,6 +51,20 @@ export interface CoachInput {
   firstOutOfBook?: boolean;
   /** "Winning sacrifice (-3)", "Only winning move" (from move classification) */
   reason?: Text | null;
+  /** Optional Leela strategic signals (policy prior, WDL, sharpness) for Coach 2.0 */
+  leela?: {
+    playedPolicy?: number | null;
+    bestPolicy?: number | null;
+    wdl?: [number, number, number] | null;
+    sharpness?: number | null;
+    sharpnessBefore?: number | null;
+  } | null;
+  /** Optional Maia practical trap signal at the player's target Elo */
+  humanTrap?: {
+    errorSan: string;
+    errorProb: number;
+    punishCp: number;
+  } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1368,6 +1382,71 @@ const MISSED_TACTIC = new Set(['b-free', 'b-fork', 'b-discovered', 'b-skewer', '
 const povCp = (e: CoachEval, pov: number) => (e.mate !== null ? (e.mate === 0 ? 0 : Math.sign(pov * e.mate) * 1000) : Math.max(-1000, Math.min(1000, pov * (e.cp ?? 0))));
 
 /**
+ * Coach 2.0 supplemental note derived from Leela (policy intuition, WDL sharpness) and Maia practical traps.
+ * Returns null when no Leela/Maia signals are passed so legacy deterministic coaching stays unchanged.
+ */
+export function coachLeelaNote(inp: CoachInput): CoachText | null {
+  const { leela, humanTrap } = inp;
+  if (!leela && !humanTrap) return null;
+
+  const isError = inp.cls === 'inaccuracy' || inp.cls === 'mistake' || inp.cls === 'blunder' || inp.cls === 'missed';
+  const isStrong = inp.cls === 'good' || inp.cls === 'best' || inp.cls === 'great' || inp.cls === 'brilliant';
+
+  // Practical human trap set by a sound move
+  if (isStrong && humanTrap && humanTrap.errorProb >= 0.25 && humanTrap.punishCp >= 150 && humanTrap.errorSan) {
+    const pct = Math.round(humanTrap.errorProb * 100);
+    return {
+      key: 'humanTrap',
+      el: `Στήνει πρακτική παγίδα: περίπου ${pct}% των αντιπάλων απαντούν ${san(humanTrap.errorSan)} και μπαίνουν σε δύσκολη θέση.`,
+      en: `Sets a practical trap: about ${pct}% of opponents answer ${san(humanTrap.errorSan)} and run into trouble.`,
+    };
+  }
+
+  // Empathy for missing a very unnatural / computer-only move
+  if (isError && leela && typeof leela.bestPolicy === 'number' && leela.bestPolicy > 0 && leela.bestPolicy < 0.04) {
+    return {
+      key: 'hardToFind',
+      el: 'Δύσκολη, μη προφανής κίνηση για άνθρωπο στην παρτίδα.',
+      en: 'A tough, non-obvious move to find over the board.',
+    };
+  }
+
+  // Sharpness jump into a double-edged fight
+  if (
+    isStrong &&
+    leela &&
+    typeof leela.sharpness === 'number' &&
+    typeof leela.sharpnessBefore === 'number' &&
+    leela.sharpness >= 0.65 &&
+    leela.sharpnessBefore <= 0.45
+  ) {
+    return {
+      key: 'sharpens',
+      el: 'Οξύνει τη θέση και ανοίγει μάχη με πιθανότητες και για τις δύο πλευρές.',
+      en: 'Sharpens the position into a double-edged battle.',
+    };
+  }
+
+  // Calming/solidifying simplification
+  if (
+    isStrong &&
+    leela &&
+    typeof leela.sharpness === 'number' &&
+    typeof leela.sharpnessBefore === 'number' &&
+    leela.sharpness <= 0.24 &&
+    leela.sharpnessBefore >= 0.48
+  ) {
+    return {
+      key: 'calms',
+      el: 'Ηρεμεί τη θέση και περιορίζει το αντίπαιχνιδι του αντιπάλου.',
+      en: 'Calms the position and reduces the opponent counterplay.',
+    };
+  }
+
+  return null;
+}
+
+/**
  * Ruru's comment for a single move (0-2 sentences). `mem`: what Ruru has already told the same player (one memory per
  * side for the whole game), so common topics are not repeated.
  */
@@ -1381,14 +1460,22 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
   const cooling = (key: string) => routine(key) && mem.last.has(key) && k - mem.last.get(key)! < COOLDOWN;
   const vary: Vary = (key, n) => (mem.times.get(key) ?? 0) % n;
   const fresh = (fs: Fact[]) => fs.find((f) => !cooling(f.key)) ?? null;
+  const leelaNote = coachLeelaNote(inp);
   /** final comment: whatever was said is recorded in memory */
   const done = (a: Fact | null, b: Fact | null = null): CoachText => {
-    for (const f of [a, b]) {
+    const extra = leelaNote && !cooling(leelaNote.key) && (!a || !b) ? leelaNote : null;
+    const first = a ?? extra;
+    const second = a ? (b ?? extra) : b;
+    for (const f of [first, second]) {
       if (!f) continue;
       mem.last.set(f.key, k);
       mem.times.set(f.key, (mem.times.get(f.key) ?? 0) + 1);
     }
-    return { key: a?.key ?? b?.key ?? inp.cls, el: [a?.el, b?.el].filter(Boolean).join(' '), en: [a?.en, b?.en].filter(Boolean).join(' ') };
+    return {
+      key: first?.key ?? second?.key ?? inp.cls,
+      el: [first?.el, second?.el].filter(Boolean).join(' '),
+      en: [first?.en, second?.en].filter(Boolean).join(' '),
+    };
   };
   const best = inp.best[0] && inp.best[0] !== inp.uci ? makeMove(pos, inp.best[0], inp.best.slice(1)) : null;
   const recapture = inp.prev?.capture ? parseSq(inp.prev.uci.slice(2, 4)) : -1;

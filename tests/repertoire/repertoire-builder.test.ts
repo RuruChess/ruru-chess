@@ -1,0 +1,433 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { Position } from '../../src/core/chess.ts';
+import { coachLeelaNote, coachMove } from '../../src/core/coach.ts';
+import { encodeGame } from '../../src/core/codec.ts';
+import { parseGames } from '../../src/core/pgn.ts';
+import {
+  buildRepertoire,
+  combineOpponentDistribution,
+  computeSpecialists,
+  extractPositionFacts,
+  extractPvPlan,
+  parseOpeningMoves,
+  presetForElo,
+  scoreCandidateMoves,
+  searchOpeningsTsv,
+  specialistMoveBonus,
+  type RepertoireSignals,
+  type SpecialistGameInput,
+} from '../../src/core/repertoire/index.ts';
+import { GameDatabase } from '../../src/server/db/store.ts';
+import { findDbSpecialists } from '../../src/server/repertoire.ts';
+
+describe('Signal 6: Board-verified PositionFacts', () => {
+  it('detects French pawn chain, legal pawn breaks, bishop state, and verified shapes', () => {
+    // Classic French Advance structure: White d4+e5, Black d5+e6
+    const fen = 'rnbqkbnr/ppp2ppp/4p3/3pP3/3P4/8/PPP2PPP/RNBQKBNR b KQkq - 0 3';
+    const facts = extractPositionFacts(fen, 'black');
+    expect(facts.structures).toContain('french_chain');
+    expect(facts.pawnBreaks.some((b) => b.san === 'c5')).toBe(true);
+    expect(facts.badBishopBlack).toBe(true);
+    expect(facts.shapes.length).toBeGreaterThan(0);
+    expect(facts.planEl).toContain('c5');
+    expect(facts.planEn).toContain('c5');
+  });
+
+  it('detects isolated d-pawn (IQP) and open/half-open files', () => {
+    const iqpFen = 'r1bq1rk1/pp3ppp/2n1pn2/8/3P4/2NB1N2/PP3PPP/R1BQ1RK1 w - - 0 10';
+    const facts = extractPositionFacts(iqpFen, 'white');
+    expect(facts.structures).toContain('iqp_white');
+    expect(facts.openFiles).toContain('c');
+    expect(facts.halfOpenWhite).toContain('e');
+    expect(facts.whiteCastled).toBe('K');
+    expect(facts.blackCastled).toBe('K');
+  });
+
+  it('extracts 100% engine-verified pawn breaks and arrows strictly from Leela PV', () => {
+    const fen = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6 5. c3 a6 6. Ba4 Bg7 7. d4 exd4 8. cxd4 O-O 9. Nc3 d5 10. e5 Bg4').fen;
+    // Simulated Leela PV after 10... Bg4: 11. Be3 f6 12. exf6 Rxf6
+    const plan = extractPvPlan(fen, 'black', ['c1e3', 'f7f6', 'e5f6', 'f8f6']);
+    expect(plan).not.toBeNull();
+    expect(plan!.pawnBreak?.san).toBe('f6');
+    expect(plan!.summaryEl).toContain('f6');
+    expect(plan!.shapes[0]).toMatchObject({ color: 'G' });
+  });
+});
+
+describe('Signal 3: GM Specialist Finder (core + SQLite integration)', () => {
+  it('aggregates GM specialists, scores, top moves, and winning model games', () => {
+    const games: SpecialistGameInput[] = [];
+    for (let i = 0; i < 12; i++) {
+      games.push({
+        id: i + 1,
+        whiteId: 100 + i,
+        blackId: 1,
+        white: `Opponent ${i}`,
+        black: 'Carlsen, M',
+        welo: 2680,
+        belo: 2835,
+        resultCode: i < 8 ? 3 : i < 11 ? 2 : 1,
+        result: i < 8 ? '0-1' : i < 11 ? '1/2-1/2' : '1-0',
+        date: 20240101 + i,
+        event: 'Titled Event',
+        nextUci: i < 9 ? 'g7g6' : 'd7d6',
+        nextSan: i < 9 ? 'g6' : 'd6',
+      });
+    }
+    for (let i = 0; i < 6; i++) {
+      games.push({
+        id: 100 + i,
+        whiteId: 200 + i,
+        blackId: 2,
+        white: `Player ${i}`,
+        black: 'ClubPlayer',
+        welo: 1850,
+        belo: 1900,
+        resultCode: 3,
+        result: '0-1',
+        date: 20240501,
+        event: 'Club Open',
+        nextUci: 'd7d6',
+        nextSan: 'd6',
+      });
+    }
+
+    const specs = computeSpecialists(games, { side: 'black', minElo: 2500, minGames: 5 });
+    expect(specs).toHaveLength(1);
+    expect(specs[0].name).toBe('Carlsen, M');
+    expect(specs[0].games).toBe(12);
+    expect(specs[0].wins).toBe(8);
+    expect(specs[0].scorePct).toBeCloseTo(79.2, 1);
+    expect(specs[0].topMoves[0].san).toBe('g6');
+    expect(specs[0].modelGames.length).toBeGreaterThan(0);
+
+    const bonus = specialistMoveBonus(specs);
+    expect(bonus.get('g7g6')?.weight).toBe(1);
+  });
+
+  it('queries a real SQLite GameDatabase via findDbSpecialists', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-spec-'));
+    const dbFile = path.join(tmpDir, 'ref.kbdb');
+    const gdb = new GameDatabase(dbFile, { create: true });
+    try {
+      const samplePgn = [
+        '[Event "Master Open"]\n[Site "Athens"]\n[Date "2025.03.10"]\n[Round "1"]\n[White "Alpha"]\n[Black "Specialist, GM"]\n[WhiteElo "2610"]\n[BlackElo "2710"]\n[Result "0-1"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6 5. c3 Bg7 0-1',
+        '[Event "Master Open"]\n[Site "Athens"]\n[Date "2025.03.11"]\n[Round "2"]\n[White "Beta"]\n[Black "Specialist, GM"]\n[WhiteElo "2600"]\n[BlackElo "2715"]\n[Result "0-1"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. c3 g6 5. d4 exd4 0-1',
+        '[Event "Master Open"]\n[Site "Athens"]\n[Date "2025.03.12"]\n[Round "3"]\n[White "Gamma"]\n[Black "Specialist, GM"]\n[WhiteElo "2590"]\n[BlackElo "2715"]\n[Result "1/2-1/2"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6 5. d4 exd4 1/2-1/2',
+      ].join('\n\n');
+      for (const item of parseGames(samplePgn)) {
+        const g = item.game;
+        const enc = encodeGame(g);
+        gdb.insertGame({
+          headers: g.headers,
+          tokens: enc.tokens,
+          comments: enc.comments.length ? enc.comments : null,
+          fen: g.isStandardStart ? null : g.startFen,
+          flags: enc.flags,
+          plies: g.plyCount(),
+        });
+      }
+      const cozioAfterCastle = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O').fen;
+      const found = findDbSpecialists(gdb, null, cozioAfterCastle, 'black', { minElo: 2500, minGames: 2 });
+      expect(found.totalGames).toBe(2);
+      expect(found.specialists).toHaveLength(1);
+      expect(found.specialists[0].name).toBe('Specialist, GM');
+      expect(found.specialists[0].topMoves[0].san).toBe('g6');
+
+      // Also verify when it is the opponent's turn at the root FEN (after 3...Nge7, White to move):
+      // specialist topMoves must still report Black's reply (g6), never White's move (O-O/c3)
+      const cozioRoot = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7').fen;
+      const foundAtRoot = findDbSpecialists(gdb, null, cozioRoot, 'black', { minElo: 2500, minGames: 2 });
+      expect(foundAtRoot.totalGames).toBe(3);
+      expect(foundAtRoot.specialists[0].topMoves[0].san).toBe('g6');
+    } finally {
+      gdb.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('6-Signal Scoring, Stockfish Safety Gate, and Style differentiation', () => {
+  const cozioAfterCastle = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O').fen;
+
+  it('hard-rejects tactical blunders via Stockfish Safety Gate and differentiates Solid vs Aggressive styles', () => {
+    const baseCtx = {
+      fen: cozioAfterCastle,
+      elo: 1800,
+      preset: presetForElo(1800),
+      explorer: {
+        total: 5000,
+        moves: [
+          { uci: 'g7g6', san: 'g6', total: 2200, freq: 0.44, score: 0.49 },
+          { uci: 'd7d6', san: 'd6', total: 1400, freq: 0.28, score: 0.48 },
+          { uci: 'f7f5', san: 'f5', total: 400, freq: 0.08, score: 0.51 },
+          { uci: 'e7g6', san: 'Ng6', total: 600, freq: 0.12, score: 0.46 },
+        ],
+      },
+      human: {
+        source: 'maia2' as const,
+        moves: [
+          { uci: 'g7g6', san: 'g6', p: 0.42 },
+          { uci: 'd7d6', san: 'd6', p: 0.3 },
+          { uci: 'f7f5', san: 'f5', p: 0.12 },
+          { uci: 'e7g6', san: 'Ng6', p: 0.1 },
+        ],
+      },
+      leela: {
+        wdl: [0.3, 0.4, 0.3] as [number, number, number],
+        sharpness: 0.5,
+        moves: [
+          { uci: 'g7g6', san: 'g6', p: 0.34, visits: 120, q: -0.02, v: -0.02, wdl: [0.22, 0.58, 0.2] as [number, number, number], sharpness: 0.32 },
+          { uci: 'f7f5', san: 'f5', p: 0.18, visits: 90, q: -0.03, v: -0.03, wdl: [0.41, 0.2, 0.39] as [number, number, number], sharpness: 0.8 },
+          { uci: 'd7d6', san: 'd6', p: 0.28, visits: 100, q: -0.01, v: -0.01, wdl: [0.16, 0.72, 0.12] as [number, number, number], sharpness: 0.18 },
+          { uci: 'e7g6', san: 'Ng6', p: 0.08, visits: 20, q: -0.45, v: -0.45, wdl: [0.05, 0.25, 0.7] as [number, number, number], sharpness: 0.45 },
+        ],
+      },
+      stockfish: {
+        lines: [
+          { uci: 'g7g6', san: 'g6', cp: -20, mate: null, pvSan: ['g6'], pvUci: ['g7g6'] },
+          { uci: 'd7d6', san: 'd6', cp: -24, mate: null, pvSan: ['d6'], pvUci: ['d7d6'] },
+          { uci: 'f7f5', san: 'f5', cp: -32, mate: null, pvSan: ['f5'], pvUci: ['f7f5'] },
+          { uci: 'e7g6', san: 'Ng6', cp: -180, mate: null, pvSan: ['Ng6'], pvUci: ['e7g6'] }, // blunder: loses 160cp!
+        ],
+      },
+      dbTree: null,
+    };
+
+    const solid = scoreCandidateMoves({ ...baseCtx, style: 'solid' });
+    const aggressive = scoreCandidateMoves({ ...baseCtx, style: 'aggressive' });
+
+    // Ng6 loses 160cp -> rejected by Stockfish Safety Gate in BOTH styles
+    expect(solid.find((c) => c.san === 'Ng6')?.rejected).toBe('tactical_loss');
+    expect(aggressive.find((c) => c.san === 'Ng6')?.rejected).toBe('tactical_loss');
+
+    // Solid picks d6 or g6 (low sharpness, low loss rate), Aggressive picks f5 (high sharpness + win rate)
+    expect(['d6', 'g6']).toContain(solid[0].san);
+    expect(aggressive[0].san).toBe('f5');
+  });
+
+  it('blends opponent replies and smoothly relies on Maia when Explorer is out-of-book', () => {
+    const replies = combineOpponentDistribution(
+      cozioAfterCastle,
+      { total: 0, moves: [] },
+      {
+        source: 'maia2',
+        moves: [
+          { uci: 'g7g6', san: 'g6', p: 0.55 },
+          { uci: 'd7d6', san: 'd6', p: 0.3 },
+          { uci: 'a7a6', san: 'a6', p: 0.15 },
+        ],
+      },
+      null,
+      presetForElo(1600),
+    );
+    expect(replies[0].san).toBe('g6');
+    expect(replies[0].prob).toBeCloseTo(0.55, 2);
+  });
+});
+
+describe('Elo-Scaled Repertoire Builder (end-to-end PGN validity, Elo scaling, fallback, cancel)', () => {
+  const deterministicSignals: RepertoireSignals = {
+    human: async (fen) => {
+      const p = Position.fromFen(fen);
+      const legal = p.legalMoves().slice(0, 6);
+      const weights = [0.42, 0.26, 0.15, 0.09, 0.05, 0.03];
+      return {
+        source: 'maia2',
+        moves: legal.map((m, i) => ({ uci: p.moveToUci(m), san: p.san(m), p: weights[i] ?? 0.02 })),
+      };
+    },
+    stockfish: async (fen, multipv) => {
+      const p = Position.fromFen(fen);
+      const legal = p.legalMoves().slice(0, multipv);
+      return {
+        lines: legal.map((m, i) => ({
+          uci: p.moveToUci(m),
+          san: p.san(m),
+          cp: 20 - i * 12,
+          mate: null,
+          pvSan: [p.san(m)],
+          pvUci: [p.moveToUci(m)],
+        })),
+      };
+    },
+    leela: async (fen) => {
+      const p = Position.fromFen(fen);
+      const legal = p.legalMoves().slice(0, 4);
+      return {
+        wdl: [0.35, 0.4, 0.25],
+        sharpness: 0.55,
+        moves: legal.map((m, i) => ({
+          uci: p.moveToUci(m),
+          san: p.san(m),
+          p: Math.max(0.05, 0.4 - i * 0.1),
+          visits: 100 - i * 20,
+          q: 0.05 - i * 0.02,
+          v: 0.04 - i * 0.02,
+          wdl: [0.35, 0.4, 0.25],
+          sharpness: 0.55,
+        })),
+      };
+    },
+  };
+
+  it('scales repertoire depth and size cleanly between 1000 Elo and 2000 Elo and exports valid PGN with NAGs and shapes', async () => {
+    const cozio = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7');
+
+    const low = await buildRepertoire({
+      openingName: 'Ruy Lopez: Cozio Defense',
+      eco: 'C60',
+      rootMovesSan: cozio.movesSan,
+      side: 'black',
+      elo: 1000,
+      style: 'solid',
+      lang: 'el',
+      signals: deterministicSignals,
+    });
+
+    const high = await buildRepertoire({
+      openingName: 'Ruy Lopez: Cozio Defense',
+      eco: 'C60',
+      rootMovesSan: cozio.movesSan,
+      side: 'black',
+      elo: 2000,
+      style: 'aggressive',
+      lang: 'el',
+      signals: deterministicSignals,
+    });
+
+    expect(low.chapters.length).toBeGreaterThanOrEqual(2);
+    expect(high.stats.positions).toBeGreaterThan(low.stats.positions);
+    expect(high.stats.maxFullMove).toBeGreaterThan(low.stats.maxFullMove);
+    expect(high.combinedPgn).toContain('[%cal');
+    expect(high.combinedPgn).toMatch(/\$\d+/);
+
+    // Clean human coach PGN style: zero raw stats, zero percentages, zero engine/specialist dumps
+    expect(high.combinedPgn).not.toMatch(/Leela:|GM Specialists:|\d+%/);
+    expect(low.combinedPgn).not.toMatch(/Leela:|GM Specialists:|\d+%/);
+
+    // Every single chapter PGN must parse back cleanly with 0 illegal moves
+    const parsedLow = parseGames(low.combinedPgn);
+    const parsedHigh = parseGames(high.combinedPgn);
+    expect(parsedLow.length).toBe(low.chapters.length);
+    expect(parsedHigh.length).toBe(high.chapters.length);
+    for (const g of [...parsedLow, ...parsedHigh]) {
+      expect(g.game.mainline().length).toBeGreaterThan(6);
+    }
+  });
+
+  it('works cleanly with zero external signals (fallback mode) and supports instant AbortController cancel', async () => {
+    const fallback = await buildRepertoire({
+      openingName: 'Italian Game',
+      eco: 'C50',
+      rootMovesSan: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4'],
+      side: 'black',
+      elo: 1200,
+      style: 'simple',
+      maxPositions: 8,
+      signals: {},
+    });
+    expect(fallback.stats.signalsUsed).toEqual(['board-facts']);
+    expect(parseGames(fallback.combinedPgn).length).toBe(fallback.chapters.length);
+
+    const ac = new AbortController();
+    ac.abort();
+    await expect(
+      buildRepertoire({
+        openingName: 'Italian Game',
+        rootMovesSan: ['e4', 'e5'],
+        side: 'white',
+        elo: 1500,
+        style: 'solid',
+        signals: deterministicSignals,
+        signal: ac.signal,
+      }),
+    ).rejects.toThrow(/Aborted/);
+  });
+
+  it('searches openings.tsv for Cozio accurately', () => {
+    const tsv = fs.readFileSync(path.resolve(import.meta.dirname, '../../src/data/openings.tsv'), 'utf8');
+    const hits = searchOpeningsTsv(tsv, 'Cozio', 5);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0].name.toLowerCase()).toContain('cozio');
+    expect(hits[0].movesSan).toContain('Nge7');
+  });
+});
+
+describe('Coach 2.0 (Leela intuition/sharpness + Maia practical traps)', () => {
+  const fen = 'r1bqkb1r/ppppnppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
+
+  it('keeps legacy coachMove output unchanged when Leela/Maia signals are omitted', () => {
+    const base = coachMove({
+      fen,
+      uci: 'e1g1',
+      cls: 'best',
+      best: ['e1g1'],
+      reply: ['g7g6'],
+      before: { cp: 30, mate: null },
+      after: { cp: 35, mate: null },
+      phase: 'opening',
+      ply: 7,
+    });
+    expect(base.el.length).toBeGreaterThan(0);
+    expect(coachLeelaNote({
+      fen,
+      uci: 'e1g1',
+      cls: 'best',
+      best: ['e1g1'],
+      reply: ['g7g6'],
+      before: { cp: 30, mate: null },
+      after: { cp: 35, mate: null },
+      phase: 'opening',
+      ply: 7,
+    })).toBeNull();
+  });
+
+  it('adds practical trap, sharpness jump, and hard-to-find empathy notes when Leela/Maia signals are provided', () => {
+    const trap = coachLeelaNote({
+      fen,
+      uci: 'c2c3',
+      cls: 'best',
+      best: ['c2c3'],
+      reply: ['d7d6'],
+      before: { cp: 30, mate: null },
+      after: { cp: 35, mate: null },
+      phase: 'opening',
+      ply: 7,
+      humanTrap: { errorSan: 'Ng6', errorProb: 0.32, punishCp: 190 },
+    });
+    expect(trap?.key).toBe('humanTrap');
+    expect(trap?.el).toContain('⟨Ng6⟩');
+
+    const hard = coachLeelaNote({
+      fen,
+      uci: 'd2d3',
+      cls: 'mistake',
+      best: ['d2d4'],
+      reply: ['e5d4'],
+      before: { cp: 40, mate: null },
+      after: { cp: -60, mate: null },
+      phase: 'opening',
+      ply: 7,
+      leela: { bestPolicy: 0.02 },
+    });
+    expect(hard?.key).toBe('hardToFind');
+
+    const sharp = coachLeelaNote({
+      fen,
+      uci: 'd2d4',
+      cls: 'great',
+      best: ['d2d4'],
+      reply: ['e5d4'],
+      before: { cp: 30, mate: null },
+      after: { cp: 45, mate: null },
+      phase: 'opening',
+      ply: 7,
+      leela: { sharpnessBefore: 0.3, sharpness: 0.72 },
+    });
+    expect(sharp?.key).toBe('sharpens');
+  });
+});

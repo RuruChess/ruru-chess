@@ -3,7 +3,7 @@
  * concurrently) and full-game analysis (mistake check).
  */
 import crypto from 'node:crypto';
-import { UciEngine, type AnalysisUpdate, type EngineIdentity } from './engine.ts';
+import { UciEngine, type AnalysisUpdate, type EngineIdentity, type PvLine } from './engine.ts';
 import { Position, START_FEN } from '../core/chess.ts';
 import os from 'node:os';
 import type { EngineConfig, Library } from './library.ts';
@@ -138,26 +138,135 @@ export interface HumanMove {
   p: number;
 }
 
+/** Full per-move statistics from Lc0 VerboseMoveStats + WDL + sharpness. */
+export interface LeelaMoveStat {
+  uci: string;
+  san: string;
+  /** network policy prior 0..1 (intuition / naturalness) */
+  p: number;
+  /** MCTS visit count (N) */
+  visits: number;
+  /** search Q value from side-to-move POV in [-1, 1], or null if unvisited */
+  q: number | null;
+  /** raw neural value V from side-to-move POV in [-1, 1], or null if unavailable */
+  v: number | null;
+  /** [win, draw, loss] probabilities summing to 1 from side-to-move POV */
+  wdl: [number, number, number] | null;
+  /** sharpness score 0..1 (higher = sharper/more decisive, lower = solid/drawish) */
+  sharpness: number;
+}
+
+/** Result of a Leela strategic evaluation on a position. */
+export interface LeelaPositionAnalysis {
+  fen: string;
+  moves: LeelaMoveStat[];
+  bestmove?: string;
+  /** position [win, draw, loss] probabilities (0..1) from side-to-move POV */
+  wdl: [number, number, number] | null;
+  /** position [win, draw, loss] probabilities (0..1) from White's POV */
+  wdlWhite: [number, number, number] | null;
+  sharpness: number;
+  lines: PvLine[];
+}
+
+/** Normalize any non-negative [w, d, l] triple (probabilities or permilles) to sum to 1. */
+export function normalizeWdl(wdl: [number, number, number] | null | undefined): [number, number, number] | null {
+  if (!wdl) return null;
+  const w = Math.max(0, wdl[0]);
+  const d = Math.max(0, wdl[1]);
+  const l = Math.max(0, wdl[2]);
+  const sum = w + d + l;
+  if (sum <= 0) return null;
+  const wn = Math.round((w / sum) * 10000) / 10000;
+  const dn = Math.round((d / sum) * 10000) / 10000;
+  const ln = Math.max(0, Math.round((1 - wn - dn) * 10000) / 10000);
+  return [wn, dn, ln];
+}
+
 /**
- * Lc0 VerboseMoveStats lines ("e2e4  (322 ) N: 0 (+ 0) (P: 12.34%) …") as moves with probabilities,
- * most likely first. Castling may be written as "king captures rook" (e1h1); the root line and any
- * illegal moves are ignored.
+ * Position sharpness in [0, 1] from WDL (either probabilities or UCI permilles).
+ * High when draws are rare and both sides have decisive winning chances; low in drawish, solid positions.
  */
-export function parseVerboseStats(lines: string[], fen: string): HumanMove[] {
+export function computeSharpness(wdl: [number, number, number] | null | undefined): number {
+  const norm = normalizeWdl(wdl);
+  if (!norm) return 0;
+  const [w, d, l] = norm;
+  const decisive = 1 - d;
+  const twoSided = Math.min(1, (2 * Math.min(w, l)) / 0.45);
+  return Math.max(0, Math.min(1, Math.round((0.55 * decisive + 0.45 * decisive * twoSided) * 1000) / 1000));
+}
+
+function wdlFromWlD(wl: number | null, d: number | null): [number, number, number] | null {
+  if (wl === null || d === null) return null;
+  const draw = Math.max(0, Math.min(1, d));
+  const win = Math.max(0, Math.min(1, (1 + wl - draw) / 2));
+  const loss = Math.max(0, Math.min(1, (1 - wl - draw) / 2));
+  return normalizeWdl([win, draw, loss]);
+}
+
+function parseFinite(m: RegExpExecArray | null): number | null {
+  if (!m) return null;
+  const v = Number(m[1]);
+  return Number.isFinite(v) ? v : null;
+}
+
+/**
+ * Parses full Lc0 VerboseMoveStats lines:
+ * "e2e4  (322 ) N:   120 (+ 0) (P: 21.45%) (WL:  0.04210) (D:  0.612) (Q:  0.04210) ... (V:  0.0398)"
+ * Sorted by visits descending (if searched), then policy P% descending.
+ */
+export function parseLeelaStats(lines: string[], fen: string): LeelaMoveStat[] {
   const pos = Position.fromFen(fen);
   const seen = new Set<string>();
-  const out: HumanMove[] = [];
-  for (const line of lines) {
-    const m = /^([a-h][1-8][a-h][1-8][qrbn]?)\s.*?\(P:\s*([\d.]+)\s*%\)/.exec(line.trim());
-    if (!m) continue;
-    const mv = pos.parseUci(m[1]);
+  const out: LeelaMoveStat[] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    const head = /^([a-h][1-8][a-h][1-8][qrbn]?)\s/.exec(line);
+    if (!head) continue;
+    const pMatch = /\(P:\s*([\d.]+)\s*%\)/.exec(line);
+    if (!pMatch) continue;
+    const mv = pos.parseUci(head[1]);
     if (!mv) continue;
     const uci = pos.moveToUci(mv);
     if (seen.has(uci)) continue;
     seen.add(uci);
-    out.push({ uci, san: pos.san(mv), p: Math.max(0, Math.min(1, Math.round(Number(m[2]) * 100) / 10000)) });
+    const p = Math.max(0, Math.min(1, Math.round(Number(pMatch[1]) * 100) / 10000));
+    const nMatch = /\bN:\s*(\d+)/.exec(line);
+    const visits = nMatch ? Number(nMatch[1]) : 0;
+    const wl = parseFinite(/\(WL:\s*(-?[\d.]+)\)/.exec(line));
+    const d = parseFinite(/\(D:\s*([\d.]+)\)/.exec(line));
+    const q = parseFinite(/\(Q:\s*(-?[\d.]+)\)/.exec(line));
+    const v = parseFinite(/\(V:\s*(-?[\d.]+)\)/.exec(line));
+    // Optional explicit W/D/L tokens if an Lc0 build emits them directly
+    const explicitW = parseFinite(/\(W:\s*([\d.]+)\)/.exec(line));
+    const explicitL = parseFinite(/\(L:\s*([\d.]+)\)/.exec(line));
+    const wdl =
+      explicitW !== null && d !== null && explicitL !== null
+        ? normalizeWdl([explicitW, d, explicitL])
+        : wdlFromWlD(wl ?? q, d);
+    out.push({
+      uci,
+      san: pos.san(mv),
+      p,
+      visits,
+      q,
+      v,
+      wdl,
+      sharpness: computeSharpness(wdl),
+    });
   }
-  return out.sort((a, b) => b.p - a.p);
+  return out.sort((a, b) => (b.visits !== a.visits ? b.visits - a.visits : b.p - a.p));
+}
+
+/**
+ * Lc0 VerboseMoveStats lines ("e2e4  (322 ) N: 0 (+ 0) (P: 12.34%) ...") as moves with probabilities,
+ * most likely first. Castling may be written as "king captures rook" (e1h1); the root line and any
+ * illegal moves are ignored.
+ */
+export function parseVerboseStats(lines: string[], fen: string): HumanMove[] {
+  return parseLeelaStats(lines, fen)
+    .map(({ uci, san, p }) => ({ uci, san, p }))
+    .sort((a, b) => b.p - a.p);
 }
 
 export class AnalysisManager {
@@ -260,7 +369,7 @@ export class AnalysisManager {
     engineId: string,
     fen: string,
     limits: number | { movetime?: number; depth?: number; nodes?: number },
-    extra: Record<string, string | number> = {},
+    extra: Record<string, string | number | boolean> = {},
     play = false,
     multipv = 1,
     history?: { startFen: string; moves: string[] },
@@ -331,6 +440,70 @@ export class AnalysisManager {
       if (m) moves.push({ uci: pos.moveToUci(m), san: pos.san(m), p: 1 });
     }
     return { moves, bestmove: u.bestmove };
+  }
+
+  /**
+   * Strategic Leela evaluation with neutral contempt, VerboseMoveStats, and UCI_ShowWDL.
+   * Returns per-move policy prior (intuition), visits, Q/V values, WDL, and sharpness.
+   */
+  async leelaAnalysis(
+    engineId: string,
+    fen: string,
+    opts: { nodes?: number; movetime?: number; multipv?: number; history?: { startFen: string; moves: string[] } } = {},
+  ): Promise<LeelaPositionAnalysis> {
+    const limits = opts.movetime ? { movetime: opts.movetime } : { nodes: Math.max(1, opts.nodes ?? 400) };
+    const stats: string[] = [];
+    const neutral: Record<string, string | number | boolean> = {
+      VerboseMoveStats: 'true',
+      UCI_ShowWDL: true,
+      Contempt: '0',
+      ContemptMode: 'disable',
+      WDLCalibrationElo: 0,
+    };
+    const u = await this.evaluate(engineId, fen, limits, neutral, false, Math.max(1, opts.multipv ?? 3), opts.history, (l) => {
+      if (l.startsWith('info string ')) stats.push(l.slice(12));
+    });
+    const pos = Position.fromFen(fen);
+    const whiteToMove = pos.turn === 0;
+    const moves = parseLeelaStats(stats, fen);
+    // Backfill WDL from top PV lines if VerboseMoveStats lacked D/WL on a build
+    const pvWdlByUci = new Map<string, [number, number, number]>();
+    for (const line of u.lines) {
+      if (line.uci[0] && line.wdl) {
+        const wdlWhite = normalizeWdl(line.wdl);
+        if (wdlWhite) {
+          const stm: [number, number, number] = whiteToMove ? wdlWhite : [wdlWhite[2], wdlWhite[1], wdlWhite[0]];
+          pvWdlByUci.set(line.uci[0], stm);
+        }
+      }
+    }
+    for (const m of moves) {
+      if (!m.wdl && pvWdlByUci.has(m.uci)) {
+        m.wdl = pvWdlByUci.get(m.uci)!;
+        m.sharpness = computeSharpness(m.wdl);
+      }
+    }
+    if (!moves.length && u.bestmove) {
+      const m = pos.parseUci(u.bestmove);
+      if (m) {
+        const uci = pos.moveToUci(m);
+        const wdl = pvWdlByUci.get(uci) ?? null;
+        moves.push({ uci, san: pos.san(m), p: 1, visits: u.nodes || 1, q: null, v: null, wdl, sharpness: computeSharpness(wdl) });
+      }
+    }
+    const topMove = (u.bestmove ? moves.find((m) => m.uci === u.bestmove) : null) ?? moves[0] ?? null;
+    const topPvWdlWhite = normalizeWdl(u.lines[0]?.wdl);
+    const wdl = topMove?.wdl ?? (topPvWdlWhite ? (whiteToMove ? topPvWdlWhite : [topPvWdlWhite[2], topPvWdlWhite[1], topPvWdlWhite[0]]) : null);
+    const wdlWhite = wdl ? (whiteToMove ? wdl : ([wdl[2], wdl[1], wdl[0]] as [number, number, number])) : topPvWdlWhite;
+    return {
+      fen,
+      moves,
+      bestmove: u.bestmove,
+      wdl,
+      wdlWhite,
+      sharpness: computeSharpness(wdl),
+      lines: u.lines,
+    };
   }
 
   /**

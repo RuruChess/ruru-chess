@@ -63,6 +63,11 @@ const lichessHeaders = (accept = 'application/json'): Record<string, string> => 
   ...(account ? { Authorization: `Bearer ${account.token}` } : {}),
 });
 
+/** Current Lichess OAuth bearer token if the user connected their account, or null. */
+export function lichessToken(): string | null {
+  return account && (!account.expires || account.expires > Date.now()) ? account.token : null;
+}
+
 // ---------------------------------------------------------------------------
 // requests: one at a time, with caching and backoff after 429
 

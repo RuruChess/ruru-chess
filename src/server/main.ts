@@ -25,6 +25,7 @@ import { registerPrep } from './prep.ts';
 import { registerOtb } from './otb.ts';
 import { registerTactics } from './tactics/index.ts';
 import { registerSounds } from './sounds.ts';
+import { registerRepertoire } from './repertoire.ts';
 import { connectBrowser, maximizeOnOpen } from './browser.ts';
 import { discoverEngines } from './engine.ts';
 import { openAppWindow } from './window.ts';
@@ -67,6 +68,7 @@ registerMyGames(router, lib);
 registerPrep(router, lib);
 registerOtb(router);
 registerSounds(router);
+const repertoire = registerRepertoire(router, lib, analysis);
 // new main window (when the app is launched again while already running)
 let appUrl = `http://127.0.0.1:${PORT}`;
 router.post('/api/window/main', () => {
@@ -218,6 +220,7 @@ function openWindow(url: string): void {
 }
 
 const shutdown = () => {
+  repertoire.close();
   analysis.closeAll();
   process.exit(0);
 };

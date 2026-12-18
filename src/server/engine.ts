@@ -34,6 +34,8 @@ export interface PvLine {
   cp: number | null;
   /** checkmate in n (positive: White is winning) */
   mate: number | null;
+  /** win/draw/loss permilles (0..1000) from White's perspective when UCI_ShowWDL is enabled */
+  wdl?: [number, number, number];
   bound: '' | 'lower' | 'upper';
   nodes: number;
   nps: number;
@@ -398,7 +400,7 @@ export class UciEngine {
   }
 }
 
-function parseInfo(line: string, pos: Position, whiteToMove: boolean): PvLine | null {
+export function parseInfo(line: string, pos: Position, whiteToMove: boolean): PvLine | null {
   const t = line.split(/\s+/);
   const pv: PvLine = { multipv: 1, depth: 0, seldepth: 0, cp: null, mate: null, bound: '', nodes: 0, nps: 0, time: 0, tbhits: 0, uci: [], san: [] };
   for (let i = 1; i < t.length; i++) {
@@ -431,6 +433,15 @@ function parseInfo(line: string, pos: Position, whiteToMove: boolean): PvLine | 
         else if (kind === 'mate') pv.mate = whiteToMove ? v : -v;
         if (t[i + 1] === 'lowerbound' || t[i + 1] === 'upperbound') {
           pv.bound = t[++i] === 'lowerbound' ? 'lower' : 'upper';
+        }
+        break;
+      }
+      case 'wdl': {
+        const w = Number(t[++i]);
+        const d = Number(t[++i]);
+        const l = Number(t[++i]);
+        if (Number.isFinite(w) && Number.isFinite(d) && Number.isFinite(l) && w >= 0 && d >= 0 && l >= 0) {
+          pv.wdl = whiteToMove ? [w, d, l] : [l, d, w];
         }
         break;
       }
