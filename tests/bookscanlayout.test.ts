@@ -1201,6 +1201,14 @@ describe('σκαναρισμένη σελίδα σε στρώσεις: φόντ�
     expect([at(f, 15, 85), at(f, 65, 35), at(f, 40, 50)]).toEqual([0, 0, 255]);
     expect(at(layeredFrame(base, [{ frame: layer }], view), 50, 50)).toBe(0);
   });
+
+  it('στρώση έξω από το φόντο (οι δύο κάτω τάβλες): η εικόνα της σελίδας τις περιέχει, με χαρτί ανάμεσα', () => {
+    const top = { img: gray(100, 60, 128), x0: 0, y0: 0, w: 100, h: 60 };
+    const low = { img: gray(100, 30, 0), x0: 0, y0: 70, w: 100, h: 30 };
+    const f = layeredFrame(top, [{ frame: low }], view);
+    expect([f.y0, f.h]).toEqual([0, 100]);
+    expect([at(f, 50, 30), at(f, 50, 65), at(f, 50, 85)]).toEqual([128, 255, 0]);
+  });
 });
 
 describe('πρώτη σελίδα κεφαλαίου: πλαίσιο «Contents» αριστερά, τίτλος και κείμενο δεξιά', () => {
