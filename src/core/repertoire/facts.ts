@@ -3,9 +3,10 @@
  * Inspects pawn structures, open/half-open files, legal pawn breaks, outposts, bishop quality,
  * king safety, development, and produces verified visual arrows ([%cal]) and square highlights ([%csl]).
  */
-import { BISHOP, BLACK, F_CAPTURE, F_CASTLE, FILES, KNIGHT, PAWN, Position, ROOK, WHITE, moveFrom, moveTo, squareName } from '../chess.ts';
+import { BISHOP, BLACK, F_CAPTURE, FILES, KING, KNIGHT, PAWN, Position, QUEEN, ROOK, WHITE, moveFrom, moveTo, squareName } from '../chess.ts';
 import type { Shape } from '../game.ts';
 import { pawnMasks } from '../pawns.ts';
+import { isImmediatePawnBreak, isImmediateRookActivation } from './audit.ts';
 import type { OutpostFact, PawnBreakFact, PositionFacts, RepertoireSide } from './types.ts';
 
 const CENTER_FILES = new Set([2, 3, 4, 5]); // c, d, e, f
@@ -360,15 +361,17 @@ export function extractPositionFacts(fen: string, perspective: RepertoireSide): 
 }
 
 export interface VerifiedPvPlan {
-  /** Verified SAN moves our side actually plays in Leela's (or Stockfish's) continuation */
-  ourMoves: string[];
+  /** Verified quiet (non-capture) SAN moves our side plays in Leela's continuation */
+  quietMoves: string[];
+  /** Formatted 2-side tactical continuation when Leela's PV is forcing captures ("12. Bxc6 Nxc6 13. exf6 Bxf6") */
+  tacticalLine: string;
   /** Verified pawn break actually played by our side in the engine PV */
   pawnBreak: { san: string; from: number; to: number } | null;
   /** Verified rook activation actually played by our side in the engine PV */
   rookFile: { san: string; file: string; from: number; to: number } | null;
   /** Whether our side castles in the engine PV */
   castles: boolean;
-  /** Verified board arrow(s) strictly matching moves played in the PV */
+  /** Verified board arrow(s) strictly from pieces already standing on `from` at `fen` */
   shapes: Shape[];
   /** Concise verified middlegame continuation text (Greek & English) */
   summaryEl: string;
@@ -377,23 +380,23 @@ export interface VerifiedPvPlan {
 
 /**
  * Extract concrete, 100% engine-verified strategic plans strictly from Leela's (or Stockfish's) actual PV
- * starting at `fen`. Never suggests a pawn break or file that contradicts the engine's real continuation.
+ * starting at `fen`. NEVER glues one side's moves together (no "A -> B -> C" and no blocked future moves):
+ * emits ONLY either (1) an immediately playable pawn break on `fen`, (2) an immediately playable rook activation
+ * to an open/half-open file on `fen`, or (3) a verified 2-side legal continuation directly from `fen`.
  */
 export function extractPvPlan(fen: string, side: RepertoireSide, pvUci: string[]): VerifiedPvPlan | null {
   if (!pvUci.length) return null;
   const startPos = Position.fromFen(fen);
   const pos = Position.fromFen(fen);
   const wantColor = side === 'white' ? WHITE : BLACK;
-  const enemyPawn = PAWN | ((wantColor ^ 1) << 3);
-  const pawnDir = wantColor === WHITE ? 16 : -16;
-  const ourMoves: string[] = [];
+
+  const quietMoves: string[] = [];
+  const fullSeq: string[] = [];
   let pawnBreak: { san: string; from: number; to: number } | null = null;
   let rookFile: { san: string; file: string; from: number; to: number } | null = null;
-  let castles = false;
-  let firstStrategicArrow: Shape | null = null;
 
-  for (const uci of pvUci.slice(0, 10)) {
-    const m = pos.parseUci(uci);
+  for (let i = 0; i < Math.min(6, pvUci.length); i++) {
+    const m = pos.parseUci(pvUci[i]);
     if (!m) break;
     const turn = pos.turn;
     const from = moveFrom(m);
@@ -401,82 +404,374 @@ export function extractPvPlan(fen: string, side: RepertoireSide, pvUci: string[]
     const movedPiece = pos.board[from];
     const piece = movedPiece & 7;
     const san = pos.san(m);
+    const isCapture = Boolean(m & F_CAPTURE);
     const pieceAlreadyHere = startPos.board[from] === movedPiece;
 
-    if (turn === wantColor) {
-      ourMoves.push(san);
+    if (i < 4) {
+      const moveNum = pos.fullmove;
+      if (turn === WHITE) fullSeq.push(`${moveNum}. ${san}`);
+      else if (i === 0) fullSeq.push(`${moveNum}... ${san}`);
+      else fullSeq.push(san);
+    }
+
+    if (turn === wantColor && !isCapture) {
+      quietMoves.push(san);
       const toFile = to & 7;
-      if (m & F_CASTLE) {
-        castles = true;
-      } else if (piece === PAWN && !(m & F_CAPTURE) && !pawnBreak && toFile >= 1 && toFile <= 6) {
-        // True pawn break: advances to challenge an enemy pawn diagonally ahead (e.g. f6 vs e5, c5 vs d4, d5 vs e4)
-        const leftAtt = to + pawnDir - 1;
-        const rightAtt = to + pawnDir + 1;
-        const challengesEnemyPawn =
-          (!(leftAtt & 0x88) && pos.board[leftAtt] === enemyPawn) ||
-          (!(rightAtt & 0x88) && pos.board[rightAtt] === enemyPawn);
-        if (challengesEnemyPawn) {
-          pawnBreak = { san, from, to };
-        }
-      } else if (piece === ROOK && !rookFile && toFile >= 2 && toFile <= 5) {
+      if (
+        piece === PAWN &&
+        !pawnBreak &&
+        pieceAlreadyHere &&
+        isImmediatePawnBreak(startPos, wantColor, to)
+      ) {
+        pawnBreak = { san, from, to };
+      } else if (
+        piece === ROOK &&
+        !rookFile &&
+        pieceAlreadyHere &&
+        toFile >= 2 &&
+        toFile <= 5 &&
+        isImmediateRookActivation(startPos, wantColor, san)
+      ) {
         rookFile = { san, file: FILES[toFile], from, to };
-      }
-      // Only draw an arrow if that exact piece is already standing on `from` in the current position!
-      if (!firstStrategicArrow && pieceAlreadyHere && !(m & F_CAPTURE) && !(m & F_CASTLE)) {
-        firstStrategicArrow = { color: 'G', from, to };
       }
     }
     pos.makeMove(m);
   }
 
-  if (!ourMoves.length) return null;
+  const tacticalLine = fullSeq.length >= 2 ? fullSeq.join(' ') : '';
+  if (!pawnBreak && !rookFile && !tacticalLine) return null;
 
   const shapes: Shape[] = [];
-  if (pawnBreak && startPos.board[pawnBreak.from] === (PAWN | (wantColor << 3))) {
-    shapes.push({ color: 'G', from: pawnBreak.from, to: pawnBreak.to });
-  } else if (rookFile && startPos.board[rookFile.from] === (ROOK | (wantColor << 3))) {
-    shapes.push({ color: 'G', from: rookFile.from, to: rookFile.to });
-  } else if (firstStrategicArrow) {
-    shapes.push(firstStrategicArrow);
-  }
-
-  // Build crisp, accurate Greek & English continuation summary derived directly from Leela's PV
-  const partsEl: string[] = [];
-  const partsEn: string[] = [];
   if (pawnBreak) {
-    partsEl.push(`σπάσιμο με ${pawnBreak.san}`);
-    partsEn.push(`the ${pawnBreak.san} break`);
-  }
-  if (rookFile) {
-    partsEl.push(`ενεργοποίηση πύργου με ${rookFile.san}`);
-    partsEn.push(`rook activation with ${rookFile.san}`);
-  }
-  if (castles && partsEl.length < 2) {
-    partsEl.push('ασφάλεια βασιλιά με ροκέ');
-    partsEn.push('king safety by castling');
+    shapes.push({ color: 'G', from: pawnBreak.from, to: pawnBreak.to });
+  } else if (rookFile) {
+    shapes.push({ color: 'G', from: rookFile.from, to: rookFile.to });
   }
 
-  let summaryEl: string;
-  let summaryEn: string;
-  if (partsEl.length) {
-    const extraMoves = ourMoves.filter((m) => m !== pawnBreak?.san && m !== rookFile?.san && m !== 'O-O' && m !== 'O-O-O').slice(0, 1);
-    const tailEl = extraMoves.length && partsEl.length === 1 ? ` και ${extraMoves[0]}` : '';
-    const tailEn = extraMoves.length && partsEn.length === 1 ? ` and ${extraMoves[0]}` : '';
-    summaryEl = `${partsEl.join(' και ')}${tailEl}`;
-    summaryEn = `${partsEn.join(' and ')}${tailEn}`;
+  let summaryEl = '';
+  let summaryEn = '';
+  if (pawnBreak && rookFile) {
+    summaryEl = `σπάσιμο με ${pawnBreak.san} και ενεργοποίηση πύργου με ${rookFile.san}`;
+    summaryEn = `the ${pawnBreak.san} pawn break and rook activation with ${rookFile.san}`;
+  } else if (pawnBreak) {
+    summaryEl = `σπάσιμο με ${pawnBreak.san}`;
+    summaryEn = `the ${pawnBreak.san} pawn break`;
+  } else if (rookFile) {
+    summaryEl = `ενεργοποίηση πύργου με ${rookFile.san}`;
+    summaryEn = `rook activation with ${rookFile.san}`;
+  } else if (tacticalLine) {
+    summaryEl = `κύρια συνέχεια ${tacticalLine}`;
+    summaryEn = `main continuation ${tacticalLine}`;
   } else {
-    const seq = ourMoves.slice(0, 3).join(' -> ');
-    summaryEl = `συνέχεια με ${seq}`;
-    summaryEn = `continuing with ${seq}`;
+    return null;
   }
 
   return {
-    ourMoves,
+    quietMoves,
+    tacticalLine,
     pawnBreak,
     rookFile,
-    castles,
+    castles: false,
     shapes,
     summaryEl,
     summaryEn,
   };
+}
+
+/**
+ * Check if `pos` is currently in tactical tension (check, hanging minor/major piece attacked by a lower piece,
+ * or immediate recapture opportunity on the last moved square) so quiescence extends the line cleanly.
+ */
+export function isPositionUnsettled(fen: string, lastMoveUci?: string): boolean {
+  const pos = Position.fromFen(fen);
+  if (pos.inCheck()) return true;
+  if (!lastMoveUci) return false;
+  const toSq = ((Number(lastMoveUci[3]) - 1) << 4) | (lastMoveUci.charCodeAt(2) - 97);
+  if (toSq & 0x88) return false;
+  const justMoved = pos.board[toSq];
+  if (!justMoved) return false;
+  const moverColor = justMoved >> 3;
+  const responderColor = pos.turn;
+  if (moverColor === responderColor) return false;
+
+  const pieceVal = [0, 1, 3, 3, 5, 9, 100];
+  const movedVal = pieceVal[justMoved & 7];
+
+  // 1) Did the last move leave our newly moved piece attacking a higher-value enemy piece (e.g. 8...exd4 hitting Nc3)?
+  for (let sq = 0; sq < 128; sq++) {
+    if (sq & 0x88) {
+      sq += 7;
+      continue;
+    }
+    const target = pos.board[sq];
+    if (!target || target >> 3 !== responderColor) continue;
+    const tType = target & 7;
+    if (tType >= KNIGHT && tType <= QUEEN && pieceVal[tType] > movedVal && pos.pieceAttacks(toSq, sq)) {
+      return true;
+    }
+  }
+
+  // 2) Can the side to move immediately capture the piece that just moved to `toSq` when it is undefended,
+  //    with a lower/equal piece (e.g. 10... Bxd1 -> 11. Rxd1), or recapture right after a pawn capture (7. d4 exd4 -> 8. cxd4)?
+  const isDefended = pos.isAttacked(toSq, moverColor);
+  const justPawnCapture = (justMoved & 7) === PAWN && lastMoveUci.charCodeAt(0) - 97 !== (toSq & 7);
+  for (let sq = 0; sq < 128; sq++) {
+    if (sq & 0x88) {
+      sq += 7;
+      continue;
+    }
+    const p = pos.board[sq];
+    if (!p || p >> 3 !== responderColor) continue;
+    if (pos.pieceAttacks(sq, toSq)) {
+      const attVal = pieceVal[p & 7];
+      if (!isDefended || attVal < movedVal || (movedVal >= 3 && attVal === movedVal) || (justPawnCapture && attVal <= 3)) return true;
+    }
+  }
+  return false;
+}
+
+export interface BoardMoveIdea {
+  key: string;
+  /** 'high' = shown at all Elos (including >1400); 'basic' = educational cue for <=1400 Elo only */
+  tier: 'high' | 'basic';
+  el: string;
+  en: string;
+  shape?: Shape;
+}
+
+/**
+ * Board-verified explanation of a concrete chess motif created by playing `uci` from `parentFen`.
+ * Every single condition is strictly verified on the resulting Position; returns null for routine quiet moves.
+ */
+export function explainMoveOnBoard(
+  parentFen: string,
+  uci: string,
+  lastOppUci?: string,
+): BoardMoveIdea | null {
+  const before = Position.fromFen(parentFen);
+  const m = before.parseUci(uci);
+  if (!m) return null;
+  const color = before.turn;
+  const enemy = color ^ 1;
+  const from = moveFrom(m);
+  const to = moveTo(m);
+  const piece = before.board[from] & 7;
+  const captured = before.board[to] & 7;
+  const isCapture = Boolean(m & F_CAPTURE);
+  const toFile = to & 7;
+  const toRank = to >> 4;
+  const fromFile = from & 7;
+  const fromRank = from >> 4;
+  const dir = color === WHITE ? 16 : -16;
+
+  // Skip routine same-square recaptures of a piece (unless pawn recapture toward center truly opens the vacated file!)
+  const lastOppTo = lastOppUci && lastOppUci.length >= 4 ? ((Number(lastOppUci[3]) - 1) << 4) | (lastOppUci.charCodeAt(2) - 97) : -1;
+  const isSameSqRecap = isCapture && to === lastOppTo;
+
+  const after = Position.fromFen(parentFen);
+  after.makeMove(m);
+
+  const wAfter = new Uint8Array(8);
+  const bAfter = new Uint8Array(8);
+  pawnMasks(after, wAfter, bAfter);
+  const ownMaskAfter = color === WHITE ? wAfter : bAfter;
+  const oppMaskAfter = color === WHITE ? bAfter : wAfter;
+
+  // 1. Pawn recapture toward the center that genuinely opens a file (0 own pawns left on fromFile!)
+  if (isSameSqRecap && piece === PAWN && Math.abs(toFile - 3.5) < Math.abs(fromFile - 3.5) && !fileHasPawn(ownMaskAfter, fromFile)) {
+    const fName = FILES[fromFile];
+    return {
+      key: 'recapCenter',
+      tier: 'high',
+      el: `Ανακαταλαμβάνει προς το κέντρο, ενισχύει τη δομή και ανοίγει τη στήλη ${fName} για τον πύργο.`,
+      en: `Recaptures toward the center, reinforcing the pawn structure and opening the ${fName}-file.`,
+    };
+  }
+  if (isSameSqRecap) return null;
+
+  // 2. Pinning an enemy knight/bishop to the Queen or King (e.g. Bg4 pinning Nf3 to Qd1, Bb4 pinning Nc3 to Ke1)
+  if (piece === BISHOP && !isCapture) {
+    const diagDirs = [15, 17, -15, -17];
+    for (const d of diagDirs) {
+      let pinnedSq = -1;
+      let behindSq = -1;
+      for (let sq = to + d; !(sq & 0x88); sq += d) {
+        const p = after.board[sq];
+        if (!p) continue;
+        if (pinnedSq < 0) {
+          if (p >> 3 === enemy && ((p & 7) === KNIGHT || (p & 7) === BISHOP)) pinnedSq = sq;
+          else break;
+        } else {
+          if (p >> 3 === enemy && ((p & 7) === QUEEN || (p & 7) === KING)) behindSq = sq;
+          break;
+        }
+      }
+      if (pinnedSq >= 0 && behindSq >= 0) {
+        const pType = after.board[pinnedSq] & 7;
+        const bType = after.board[behindSq] & 7;
+        const pinEl = pType === KNIGHT ? 'τον ίππο' : 'τον αξιωματικό';
+        const pinEn = pType === KNIGHT ? 'the knight' : 'the bishop';
+        const behEl = bType === KING ? 'στον βασιλιά' : 'στη βασίλισσα';
+        const behEn = bType === KING ? 'the king' : 'the queen';
+        return {
+          key: 'pin',
+          tier: 'high',
+          el: `Καρφώνει ${pinEl} στο ${squareName(pinnedSq)} πάνω ${behEl}, μειώνοντας τον έλεγχο στο κέντρο.`,
+          en: `Pins ${pinEn} on ${squareName(pinnedSq)} to ${behEn}, undermining central control.`,
+          shape: { color: 'G', from: to, to: pinnedSq },
+        };
+      }
+    }
+  }
+
+  // 3. Pawn break challenging an advanced enemy pawn chain (e.g. f6 vs e5, c5 vs d4)
+  if (piece === PAWN && !isCapture && toFile >= 1 && toFile <= 6) {
+    const enemyPawn = PAWN | (enemy << 3);
+    const leftAtt = to + dir - 1;
+    const rightAtt = to + dir + 1;
+    const hitSq =
+      !(leftAtt & 0x88) && after.board[leftAtt] === enemyPawn
+        ? leftAtt
+        : !(rightAtt & 0x88) && after.board[rightAtt] === enemyPawn
+          ? rightAtt
+          : -1;
+    if (hitSq >= 0) {
+      const hitRank = hitSq >> 4;
+      const isAdvancedChain = (enemy === WHITE && hitRank >= 4) || (enemy === BLACK && hitRank <= 3);
+      if (isAdvancedChain) {
+        return {
+          key: 'chainBreak',
+          tier: 'high',
+          el: `Υπονομεύει τη βάση της αλυσίδας πιονιών στο ${squareName(hitSq)} για να ανοίξει γραμμές.`,
+          en: `Undermines the pawn chain on ${squareName(hitSq)} to open lines for our pieces.`,
+          shape: { color: 'G', from: to, to: hitSq },
+        };
+      }
+      if (toFile === 2 || toFile === 3 || toFile === 4 || toFile === 5) {
+        return {
+          key: 'centerStrike',
+          tier: 'basic',
+          el: `Χτυπάει το κέντρο στο ${squareName(hitSq)} πριν παγιωθεί η θέση του αντιπάλου.`,
+          en: `Challenges the center on ${squareName(hitSq)} before the opponent can consolidate.`,
+          shape: { color: 'G', from: to, to: hitSq },
+        };
+      }
+    }
+
+    // 4. Pawn push hitting an enemy minor piece with tempo (basic cue for <=1400 Elo)
+    for (const df of [-1, 1]) {
+      const att = to + dir + df;
+      if (att & 0x88) continue;
+      const target = after.board[att];
+      if (target && target >> 3 === enemy && ((target & 7) === BISHOP || (target & 7) === KNIGHT)) {
+        const isWing = toFile <= 1 || toFile >= 6;
+        return {
+          key: 'tempoHit',
+          tier: 'basic',
+          el: isWing
+            ? `Κερδίζει τέμπο πάνω στον ${((target & 7) === BISHOP ? 'αξιωματικό' : 'ίππο')} και ανοίγει χώρο στην πτέρυγα.`
+            : `Επιτίθεται με τέμπο στο ${squareName(att)} και κερδίζει κεντρικό χώρο.`,
+          en: isWing
+            ? `Gains a tempo on the ${(target & 7) === BISHOP ? 'bishop' : 'knight'} while expanding on the wing.`
+            : `Attacks the piece on ${squareName(att)} with tempo while gaining central space.`,
+        };
+      }
+    }
+
+    // 5. Fianchetto preparation (ONLY if matching bishop still stands on home square!)
+    if ((toFile === 1 || toFile === 6) && toRank === (color === WHITE ? 2 : 5) && fromRank === (color === WHITE ? 1 : 6)) {
+      const homeBish = toFile === 6 ? (color === WHITE ? 0x05 : 0x75) : color === WHITE ? 0x02 : 0x72;
+      if (after.board[homeBish] === (BISHOP | (color << 3))) {
+        const bSq = toFile === 6 ? (color === WHITE ? 'g2' : 'g7') : color === WHITE ? 'b2' : 'b7';
+        return {
+          key: 'fianchetto',
+          tier: 'basic',
+          el: `Ετοιμάζει φιανκέτο στο ${bSq} για μακροπρόθεσμη πίεση στη μεγάλη διαγώνιο.`,
+          en: `Prepares a fianchetto on ${bSq} for long-term pressure along the long diagonal.`,
+        };
+      }
+    }
+  }
+
+  // 6. Central pawn trade releasing tension (basic cue for <=1400 Elo)
+  if (piece === PAWN && isCapture && captured === PAWN && (toFile === 3 || toFile === 4)) {
+    return {
+      key: 'releaseTension',
+      tier: 'basic',
+      el: `Ανοίγει το κέντρο στο ${squareName(to)} και δημιουργεί ενεργές γραμμές για τα κομμάτια.`,
+      en: `Opens the center on ${squareName(to)}, creating active lines for piece play.`,
+    };
+  }
+
+  // 7. Knight clearing the blocked home bishop OR landing on a verified outpost
+  if (piece === KNIGHT) {
+    const homeBishSq = color === BLACK ? 0x75 : 0x05;
+    const blockerSq = color === BLACK ? 0x64 : 0x14;
+    if (from === blockerSq && after.board[homeBishSq] === (BISHOP | (color << 3))) {
+      return {
+        key: 'clearDiag',
+        tier: 'basic',
+        el: `Απελευθερώνει τον αξιωματικό και τοποθετεί τον ίππο ενεργά στο ${squareName(to)}.`,
+        en: `Clears the bishop diagonal while rerouting the knight actively to ${squareName(to)}.`,
+      };
+    }
+    // Knight landing on a verified unchaseable central outpost (ranks 4-5)
+    if (toFile >= 2 && toFile <= 5 && (toRank === 3 || toRank === 4)) {
+      const outposts = findOutposts(wAfter, bAfter);
+      if (outposts.some((o) => o.sq === to && o.side === (color === WHITE ? 'white' : 'black'))) {
+        return {
+          key: 'outpost',
+          tier: 'high',
+          el: `Εγκαθιστά τον ίππο στο ισχυρό προωθημένο τετράγωνο ${squareName(to)}.`,
+          en: `Plants the knight on the strong ${squareName(to)} outpost.`,
+          shape: { color: 'Y', from: to, to },
+        };
+      }
+    }
+  }
+
+  // 8. Rook moving to an open or half-open central file (c, d, e, f)
+  if (piece === ROOK && !isCapture && toFile >= 2 && toFile <= 5 && fromFile !== toFile) {
+    const ownHas = fileHasPawn(ownMaskAfter, toFile);
+    const oppHas = fileHasPawn(oppMaskAfter, toFile);
+    if (!ownHas) {
+      const fName = FILES[toFile];
+      return {
+        key: 'rookFile',
+        tier: 'high',
+        el: !oppHas
+          ? `Καταλαμβάνει την ανοιχτή στήλη ${fName} με τον πύργο.`
+          : `Τοποθετεί τον πύργο στην ημιανοιχτή στήλη ${fName} ασκώντας πίεση.`,
+        en: !oppHas
+          ? `Seizes the open ${fName}-file with the rook.`
+          : `Places the rook on the half-open ${fName}-file to build pressure.`,
+      };
+    }
+  }
+
+  // 9. Fianchettoed bishop landing on own side's g7/b7 (Black) or g2/b2 (White) behind own knight pawn
+  if (piece === BISHOP && !isCapture) {
+    const isOwnFianSq = color === WHITE ? to === 0x16 || to === 0x11 : to === 0x66 || to === 0x61;
+    const shellPawnSq = color === WHITE ? to + 16 : to - 16;
+    if (isOwnFianSq && after.board[shellPawnSq] === (PAWN | (color << 3))) {
+      return {
+        key: 'fianchettoBishop',
+        tier: 'basic',
+        el: `Ολοκληρώνει το φιανκέτο στο ${squareName(to)}, ελέγχοντας τα κεντρικά τετράγωνα από απόσταση.`,
+        en: `Completes the fianchetto on ${squareName(to)}, pressuring the center from afar.`,
+      };
+    }
+  }
+
+  // 10. Check with a developing minor piece from home rank (basic cue for <=1400 Elo)
+  if (after.inCheck() && (piece === BISHOP || piece === KNIGHT) && fromRank === (color === WHITE ? 0 : 7)) {
+    return {
+      key: 'devCheck',
+      tier: 'basic',
+      el: `Αναπτύσσεται με σαχ, διαταράσσοντας τον συντονισμό του αντιπάλου.`,
+      en: `Develops with check, disrupting the opponent piece coordination.`,
+    };
+  }
+
+  return null;
 }

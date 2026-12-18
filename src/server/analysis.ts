@@ -368,7 +368,7 @@ export class AnalysisManager {
   async evaluate(
     engineId: string,
     fen: string,
-    limits: number | { movetime?: number; depth?: number; nodes?: number },
+    limits: number | { movetime?: number; depth?: number; nodes?: number; searchmoves?: string[] },
     extra: Record<string, string | number | boolean> = {},
     play = false,
     multipv = 1,

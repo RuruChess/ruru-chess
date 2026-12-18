@@ -300,7 +300,7 @@ export class UciEngine {
    */
   async analyse(
     fen: string,
-    limits: { infinite?: boolean; movetime?: number; depth?: number; nodes?: number },
+    limits: { infinite?: boolean; movetime?: number; depth?: number; nodes?: number; searchmoves?: string[] },
     multipv: number,
     onUpdate: (u: AnalysisUpdate) => void,
     throttleMs = 150,
@@ -377,6 +377,7 @@ export class UciEngine {
       if (limits.nodes) go += ` nodes ${limits.nodes}`;
       if (go === 'go') go += ' infinite';
     }
+    if (limits.searchmoves?.length) go += ` searchmoves ${limits.searchmoves.join(' ')}`;
     this.searching = true;
     this.send(go);
     return done;

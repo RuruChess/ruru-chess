@@ -1,17 +1,17 @@
 /**
  * Leela + Maia + GM Specialists Repertoire Builder Wizard dialog.
- * Works seamlessly with all 6 signals or gracefully falls back to whatever signals are installed,
- * offering 1-click Lc0 (Leela + Maia) installation and instant AbortController cancellation.
+ * Simple 3-item main UI (Opening & Side, Elo & Style, Build) with automatic 6-signal orchestration,
+ * friendly 1-click Lc0 fallback when Leela/Maia are missing, and a collapsed-by-default Advanced drawer.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Database, Play, Sparkles, Square, Swords, Users } from 'lucide-react';
-import { START_FEN } from '../../core/chess.ts';
+import { Check, ChevronDown, ChevronRight, Database, Play, Sparkles, Square, Swords, Users } from 'lucide-react';
+import { Position, START_FEN } from '../../core/chess.ts';
 import {
-  parseOpeningMoves,
   presetForElo,
   type GmSpecialist,
   type OpeningCatalogEntry,
   type RepertoireBuildResult,
+  type RepertoireDepthMode,
   type RepertoireProgress,
   type RepertoireSide,
   type RepertoireStyle,
@@ -52,6 +52,36 @@ const DEFAULT_OPENING: OpeningCatalogEntry = {
   fen: 'r1bqkb1r/ppppnppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
 };
 
+/** Parse raw input as SAN/UCI moves ONLY if every non-move-number token is a legal move from START_FEN. */
+function parseAllOpeningMoves(raw: string): { movesSan: string[]; fen: string; pgn: string } | null {
+  const tokens = raw
+    .replace(/\{[^}]*\}/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  const moveTokens: string[] = [];
+  for (const t of tokens) {
+    if (/^\d+\.+$/.test(t) || t === '*' || t === '1-0' || t === '0-1' || t === '1/2-1/2') continue;
+    const clean = t.replace(/^\d+\.+/, '').replace(/[!?]+$/, '');
+    if (clean) moveTokens.push(clean);
+  }
+  if (!moveTokens.length) return null;
+
+  const pos = Position.fromFen(START_FEN);
+  const movesSan: string[] = [];
+  const pgnParts: string[] = [];
+  for (const tok of moveTokens) {
+    const m = pos.parseSan(tok) || pos.parseUci(tok);
+    if (!m) return null;
+    const san = pos.san(m);
+    if (pos.turn === 0) pgnParts.push(`${pos.fullmove}. ${san}`);
+    else pgnParts.push(san);
+    movesSan.push(san);
+    pos.makeMove(m);
+  }
+  return { movesSan, fen: pos.fen(), pgn: pgnParts.join(' ') };
+}
+
 export function RepertoireWizard({
   onClose,
   onSaved,
@@ -62,18 +92,19 @@ export function RepertoireWizard({
   const lc0 = useLc0();
   const [caps, setCaps] = useState<Capabilities | null>(null);
 
-  // Step 1: Opening & side
+  // 1. Opening & side (single unified input: search opening name OR paste/type SAN moves)
   const [query, setQuery] = useState('');
   const [matches, setMatches] = useState<OpeningCatalogEntry[]>([]);
   const [selected, setSelected] = useState<OpeningCatalogEntry>(DEFAULT_OPENING);
-  const [customMoves, setCustomMoves] = useState('');
   const [side, setSide] = useState<RepertoireSide>('black');
 
-  // Step 2: Elo & Style
+  // 2. Elo & Style (3 clean styles on main screen; Depth & GM Specialists inside Advanced)
   const [elo, setElo] = useState(1600);
   const [style, setStyle] = useState<RepertoireStyle>('solid');
+  const [depthMode, setDepthMode] = useState<RepertoireDepthMode>('standard');
 
-  // Step 3: Signals & GM Specialists
+  // Advanced (collapsed by default; all installed signals auto-enabled behind the scenes)
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [refDbId, setRefDbId] = useState('');
   const [useExplorer, setUseExplorer] = useState(true);
   const [useHuman, setUseHuman] = useState(true);
@@ -83,30 +114,34 @@ export function RepertoireWizard({
   const [loadingSpecs, setLoadingSpecs] = useState(false);
   const [selectedSpecs, setSelectedSpecs] = useState<string[]>([]);
 
-  // Step 4: Build job & save
+  // Build job & save
   const [job, setJob] = useState<BuildJobPayload | null>(null);
   const [saveName, setSaveName] = useState('');
   const [saving, setSaving] = useState(false);
   const jobIdRef = useRef<string | null>(null);
 
-  const preset = useMemo(() => presetForElo(elo), [elo]);
+  const preset = useMemo(() => presetForElo(elo, depthMode), [elo, depthMode]);
 
-  const effectiveOpening = useMemo(() => {
-    const raw = customMoves.trim();
-    if (raw) {
-      const parsed = parseOpeningMoves(raw, START_FEN);
-      if (parsed.movesSan.length > 0) {
-        return {
-          eco: '',
-          name: query.trim() || L('Προσαρμοσμένο Άνοιγμα', 'Custom Opening'),
-          pgn: raw,
-          movesSan: parsed.movesSan,
-          fen: parsed.fen,
-        };
-      }
+  const parsedInputMoves = useMemo(() => {
+    const raw = query.trim();
+    if (!raw) return null;
+    return parseAllOpeningMoves(raw);
+  }, [query]);
+
+  const effectiveOpening = useMemo<OpeningCatalogEntry>(() => {
+    if (parsedInputMoves && parsedInputMoves.movesSan.length > 0) {
+      const exactCatalog = matches.find((m) => m.fen === parsedInputMoves.fen);
+      if (exactCatalog) return exactCatalog;
+      return {
+        eco: '',
+        name: L('Προσαρμοσμένο Άνοιγμα', 'Custom Opening'),
+        pgn: parsedInputMoves.pgn,
+        movesSan: parsedInputMoves.movesSan,
+        fen: parsedInputMoves.fen,
+      };
     }
     return selected;
-  }, [customMoves, query, selected]);
+  }, [parsedInputMoves, matches, selected]);
 
   const loadCaps = useCallback(async () => {
     try {
@@ -201,6 +236,7 @@ export function RepertoireWizard({
         side,
         elo,
         style,
+        depthMode,
         lang,
         refDbId: refDbId || null,
         useExplorer,
@@ -260,11 +296,22 @@ export function RepertoireWizard({
 
   const needsLc0 = Boolean(caps && (!caps.leela.ready || (!caps.human.maia2Ready && !caps.human.maia1Ready)));
 
+  const activeSignalsSummary = useMemo(() => {
+    const active: string[] = [];
+    if (useStockfish && caps?.stockfish.ready) active.push('Stockfish');
+    if (useLeela && caps?.leela.ready) active.push('Leela');
+    if (useHuman && caps?.human.maia2Ready) active.push('Maia-2');
+    else if (useHuman && caps?.human.maia1Ready) active.push('Maia');
+    if (useExplorer) active.push('Lichess');
+    if (refDbId) active.push(L('Βάση αναφοράς', 'Reference database'));
+    return active.join(' · ');
+  }, [caps, useStockfish, useLeela, useHuman, useExplorer, refDbId]);
+
   return (
     <Dialog
       title={L('Χτίσε Ρεπερτόριο (Leela + Maia)', 'Build Repertoire (Leela + Maia)')}
       onClose={handleClose}
-      width={740}
+      width={680}
       footer={
         <>
           <button type="button" onClick={handleClose}>
@@ -300,7 +347,7 @@ export function RepertoireWizard({
       }
     >
       <div className="rw-body">
-        {/* 1. Opening & Side */}
+        {/* 1. Opening & Side (single unified search / SAN input) */}
         <section className="rw-sec">
           <h3>{L('1. Άνοιγμα και πλευρά', '1. Opening and side')}</h3>
           <div className="rw-row">
@@ -311,9 +358,12 @@ export function RepertoireWizard({
                 disabled={running}
                 onChange={(e) => {
                   setQuery(e.target.value);
-                  setCustomMoves('');
+                  setJob(null);
                 }}
-                placeholder={L('Αναζήτηση ανοίγματος (π.χ. Cozio, Sicilian, Caro-Kann)…', 'Search opening (e.g. Cozio, Sicilian, Caro-Kann)…')}
+                placeholder={L(
+                  'Όνομα ανοίγματος ή κινήσεις (π.χ. Cozio ή 1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7)…',
+                  'Opening name or moves (e.g. Cozio or 1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7)…',
+                )}
               />
               {matches.length > 0 && (
                 <div className="rw-matches">
@@ -326,7 +376,6 @@ export function RepertoireWizard({
                         setSelected(m);
                         setQuery('');
                         setMatches([]);
-                        setCustomMoves('');
                         setJob(null);
                       }}
                     >
@@ -369,17 +418,6 @@ export function RepertoireWizard({
             <strong>{effectiveOpening.eco ? `${effectiveOpening.eco} ` : ''}{effectiveOpening.name}</strong>
             <span className="muted">{effectiveOpening.pgn}</span>
           </div>
-          <input
-            type="text"
-            className="rw-custom-moves"
-            value={customMoves}
-            disabled={running}
-            onChange={(e) => {
-              setCustomMoves(e.target.value);
-              setJob(null);
-            }}
-            placeholder={L('Προαιρετικά: δικές σου κινήσεις από την αρχή (π.χ. 1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7)', 'Optional: custom starting moves (e.g. 1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7)')}
-          />
         </section>
 
         {/* 2. Elo & Style */}
@@ -418,19 +456,12 @@ export function RepertoireWizard({
               className="rw-elo-input"
             />
           </div>
-          <p className="muted small rw-preset-note">
-            {L(
-              `Βάθος +${preset.extraFullMoves} κινήσεις · κάλυψη ~${Math.round(preset.opponentCoverage * 100)}% · έως ${preset.maxPositions} κρίσιμες θέσεις. ${preset.focusEl}`,
-              `Depth +${preset.extraFullMoves} moves · ~${Math.round(preset.opponentCoverage * 100)}% reply coverage · up to ${preset.maxPositions} key positions. ${preset.focusEn}`,
-            )}
-          </p>
           <div className="rw-styles">
             {(
               [
-                ['solid', L('Ήρεμο / Στρατηγικό', 'Solid / Positional')],
-                ['aggressive', L('Επιθετικό / Οξύ', 'Aggressive / Sharp')],
-                ['simple', L('Απλό / Λίγη θεωρία', 'Simple / Low-Theory')],
-                ['gm', L('Στυλ GM Specialists', 'GM Specialist Style')],
+                ['solid', L('Συμπαγές', 'Solid')],
+                ['aggressive', L('Επιθετικό', 'Aggressive')],
+                ['simple', L('Απλό', 'Simple')],
               ] as Array<[RepertoireStyle, string]>
             ).map(([k, label]) => (
               <button
@@ -447,122 +478,177 @@ export function RepertoireWizard({
               </button>
             ))}
           </div>
+          <p className="muted small rw-preset-note">
+            {L(
+              `Αυτόματο βάθος +${preset.extraFullMoves} κινήσεις · έως ${preset.maxChapters} κεφάλαια.`,
+              `Auto depth +${preset.extraFullMoves} moves · up to ${preset.maxChapters} chapters.`,
+            )}
+            {activeSignalsSummary ? ` · ${activeSignalsSummary}` : ''}
+          </p>
         </section>
 
-        {/* 3. Signals & GM Specialists */}
-        <section className="rw-sec">
-          <h3>{L('3. Πηγές ακριβείας και GM Specialists', '3. Accuracy signals and GM Specialists')}</h3>
-          <div className="rw-signals">
-            <label className="rw-chk">
-              <input type="checkbox" checked={useExplorer} disabled={running} onChange={(e) => setUseExplorer(e.target.checked)} />
-              <span>{L('Lichess Explorer (online)', 'Lichess Explorer (online)')}</span>
-            </label>
-            <label className="rw-chk">
-              <input
-                type="checkbox"
-                checked={useHuman && Boolean(caps && caps.human.activeTier !== 'none')}
-                disabled={running || !caps || caps.human.activeTier === 'none'}
-                onChange={(e) => setUseHuman(e.target.checked)}
-              />
-              <span>
-                {caps?.human.maia2Ready
-                  ? L('Maia-2 ONNX (600-2600+ Elo)', 'Maia-2 ONNX (600-2600+ Elo)')
-                  : caps?.human.maia1Ready
-                    ? L('Maia (ανθρώπινες απαντήσεις)', 'Maia (human replies)')
-                    : L('Maia (δεν έχει εγκατασταθεί)', 'Maia (not installed)')}
-              </span>
-            </label>
-            <label className="rw-chk">
-              <input
-                type="checkbox"
-                checked={useLeela && Boolean(caps?.leela.ready)}
-                disabled={running || !caps?.leela.ready}
-                onChange={(e) => setUseLeela(e.target.checked)}
-              />
-              <span>
-                {caps?.leela.ready
-                  ? L('Leela (WDL + Sharpness)', 'Leela (WDL + Sharpness)')
-                  : L('Leela (δεν έχει εγκατασταθεί)', 'Leela (not installed)')}
-              </span>
-            </label>
-            <label className="rw-chk">
-              <input
-                type="checkbox"
-                checked={useStockfish && Boolean(caps?.stockfish.ready)}
-                disabled={running || !caps?.stockfish.ready}
-                onChange={(e) => setUseStockfish(e.target.checked)}
-              />
-              <span>
-                {caps?.stockfish.ready
-                  ? L('Stockfish Safety Gate', 'Stockfish Safety Gate')
-                  : L('Stockfish (δεν βρέθηκε)', 'Stockfish (not found)')}
-              </span>
-            </label>
+        {needsLc0 && (
+          <div className="rw-fallback-box">
+            <p className="small muted">
+              {L(
+                'Μπορείς να χτίσεις ρεπερτόριο και τώρα με όσα σήματα είναι διαθέσιμα (π.χ. Stockfish + Lichess Explorer), ή να εγκαταστήσεις Leela και Maia με 1 κλικ:',
+                'You can build a repertoire right now with the available signals (such as Stockfish + Lichess Explorer), or install Leela and Maia in 1 click:',
+              )}
+            </p>
+            <Lc0Install compact />
           </div>
+        )}
 
-          {needsLc0 && (
-            <div className="rw-fallback-box">
-              <p className="small muted">
-                {L(
-                  'Μπορείς να χτίσεις ρεπερτόριο και τώρα με όσα σήματα είναι διαθέσιμα (π.χ. Stockfish + Lichess Explorer), ή να εγκαταστήσεις Leela και Maia με 1 κλικ:',
-                  'You can build a repertoire right now with the available signals (such as Stockfish + Lichess Explorer), or install Leela and Maia in 1 click:',
-                )}
-              </p>
-              <Lc0Install compact />
-            </div>
-          )}
+        {/* Collapsed-by-default Advanced options */}
+        <div className="rw-adv-wrap">
+          <button
+            type="button"
+            className="rw-adv-toggle"
+            onClick={() => setShowAdvanced((v) => !v)}
+            aria-expanded={showAdvanced}
+          >
+            {showAdvanced ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+            <span>{L('Προχωρημένα (βάθος, GM Specialists, πηγές)', 'Advanced (depth, GM Specialists, signals)')}</span>
+          </button>
 
-          <div className="rw-ref-row">
-            <label htmlFor="rw-ref-db">{L('Βάση αναφοράς (GM Specialists):', 'Reference database (GM Specialists):')}</label>
-            <select
-              id="rw-ref-db"
-              value={refDbId}
-              disabled={running}
-              onChange={(e) => setRefDbId(e.target.value)}
-            >
-              <option value="">{L('Καμία (χωρίς βάση αναφοράς)', 'None (no reference database)')}</option>
-              {(caps?.referenceDbs ?? []).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} ({fmtNum(d.games)})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {refDbId && (
-            <div className="rw-specs">
-              <div className="rw-specs-head">
-                <Users size={14} aria-hidden />
-                <span>
-                  {loadingSpecs
-                    ? L('Αναζήτηση GM Specialists στη βάση…', 'Searching GM Specialists in database…')
-                    : specialists.length > 0
-                      ? L(`Βρέθηκαν ${specialists.length} GM Specialists:`, `Found ${specialists.length} GM Specialists:`)
-                      : L('Δεν βρέθηκαν παίκτες με αρκετές παρτίδες σε αυτή τη θέση.', 'No players with enough games found in this position.')}
-                </span>
+          {showAdvanced && (
+            <section className="rw-sec rw-adv-body">
+              <div className="rw-styles">
+                <span className="muted small" style={{ alignSelf: 'center', marginRight: 4 }}>{L('Βάθος:', 'Depth:')}</span>
+                {(
+                  [
+                    ['quick', L('Γρήγορο', 'Quick')],
+                    ['standard', L('Κανονικό', 'Standard')],
+                    ['deep', L('Βαθύ Τουρνουά', 'Deep Tournament')],
+                  ] as Array<[RepertoireDepthMode, string]>
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={depthMode === k ? 'primary' : ''}
+                    disabled={running}
+                    onClick={() => {
+                      setDepthMode(k);
+                      setJob(null);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={style === 'gm' ? 'primary' : ''}
+                  disabled={running}
+                  onClick={() => {
+                    setStyle(style === 'gm' ? 'solid' : 'gm');
+                    setJob(null);
+                  }}
+                >
+                  {L('Στυλ GM Specialists', 'GM Specialist Style')}
+                </button>
               </div>
-              {specialists.length > 0 && (
-                <div className="rw-spec-list">
-                  {specialists.map((s) => (
-                    <label key={s.playerId} className="rw-spec-chip">
-                      <input
-                        type="checkbox"
-                        checked={selectedSpecs.includes(s.name)}
-                        disabled={running}
-                        onChange={() => toggleSpec(s.name)}
-                      />
-                      <span>
-                        {s.name} ({fmtNum(s.games)}, {s.scorePct}%)
-                      </span>
-                    </label>
+
+              <div className="rw-signals">
+                <label className="rw-chk">
+                  <input type="checkbox" checked={useExplorer} disabled={running} onChange={(e) => setUseExplorer(e.target.checked)} />
+                  <span>{L('Lichess Explorer (online)', 'Lichess Explorer (online)')}</span>
+                </label>
+                <label className="rw-chk">
+                  <input
+                    type="checkbox"
+                    checked={useHuman && Boolean(caps && caps.human.activeTier !== 'none')}
+                    disabled={running || !caps || caps.human.activeTier === 'none'}
+                    onChange={(e) => setUseHuman(e.target.checked)}
+                  />
+                  <span>
+                    {caps?.human.maia2Ready
+                      ? L('Maia-2 ONNX (600-2600+ Elo)', 'Maia-2 ONNX (600-2600+ Elo)')
+                      : caps?.human.maia1Ready
+                        ? L('Maia (ανθρώπινες απαντήσεις)', 'Maia (human replies)')
+                        : L('Maia (δεν έχει εγκατασταθεί)', 'Maia (not installed)')}
+                  </span>
+                </label>
+                <label className="rw-chk">
+                  <input
+                    type="checkbox"
+                    checked={useLeela && Boolean(caps?.leela.ready)}
+                    disabled={running || !caps?.leela.ready}
+                    onChange={(e) => setUseLeela(e.target.checked)}
+                  />
+                  <span>
+                    {caps?.leela.ready
+                      ? L('Leela (WDL + Sharpness)', 'Leela (WDL + Sharpness)')
+                      : L('Leela (δεν έχει εγκατασταθεί)', 'Leela (not installed)')}
+                  </span>
+                </label>
+                <label className="rw-chk">
+                  <input
+                    type="checkbox"
+                    checked={useStockfish && Boolean(caps?.stockfish.ready)}
+                    disabled={running || !caps?.stockfish.ready}
+                    onChange={(e) => setUseStockfish(e.target.checked)}
+                  />
+                  <span>
+                    {caps?.stockfish.ready
+                      ? L('Stockfish Safety Gate', 'Stockfish Safety Gate')
+                      : L('Stockfish (δεν βρέθηκε)', 'Stockfish (not found)')}
+                  </span>
+                </label>
+              </div>
+
+              <div className="rw-ref-row">
+                <label htmlFor="rw-ref-db">{L('Βάση αναφοράς (GM Specialists):', 'Reference database (GM Specialists):')}</label>
+                <select
+                  id="rw-ref-db"
+                  value={refDbId}
+                  disabled={running}
+                  onChange={(e) => setRefDbId(e.target.value)}
+                >
+                  <option value="">{L('Καμία (χωρίς βάση αναφοράς)', 'None (no reference database)')}</option>
+                  {(caps?.referenceDbs ?? []).map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({fmtNum(d.games)})
+                    </option>
                   ))}
+                </select>
+              </div>
+
+              {refDbId && (
+                <div className="rw-specs">
+                  <div className="rw-specs-head">
+                    <Users size={14} aria-hidden />
+                    <span>
+                      {loadingSpecs
+                        ? L('Αναζήτηση GM Specialists στη βάση…', 'Searching GM Specialists in database…')
+                        : specialists.length > 0
+                          ? L(`Βρέθηκαν ${specialists.length} GM Specialists:`, `Found ${specialists.length} GM Specialists:`)
+                          : L('Δεν βρέθηκαν παίκτες με αρκετές παρτίδες σε αυτή τη θέση.', 'No players with enough games found in this position.')}
+                    </span>
+                  </div>
+                  {specialists.length > 0 && (
+                    <div className="rw-spec-list">
+                      {specialists.map((s) => (
+                        <label key={s.playerId} className="rw-spec-chip">
+                          <input
+                            type="checkbox"
+                            checked={selectedSpecs.includes(s.name)}
+                            disabled={running}
+                            onChange={() => toggleSpec(s.name)}
+                          />
+                          <span>
+                            {s.name} ({fmtNum(s.games)}, {s.scorePct}%)
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
+            </section>
           )}
-        </section>
+        </div>
 
-        {/* 4. Progress & Preview */}
+        {/* Progress & Preview */}
         {running && job && (
           <section className="rw-sec rw-progress">
             <div className="rw-prog-top">

@@ -7,11 +7,16 @@ import { coachLeelaNote, coachMove } from '../../src/core/coach.ts';
 import { encodeGame } from '../../src/core/codec.ts';
 import { parseGames } from '../../src/core/pgn.ts';
 import {
+  auditCoachMove,
+  auditGameComments,
   buildRepertoire,
   combineOpponentDistribution,
   computeSpecialists,
+  explainMoveOnBoard,
   extractPositionFacts,
   extractPvPlan,
+  isPositionUnsettled,
+  openingHeuristicScore,
   parseOpeningMoves,
   presetForElo,
   scoreCandidateMoves,
@@ -46,7 +51,7 @@ describe('Signal 6: Board-verified PositionFacts', () => {
     expect(facts.blackCastled).toBe('K');
   });
 
-  it('extracts 100% engine-verified pawn breaks and arrows strictly from Leela PV', () => {
+  it('extracts 100% engine-verified pawn breaks and arrows strictly from Leela PV and never glues recaptures', () => {
     const fen = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6 5. c3 a6 6. Ba4 Bg7 7. d4 exd4 8. cxd4 O-O 9. Nc3 d5 10. e5 Bg4').fen;
     // Simulated Leela PV after 10... Bg4: 11. Be3 f6 12. exf6 Rxf6
     const plan = extractPvPlan(fen, 'black', ['c1e3', 'f7f6', 'e5f6', 'f8f6']);
@@ -54,6 +59,37 @@ describe('Signal 6: Board-verified PositionFacts', () => {
     expect(plan!.pawnBreak?.san).toBe('f6');
     expect(plan!.summaryEl).toContain('f6');
     expect(plan!.shapes[0]).toMatchObject({ color: 'G' });
+
+    // Forcing tactical exchange PV after 11... f6: 12. Bxc6 Nxc6 13. exf6 Qxf6 -> must show full 2-side sequence, NEVER "Nxc6 -> Qxf6"
+    const fenAfterF6 = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6 5. c3 a6 6. Ba4 Bg7 7. d4 exd4 8. cxd4 O-O 9. Nc3 d5 10. e5 Bg4 11. Be3 f6').fen;
+    const tact = extractPvPlan(fenAfterF6, 'black', ['a4c6', 'e7c6', 'e5f6', 'd8f6']);
+    expect(tact).not.toBeNull();
+    expect(tact!.summaryEn).not.toContain('Nxc6 -> Qxf6');
+    expect(tact!.summaryEn).toContain('12. Bxc6 Nxc6');
+  });
+
+  it('detects pins, chain breaks, and unsettled tactical positions accurately on the board', () => {
+    // 10... Bg4 pins Nf3 to Qd1
+    const beforeBg4 = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6 5. c3 a6 6. Ba4 Bg7 7. d4 exd4 8. cxd4 O-O 9. Nc3 d5 10. e5').fen;
+    const pinIdea = explainMoveOnBoard(beforeBg4, 'c8g4');
+    expect(pinIdea?.key).toBe('pin');
+
+    // 11... f6 undermines the advanced e5 pawn chain
+    const beforeF6 = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6 5. c3 a6 6. Ba4 Bg7 7. d4 exd4 8. cxd4 O-O 9. Nc3 d5 10. e5 Bg4 11. Be3').fen;
+    const breakIdea = explainMoveOnBoard(beforeF6, 'f7f6');
+    expect(breakIdea?.key).toBe('chainBreak');
+
+    // 8... exd4 attacks White's Nc3 -> position is unsettled so quiescence must extend!
+    const afterExd4 = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. Nc3 a6 5. Ba4 d6 6. d4 b5 7. Bb3 Nxd4 8. Nxd4 exd4').fen;
+    expect(isPositionUnsettled(afterExd4, 'e5d4')).toBe(true);
+
+    // 10... Bxd1 leaves an undefended bishop hanging to 11. Rxd1 -> MUST be unsettled so line never ends mid-exchange!
+    const afterBxd1 = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O a6 5. Ba4 Ng6 6. c3 d5 7. exd5 Qxd5 8. d4 Bg4 9. Bb3 Bxf3 10. Bxd5 Bxd1').fen;
+    expect(isPositionUnsettled(afterBxd1, 'f3d1')).toBe(true);
+
+    // 7. d4 exd4 leaves immediate recapture cxd4/Nxd4 -> MUST be unsettled too!
+    const afterPawnCap = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6 5. c3 Bg7 6. Re1 O-O 7. d4 exd4').fen;
+    expect(isPositionUnsettled(afterPawnCap, 'e5d4')).toBe(true);
   });
 });
 
@@ -207,6 +243,51 @@ describe('6-Signal Scoring, Stockfish Safety Gate, and Style differentiation', (
     // Solid picks d6 or g6 (low sharpness, low loss rate), Aggressive picks f5 (high sharpness + win rate)
     expect(['d6', 'g6']).toContain(solid[0].san);
     expect(aggressive[0].san).toBe('f5');
+
+    // Routine recapture on same square (e.g. 8. Nxd4 exd4) must NEVER be flagged as isOnlyMove (□)
+    const afterNxd4 = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. Nc3 a6 5. Ba4 d6 6. d4 b5 7. Bb3 Nxd4 8. Nxd4').fen;
+    const recapScored = scoreCandidateMoves({
+      fen: afterNxd4,
+      elo: 1900,
+      style: 'solid',
+      preset: presetForElo(1900),
+      explorer: null,
+      human: null,
+      leela: null,
+      stockfish: {
+        lines: [
+          { uci: 'e5d4', san: 'exd4', cp: 10, mate: null, pvSan: ['exd4'], pvUci: ['e5d4'] },
+          { uci: 'c7c5', san: 'c5', cp: -250, mate: null, pvSan: ['c5'], pvUci: ['c7c5'] },
+        ],
+      },
+      dbTree: null,
+      lastOppUci: 'f3d4',
+    });
+    expect(recapScored[0].san).toBe('exd4');
+    expect(recapScored[0].isRecapture).toBe(true);
+    expect(recapScored[0].isOnlyMove).toBe(false);
+
+    // Ironclad Safety Gate: even when MultiPV = 3, any move outside Stockfish's top lines is strictly rejected!
+    const afterBc4 = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. Nc3 Ng6 5. d4 exd4 6. Nxd4 Nxd4 7. Qxd4 c6 8. Bc4').fen;
+    const gateMultiPv3 = scoreCandidateMoves({
+      fen: afterBc4,
+      elo: 1900,
+      style: 'solid',
+      preset: presetForElo(1900),
+      explorer: { total: 500, moves: [{ uci: 'f8c5', san: 'Bc5', total: 400, freq: 0.8, score: 0.9 }] }, // poisoned signal hanging bishop
+      human: { source: 'maia1', moves: [{ uci: 'f8c5', san: 'Bc5', p: 0.9 }] },
+      leela: null,
+      stockfish: {
+        lines: [
+          { uci: 'd7d6', san: 'd6', cp: -10, mate: null, pvSan: ['d6'], pvUci: ['d7d6'] },
+          { uci: 'b7b5', san: 'b5', cp: -15, mate: null, pvSan: ['b5'], pvUci: ['b7b5'] },
+          { uci: 'f8e7', san: 'Be7', cp: -20, mate: null, pvSan: ['Be7'], pvUci: ['f8e7'] },
+        ],
+      },
+      dbTree: null,
+    });
+    expect(gateMultiPv3.find((c) => c.san === 'Bc5')?.rejected).toBe('outside_multipv');
+    expect(gateMultiPv3[0].san).not.toBe('Bc5');
   });
 
   it('blends opponent replies and smoothly relies on Maia when Explorer is out-of-book', () => {
@@ -230,10 +311,32 @@ describe('6-Signal Scoring, Stockfish Safety Gate, and Style differentiation', (
 });
 
 describe('Elo-Scaled Repertoire Builder (end-to-end PGN validity, Elo scaling, fallback, cancel)', () => {
+  const rankMoves = (p: Position) =>
+    p
+      .legalMoves()
+      .map((m) => ({ m, s: openingHeuristicScore(p, m) }))
+      .sort((a, b) => b.s - a.s)
+      .map((x) => x.m);
+
+  const buildLegalPv = (fen: string, firstMove: number, plies = 4): { pvUci: string[]; pvSan: string[] } => {
+    const p = Position.fromFen(fen);
+    const pvUci = [p.moveToUci(firstMove)];
+    const pvSan = [p.san(firstMove)];
+    p.makeMove(firstMove);
+    for (let k = 1; k < plies; k++) {
+      const next = rankMoves(p)[0];
+      if (!next) break;
+      pvUci.push(p.moveToUci(next));
+      pvSan.push(p.san(next));
+      p.makeMove(next);
+    }
+    return { pvUci, pvSan };
+  };
+
   const deterministicSignals: RepertoireSignals = {
     human: async (fen) => {
       const p = Position.fromFen(fen);
-      const legal = p.legalMoves().slice(0, 6);
+      const legal = rankMoves(p).slice(0, 6);
       const weights = [0.42, 0.26, 0.15, 0.09, 0.05, 0.03];
       return {
         source: 'maia2',
@@ -242,24 +345,32 @@ describe('Elo-Scaled Repertoire Builder (end-to-end PGN validity, Elo scaling, f
     },
     stockfish: async (fen, multipv) => {
       const p = Position.fromFen(fen);
-      const legal = p.legalMoves().slice(0, multipv);
+      const legal = rankMoves(p).slice(0, multipv);
       return {
-        lines: legal.map((m, i) => ({
-          uci: p.moveToUci(m),
-          san: p.san(m),
-          cp: 20 - i * 12,
-          mate: null,
-          pvSan: [p.san(m)],
-          pvUci: [p.moveToUci(m)],
-        })),
+        lines: legal.map((m, i) => {
+          const pv = buildLegalPv(fen, m, 4);
+          return {
+            uci: p.moveToUci(m),
+            san: p.san(m),
+            cp: 20 - i * 12,
+            mate: null,
+            pvSan: pv.pvSan,
+            pvUci: pv.pvUci,
+          };
+        }),
       };
     },
     leela: async (fen) => {
       const p = Position.fromFen(fen);
-      const legal = p.legalMoves().slice(0, 4);
+      const legal = rankMoves(p).slice(0, 4);
+      const lines = legal.slice(0, 2).map((m) => {
+        const pv = buildLegalPv(fen, m, 5);
+        return { uci: pv.pvUci, san: pv.pvSan };
+      });
       return {
         wdl: [0.35, 0.4, 0.25],
         sharpness: 0.55,
+        lines,
         moves: legal.map((m, i) => ({
           uci: p.moveToUci(m),
           san: p.san(m),
@@ -274,7 +385,7 @@ describe('Elo-Scaled Repertoire Builder (end-to-end PGN validity, Elo scaling, f
     },
   };
 
-  it('scales repertoire depth and size cleanly between 1000 Elo and 2000 Elo and exports valid PGN with NAGs and shapes', async () => {
+  it('scales repertoire depth and size cleanly between 1000 Elo and 2000 Elo and exports valid audited PGN', async () => {
     const cozio = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7');
 
     const low = await buildRepertoire({
@@ -302,20 +413,23 @@ describe('Elo-Scaled Repertoire Builder (end-to-end PGN validity, Elo scaling, f
     expect(low.chapters.length).toBeGreaterThanOrEqual(2);
     expect(high.stats.positions).toBeGreaterThan(low.stats.positions);
     expect(high.stats.maxFullMove).toBeGreaterThan(low.stats.maxFullMove);
-    expect(high.combinedPgn).toContain('[%cal');
+    expect(high.stats.auditStripped).toBe(0);
+    expect(low.stats.auditStripped).toBe(0);
     expect(high.combinedPgn).toMatch(/\$\d+/);
 
-    // Clean human coach PGN style: zero raw stats, zero percentages, zero engine/specialist dumps
-    expect(high.combinedPgn).not.toMatch(/Leela:|GM Specialists:|\d+%/);
-    expect(low.combinedPgn).not.toMatch(/Leela:|GM Specialists:|\d+%/);
+    // Clean human coach PGN style: zero raw stats, zero percentages, zero engine/specialist dumps, zero glued arrows
+    expect(high.combinedPgn).not.toMatch(/Leela:|GM Specialists:|\d+%|->/);
+    expect(low.combinedPgn).not.toMatch(/Leela:|GM Specialists:|\d+%|->/);
 
-    // Every single chapter PGN must parse back cleanly with 0 illegal moves
+    // Every single chapter PGN must parse back cleanly with 0 illegal moves and 0 board-audit violations
     const parsedLow = parseGames(low.combinedPgn);
     const parsedHigh = parseGames(high.combinedPgn);
     expect(parsedLow.length).toBe(low.chapters.length);
     expect(parsedHigh.length).toBe(high.chapters.length);
     for (const g of [...parsedLow, ...parsedHigh]) {
       expect(g.game.mainline().length).toBeGreaterThan(6);
+      const audit = auditGameComments(g.game, 'black');
+      expect(audit.issues).toEqual([]);
     }
   });
 
@@ -387,20 +501,29 @@ describe('Coach 2.0 (Leela intuition/sharpness + Maia practical traps)', () => {
   });
 
   it('adds practical trap, sharpness jump, and hard-to-find empathy notes when Leela/Maia signals are provided', () => {
-    const trap = coachLeelaNote({
+    const trapInput = {
       fen,
       uci: 'c2c3',
-      cls: 'best',
+      cls: 'best' as const,
       best: ['c2c3'],
       reply: ['d7d6'],
       before: { cp: 30, mate: null },
       after: { cp: 35, mate: null },
-      phase: 'opening',
+      phase: 'opening' as const,
       ply: 7,
       humanTrap: { errorSan: 'Ng6', errorProb: 0.32, punishCp: 190 },
-    });
+    };
+    const trap = coachLeelaNote(trapInput);
     expect(trap?.key).toBe('humanTrap');
     expect(trap?.el).toContain('⟨Ng6⟩');
+    expect(auditCoachMove(trapInput, trap!)).toEqual([]);
+
+    // Illegal/hallucinated trap reply (e.g. Bd6 blocked by Ne7) must be silently rejected by Coach 2.0!
+    const bogusTrap = coachLeelaNote({
+      ...trapInput,
+      humanTrap: { errorSan: 'Bd6', errorProb: 0.4, punishCp: 220 },
+    });
+    expect(bogusTrap).toBeNull();
 
     const hard = coachLeelaNote({
       fen,

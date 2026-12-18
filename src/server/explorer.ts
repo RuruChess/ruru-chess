@@ -292,6 +292,10 @@ export class LichessExplorerClient {
     if (this.authRejectedFor !== undefined && this.authRejectedFor === token) {
       return null;
     }
+    // If currently in 429 cooldown, skip immediately so builds never stall waiting on rate limits
+    if (Date.now() < this.backoffUntil) {
+      return null;
+    }
 
     const url = `${this.baseUrl}/${endpoint}?${params.toString()}`;
     const headers: Record<string, string> = {
@@ -318,12 +322,9 @@ export class LichessExplorerClient {
         }
         if (res.status === 429) {
           const retrySec = Number(res.headers?.get?.('retry-after') ?? 0);
-          const delayMs = Math.min(4000, Math.max(1200, (Number.isFinite(retrySec) && retrySec > 0 ? retrySec : 2) * 1000));
-          this.backoffUntil = Date.now() + delayMs;
-          if (attempt === 0) {
-            await sleepAbortable(delayMs, opts.signal);
-            continue;
-          }
+          // Back off cleanly for 45s so remaining positions in a build fall back immediately to Maia + RefDB
+          const cooldownMs = Math.min(90_000, Math.max(45_000, (Number.isFinite(retrySec) && retrySec > 0 ? retrySec : 45) * 1000));
+          this.backoffUntil = Date.now() + cooldownMs;
           return null;
         }
         if (!res.ok) return null;

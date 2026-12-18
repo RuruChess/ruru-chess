@@ -1392,14 +1392,21 @@ export function coachLeelaNote(inp: CoachInput): CoachText | null {
   const isError = inp.cls === 'inaccuracy' || inp.cls === 'mistake' || inp.cls === 'blunder' || inp.cls === 'missed';
   const isStrong = inp.cls === 'good' || inp.cls === 'best' || inp.cls === 'great' || inp.cls === 'brilliant';
 
-  // Practical human trap set by a sound move
+  // Practical human trap set by a sound move (strictly board-verified on the resulting position)
   if (isStrong && humanTrap && humanTrap.errorProb >= 0.25 && humanTrap.punishCp >= 150 && humanTrap.errorSan) {
-    const pct = Math.round(humanTrap.errorProb * 100);
-    return {
-      key: 'humanTrap',
-      el: `Στήνει πρακτική παγίδα: περίπου ${pct}% των αντιπάλων απαντούν ${san(humanTrap.errorSan)} και μπαίνουν σε δύσκολη θέση.`,
-      en: `Sets a practical trap: about ${pct}% of opponents answer ${san(humanTrap.errorSan)} and run into trouble.`,
-    };
+    const pos = Position.fromFen(inp.fen);
+    const mv = pos.parseUci(inp.uci);
+    if (mv) {
+      pos.makeMove(mv);
+      if (pos.parseSan(humanTrap.errorSan)) {
+        const pct = Math.round(humanTrap.errorProb * 100);
+        return {
+          key: 'humanTrap',
+          el: `Στήνει πρακτική παγίδα: περίπου ${pct}% των αντιπάλων απαντούν ${san(humanTrap.errorSan)} και μπαίνουν σε δύσκολη θέση.`,
+          en: `Sets a practical trap: about ${pct}% of opponents answer ${san(humanTrap.errorSan)} and run into trouble.`,
+        };
+      }
+    }
   }
 
   // Empathy for missing a very unnatural / computer-only move

@@ -193,6 +193,8 @@ export interface ScoreContext {
   stockfish: SignalStockfish | null;
   dbTree: SignalDbTree | null;
   specialistBonus?: Map<string, { weight: number; count: number; names: string[] }>;
+  /** Opponent's immediately preceding move (used to suppress fake only-move badges on routine recaptures) */
+  lastOppUci?: string;
 }
 
 /**
@@ -270,6 +272,11 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
     for (const uci of legalByUci.keys()) pool.add(uci);
   }
 
+  const expTotal = ctx.explorer?.total ?? 0;
+  const dbTotal = ctx.dbTree?.total ?? 0;
+  const hasRichBook = expTotal >= 80 || dbTotal >= 40;
+  const pieceVal = [0, 1, 3, 3, 5, 9, 100];
+
   const hasSf = sfMap.size > 0;
   const maxLoss = ctx.style === 'aggressive' ? ctx.preset.safetyLossCp + 10 : ctx.preset.safetyLossCp;
   const out: ScoredCandidate[] = [];
@@ -292,11 +299,10 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
 
     if (hasSf) {
       if (!sf) {
-        // Move was not even in Stockfish MultiPV top lines when MultiPV >= 4: treat cautiously
-        if (sfMap.size >= 4) {
-          safetyCpLoss = maxLoss + 40;
-          rejected = 'outside_multipv';
-        }
+        // Strictly reject moves outside Stockfish's verified candidate set (builder runs targeted searchmoves
+        // on popular Explorer/DB/Leela/Specialist moves so valid theory is evaluated before scoring!)
+        safetyCpLoss = maxLoss + 120;
+        rejected = 'outside_multipv';
       } else {
         const myVal = evalToCp(sf.cp, sf.mate);
         safetyCpLoss = Math.max(0, bestSfCp - myVal);
@@ -322,28 +328,43 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
 
     // 3. Practical Score (combines Leela WDL, Explorer Elo win rate, Stockfish eval, and DB score)
     const parts: Array<[number, number]> = [];
-    if (wdl) parts.push([wdl[0] + 0.5 * wdl[1], 0.42]);
+    if (wdl) parts.push([wdl[0] + 0.5 * wdl[1], 0.4]);
     if (exp && exp.total >= 20) {
-      const expTrust = Math.min(0.45, 0.15 + Math.log10(exp.total) * 0.08);
+      const expTrust = Math.min(0.45, 0.18 + Math.log10(exp.total) * 0.08);
       parts.push([exp.score, expTrust]);
     }
-    if (sf) parts.push([cpToExpectedScore(evalToCp(sf.cp, sf.mate)), 0.35]);
-    if (db && db.count >= 5) parts.push([db.score, 0.2]);
+    if (sf) parts.push([cpToExpectedScore(evalToCp(sf.cp, sf.mate)), 0.34]);
+    if (db && db.count >= 5) parts.push([db.score, 0.24]);
     const practicalScore =
       parts.length > 0
         ? parts.reduce((acc, [v, w]) => acc + v * w, 0) / parts.reduce((acc, [, w]) => acc + w, 0)
         : 0.5 + openingHeuristicScore(pos, info.move) * 0.004;
 
-    // 4. Naturalness / Intuition (Leela policy P% + human intuition + theory familiarity)
+    // 4. Real Human & Theoretical Prior (Explorer + Reference DB + Leela policy P% + Maia)
     const leelaP = leela?.p ?? 0;
     const expFreq = exp?.freq ?? 0;
-    const naturalness = Math.min(
-      1,
-      (leela ? 0.55 * Math.sqrt(leelaP) : 0) +
-        (humanP > 0 ? 0.3 * Math.sqrt(humanP) : 0) +
-        (expFreq > 0 ? 0.25 * Math.sqrt(expFreq) : 0) +
-        (!leela && !humanP && !expFreq ? Math.max(0, Math.min(1, 0.4 + openingHeuristicScore(pos, info.move) * 0.015)) : 0),
-    );
+    const dbFreq = db && dbTotal > 0 ? db.count / dbTotal : 0;
+    const natParts: Array<[number, number]> = [];
+    if (expTotal >= 15) {
+      const expTrust = Math.min(1, Math.log10(expTotal + 1) / 2.6);
+      natParts.push([Math.sqrt(expFreq), 0.38 * expTrust]);
+    }
+    if (dbTotal >= 10) {
+      const dbTrust = Math.min(1, Math.log10(dbTotal + 1) / 2.4);
+      natParts.push([Math.sqrt(dbFreq), 0.36 * dbTrust]);
+    }
+    if (leela) natParts.push([Math.sqrt(leelaP), 0.42]);
+    if (humanMap.size > 0) natParts.push([Math.sqrt(humanP), 0.26]);
+
+    const naturalness =
+      natParts.length > 0
+        ? Math.min(1, natParts.reduce((acc, [v, w]) => acc + v * w, 0) / natParts.reduce((acc, [, w]) => acc + w, 0))
+        : Math.max(0, Math.min(1, 0.4 + openingHeuristicScore(pos, info.move) * 0.015));
+
+    // Dampen 0-game engine novelties when rich real theory exists so healthy played lines win
+    const totalEmpGames = (exp?.total ?? 0) + (db?.count ?? 0);
+    const zeroGameNoveltyPenalty =
+      hasRichBook && totalEmpGames === 0 ? 0.12 : hasRichBook && totalEmpGames < 5 ? 0.05 : 0;
 
     // 5. GM Specialist preference (Signal 3)
     const dbSpecCount = db?.specialistCount ?? 0;
@@ -356,27 +377,27 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
       ),
     );
 
-    // 6. Style Fit
+    // 6. Style Fit (bounded sharpness in Aggressive + strong empirical prior prevents 0-game chaos)
     let styleScore = 0.5;
     if (ctx.style === 'aggressive') {
       const winRate = wdl ? wdl[0] : practicalScore;
-      styleScore = 0.55 * sharpness + 0.45 * winRate;
+      styleScore = 0.45 * sharpness + 0.55 * winRate;
     } else if (ctx.style === 'solid') {
       const lossRate = wdl ? wdl[2] : Math.max(0, 1 - practicalScore - 0.2);
-      styleScore = 0.5 * (1 - lossRate) + 0.3 * (1 - sharpness) + 0.2 * naturalness;
+      styleScore = 0.44 * (1 - lossRate) + 0.24 * (1 - sharpness) + 0.32 * naturalness;
     } else if (ctx.style === 'simple') {
       const lowRisk = wdl ? 1 - wdl[2] : practicalScore;
-      styleScore = 0.55 * naturalness + 0.25 * (1 - sharpness) + 0.2 * lowRisk;
+      styleScore = 0.6 * naturalness + 0.2 * (1 - sharpness) + 0.2 * lowRisk;
     } else if (ctx.style === 'gm') {
-      styleScore = specialistScore > 0 ? 0.65 * specialistScore + 0.35 * practicalScore : 0.6 * practicalScore + 0.4 * naturalness;
+      styleScore = specialistScore > 0 ? 0.62 * specialistScore + 0.23 * practicalScore + 0.15 * naturalness : 0.55 * practicalScore + 0.45 * naturalness;
     }
 
-    // Elo-calibrated weights: among Stockfish-safe moves, style clearly steers choice
+    // Elo-calibrated weights with strong theoretical/human prior across all styles
     const eloNorm = Math.max(0, Math.min(1, (ctx.elo - 900) / 1400));
-    const safetyPenalty = (safetyCpLoss / 100) * (0.22 + 0.28 * eloNorm);
-    const wPractical = 0.36;
-    const wStyle = ctx.style === 'aggressive' || ctx.style === 'gm' ? 0.42 : 0.34;
-    const wNatural = ctx.style === 'aggressive' ? 0.14 - 0.05 * eloNorm : 0.24 - 0.08 * eloNorm;
+    const safetyPenalty = (safetyCpLoss / 100) * (0.24 + 0.26 * eloNorm);
+    const wPractical = 0.34;
+    const wStyle = ctx.style === 'aggressive' || ctx.style === 'gm' ? 0.38 : 0.28;
+    const wNatural = ctx.style === 'simple' ? 0.36 : ctx.style === 'aggressive' ? 0.2 : 0.32;
     const wSpec = ctx.style === 'gm' ? 0.2 : 0.08 * eloNorm;
 
     const totalScore =
@@ -385,9 +406,36 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
       wStyle * styleScore +
       wNatural * naturalness +
       wSpec * specialistScore -
-      safetyPenalty;
+      safetyPenalty -
+      zeroGameNoveltyPenalty;
 
-    const isOnlyMove = hasSf && sf !== undefined && safetyCpLoss === 0 && secondSfCp > -Infinity && bestSfCp - secondSfCp >= 90;
+    const lastOppTo =
+      ctx.lastOppUci && ctx.lastOppUci.length >= 4
+        ? ((Number(ctx.lastOppUci[3]) - 1) << 4) | (ctx.lastOppUci.charCodeAt(2) - 97)
+        : -1;
+    const isCapture = Boolean(info.move & F_CAPTURE);
+    const isRecapture = isCapture && moveTo(info.move) === lastOppTo;
+    const movedVal = pieceVal[pos.board[moveFrom(info.move)] & 7] ?? 0;
+    const capturedVal = pieceVal[pos.board[moveTo(info.move)] & 7] ?? 0;
+    // Obvious captures/trades (same-square recaptures, pawn captures, or equal/winning-material trades) never earn □
+    const isObviousCapture = isCapture && (isRecapture || movedVal <= 1 || capturedVal >= movedVal);
+
+    const humanPriors: number[] = [];
+    if (exp && expTotal >= 20) humanPriors.push(expFreq);
+    if (humanMap.size > 0) humanPriors.push(humanP);
+    if (leela) humanPriors.push(leelaP);
+    const hasHumanPrior = humanPriors.length > 0;
+    const maxHumanPrior = hasHumanPrior ? Math.max(...humanPriors) : 1;
+
+    // Strict □ (only-move): >=120cp gap, NOT an obvious capture/trade, and genuinely non-obvious to humans (<35% prior)
+    const isOnlyMove =
+      !isObviousCapture &&
+      hasSf &&
+      sf !== undefined &&
+      safetyCpLoss === 0 &&
+      secondSfCp > -Infinity &&
+      bestSfCp - secondSfCp >= 120 &&
+      (hasHumanPrior ? maxHumanPrior < 0.35 : !isCapture && bestSfCp - secondSfCp >= 180);
     const pvUci = leelaPvMap.get(uci) ?? sf?.pvUci;
 
     out.push({
@@ -410,6 +458,7 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
       dbCount: db?.count ?? 0,
       specialistCount: specCount,
       isOnlyMove,
+      ...(isRecapture ? { isRecapture: true } : {}),
       ...(pvUci?.length ? { pvUci } : {}),
     });
   }

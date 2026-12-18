@@ -13,6 +13,7 @@ import {
   searchOpeningsTsv,
   type GmSpecialist,
   type RepertoireBuildResult,
+  type RepertoireDepthMode,
   type RepertoireProgress,
   type RepertoireSide,
   type RepertoireSignals,
@@ -328,8 +329,8 @@ export function createServerSignals(
   const engines = lib.settings.engines;
   const sfCfg = opts.useStockfish !== false ? findStockfishEngine(engines, lib.settings.defaultEngine) : null;
   const leelaCfg = opts.useLeela !== false ? findLeelaEngine(engines) : null;
-  const sfDepth = Math.max(8, Math.min(20, opts.stockfishDepth ?? 13));
-  const leelaNodes = Math.max(40, Math.min(1200, opts.leelaNodes ?? 120));
+  const sfDepth = Math.max(8, Math.min(20, opts.stockfishDepth ?? 11));
+  const leelaNodes = Math.max(40, Math.min(1200, opts.leelaNodes ?? 65));
 
   const sfCache = new Map<string, SignalStockfish>();
   const leelaCache = new Map<string, Awaited<ReturnType<NonNullable<RepertoireSignals['leela']>>>>();
@@ -383,14 +384,22 @@ export function createServerSignals(
       : undefined,
 
     stockfish: sfCfg
-      ? async (fen, multipv, signal) => {
+      ? async (fen, multipv, signal, searchmoves) => {
           if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-          const key = `${fen.split(/\s+/).slice(0, 4).join(' ')}|${multipv}`;
+          const cleanMoves = searchmoves?.length ? [...new Set(searchmoves)].sort() : undefined;
+          const effMultiPv = cleanMoves ? Math.max(1, Math.min(multipv, cleanMoves.length)) : multipv;
+          const key = `${fen.split(/\s+/).slice(0, 4).join(' ')}|${effMultiPv}|${cleanMoves ? cleanMoves.join(',') : ''}`;
           const cached = sfCache.get(key);
           if (cached) return cached;
           const pos = Position.fromFen(fen);
           const whiteToMove = pos.turn === 0;
-          const u = await analysis.evaluate(sfCfg.id, fen, { depth: sfDepth }, { UCI_ShowWDL: true }, false, multipv);
+          // Depth + movetime cap: targeted searchmoves checks finish in ~30-80ms; full positions cap at 220ms
+          const limits = {
+            depth: sfDepth,
+            movetime: cleanMoves ? 160 : 220,
+            ...(cleanMoves ? { searchmoves: cleanMoves } : {}),
+          };
+          const u = await analysis.evaluate(sfCfg.id, fen, limits, { UCI_ShowWDL: true }, false, effMultiPv);
           const lines: SignalStockfish['lines'] = [];
           for (const line of u.lines) {
             if (!line.uci[0] || !line.san[0]) continue;
@@ -502,6 +511,8 @@ export function registerRepertoire(r: Router, lib: Library, analysis: AnalysisMa
     const elo = Math.max(600, Math.min(2800, Math.round(Number(req.body?.elo) || 1500)));
     const rawStyle = String(req.body?.style ?? 'solid') as RepertoireStyle;
     const style: RepertoireStyle = VALID_STYLES.has(rawStyle) ? rawStyle : 'solid';
+    const rawDepth = String(req.body?.depthMode ?? 'standard') as RepertoireDepthMode;
+    const depthMode: RepertoireDepthMode = rawDepth === 'quick' || rawDepth === 'deep' ? rawDepth : 'standard';
     const lang: 'el' | 'en' = req.body?.lang === 'en' ? 'en' : 'el';
     const rootMovesSan: string[] | undefined = Array.isArray(req.body?.rootMovesSan)
       ? req.body.rootMovesSan.filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
@@ -567,6 +578,7 @@ export function registerRepertoire(r: Router, lib: Library, analysis: AnalysisMa
           side,
           elo,
           style,
+          depthMode,
           lang,
           selectedSpecialists,
           specialists,
