@@ -471,7 +471,7 @@ async function main() {
     assert((await ok('GET', '/api/settings')).showCoordinates === false, 'η «Αποθήκευση» δεν κράτησε τη ρύθμιση');
   });
 
-  await check('Καρτέλα «Παίξε»: Ματς και Bots, τελευταία κατηγορία, απόκρυψη', async () => {
+  await check('Καρτέλα «Παίξε»: Ματς, Τουρνουά και Bots, τελευταία κατηγορία, απόκρυψη', async () => {
     const playTab = () => page.locator('.tab .tab-title', { hasText: /^Παίξε$/ });
     const cat = (name) => win().getByRole('tab', { name, exact: true });
     const friend = () => win().locator('[data-guide="friend"]');
@@ -497,6 +497,11 @@ async function main() {
     await win().getByText('καλείς φίλους και ομάδες', { exact: false }).waitFor();
     assert((await win().getByRole('button', { name: 'Φτιάξε link' }).count()) === 0, 'το «Φτιάξε link» φαίνεται στην Ομάδα');
     await via('Link').click();
+    // Tournaments: the private tournaments home, without Match
+    await cat('Τουρνουά').click();
+    await win().getByRole('heading', { name: 'Ιδιωτικά τουρνουά' }).waitFor();
+    assert(!(await friend().isVisible()), 'το Ματς φαίνεται μαζί με τα Τουρνουά');
+    await settled('playCat = tournaments', (ui) => ui.playCat === 'tournaments');
     await cat('Bots').click();
     await bots().waitFor();
     assert(!(await friend().isVisible()), 'το Ματς φαίνεται μαζί με τα Bots');

@@ -31,7 +31,7 @@ export const api = {
   get: <T>(url: string) => call<T>('GET', url),
   post: <T>(url: string, body: unknown = {}) => call<T>('POST', url, body),
   put: <T>(url: string, body: unknown = {}) => call<T>('PUT', url, body),
-  del: <T>(url: string) => call<T>('DELETE', url),
+  del: <T>(url: string, body?: unknown) => call<T>('DELETE', url, body),
 };
 
 // ---------------------------------------------------------------------------

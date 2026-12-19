@@ -15,7 +15,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { localIsoDate } from '../core/otb.ts';
 import { cleanName, duplicateNames } from '../core/tournament/names.ts';
+import type { ClassEntry, Clock, TournamentDoc, TournamentListItem } from '../core/tournament/doc.ts';
+import { progress } from '../core/tournament/progress.ts';
 import {
   addLatePlayer,
   createTournament,
@@ -34,51 +37,17 @@ import type { Req, Router } from './http.ts';
 import { HttpError } from './library.ts';
 import { APP_DIR } from './paths.ts';
 
-const DOC_VERSION = 1;
+const DOC_VERSION: TournamentDoc['v'] = 1;
 const ID = /^[0-9a-f]{16}$/;
 const MAX_NAME = 60;
 const MAX_TITLE = 80;
 const MAX_PLAYERS = 500;
-
-export interface Clock {
-  minutes: number;
-  /** seconds per move */
-  increment: number;
-}
-
-export interface TournamentMeta {
-  created: string;
-  updated: string;
-  clock: Clock;
-  /**
-   * Day of each round ('YYYY-MM-DD'), by round number (knockouts: time slot): set when a Swiss round is paired, or
-   * with the first result of a round-robin or knockout round; the organizer can change it.
-   */
-  dates: Record<string, string>;
-}
-
-export interface TournamentDoc {
-  v: typeof DOC_VERSION;
-  rev: number;
-  state: TournamentState;
-  meta: TournamentMeta;
-}
-
-export interface ClassEntry {
-  id: string;
-  name: string;
-  kids: string[];
-}
 
 interface ClassesDoc {
   v: typeof DOC_VERSION;
   rev: number;
   classes: ClassEntry[];
 }
-
-export type TournamentListItem =
-  | { id: string; broken: false; name: string; format: Format; players: number; rounds: number; updated: string }
-  | { id: string; broken: true };
 
 type Read<T> = { value: T; fromBak: boolean } | 'missing' | 'broken';
 
@@ -132,6 +101,7 @@ function parseDoc(x: unknown): TournamentDoc | null {
   const m = x.meta;
   if (!isObj(m) || typeof m.created !== 'string' || typeof m.updated !== 'string' || !isClock(m.clock) || !isObj(m.dates)) return null;
   if (!Object.values(m.dates).every(isDay)) return null;
+  if (m.classId !== undefined && (typeof m.classId !== 'string' || !ID.test(m.classId))) return null;
   return x as unknown as TournamentDoc;
 }
 
@@ -140,11 +110,6 @@ function parseClasses(x: unknown): ClassesDoc | null {
   const okClass = (c: unknown) =>
     isObj(c) && typeof c.id === 'string' && ID.test(c.id) && typeof c.name === 'string' && Array.isArray(c.kids) && c.kids.every((k) => typeof k === 'string');
   return x.classes.every(okClass) ? (x as unknown as ClassesDoc) : null;
-}
-
-/** Local day 'YYYY-MM-DD'. */
-export function localDay(d = new Date()): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 /** A name from a request: a string, cleaned, not empty, not too long. */
@@ -215,7 +180,7 @@ export class TournamentStore {
   constructor(opts: TournamentStoreOptions = {}) {
     this.dir = opts.dir ?? path.join(APP_DIR, 'tournaments');
     this.classesFile = opts.classesFile ?? path.join(APP_DIR, 'classes.json');
-    this.today = opts.today ?? (() => localDay());
+    this.today = opts.today ?? (() => localIsoDate());
   }
 
   private file(id: unknown): string {
@@ -241,8 +206,21 @@ export class TournamentStore {
     const items = [...ids].map((id): TournamentListItem => {
       const r = readSafe(path.join(this.dir, `${id}.json`), parseDoc);
       if (typeof r === 'string') return { id, broken: true };
-      const s = r.value.state;
-      return { id, broken: false, name: s.name, format: s.format, players: s.players.length, rounds: s.settings.rounds, updated: r.value.meta.updated };
+      const { state: s, meta } = r.value;
+      const p = progress(s);
+      const names = new Map(s.players.map((x) => [x.id, x.name]));
+      return {
+        id,
+        broken: false,
+        name: s.name,
+        format: s.format,
+        players: s.players.length,
+        rounds: s.settings.rounds,
+        clock: meta.clock,
+        updated: meta.updated,
+        ...(meta.classId ? { classId: meta.classId } : {}),
+        progress: p.kind === 'done' ? { kind: 'done', first: p.first.map((x) => names.get(x) ?? '') } : p,
+      };
     });
     const when = (x: TournamentListItem) => (x.broken ? '' : x.updated);
     return items.sort((a, b) => when(b).localeCompare(when(a)));
@@ -253,7 +231,10 @@ export class TournamentStore {
     return { id: id as string, ...doc, fromBak };
   }
 
-  /** A new tournament; the seed of its lot comes from here. A refused input (core code) answers { ok: false, code, data }. */
+  /**
+   * A new tournament; the seed of its lot comes from here. `date`: the day of round 1 (else set when it starts),
+   * `classId`: the class the players came from. A refused input (core code) answers { ok: false, code, data }.
+   */
   create(body: unknown): { ok: true; doc: TournamentDoc & { id: string } } | { ok: false; code: string; data?: unknown } {
     if (!isObj(body)) return bad('BAD_INPUT');
     const name = takeName(body.name, MAX_TITLE);
@@ -262,6 +243,8 @@ export class TournamentStore {
     const players = (body.players as unknown[]).map(takePlayer);
     if (duplicateNames(players.map((p) => p.name)).length) bad('DUPLICATE_NAME');
     if (!isClock(body.clock)) bad('BAD_INPUT');
+    if (body.date !== undefined && !isDay(body.date)) bad('BAD_INPUT');
+    if (body.classId !== undefined && (typeof body.classId !== 'string' || !ID.test(body.classId))) bad('BAD_INPUT');
     const res = createTournament({
       name,
       format: body.format as Format,
@@ -276,7 +259,13 @@ export class TournamentStore {
       v: DOC_VERSION,
       rev: 1,
       state: res.value,
-      meta: { created: now, updated: now, clock: { minutes: clock.minutes, increment: clock.increment }, dates: {} },
+      meta: {
+        created: now,
+        updated: now,
+        clock: { minutes: clock.minutes, increment: clock.increment },
+        dates: body.date === undefined ? {} : { 1: body.date as string },
+        ...(body.classId !== undefined ? { classId: body.classId as string } : {}),
+      },
     };
     fs.mkdirSync(this.dir, { recursive: true });
     let id = crypto.randomBytes(8).toString('hex');
@@ -299,12 +288,15 @@ export class TournamentStore {
     switch (body.op) {
       case 'nextRound':
         out = nextRound(s, { relaxColors: body.relaxColors === true });
-        if (out.ok) meta.dates[out.value.rounds.length] = this.today();
+        if (out.ok) meta.dates[out.value.rounds.length] ??= this.today();
         break;
-      case 'undoRound':
+      case 'undoRound': {
         out = undoRound(s);
-        if (out.ok) delete meta.dates[s.rounds.length];
+        // a later day was set by the organizer ahead of time and stays; today or an earlier day goes with the round
+        const day = meta.dates[s.rounds.length];
+        if (out.ok && day !== undefined && day <= this.today()) delete meta.dates[s.rounds.length];
         break;
+      }
       case 'setResult': {
         const ref = takeRef(body.ref);
         const result = body.result === null ? null : RESULTS.includes(body.result as Result) ? (body.result as Result) : bad('BAD_INPUT');
@@ -371,6 +363,12 @@ export class TournamentStore {
     return { doc: r.value, fromBak: r.fromBak, exists: true };
   }
 
+  /** Deletes the classes file, its .bak and a leftover .tmp; only when neither reads (BROKEN), from the organizer's confirmation. */
+  removeClasses(): void {
+    if (readSafe(this.classesFile, parseClasses) !== 'broken') throw new HttpError(409, 'NOT_BROKEN');
+    for (const f of [this.classesFile, `${this.classesFile}.bak`, `${this.classesFile}.tmp`]) fs.rmSync(f, { force: true });
+  }
+
   classes(): { rev: number; classes: ClassEntry[] } {
     const { doc } = this.readClasses();
     return { rev: doc.rev, classes: doc.classes };
@@ -416,11 +414,15 @@ export function registerTournaments(r: Router, store = new TournamentStore()): T
     r.broadcast('tournaments', { id: id(req), rev: null });
     return { ok: true };
   });
-  r.get('/api/classes', () => store.classes());
   const changed = (out: { rev: number; classes: ClassEntry[] }) => {
     r.broadcast('classes', { rev: out.rev });
     return out;
   };
+  r.get('/api/classes', () => store.classes());
+  r.del('/api/classes', () => {
+    store.removeClasses();
+    return changed({ rev: 0, classes: [] });
+  });
   r.post('/api/classes', (req) => changed(store.changeClass(undefined, req.body)));
   r.put('/api/classes/:id', (req) => changed(store.changeClass(id(req), req.body)));
   r.del('/api/classes/:id', (req) => changed(store.changeClass(id(req), { ...(isObj(req.body) ? req.body : {}), delete: true })));

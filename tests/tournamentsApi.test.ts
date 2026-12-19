@@ -76,7 +76,19 @@ describe('private tournaments: storage and routes', () => {
     expect(fs.existsSync(`${t.file(doc.id)}.bak`)).toBe(false);
     expect(fs.existsSync(path.join(t.store.dir, '..', 'evil.json'))).toBe(false);
     expect(await t.call('GET /api/tournaments')).toEqual({
-      tournaments: [{ id: doc.id, broken: false, name: 'Όμιλος Β2', format: 'swiss', players: 10, rounds: 5, updated: expect.any(String) }],
+      tournaments: [
+        {
+          id: doc.id,
+          broken: false,
+          name: 'Όμιλος Β2',
+          format: 'swiss',
+          players: 10,
+          rounds: 5,
+          clock: { minutes: 5, increment: 3 },
+          updated: expect.any(String),
+          progress: { kind: 'round', round: 1, of: 5 },
+        },
+      ],
     });
 
     const out = await t.change(doc.id, { rev: 1, op: 'nextRound' });
@@ -219,6 +231,54 @@ describe('private tournaments: storage and routes', () => {
   });
 });
 
+describe('list and creation details', () => {
+  it('the day of round 1 and the class come with the creation; the list says where each tournament stands', async () => {
+    const t = await setup();
+    const cls = '0123456789abcdef';
+    const doc = await t.create({ date: '2026-12-20', classId: cls, players: KIDS.slice(0, 4).map((name) => ({ name })), settings: { rounds: 2 } });
+    expect(doc.meta).toMatchObject({ dates: { 1: '2026-12-20' }, classId: cls });
+    // pairing round 1 keeps the day the organizer chose; round 2 gets today
+    let out = await t.change(doc.id, { rev: 1, op: 'nextRound' });
+    expect(out.ok && out.doc.meta.dates).toEqual({ 1: '2026-12-20' });
+    for (let b = 1; b <= 2; b++) out = await t.change(doc.id, { rev: 1 + b, op: 'setResult', ref: { round: 1, board: b }, result: '1-0' });
+    out = await t.change(doc.id, { rev: 4, op: 'nextRound' });
+    expect(out.ok && out.doc.meta.dates).toEqual({ 1: '2026-12-20', 2: '2026-12-18' });
+    expect((await t.call('GET /api/tournaments')).tournaments[0]).toMatchObject({ classId: cls, progress: { kind: 'round', round: 2, of: 2 } });
+    for (let b = 1; b <= 2; b++) out = await t.change(doc.id, { rev: 4 + b, op: 'setResult', ref: { round: 2, board: b }, result: '1/2' });
+    const done = (await t.call('GET /api/tournaments')).tournaments[0].progress;
+    expect(done.kind).toBe('done');
+    expect(done.first.length).toBeGreaterThan(0);
+    expect(done.first.every((n: string) => KIDS.includes(n))).toBe(true);
+
+    expect(await t.refused(t.create({ date: '20/12/2026' }))).toEqual({ status: 400, code: 'BAD_INPUT' });
+    expect(await t.refused(t.create({ classId: '../x' }))).toEqual({ status: 400, code: 'BAD_INPUT' });
+  });
+
+  it('undoing a round keeps a later day the organizer chose; today or an earlier day goes with the round', async () => {
+    const t = await setup();
+    const players = KIDS.slice(0, 4).map((name) => ({ name }));
+    // set up ahead of time (21/12, today is 18/12), then the list is corrected
+    const ahead = await t.create({ date: '2026-12-21', players, settings: { rounds: 2 } });
+    let out = await t.change(ahead.id, { rev: 1, op: 'nextRound' });
+    expect(out.ok && out.doc.meta.dates).toEqual({ 1: '2026-12-21' });
+    await t.change(ahead.id, { rev: 2, op: 'addPlayer', player: { name: KIDS[4] } });
+    out = await t.change(ahead.id, { rev: 3, op: 'undoRound' });
+    expect(out.ok && out.doc.meta.dates).toEqual({ 1: '2026-12-21' });
+    out = await t.change(ahead.id, { rev: 4, op: 'nextRound' });
+    expect(out.ok && out.doc.meta.dates).toEqual({ 1: '2026-12-21' });
+    // an earlier day goes, and pairing again writes today
+    const past = await t.create({ date: '2026-12-15', players, settings: { rounds: 2 } });
+    await t.change(past.id, { rev: 1, op: 'nextRound' });
+    out = await t.change(past.id, { rev: 2, op: 'undoRound' });
+    expect(out.ok && out.doc.meta.dates).toEqual({});
+    out = await t.change(past.id, { rev: 3, op: 'nextRound' });
+    expect(out.ok && out.doc.meta.dates).toEqual({ 1: '2026-12-18' });
+    // today goes too
+    out = await t.change(past.id, { rev: 4, op: 'undoRound' });
+    expect(out.ok && out.doc.meta.dates).toEqual({});
+  });
+});
+
 describe('classes', () => {
   it('add, change and delete on the current revision; the same name twice is refused', async () => {
     const t = await setup();
@@ -247,5 +307,13 @@ describe('classes', () => {
     expect(await t.refused(t.call('GET /api/classes'))).toEqual({ status: 409, code: 'BROKEN' });
     expect(await t.refused(t.call('POST /api/classes', {}, { rev: 2, name: 'Δ', kids: [] }))).toEqual({ status: 409, code: 'BROKEN' });
     expect([fs.readFileSync(t.store.classesFile, 'utf8'), fs.readFileSync(`${t.store.classesFile}.bak`, 'utf8')]).toEqual(['[', '[']);
+
+    // only the organizer's confirmation removes them, and only while they do not read
+    expect(await t.call('DELETE /api/classes')).toEqual({ rev: 0, classes: [] });
+    expect([fs.existsSync(t.store.classesFile), fs.existsSync(`${t.store.classesFile}.bak`)]).toEqual([false, false]);
+    expect(await t.call('GET /api/classes')).toEqual({ rev: 0, classes: [] });
+    await t.call('POST /api/classes', {}, { rev: 0, name: 'Β2', kids: [] });
+    expect(await t.refused(t.call('DELETE /api/classes'))).toEqual({ status: 409, code: 'NOT_BROKEN' });
+    expect((await t.call('GET /api/classes')).classes).toHaveLength(1);
   });
 });

@@ -1,10 +1,10 @@
 /**
- * "Play" tab: Match (a game with a friend, via link or Friends) and Bots, in the navigation row of
- * "Improve" (same classes, so the board fits below it the same way). Each category mounts the first
- * time it is shown and then stays mounted, so a game in one keeps going while the other is open.
+ * "Play" tab: Match (a game with a friend, via link or Friends), Tournaments (private, on real boards) and Bots, in
+ * the navigation row of "Improve" (same classes, so the board fits below it the same way). Each category mounts the
+ * first time it is shown and then stays mounted, so a game in one keeps going while the other is open.
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { Bot, Users } from 'lucide-react';
+import { Bot, Trophy, Users } from 'lucide-react';
 import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
@@ -12,11 +12,12 @@ import { playCatOf, type PlayCat } from '../uiPrefs.ts';
 import { gameInProgress } from '../social/social.ts';
 import { BotsWindow } from './BotsWindow.tsx';
 import { FriendWindow, hasSavedRoom } from './FriendWindow.tsx';
+import { TournamentCrumb, TournamentsWindow } from '../tournament/TournamentsWindow.tsx';
 import '../tactics/improve.css';
 
-const CATS: readonly PlayCat[] = ['match', 'bots'];
-const ICONS = { match: Users, bots: Bot };
-const catName = (c: PlayCat) => (c === 'match' ? L('Ματς', 'Match') : L('Bots', 'Bots'));
+const CATS: readonly PlayCat[] = ['match', 'tournaments', 'bots'];
+const ICONS = { match: Users, tournaments: Trophy, bots: Bot };
+const catName = (c: PlayCat) => (c === 'match' ? L('Ματς', 'Match') : c === 'tournaments' ? L('Τουρνουά', 'Tournaments') : L('Bots', 'Bots'));
 
 export function PlayWindow({ active }: { active: boolean }) {
   const saved = useApp((s) => playCatOf(s.settings?.ui as Record<string, unknown> | undefined));
@@ -53,11 +54,12 @@ export function PlayWindow({ active }: { active: boolean }) {
             );
           })}
         </div>
+        {cat === 'tournaments' && <TournamentCrumb />}
       </nav>
       <div className="improve-body">
         {CATS.filter((c) => visited.current.has(c)).map((c) => (
           <div key={c} className={`improve-page${c === cat ? ' on' : ''}`} role="tabpanel" aria-label={catName(c)}>
-            {c === 'match' ? <FriendWindow active={active && c === cat} /> : <BotsWindow active={active && c === cat} />}
+            {c === 'match' ? <FriendWindow active={active && c === cat} /> : c === 'tournaments' ? <TournamentsWindow /> : <BotsWindow active={active && c === cat} />}
           </div>
         ))}
       </div>

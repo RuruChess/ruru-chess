@@ -41,11 +41,11 @@ export function hiddenTabsList(hidden: ReadonlySet<string>): string[] {
 }
 
 /** Categories of the "Play" tab. */
-export type PlayCat = 'match' | 'bots';
+export type PlayCat = 'match' | 'tournaments' | 'bots';
 
 /** Category the "Play" tab shows: the last one used; before any, Bots for whoever had hidden only "Play a friend". */
 export function playCatOf(ui: Record<string, unknown> | undefined): PlayCat {
-  if (ui?.playCat === 'match' || ui?.playCat === 'bots') return ui.playCat;
+  if (ui?.playCat === 'match' || ui?.playCat === 'tournaments' || ui?.playCat === 'bots') return ui.playCat;
   const raw = ui?.hiddenTabs;
   return Array.isArray(raw) && raw.includes('friend') ? 'bots' : 'match';
 }
