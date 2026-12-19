@@ -44,6 +44,72 @@ describe('στήλες σε σελίδες από εικόνα', () => {
     expect(first(lines).slice(1, 3)).toEqual(['0L0', '1L0']);
   });
 
+  it('λέξη της αριστερής στήλης που το κουτί της φτάνει πάνω στην πρώτη λέξη της δεξιάς: η γραμμή μένει σε δύο στήλες', () => {
+    const items = [];
+    let y = 700;
+    for (let r = 0; r < 20; r++, y -= 12) items.push(...colRow(`${r}L`, 50, y), ...colRow(`${r}R`, 260, y));
+    const k = items.findIndex((it) => it.str === '5L3');
+    items[k] = { ...items[k], w: 64 };
+    const order = first(pageLines(items as never, 1));
+    expect(order.slice(0, 20)).toEqual(Array.from({ length: 20 }, (_, r) => `${r}L0`));
+    expect(order.slice(20)).toEqual(Array.from({ length: 20 }, (_, r) => `${r}R0`));
+  });
+
+  it('κοντή γραμμή στοιχισμένη δεξιά, που το κουτί της περνά το κενό ως τη δεξιά στήλη, μοιάζει κεντραρισμένη: δύο στήλες, όχι τίτλος', () => {
+    const items = [];
+    let y = 700;
+    for (let r = 0; r < 20; r++, y -= 12) {
+      if (r === 5) items.push(word('p0', 150, y, 40), word('p1', 195, y, 67), word('q0', 260, y), word('q1', 310, y));
+      else items.push(...colRow(`${r}L`, 50, y), ...colRow(`${r}R`, 260, y));
+    }
+    const order = first(pageLines(items as never, 1));
+    const col = (side: string, at: string) => Array.from({ length: 20 }, (_, r) => (r === 5 ? at : `${r}${side}0`));
+    expect(order).toEqual([...col('L', 'p0'), ...col('R', 'q0')]);
+  });
+
+  it('το ίδιο όταν η αριστερή φτάνει ακριβώς στο κενό και η δεξιά αρχίζει στην άκρη του (σελίδα με πολλές γραμμές σε όλο το πλάτος)', () => {
+    const items = [];
+    let y = 700;
+    for (let r = 0; r < 5; r++, y -= 12) items.push(...fullRow(`f${r}w`, y));
+    for (let r = 0; r < 20; r++, y -= 12) {
+      if (r === 5) items.push(word('p0', 150, y, 40), word('p1', 195, y, 52), word('q0', 260, y), word('q1', 310, y));
+      else items.push(...colRow(`${r}L`, 50, y), ...colRow(`${r}R`, 260, y));
+    }
+    const order = first(pageLines(items as never, 1)).filter((t) => !/^f/.test(t));
+    const col = (side: string, at: string) => Array.from({ length: 20 }, (_, r) => (r === 5 ? at : `${r}${side}0`));
+    expect(order).toEqual([...col('L', 'p0'), ...col('R', 'q0')]);
+  });
+
+  it('λέξη ενωμένη πάνω από το κενό με αριθμό δύο ψηφίων («♕a7–+13...♘d5!»): κόβεται πριν από τον αριθμό, όχι μέσα του', () => {
+    const items = [];
+    let y = 700;
+    for (let r = 0; r < 20; r++, y -= 12) {
+      if (r === 5) items.push(word('5L0', 50, y), word('5L1', 100, y), word('5L2', 150, y), word('a7-+13...d5!', 223, y, 84));
+      else items.push(...colRow(`${r}L`, 50, y), ...colRow(`${r}R`, 260, y));
+    }
+    const text = pageLines(items as never, 1).map((l) => l.segs.map((s) => s.text).join(' '));
+    expect(text).toContain('5L0 5L1 5L2 a7-+');
+    expect(text).toContain('13...d5!');
+    // (a lone digit before the number stays on the left: «3» | «4...fxg4†»)
+    const lone = items.map((it) => (it.str === 'a7-+13...d5!' ? { ...it, str: '34...fxg4', x: 245, w: 50 } : it));
+    const t2 = pageLines(lone as never, 1).map((l) => l.segs.map((s) => s.text).join(' '));
+    expect(t2).toContain('5L0 5L1 5L2 3');
+    expect(t2).toContain('4...fxg4');
+  });
+
+  it('λέξη που ο αναγνώστης ένωσε πάνω από το κενό («c512.f5»): κόβεται εκεί που αρχίζει ο αριθμός της κίνησης', () => {
+    const items = [];
+    let y = 700;
+    for (let r = 0; r < 20; r++, y -= 12) items.push(...colRow(`${r}L`, 50, y), ...colRow(`${r}R`, 260, y));
+    const k = items.findIndex((it) => it.str === '5L3');
+    items[k] = { ...items[k], str: 'c512.f5', x: 230, w: 60 };
+    items.splice(items.findIndex((it) => it.str === '5R0'), 1);
+    const lines = pageLines(items as never, 1).map((l) => l.segs.map((sg) => sg.text).join(' '));
+    expect(lines[5]).toBe('5L0 5L1 5L2 c5');
+    expect(lines[25]).toBe('12.f5 5R1 5R2 5R3');
+    expect(lines).toHaveLength(40);
+  });
+
   it('το κενό των στηλών του βιβλίου σε σελίδα όπου δεν βρίσκεται μόνο του (λίγες γραμμές σε στήλες στο τέλος)', () => {
     const items = [];
     let y = 700;
@@ -1168,6 +1234,14 @@ describe('τάβλες ενός τεστ με κωδικό γράμματος α
     expect(paras.map((p) => p.text).join(' ')).not.toMatch(/F-\d|★/);
   });
 
+  it('«F-44» για «►F-4◄» (το βέλος διαβάστηκε ψηφίο): F-4, όταν το τεστ δεν έχει F-4 και έχει τον F-3 ή τον F-5', () => {
+    const paras = toParagraphs(lines((n) => (n === 4 ? 'F-44' : `F-${n}`)) as never, {});
+    expect(paras.filter((p) => p.diagram).map((p) => p.diagram!.label)).toEqual(['F-1', 'F-4', 'F-2', 'F-5']);
+    // (a real two-digit label stays)
+    const real = toParagraphs(lines((n) => (n === 4 ? 'F-14' : `F-${n}`)) as never, {});
+    expect(real.filter((p) => p.diagram).map((p) => p.diagram!.label)).toEqual(['F-1', 'F-14', 'F-2', 'F-5']);
+  });
+
   it('όχι με λιγότερες από 3 τέτοιες τάβλες στο βιβλίο', () => {
     const paras = toParagraphs(lines((n) => (n === 1 ? 'F-1' : 'Note')) as never, {});
     expect(paras.filter((p) => p.diagram).map((p) => p.diagram!.label)).toEqual([null, null, null, null]);
@@ -1200,6 +1274,14 @@ describe('σκαναρισμένη σελίδα σε στρώσεις: φόντ�
     const f = layeredFrame(base, [{ frame: layer, clip }], view);
     expect([at(f, 15, 85), at(f, 65, 35), at(f, 40, 50)]).toEqual([0, 0, 255]);
     expect(at(layeredFrame(base, [{ frame: layer }], view), 50, 50)).toBe(0);
+  });
+
+  it('στρώση έξω από το φόντο (οι δύο κάτω τάβλες): η εικόνα της σελίδας τις περιέχει, με χαρτί ανάμεσα', () => {
+    const top = { img: gray(100, 60, 128), x0: 0, y0: 0, w: 100, h: 60 };
+    const low = { img: gray(100, 30, 0), x0: 0, y0: 70, w: 100, h: 30 };
+    const f = layeredFrame(top, [{ frame: low }], view);
+    expect([f.y0, f.h]).toEqual([0, 100]);
+    expect([at(f, 50, 30), at(f, 50, 65), at(f, 50, 85)]).toEqual([128, 255, 0]);
   });
 });
 
@@ -1278,3 +1360,47 @@ describe('σελίδα ασκήσεων: «Ex. 1-5» πάνω από κάθε τ
   });
 });
 
+describe('σελίδα λύσεων: η ετικέτα «Ex. 2-8» με έντονα', () => {
+  it('αρχίζει τη δική της παράγραφο, και στην κορυφή της επόμενης στήλης μετά από σημάδι που ο αναγνώστης χάλασε', () => {
+    const lines = [
+      row(1, 600, [seg('Ex.', 80, 'ocr-b'), seg('2-7', 98, 'ocr-b')]),
+      row(1, 588, [seg('1...b6!', 50, 'ocr-b')]),
+      row(1, 576, [seg('Black fianchettos his bishop', 50)]),
+      row(1, 564, [seg('and then plays', 50)]),
+      row(1, 552, [seg('6.dxc5', 50), seg('Bb5年', 85)]),
+      row(1, 600, [seg('Ex.', 300, 'ocr-b'), seg('2-8', 318, 'ocr-b')]),
+      row(1, 588, [seg('1.f3!', 270, 'ocr-b')]),
+      row(1, 576, [seg('Opening the long diagonal', 270)]),
+    ];
+    const paras = toParagraphs(lines as never, {}).map((q) => q.text);
+    expect(paras).toEqual(['Ex. 2-7 1...b6! Black fianchettos his bishop and then plays 6.dxc5 Bb5年', 'Ex. 2-8 1.f3! Opening the long diagonal']);
+  });
+});
+
+describe('σελίδα λύσεων: ετικέτα με τον αριθμό της καρτέλας μετά, ετικέτα τεστ, γραμμή θορύβου', () => {
+  it('«Ex. 11-12 20» και «F-21» με έντονα αρχίζουν τη δική τους παράγραφο', () => {
+    const lines = [
+      row(1, 600, [seg('Ex.', 80, 'ocr-b'), seg('11-11', 98, 'ocr-b')]),
+      row(1, 588, [seg('1.d4', 50), seg('d5', 75)]),
+      row(1, 576, [seg('2.c4', 50), seg('e6', 75)]),
+      row(1, 600, [seg('Ex.', 300, 'ocr-b'), seg('11-12', 318, 'ocr-b'), seg('20', 440, 'ocr-h')]),
+      row(1, 588, [seg('1.e4', 270), seg('e5', 295)]),
+      row(1, 576, [seg('F-21', 300, 'ocr-b')]),
+      row(1, 564, [seg('1.Nf3', 270)]),
+    ];
+    const paras = toParagraphs(lines as never, {}).map((q) => q.text);
+    expect(paras).toEqual(['Ex. 11-11 1.d4 d5 2.c4 e6', 'Ex. 11-12 20 1.e4 e5', 'F-21 1.Nf3']);
+  });
+
+  it('γραμμή εικόνας ένα κλάσμα του ύψους του κειμένου δεν είναι κείμενο: η παρτίδα δεν σπάει', () => {
+    const lines = [
+      ...Array.from({ length: 6 }, (_, k) => row(1, 600 - 12 * k, [seg(`${k + 1}.e4`, 50), seg('e5', 75)])),
+      row(1, 520, [seg('9.Nbd2', 50)]),
+      { ...row(2, 640, [seg('b', 53, 'ocr-h-s'), seg('ednr', 56, 'ocr-h-s'), seg('noe', 127, 'ocr-h-s')]), size: 1 },
+      row(2, 620, [seg('9...Nc6', 50), seg('10.a3', 90)]),
+    ];
+    const paras = toParagraphs(lines as never, {}).map((q) => q.text);
+    expect(paras.some((p) => /ednr/.test(p))).toBe(false);
+    expect(paras.some((p) => /9\.Nbd2 9\.\.\.Nc6/.test(p))).toBe(true);
+  });
+});

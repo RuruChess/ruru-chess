@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { readPdfClips } from '../src/server/books/pdf.ts';
+import { loadPdfjs, openDocument, pageImages, readPdfClips } from '../src/server/books/pdf.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-clips-'));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -13,10 +13,10 @@ afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
  * Single-page PDF (612 x 792 pt) with Helvetica lines starting at y 680 going down (every 30 pt); `image`: gray
  * 400 x 200 pt image beneath them (x 72-472, y 500-700), like a scan strip with hidden OCR text on top.
  */
-function makePdf(name: string, lines: string[], image = false): string {
+function makePdf(name: string, lines: string[], image = false, extra = ''): string {
   const esc = (s: string) => s.replace(/[\\()]/g, (c) => `\\${c}`);
   const text = lines.map((t, i) => `BT /F1 10 Tf 80 ${680 - i * 30} Td (${esc(t)}) Tj ET`).join('\n');
-  const ops = `${image ? 'q 400 0 0 200 72 500 cm /Im0 Do Q\n' : ''}${text}`;
+  const ops = `${image ? 'q 400 0 0 200 72 500 cm /Im0 Do Q\n' : ''}${text}${extra}`;
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -66,5 +66,22 @@ describe('Απόκομμα: πότε το κείμενο του PDF πάει σ�
     expect(book?.paragraphs.map((p) => p.text).join(' ')).toContain('1.Qd2 Ne5 2.Bh6 Bxh6 3.Qxh6 Ng4');
     const page = [...PROSE, '21.Bxg4 Qxe4 22.Qxe4 fxe4 23.Ne5 Bf5 24.Nxf6 gxf6', '25.Qd2 Qg7 26.Bh6 Qxh6 27.Qxh6 Ng4 28.Qh4 Ne3'];
     expect(await read(makePdf('clean', page))).not.toBeNull();
+  });
+});
+
+describe('Σαρωμένη σελίδα με κείμενο ζωγραφισμένο πάνω στην εικόνα της', () => {
+  const drawn = async (file: string) => {
+    const lib = await loadPdfjs();
+    const task = openDocument(lib, file);
+    const seen = { text: 0 };
+    await pageImages(lib, await (await task.promise).getPage(1), seen);
+    await task.destroy();
+    return seen.text;
+  };
+  it('μόνο το κρυφό στρώμα OCR (3 Tr): τίποτα ζωγραφισμένο· ένα ορατό σύμβολο από πάνω: μετριέται', async () => {
+    const hidden = ['White to move and win.', '1.Wd2 Wg7 2.Wh6'].map((t, i) => `BT 3 Tr /F1 10 Tf 80 ${680 - i * 30} Td (${t}) Tj ET`).join('\n');
+    expect(await drawn(makePdf('hidden-only', [], true, hidden))).toBe(0);
+    // (a king in a chess font drawn over the board of the picture, after the hidden layer; q/Q keeps the mode local)
+    expect(await drawn(makePdf('hidden-and-drawn', [], true, `q ${hidden} Q\nBT /F1 18 Tf 450 520 Td (K) Tj ET`))).toBe(1);
   });
 });

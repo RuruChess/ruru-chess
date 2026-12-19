@@ -123,7 +123,7 @@ const OCR_MOVE_RE = /^(?:[\dlIOS]{1,3}\.(?:\.\.?)?)?[^\s\d]{0,5}?[a-h]?x?[a-h][1
 let pdfjs: typeof import('pdfjs-dist/legacy/build/pdf.mjs') | null = null;
 
 /** pdf.js is loaded only when needed; its canvas warnings (we do not need it) are silenced. */
-async function loadPdfjs() {
+export async function loadPdfjs() {
   if (pdfjs) return pdfjs;
   const log = console.log;
   const warn = console.warn;
@@ -171,6 +171,8 @@ interface OcrJob {
   boards?: { items: Item[]; areas: Array<[number, number, number, number]> };
   /** the page's PDF text, boxes in page points (y downward): to tell whether the page image holds it */
   text?: Array<[number, number, number, number]>;
+  /** text drawn visibly over a scanned page's picture (not only its hidden text layer) */
+  drawn?: boolean;
 }
 
 /**
@@ -328,18 +330,29 @@ export function clipPath(args: unknown[], ctm: Mat, rule: Clip['rule']): Clip | 
  */
 export function layeredFrame(base: Frame, layers: Array<{ frame: Frame; clip?: Clip | null }>, view: Mat): Frame {
   const scale = Math.min(4, Math.max(base.img.w / base.w, ...layers.map((l) => l.frame.img.w / l.frame.w)));
-  const W = Math.max(1, Math.round(base.w * scale));
-  const H = Math.max(1, Math.round(base.h * scale));
-  const px = new Uint8Array(W * H);
+  // (the page's whole picture: a layer may lie outside the background, the two lowest boards of an exercise page
+  // under a background that holds the four above; around them, paper)
+  const ux0 = Math.min(base.x0, ...layers.map((l) => l.frame.x0));
+  const uy0 = Math.min(base.y0, ...layers.map((l) => l.frame.y0));
+  const ux1 = Math.max(base.x0 + base.w, ...layers.map((l) => l.frame.x0 + l.frame.w));
+  const uy1 = Math.max(base.y0 + base.h, ...layers.map((l) => l.frame.y0 + l.frame.h));
+  const out = { x0: ux0, y0: uy0, w: ux1 - ux0, h: uy1 - uy0 };
+  const W = Math.max(1, Math.round(out.w * scale));
+  const H = Math.max(1, Math.round(out.h * scale));
+  const px = new Uint8Array(W * H).fill(255);
   for (let y = 0; y < H; y++) {
-    const sy = Math.min(base.img.h - 1, Math.floor(((y + 0.5) / H) * base.img.h));
-    for (let x = 0; x < W; x++) px[y * W + x] = base.img.px[sy * base.img.w + Math.min(base.img.w - 1, Math.floor(((x + 0.5) / W) * base.img.w))];
+    const sy = Math.floor(((out.y0 + ((y + 0.5) / H) * out.h - base.y0) / base.h) * base.img.h);
+    if (sy < 0 || sy >= base.img.h) continue;
+    for (let x = 0; x < W; x++) {
+      const sx = Math.floor(((out.x0 + ((x + 0.5) / W) * out.w - base.x0) / base.w) * base.img.w);
+      if (sx >= 0 && sx < base.img.w) px[y * W + x] = base.img.px[sy * base.img.w + sx];
+    }
   }
   const toView = (p: [number, number]): [number, number] => [view[0] * p[0] + view[2] * p[1] + view[4], view[1] * p[0] + view[3] * p[1] + view[5]];
   for (const { frame: f, clip } of layers) {
     const polys = clip ? clip.polys.map((q) => q.map(toView)) : null;
     for (let y = 0; y < H; y++) {
-      const vy = base.y0 + ((y + 0.5) / H) * base.h;
+      const vy = out.y0 + ((y + 0.5) / H) * out.h;
       const fy = Math.floor(((vy - f.y0) / f.h) * f.img.h);
       if (fy < 0 || fy >= f.img.h) continue;
       // the row's spans inside the clipping path (crossings of its edges, with their direction)
@@ -362,21 +375,21 @@ export function layeredFrame(base: Frame, layers: Array<{ frame: Frame; clip?: C
         }
       }
       for (const [a, b] of spans) {
-        const x0 = Math.max(0, Math.ceil(((Math.max(a, f.x0) - base.x0) / base.w) * W - 0.5));
-        const x1 = Math.min(W - 1, Math.floor(((Math.min(b, f.x0 + f.w) - base.x0) / base.w) * W - 0.5));
+        const x0 = Math.max(0, Math.ceil(((Math.max(a, f.x0) - out.x0) / out.w) * W - 0.5));
+        const x1 = Math.min(W - 1, Math.floor(((Math.min(b, f.x0 + f.w) - out.x0) / out.w) * W - 0.5));
         for (let x = x0; x <= x1; x++) {
-          const vx = base.x0 + ((x + 0.5) / W) * base.w;
+          const vx = out.x0 + ((x + 0.5) / W) * out.w;
           const fx = Math.floor(((vx - f.x0) / f.w) * f.img.w);
           if (fx >= 0 && fx < f.img.w) px[y * W + x] = f.img.px[fy * f.img.w + fx];
         }
       }
     }
   }
-  return { img: { w: W, h: H, px }, x0: base.x0, y0: base.y0, w: base.w, h: base.h };
+  return { img: { w: W, h: H, px }, ...out };
 }
 
 /** Images on a page (pdf.js) with their transform matrix; images inside forms (XObject) as well. */
-async function pageImages(lib: NonNullable<typeof pdfjs>, page: Awaited<ReturnType<Awaited<ReturnType<NonNullable<typeof pdfjs>['getDocument']>['promise']>['getPage']>>): Promise<Array<{ ctm: Mat; get: () => Promise<Gray | null>; clip?: Clip | null }>> {
+export async function pageImages(lib: NonNullable<typeof pdfjs>, page: Awaited<ReturnType<Awaited<ReturnType<NonNullable<typeof pdfjs>['getDocument']>['promise']>['getPage']>>, seen?: { text: number }): Promise<Array<{ ctm: Mat; get: () => Promise<Gray | null>; clip?: Clip | null }>> {
   const ops = await page.getOperatorList();
   const { OPS } = lib;
   const out: Array<{ ctm: Mat; get: () => Promise<Gray | null>; clip?: Clip | null }> = [];
@@ -386,6 +399,9 @@ async function pageImages(lib: NonNullable<typeof pdfjs>, page: Awaited<ReturnTy
   let clip: Clip | null | undefined;
   const clips: Array<Clip | null | undefined> = [];
   let clipNext: 'nonzero' | 'evenodd' | null = null;
+  // text render mode (3 and 7 draw nothing: the hidden text layer of a scan)
+  let mode = 0;
+  const modes: number[] = [];
   const obj = (id: string) =>
     new Promise<Gray | null>((resolve) => {
       const store = id.startsWith('g_') ? page.commonObjs : page.objs;
@@ -402,10 +418,13 @@ async function pageImages(lib: NonNullable<typeof pdfjs>, page: Awaited<ReturnTy
     if (f === OPS.save) {
       stack.push(ctm);
       clips.push(clip);
+      modes.push(mode);
     } else if (f === OPS.restore) {
       ctm = stack.pop() ?? ctm;
       clip = clips.length ? clips.pop() : clip;
-    } else if (f === OPS.transform) ctm = mul(ctm, a as Mat);
+      mode = modes.length ? modes.pop()! : mode;
+    } else if (f === OPS.setTextRenderingMode) mode = Number(a[0]);
+    else if (seen && (f === OPS.showText || f === OPS.showSpacedText) && mode !== 3 && mode !== 7) seen.text++; else if (f === OPS.transform) ctm = mul(ctm, a as Mat);
     else if (f === OPS.clip || f === OPS.eoClip) clipNext = f === OPS.clip ? 'nonzero' : 'evenodd';
     else if (f === OPS.constructPath) {
       if (clipNext) clip = clip === undefined ? clipPath(a, ctm, clipNext) : null;
@@ -998,7 +1017,7 @@ function textItems(lib: NonNullable<typeof pdfjs>, tc: { items: unknown[] } | nu
 }
 
 /** Load the PDF in pdf.js offline: character maps, standard fonts, and decoders from its local directory. */
-function openDocument(lib: NonNullable<typeof pdfjs>, file: string) {
+export function openDocument(lib: NonNullable<typeof pdfjs>, file: string) {
   const dir = pdfjsDir();
   const buf = fs.readFileSync(file);
   return lib.getDocument({
@@ -1141,14 +1160,15 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
       // images (pdf.js command list) only where needed: pages without normal text, or the second
       // pass below; otherwise a theory book would be unnecessarily slow
       let imgs: Array<{ ctm: Mat; get: () => Promise<Gray | null> }> = [];
-      if (images && quality !== 'good' && !opts.asScan) imgs = await pageImages(lib, page).catch(() => []);
+      const seen = { text: 0 };
+      if (images && quality !== 'good' && !opts.asScan) imgs = await pageImages(lib, page, seen).catch(() => []);
       // largest image: if it covers the page, the page is scanned
       const area = (m: Mat) => Math.abs(m[0] * m[3] - m[1] * m[2]);
       const big = imgs.length ? imgs.reduce((a, b) => (area(b.ctm) > area(a.ctm) ? b : a)) : null;
       const scanned = big !== null && area(big.ctm) > vp.width * vp.height * 0.5;
       if (images && quality !== 'good' && (scanned || quality === 'garbage')) {
         // OCR later, all together
-        ocrJobs.push({ page: p, view, pw: vp.width, ph: vp.height, scanned, ...(texts.get(p)?.length ? { text: texts.get(p) } : {}), ...(scanned || opts.asScan ? {} : { boards: await pictureBoards(imgs, view, vp.width, vp.height, cells, crops) }) });
+        ocrJobs.push({ page: p, view, pw: vp.width, ph: vp.height, scanned, ...(texts.get(p)?.length ? { text: texts.get(p) } : {}), ...(scanned && seen.text ? { drawn: true } : {}), ...(scanned || opts.asScan ? {} : { boards: await pictureBoards(imgs, view, vp.width, vp.height, cells, crops) }) });
       } else {
         let syms: Item[] = [];
         if (symbolPages !== 'no' && quality === 'good' && rest.length) {
@@ -1226,13 +1246,16 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
         const vp = page.getViewport({ scale: 1 });
         const view = vp.transform as Mat;
         const frame = frameOf(g, big!.ctm, view);
-        // (layers over it: images of at least 5% of the page drawn after it, except where their clip cannot be followed)
+        // (layers over it: images of at least 5% of the page drawn after it, except where their clip cannot be followed;
+        // only over a background that is the page's picture, not a heading strip on a text page whose other images
+        // would together pass for one)
         const layers: Array<{ frame: Frame; clip?: Clip | null }> = [];
-        for (const im of imgs.slice(imgs.indexOf(big!) + 1)) {
-          if (area(im.ctm) < 0.05 * vp.width * vp.height || im.clip === null) continue;
-          const li = await im.get();
-          if (li) layers.push({ frame: frameOf(li, im.ctm, view), clip: im.clip });
-        }
+        if (area(big!.ctm) >= 0.5 * vp.width * vp.height)
+          for (const im of imgs.slice(imgs.indexOf(big!) + 1)) {
+            if (area(im.ctm) < 0.05 * vp.width * vp.height || im.clip === null) continue;
+            const li = await im.get();
+            if (li) layers.push({ frame: frameOf(li, im.ctm, view), clip: im.clip });
+          }
         return layers.length ? layeredFrame(frame, layers, view) : frame;
       } finally {
         page.cleanup();
@@ -1281,29 +1304,36 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
           winQueue = r.catch(() => null);
           return r;
         };
-        /** Image of a page and its OCR reading. */
-        const readJob = async (job: OcrJob, reader: PpOcr): Promise<{ frame: Frame | null; res: Awaited<ReturnType<PpOcr['read']>> | null }> => {
+        /** A page as rendered by Windows (2400 px on the short side of a standard page). */
+        const rendered = async (job: OcrJob): Promise<Frame | null> => {
+          const bmp = path.join(tmp, `p${job.page}.bmp`);
+          const width = Math.min(4800, Math.max(2400, Math.round((job.pw / Math.max(1, Math.min(job.pw, job.ph))) * 2400)));
+          const r = await render(job.page, width, bmp).catch(() => null);
+          const frame = r && !r.error && fs.existsSync(bmp) ? { img: readBmp(fs.readFileSync(bmp)), x0: 0, y0: 0, w: job.pw, h: job.ph } : null;
+          fs.rmSync(bmp, { force: true });
+          return frame;
+        };
+        /** Image of a page and its OCR reading (and, for boards only, the page as rendered when it differs). */
+        const readJob = async (job: OcrJob, reader: PpOcr): Promise<{ frame: Frame | null; res: Awaited<ReturnType<PpOcr['read']>> | null; boardFrame?: Frame | null }> => {
             let frame: Frame | null = null;
+            let boardFrame: Frame | null = null;
             if (job.scanned !== false) {
               frame = await scanFrame(job.page);
               // (text page: only if its image covers the whole page, i.e., scanned with hidden text)
               if (frame && job.scanned === 'auto' && frame.w * frame.h < 0.5 * job.pw * job.ph) frame = null;
               // (page image without the text the PDF draws over it: the page as rendered, below)
               if (frame && job.text && imageHoldsText(frame, job.text) === false) frame = null;
+              // (a scan with a hidden text layer that also draws text over its picture, such as a piece of a board in a
+              // chess font: its boards from the page as rendered, which holds both; its text still from the picture,
+              // which reads it better)
+              if (frame && job.drawn && job.text && win) boardFrame = await rendered(job);
               // small image: upscale so letters have enough pixels for glyphs (up to ×3)
               const k = frame ? Math.min(3, (frame.w > frame.h ? 4000 : 2400) / Math.max(frame.img.w, 1)) : 1;
               if (frame && k > 1.15) frame = { ...frame, img: resize(frame.img, Math.round(frame.img.w * k), Math.round(frame.img.h * k)) };
             }
-            if (!frame && win && (job.scanned !== true || job.text)) {
-              // as rendered by Windows (2400 px on the short side of a standard page)
-              const bmp = path.join(tmp, `p${job.page}.bmp`);
-              const width = Math.min(4800, Math.max(2400, Math.round((job.pw / Math.max(1, Math.min(job.pw, job.ph))) * 2400)));
-              const r = await render(job.page, width, bmp).catch(() => null);
-              if (r && !r.error && fs.existsSync(bmp)) frame = { img: readBmp(fs.readFileSync(bmp)), x0: 0, y0: 0, w: job.pw, h: job.ph };
-              fs.rmSync(bmp, { force: true });
-            }
+            if (!frame && win && (job.scanned !== true || job.text)) frame = await rendered(job);
             const res = frame ? await reader.read(job.page, frame.img).catch(() => null) : null;
-            return { frame, res };
+            return { frame, res, boardFrame };
         };
         // each process takes its pages in order; results are processed in page order
         const slots = ocrJobs.map(() => {
@@ -1324,7 +1354,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
           let done = 0;
           for (let i = 0; i < ocrJobs.length; i++) {
             const job = ocrJobs[i];
-            const { frame, res } = await slots[i].p;
+            const { frame, res, boardFrame } = await slots[i].p;
             if (signal?.aborted) throw new Error('aborted');
             if (frame && res) {
               let boards: { items: Item[]; areas: Array<[number, number, number, number]> };
@@ -1335,7 +1365,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
                   ? { items: [...job.boards.items, ...extra.items], areas: [...job.boards.areas, ...extra.areas] }
                   : job.boards;
               } else {
-                boards = imageBoards(frame, job.ph, cells, job.pw, 1400, true, crops);
+                boards = imageBoards(boardFrame ?? frame, job.ph, cells, job.pw, 1400, true, crops);
               }
               const h: PpHeld = { job, fr: { x0: frame.x0, y0: frame.y0, w: frame.w, h: frame.h }, iw: frame.img.w, ih: frame.img.h, ...(res.cells ? { cells: res.cells } : {}), boards, words: [], ems: [], baseEms: [], figEms: [], bases: [], pending: [] };
               const withCand = new Set(res.cands.map((c) => c.line));
@@ -1904,12 +1934,46 @@ export function pageLines(items: Item[], page: number, depth = 0, hint?: GutterH
   const g = depth < 2 ? (gutterOf(items) ?? narrowOcrGutter(items) ?? (hint ? hintedGutter(items, hint) : null)) : null;
   if (!g) return depth === 0 && cells && cells.length > 1 ? cellLines(items, page, cells) : groupLines(items, page);
   const mid = (g.left + g.right) / 2;
+  // a word the page reader ran across the gutter, from the end of a left line into the start of the right one ("♕c5" and
+  // "1.♘d5!" read as one word): split where a move number begins, at the place nearest the right column's edge
+  items = items.flatMap((it) => {
+    if (it.diagram || !it.font.startsWith('ocr') || !(it.x < g.left - 1 && it.x + it.w > g.right + 1)) return [it];
+    const n = it.str.length;
+    let at = -1;
+    let dist = Infinity;
+    for (let k = 1; k < n; k++) {
+      // (not inside the number: "h4|12.f5" and "♕c5|1.♘d5", not "h41|2.f5" nor "c|51.♘d5")
+      if (/\s/.test(it.str[k - 1]) || !/^\d{1,3}\.(?:\.\.)?\S/.test(it.str.slice(k)) || /(?:[a-h][1-8]\d|[a-h])$/.test(it.str.slice(0, k))) continue;
+      const d = Math.abs(it.x + (it.w * k) / n - g.right);
+      if (d < dist) [at, dist] = [k, d];
+    }
+    if (at < 0 || dist > 2 * it.size) return [it];
+    // (the whole number, where its first digits follow a sign rather than a square: "♕a7–+|13...♘d5!", not "♕a7–+1|3...";
+    // a lone digit before it stays, "3|4...fxg4†", the rest of a left line)
+    let a0 = at;
+    while (a0 > 0 && /\d/.test(it.str[a0 - 1])) a0--;
+    if (a0 > 0 && a0 < at && !/[\s\da-h]/.test(it.str[a0 - 1])) at = a0;
+    const x = it.x + (it.w * at) / n;
+    // (a cut inside the gap of a real right column, one whose lines start at its edge, after more than a digit: each piece
+    // at its column's edge, the two touching there made the row a full-width line on a page whose gutter many lines cross;
+    // not "4|6.♗xf7", a number the reader's box ran into the gap, whose pieces stay on one line)
+    const gap = x >= g.left && x <= g.right && !/^\d+$/.test(it.str.slice(0, at)) && items.filter((o) => !o.diagram && Math.abs(o.x - g.right) <= 2).length >= 3;
+    const end = gap ? g.left : x;
+    const start = gap ? g.right : x;
+    return [
+      { ...it, str: it.str.slice(0, at), w: end - it.x },
+      { ...it, str: it.str.slice(at), x: start, w: it.x + it.w - start },
+    ];
+  });
   const nonDiag = items.filter((it) => !it.diagram);
   const ocrSizes = nonDiag.filter((it) => it.str.trim()).map((it) => it.size).sort((a, b) => a - b);
   const bodySize = ocrSizes[ocrSizes.length >> 1] ?? 10;
   const tightOcr = nonDiag.length > 0 && g.right - g.left < bodySize * 0.75 && nonDiag.every((it) => it.systemOcr === true);
   const pad = tightOcr ? bodySize * 0.6 : 1;
-  const wide = items.filter((it) => it.x < g.left - pad && it.x + it.w > g.right + pad);
+  const sameRow = (o: Item, it: Item) => Math.abs(o.y - it.y) <= Math.max(2, 0.35 * Math.min(o.size, it.size));
+  // (not a word whose box runs over the first word of the right column on its line, "principal|dxe5" read as
+  // "principald" reaching into it: the reader's box overshot the gutter, the line is two columns as the others)
+  const wide = items.filter((it) => it.x < g.left - pad && it.x + it.w > g.right + pad && (it.diagram || !it.font.startsWith('ocr') || !items.some((o) => o !== it && !o.diagram && o.str.trim() && sameRow(o, it) && o.x >= g.right - pad - 1 && o.x < it.x + it.w)));
   // word crossing the column gutter: its entire line is full-width (page header split into words,
   // "GAME 2: A. | KHALIFMAN | - E. SVESHNIKOV 17": otherwise its fragments went to the start of each column)
   for (const s of [...wide]) {
@@ -1931,7 +1995,15 @@ export function pageLines(items: Item[], page: number, depth = 0, hint?: GutterH
     const gap = Math.min(...right.map((o) => o.x)) - Math.max(...left.map((o) => o.x + o.w));
     const x0 = Math.min(...row.map((o) => o.x));
     const x1 = Math.max(...row.map((o) => o.x + o.w));
-    const centered = x0 > pageL + 2 * it.size && x1 < pageR - 2 * it.size && Math.abs((x0 + x1) / 2 - mid) < 3 * it.size;
+    // (not a left word whose box the reader ran over the gutter into the first word of the right column, "point):" over
+    // "2.♘xh5": two column lines, the end of one solution and the middle of the next; as a centred heading both went to
+    // the top band and the second was glued to the first)
+    // (nor two column lines that meet the gutter's edges, the left one ending at its left edge and the right one starting
+    // at its right edge: a score line "(another 1 point)" set flush right, beside a move of the other column)
+    const edge = Math.max(1.5, 0.25 * it.size);
+    const meet = Math.abs(Math.max(...left.map((o) => o.x + o.w)) - g.left) <= edge && Math.abs(Math.min(...right.map((o) => o.x)) - g.right) <= edge;
+    const overshot = !tightOcr && left.every((o) => o.font.startsWith('ocr')) && ((gap < 0 && left.some((o) => o.x + o.w > g.right)) || meet);
+    const centered = !overshot && x0 > pageL + 2 * it.size && x1 < pageR - 2 * it.size && Math.abs((x0 + x1) / 2 - mid) < 3 * it.size;
     // (banded page: a full-width line only has a word space inside the column gutter)
     // (and not wider than a word space, 0.7x font size: when the column gutter is narrow, lines from both
     // columns must not merge)
@@ -2759,8 +2831,18 @@ export function toParagraphs(lines: Line[], roles: Record<string, FontRole>): Pa
     }
     if (found.length >= 3) {
       const drop = new Map<Line, Set<number>>();
-      for (const { d, lab, k } of found) {
-        seq[seq.indexOf(d)] = { ...d, diagram: { ...d.diagram!, label: lab.segs[k].text.trim().replace(/^>|<$/g, '').replace('–', '-') } };
+      const codes = found.map(({ lab, k }) => lab.segs[k].text.trim().replace(/^>|<$/g, '').replace('–', '-'));
+      // (">F-4<" read "F-44", the closing arrow as a digit: a label of two digits whose first one is missing from the
+      // test, which has the label before or after that one, is that one; only past the test's number of boards, so that
+      // "F-10" stays where the reader lost "F-1")
+      codes.forEach((c, i) => {
+        const n = Number(c.slice(2));
+        const one = Math.floor(n / 10);
+        const has = (k: number) => codes.includes(`${c[0]}-${k}`);
+        if (n > codes.length + 2 && !has(one) && (has(one - 1) || has(one + 1))) codes[i] = `${c[0]}-${one}`;
+      });
+      for (const [i, { d, lab, k }] of found.entries()) {
+        seq[seq.indexOf(d)] = { ...d, diagram: { ...d.diagram!, label: codes[i] } };
         const gone = drop.get(lab) ?? new Set<number>();
         // (with the difficulty stars that follow it)
         for (let j = k; j < lab.segs.length && (j === k || /^[★☆*]+$/.test(lab.segs[j].text.trim())); j++) gone.add(j);
@@ -2875,6 +2957,9 @@ export function toParagraphs(lines: Line[], roles: Record<string, FontRole>): Pa
     if (usualOff !== null && edge(l) && folioOff(l) === usualOff) continue;
     if (edge(l) && l.y >= top.get(l.page)! - 1 && halfHeader(t)) continue;
     if (runningTop(l)) continue;
+    // (an image line a fraction of the text's height, "b ednr noe eea" one point high: the reader's read of a rule or a bar's
+    // edge, not text; it broke the game it fell into)
+    if (scannedLine(l) && l.size > 0 && l.size < 0.2 * base) continue;
     // (in OCR, size is derived from word boxes, so it needs a larger difference; a line without letters
     // from the Latin/Greek/Cyrillic alphabet or a move line mid-game is not treated as a heading by glyph height)
     const scan = scannedLine(l);
@@ -2971,6 +3056,10 @@ export function toParagraphs(lines: Line[], roles: Record<string, FontRole>): Pa
       moveLine(prev) ||
       gameLine(l) ||
       gameLine(prev) ||
+      // image page: an exercise's solution label in bold ("Ex. 2-8"), at the top of the next column or after a result the
+      // reader garbled, starts the solution and does not end the one before it (with its spaces: the margin's tab number may
+      // follow it, "Ex. 11-12 20"; a final test's "F-21" alone on its line too)
+      (scan && /^ocr-[bh]/.test(l.segs[0].font) && /^(?:Ex\s?\.?\s?\d{1,2}\s?[-–]\s?\d{1,2}(?!\d)|[A-Z]\s?[-–]\s?\d{1,2}(?!\d)[\s★*]*$)/.test(rowText(l))) ||
       // image page: section with a dotted label ("A. 8.a3", "B1. 11.f4"), and lines of the
       // section index before it ("A. 8.a3 - page 79")
       (ppBold && /^[A-Z]\d{0,2}[a-z]?\.\s*\d{1,3}\.\S/.test(t)) ||

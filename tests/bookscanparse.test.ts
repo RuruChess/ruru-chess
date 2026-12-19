@@ -277,6 +277,16 @@ describe('κείμενο από τον αναγνώστη εικόνας: κολ
     expect(mainLine(castle)).toMatch(/5\. Bxc6 O-O 6\. O-O d6/);
   });
 
+  it('το σύμβολο του τσούγκτσβανγκ διαβασμένο «O», ή με την αξιολόγηση κολλημένη μετά («4.♗a4!O», «5...♗e7O+–»)', () => {
+    const g = parse(paraOf(run(`1.e4 e5 2.${N}f3 ${N}c6 3.${B}b5 a6 4.${B}a4!O ${N}f6 5.0-0 ${B}e7O+– 6.d4 exd4`, true)));
+    expect(mainLine(g)).toMatch(/4\. Ba4 \$1 \$23 Nf6 5\. O-O Be7 \$22 \$18 6\. d4 exd4/);
+  });
+
+  it('το σημάδι του σαχ διαβασμένο δύο φορές, και ως «t» («3.♗b5†t!»)', () => {
+    const g = parse(paraOf(run(`1.e4 e5 2.${N}f3 d6 3.${B}b5†t! c6 4.${B}a4 ${N}f6`, true)));
+    expect(mainLine(g)).toMatch(/3\. Bb5\+ \$1 c6 4\. Ba4 Nf6/);
+  });
+
   it('ροκέ με μηδενικά και γράμματα ανακατεμένα («24.0-O», «17...0-O-0»)', () => {
     const g = parse(paraOf(run(`1.e4 e5 2.${N}f3 ${N}c6 3.${B}c4 ${B}c5 4.0-O ${N}f6 5.d3 d6 6.${N}c3 ${B}e6 7.a3 ${N}d4 8.h3 Qd7 9.b4 O-0-0 10.bxc5`, true)));
     expect(mainLine(g)).toMatch(/4\. O-O Nf6 5\. d3 d6 6\. Nc3 Be6 7\. a3 Nd4 8\. h3 Qd7 9\. b4 O-O-O 10\. bxc5/);
