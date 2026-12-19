@@ -55,7 +55,8 @@ registerApi(router, lib, analysis, { onSettingsSaved: () => syncStagedUpdate?.()
 registerTraining(router, lib);
 registerDownloads(router, lib);
 registerLc0(router, lib, analysis);
-registerBooks(router, lib);
+const assistant = registerAssistant(router, lib, analysis);
+registerBooks(router, lib, assistant.configStore);
 registerScanPack(router);
 const about = registerAbout(
   router,
@@ -70,7 +71,6 @@ registerPrep(router, lib);
 registerOtb(router);
 registerSounds(router);
 const repertoire = registerRepertoire(router, lib, analysis);
-const assistant = registerAssistant(router, lib, analysis);
 // new main window (when the app is launched again while already running)
 let appUrl = `http://127.0.0.1:${PORT}`;
 router.post('/api/window/main', () => {

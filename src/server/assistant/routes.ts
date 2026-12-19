@@ -11,6 +11,8 @@ import type { Router } from '../http.ts';
 import { HttpError, type Library } from '../library.ts';
 import { HumanMovePredictor } from '../maia2.ts';
 import { lichessToken } from '../watch.ts';
+import { isAppLang, type AppLang } from '../../core/lang.ts';
+import { getBookReaderToc, translateDatabaseComments } from './bookAi.ts';
 import { annotateRepertoireWithAi, buildVerifiedBrief, runAssistantTurn } from './agent.ts';
 import { AssistantConfigStore } from './config.ts';
 import { listGeminiModels, listOllamaModels, testProviderConnection } from './providers.ts';
@@ -52,13 +54,18 @@ export class PreviewSaveGuard {
   }
 }
 
-export function registerAssistant(r: Router, lib: Library, analysis: AnalysisManager): { close: () => void } {
+export function registerAssistant(
+  r: Router,
+  lib: Library,
+  analysis: AnalysisManager,
+): { close: () => void; configStore: AssistantConfigStore } {
   const configStore = new AssistantConfigStore();
   const explorer = new LichessExplorerClient({ getToken: lichessToken });
   const human = new HumanMovePredictor(() => lib.settings.engines, analysis);
   const previews = new Map<string, RepertoireBuildResult>();
   const saveGuard = new PreviewSaveGuard();
   const activeChats = new Map<string, AbortController>();
+  const activeTranslations = new Map<string, AbortController>();
 
   const services: AssistantServices = { lib, analysis, explorer, human, previews };
 
@@ -195,6 +202,31 @@ export function registerAssistant(r: Router, lib: Library, analysis: AnalysisMan
       return { ok: true, drill: payload };
     }
 
+    if (kind === 'translate_database_comments') {
+      const dbId = String(payload.dbId ?? '').trim();
+      const rawLang = String(payload.targetLang ?? lang).trim().toLowerCase();
+      if (!dbId || !isAppLang(rawLang)) throw new HttpError(400, 'Μη έγκυρη βάση ή γλώσσα μετάφρασης.');
+      if (activeTranslations.has(dbId)) throw new HttpError(409, 'Η μετάφραση αυτής της βάσης τρέχει ήδη.');
+      const ac = new AbortController();
+      activeTranslations.set(dbId, ac);
+      try {
+        const res = await translateDatabaseComments(configStore, lib, {
+          dbId,
+          targetLang: rawLang,
+          signal: ac.signal,
+          onProgress: (done, total) => r.broadcast('bookTranslate', { dbId, targetLang: rawLang, done, total, running: true }),
+        });
+        r.broadcast('bookTranslate', { dbId, targetLang: rawLang, done: 1, total: 1, running: false });
+        r.broadcast('library', lib.list());
+        return { ok: true, ...res };
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') throw new HttpError(499, 'Ακυρώθηκε.');
+        throw new HttpError(400, (err as Error).message);
+      } finally {
+        activeTranslations.delete(dbId);
+      }
+    }
+
     throw new HttpError(400, 'Άγνωστη ενέργεια επιβεβαίωσης.');
   });
 
@@ -235,10 +267,58 @@ export function registerAssistant(r: Router, lib: Library, analysis: AnalysisMan
     return analyzePersonalizedEndgamesServer(services, { dbId, playerName, maxGames, maxDrills });
   });
 
+  // 10. Interactive eBook Reader Table of Contents (BookOrder / BookChapter / BookKind)
+  r.get('/api/assistant/book-toc/:id', (req) => {
+    try {
+      return getBookReaderToc(lib, req.params.id);
+    } catch (err) {
+      throw new HttpError(404, (err as Error).message);
+    }
+  });
+
+  // 11. Translate comments & chapter titles in an existing database/book (Tree-Integrity Guarded)
+  r.post('/api/assistant/translate-db', async (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const dbId = String(body.dbId ?? '').trim();
+    const rawLang = String(body.targetLang ?? '').trim().toLowerCase();
+    if (!dbId || !isAppLang(rawLang)) throw new HttpError(400, 'Μη έγκυρη βάση ή γλώσσα μετάφρασης.');
+    if (activeTranslations.has(dbId)) throw new HttpError(409, 'Η μετάφραση αυτής της βάσης τρέχει ήδη.');
+    const ac = new AbortController();
+    activeTranslations.set(dbId, ac);
+    try {
+      const res = await translateDatabaseComments(configStore, lib, {
+        dbId,
+        targetLang: rawLang as AppLang,
+        signal: ac.signal,
+        onProgress: (done, total) => r.broadcast('bookTranslate', { dbId, targetLang: rawLang, done, total, running: true }),
+      });
+      r.broadcast('bookTranslate', { dbId, targetLang: rawLang, done: 1, total: 1, running: false });
+      r.broadcast('library', lib.list());
+      return { ok: true, ...res };
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') throw new HttpError(499, 'Ακυρώθηκε.');
+      throw new HttpError(400, (err as Error).message);
+    } finally {
+      activeTranslations.delete(dbId);
+    }
+  });
+
+  r.post('/api/assistant/translate-db/:id/cancel', (req) => {
+    const ac = activeTranslations.get(req.params.id);
+    if (ac) {
+      ac.abort();
+      activeTranslations.delete(req.params.id);
+    }
+    return { ok: true };
+  });
+
   return {
+    configStore,
     close: () => {
       for (const ac of activeChats.values()) ac.abort();
       activeChats.clear();
+      for (const ac of activeTranslations.values()) ac.abort();
+      activeTranslations.clear();
       human.close();
       explorer.flush();
     },

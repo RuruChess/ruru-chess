@@ -7,13 +7,15 @@
  *   server. Design: mockups/book-screen.html (first screen using .kb-* classes from styles.css).
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { BookOpen, Check, ChevronRight, Crop, Database, FileInput, FileText, FolderOpen, GitBranch, Info, Lock, ScanLine, ScanSearch, Upload, X } from 'lucide-react';
+import { BookOpen, Bot, Check, ChevronRight, Crop, Database, FileInput, FileText, FolderOpen, GitBranch, Info, Lock, ScanLine, ScanSearch, Upload, X } from 'lucide-react';
 import { ApiError, api, onServerEvent } from '../api.ts';
 import { L, fmtBytes, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { START_FEN } from '../../core/chess.ts';
+import { APP_LANGS, type AppLang } from '../../core/lang.ts';
 import { setUiLater } from '../tactics/store.ts';
 import type { BookIssue, BookLevel, BookVerdict } from '../../core/bookquality.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 import { ScanPack } from '../books/ScanPack.tsx';
 import { triggerScreenSnip, useCanScreenSnip } from '../components/ScreenSnip.tsx';
 import '../tactics/tactics.css';
@@ -33,15 +35,23 @@ interface BookStats {
   diagrams?: number;
   verified?: number;
   ocrPages?: number;
+  textSections?: number;
+  aiSolvedExercises?: number;
+  aiRepairedMoves?: number;
+  aiTranslatedComments?: number;
 }
 
 interface BookImport {
   id: string;
   file: string;
   title: string;
-  status: 'reading' | 'ocr' | 'parsing' | 'importing' | 'done' | 'error' | 'cancelled';
+  status: 'reading' | 'ocr' | 'parsing' | 'ai' | 'importing' | 'done' | 'error' | 'cancelled';
   page: number;
   pages: number;
+  aiStage?: 'exercises' | 'repairs' | 'translating';
+  aiDone?: number;
+  aiTotal?: number;
+  aiStats?: { aiSolvedExercises: number; aiRepairedMoves: number; aiTranslatedComments: number };
   error?: string;
   errorCode?: string;
   stats?: BookStats;
@@ -81,7 +91,7 @@ const isEpub = (f: File) => f.type === 'application/epub+zip' || /\.epub$/i.test
 const isBook = (f: File) => isPdf(f) || isEpub(f);
 /** "PDF" or "EPUB", inferred from the filename */
 const kindOf = (name: string) => (/\.epub$/i.test(name) ? 'EPUB' : 'PDF');
-const isReading = (j: BookImport) => j.status === 'reading' || j.status === 'ocr' || j.status === 'parsing';
+const isReading = (j: BookImport) => j.status === 'reading' || j.status === 'ocr' || j.status === 'parsing' || j.status === 'ai';
 
 /** The file picked or dropped by the user: PDF or EPUB and within the server size limit. */
 function acceptPdf(f: File | undefined, set: (f: File) => void): void {
@@ -141,12 +151,29 @@ export function BooksWindow({ active }: { active: boolean }) {
   const [author, setAuthor] = useState('');
   const [year, setYear] = useState('');
   const [shapes, setShapes] = useState(false);
+  const [aiEnhance, setAiEnhance] = useState(false);
+  const [aiTranslate, setAiTranslate] = useState<AppLang | ''>('');
+  const [aiReady, setAiReady] = useState(false);
+  const configVersion = useAssistantStore((s) => s.configVersion);
   const [jobs, setJobs] = useState<BookImport[]>([]);
   /** how many PDF bytes have reached the server (null: no upload in progress) */
   const [sent, setSent] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const xhr = useRef<XMLHttpRequest | null>(null);
+
+  useEffect(() => {
+    void api
+      .get<{ ready: boolean }>('/api/assistant/config')
+      .then((r) => setAiReady(Boolean(r.ready)))
+      .catch(() => setAiReady(false));
+  }, [configVersion]);
+
+  useEffect(() => {
+    return onServerEvent('assistantConfig', (p: { ready?: boolean }) => {
+      if (typeof p?.ready === 'boolean') setAiReady(p.ready);
+    });
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -207,7 +234,15 @@ export function BooksWindow({ active }: { active: boolean }) {
     const file = pdf;
     setSent(0);
     try {
-      const q = new URLSearchParams({ name: file.name, title, author, year, shapes: shapes ? '1' : '0' });
+      const q = new URLSearchParams({
+        name: file.name,
+        title,
+        author,
+        year,
+        shapes: shapes ? '1' : '0',
+        ...(aiReady && aiEnhance ? { aiEnhance: '1' } : {}),
+        ...(aiReady && aiTranslate ? { aiTranslate } : {}),
+      });
       const r = await uploadPdf(`/api/book/upload?${q}`, file, setSent, xhr);
       setJobs((all) => [...all.filter((x) => x.id !== r.job.id), r.job]);
       // book import started: close the form and show the active import card
@@ -240,7 +275,7 @@ export function BooksWindow({ active }: { active: boolean }) {
       ? null
       : newest.status === 'reading' || newest.status === 'ocr'
         ? 0
-        : newest.status === 'parsing'
+        : newest.status === 'parsing' || newest.status === 'ai'
           ? 1
           : newest.status === 'importing' || (newest.status === 'done' && newestLib?.status === 'running')
             ? 2
@@ -432,6 +467,48 @@ export function BooksWindow({ active }: { active: boolean }) {
                     <input type="checkbox" checked={shapes} onChange={(e) => setShapes(e.target.checked)} />
                     {L('Λίγα βέλη και κύκλοι, μόνο όπου το κείμενο λέει ρητά πλάνο ή αδυναμία', 'A few arrows and circles, only where the text names a plan or a weakness')}
                   </label>
+                  <div className="books-ai-box">
+                    <div className="books-ai-head">
+                      <span className="books-ai-head-left">
+                        <Bot size={15} aria-hidden />
+                        {L('Προαιρετική βελτίωση με AI (0 hallucinations)', 'Optional AI enhancement (0 hallucinations)')}
+                      </span>
+                      {!aiReady && (
+                        <button
+                          type="button"
+                          className="kb-link"
+                          onClick={() => openTab({ id: 'settings', kind: 'settings', title: L('Ρυθμίσεις', 'Settings') })}
+                        >
+                          {L('Ρύθμιση API key / Ollama', 'Configure API key / Ollama')}
+                        </button>
+                      )}
+                    </div>
+                    <label className="kb-check">
+                      <input
+                        type="checkbox"
+                        disabled={!aiReady}
+                        checked={aiReady && aiEnhance}
+                        onChange={(e) => setAiEnhance(e.target.checked)}
+                      />
+                      {L('Βελτίωση ασκήσεων & κινήσεων με AI', 'Enhance exercises & moves with AI')}
+                    </label>
+                    <div className="books-ai-row">
+                      <label htmlFor="books-ai-tr">{L('Μετάφραση σε:', 'Translate into:')}</label>
+                      <select
+                        id="books-ai-tr"
+                        disabled={!aiReady}
+                        value={aiReady ? aiTranslate : ''}
+                        onChange={(e) => setAiTranslate(e.target.value as AppLang | '')}
+                      >
+                        <option value="">{L('Διατήρηση πρωτότυπης γλώσσας', 'Keep original language')}</option>
+                        {APP_LANGS.map((l) => (
+                          <option key={l.code} value={l.code}>
+                            {l.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
                 </div>
                 {uploading ? (
                   <div className="books-foot">
@@ -542,6 +619,14 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
     label = L(`Αναγνώριση κειμένου (OCR): σελίδα ${j.page} από ${j.pages} χωρίς κανονικό κείμενο`, `Text recognition (OCR): page ${j.page} of ${j.pages} without proper text`);
   } else if (j.status === 'parsing') {
     label = L('Ανάλυση του κειμένου: κινήσεις, βαριάντες, σχόλια, διαγράμματα…', 'Analysing the text: moves, variations, comments, diagrams…');
+  } else if (j.status === 'ai') {
+    value = j.aiTotal ? (j.aiDone ?? 0) / Math.max(1, j.aiTotal) : null;
+    label =
+      j.aiStage === 'exercises'
+        ? L('Βελτίωση με AI: ζευγάρωμα ασκήσεων και λύσεων…', 'AI enhancement: pairing exercises and solutions…')
+        : j.aiStage === 'repairs'
+          ? L('Βελτίωση με AI: επαληθευμένη επισκευή κινήσεων OCR…', 'AI enhancement: verified OCR move repairs…')
+          : L('Βελτίωση με AI: μετάφραση σχολίων και τίτλων…', 'AI enhancement: translating comments and titles…');
   } else if (importing) {
     value = libJob && st ? libJob.progress.games / Math.max(1, st.games) : 0;
     label = L(`Αποθήκευση στη βάση: ${fmtNum(libJob?.progress.games ?? 0)} από ${fmtNum(st?.games ?? 0)} παρτίδες`, `Saving to the database: ${fmtNum(libJob?.progress.games ?? 0)} of ${fmtNum(st?.games ?? 0)} games`);
@@ -564,6 +649,10 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
           ? ([[st.diagrams, L(`διαγράμματα-εικόνες · ${fmtNum(st.verified ?? 0)} επιβεβαιωμένα`, `picture diagrams · ${fmtNum(st.verified ?? 0)} confirmed`)]] as Array<[number, string]>)
           : []),
         ...(st.ocrPages ? ([[st.ocrPages, L('σελίδες με OCR', 'pages read with OCR')]] as Array<[number, string]>) : []),
+        ...(st.textSections ? ([[st.textSections, L('ενότητες κειμένου', 'text sections')]] as Array<[number, string]>) : []),
+        ...(st.aiSolvedExercises ? ([[st.aiSolvedExercises, L('ασκήσεις λύθηκαν με AI', 'exercises solved with AI')]] as Array<[number, string]>) : []),
+        ...(st.aiRepairedMoves ? ([[st.aiRepairedMoves, L('κινήσεις διορθώθηκαν με AI', 'moves repaired with AI')]] as Array<[number, string]>) : []),
+        ...(st.aiTranslatedComments ? ([[st.aiTranslatedComments, L('μεταφρασμένα σχόλια AI', 'AI translated comments')]] as Array<[number, string]>) : []),
         ...(st.arrows + st.circles > 0
           ? ([
               [st.arrows, L('βέλη πλάνων', 'plan arrows')],

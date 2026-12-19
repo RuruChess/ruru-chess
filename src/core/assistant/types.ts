@@ -169,7 +169,11 @@ export interface AssistantToolBadge {
   summary?: string;
 }
 
-export type ConfirmationActionKind = 'save_repertoire_to_db' | 'annotate_repertoire_with_ai' | 'open_endgame_drill';
+export type ConfirmationActionKind =
+  | 'save_repertoire_to_db'
+  | 'annotate_repertoire_with_ai'
+  | 'open_endgame_drill'
+  | 'translate_database_comments';
 
 export interface ConfirmationCard {
   id: string;

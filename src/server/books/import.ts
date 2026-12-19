@@ -16,6 +16,10 @@ import { pipeline } from 'node:stream/promises';
 import { HANDLED, type Req, type Router } from '../http.ts';
 import { HttpError, type Library } from '../library.ts';
 import { diagramFen, type BookParagraph, type BookStats, type BookWarning } from '../../core/bookparse.ts';
+import type { BookAiStats } from '../../core/assistant/bookAi.ts';
+import { isAppLang, type AppLang } from '../../core/lang.ts';
+import { enhanceBookWithAi, type BookAiStage } from '../assistant/bookAi.ts';
+import type { AssistantConfigStore } from '../assistant/config.ts';
 import { bookVerdict, textWarning, type BookVerdict, type TextScan } from '../../core/bookquality.ts';
 import { Position } from '../../core/chess.ts';
 import { Game } from '../../core/game.ts';
@@ -37,10 +41,14 @@ export interface BookImport {
   /** path to the book (PDF or EPUB), or just its filename when uploaded from the window */
   file: string;
   title: string;
-  /** ocr: pages without text or with garbled text are read via OCR (`page` of `pages`) */
-  status: 'reading' | 'ocr' | 'parsing' | 'importing' | 'done' | 'error' | 'cancelled';
+  /** ocr: pages without text or with garbled text are read via OCR (`page` of `pages`); ai: optional verified AI enhancement */
+  status: 'reading' | 'ocr' | 'parsing' | 'ai' | 'importing' | 'done' | 'error' | 'cancelled';
   page: number;
   pages: number;
+  aiStage?: BookAiStage;
+  aiDone?: number;
+  aiTotal?: number;
+  aiStats?: BookAiStats;
   error?: string;
   /** error shown by the window in Greek or English (`error` remains the Greek text) */
   errorCode?: BookErrorCode;
@@ -164,6 +172,8 @@ interface Options {
   author: string;
   year?: number;
   shapes: boolean;
+  aiEnhance: boolean;
+  aiTranslate: AppLang | '';
 }
 
 type Job = BookImport & { abort: AbortController };
@@ -261,7 +271,7 @@ async function receive(req: Req, dir: string, src: string, epub: boolean): Promi
   }
 }
 
-export function registerBooks(r: Router, lib: Library): void {
+export function registerBooks(r: Router, lib: Library, assistantConfig?: AssistantConfigStore): void {
   const jobs = new Map<string, Job>();
   const pub = (j: BookImport & { abort?: AbortController }): BookImport => {
     const { abort: _abort, ...rest } = j;
@@ -269,12 +279,17 @@ export function registerBooks(r: Router, lib: Library): void {
   };
   const emit = (j: BookImport) => r.broadcast('bookImport', pub(j));
   const newId = () => crypto.randomUUID().slice(0, 8);
-  const options = (get: (k: string) => unknown): Options => ({
-    title: String(get('title') ?? '').trim(),
-    author: String(get('author') ?? '').trim(),
-    year: Number(get('year')) || undefined,
-    shapes: get('shapes') === true || get('shapes') === '1',
-  });
+  const options = (get: (k: string) => unknown): Options => {
+    const rawTr = String(get('aiTranslate') ?? '').trim().toLowerCase();
+    return {
+      title: String(get('title') ?? '').trim(),
+      author: String(get('author') ?? '').trim(),
+      year: Number(get('year')) || undefined,
+      shapes: get('shapes') === true || get('shapes') === '1',
+      aiEnhance: get('aiEnhance') === true || get('aiEnhance') === '1',
+      aiTranslate: isAppLang(rawTr) ? rawTr : '',
+    };
+  };
   removeStale();
 
   /** Background job. `temp`: the book is an uploaded copy and is deleted once read. */
@@ -308,8 +323,14 @@ export function registerBooks(r: Router, lib: Library): void {
         j.status = 'parsing';
         j.title ||= book.title || path.basename(file, path.extname(file));
         emit(j);
-        // diagram images: refine recognition using text context, in two to three passes
-        const res = parseWithBoards(book.paragraphs, book.boards, { title: j.title, author: o.author || book.author, year: o.year ?? book.year, shapes: o.shapes });
+        // diagram images: refine recognition using text context, in two to three passes (fullBook preserves text chapters + BookOrder/BookChapter/BookKind)
+        const res = parseWithBoards(book.paragraphs, book.boards, {
+          title: j.title,
+          author: o.author || book.author,
+          year: o.year ?? book.year,
+          shapes: o.shapes,
+          fullBook: true,
+        });
         if (res.diagrams) Object.assign(res.stats, { diagrams: res.diagrams, verified: res.verified });
         if (book.ocrPages) res.stats.ocrPages = book.ocrPages;
         if (!res.games.length) {
@@ -323,6 +344,45 @@ export function registerBooks(r: Router, lib: Library): void {
                 : 'Το EPUB έχει κείμενο, αλλά δεν βρέθηκαν κινήσεις σκακιού σε μορφή που αναγνωρίζει το Ruru.'
               : 'Το PDF έχει κείμενο, αλλά δεν βρέθηκαν κινήσεις σκακιού σε μορφή που αναγνωρίζει το Ruru.',
           );
+        }
+        if (j.abort.signal.aborted) throw new Error('cancelled');
+
+        // Optional verified AI Book Enhancer (exercises cross-page pairing, OCR repairs, move-safe translation)
+        if ((o.aiEnhance || o.aiTranslate) && assistantConfig?.isReady()) {
+          j.status = 'ai';
+          j.aiStage = o.aiEnhance ? 'exercises' : 'translating';
+          j.aiDone = 0;
+          j.aiTotal = 1;
+          emit(j);
+          const aiStats = await enhanceBookWithAi(assistantConfig, {
+            games: res.games,
+            paragraphs: book.paragraphs,
+            warnings: res.warnings,
+            consumedIndices: res.consumedIndices,
+            enhance: o.aiEnhance,
+            translateTo: o.aiTranslate,
+            signal: j.abort.signal,
+            onProgress: (p) => {
+              j.status = 'ai';
+              j.aiStage = p.stage;
+              j.aiDone = p.done;
+              j.aiTotal = p.total;
+              emit(j);
+            },
+          });
+          j.aiStats = aiStats;
+          if (aiStats.aiSolvedExercises > 0) {
+            res.stats.solved = res.games.filter((g) => (g.headers.Exercise || g.headers.BookKind === 'exercise') && g.root.children.length > 0).length;
+            res.stats.aiSolvedExercises = aiStats.aiSolvedExercises;
+          }
+          if (aiStats.aiRepairedMoves > 0) {
+            res.stats.moves += aiStats.aiRepairedMoves;
+            res.stats.aiRepairedMoves = aiStats.aiRepairedMoves;
+          }
+          if (aiStats.aiTranslatedComments > 0) {
+            res.stats.aiTranslatedComments = aiStats.aiTranslatedComments;
+          }
+          res.pgn = res.games.map((g) => writeGame(g)).join('\n\n') + '\n';
         }
         if (j.abort.signal.aborted) throw new Error('cancelled');
         j.stats = res.stats;
@@ -379,7 +439,7 @@ export function registerBooks(r: Router, lib: Library): void {
     const file = path.resolve(String(req.body?.file ?? ''));
     if (!req.body?.file || !fs.existsSync(file)) throw new HttpError(404, 'Δεν βρέθηκε το αρχείο');
     if (!['.pdf', '.epub'].includes(path.extname(file).toLowerCase())) throw new HttpError(400, 'Χρειάζεται αρχείο PDF ή EPUB');
-    if ([...jobs.values()].some((j) => j.file.toLowerCase() === file.toLowerCase() && ['reading', 'ocr', 'parsing', 'importing'].includes(j.status))) {
+    if ([...jobs.values()].some((j) => j.file.toLowerCase() === file.toLowerCase() && ['reading', 'ocr', 'parsing', 'ai', 'importing'].includes(j.status))) {
       throw new HttpError(409, 'Το βιβλίο αυτό διαβάζεται ήδη');
     }
     return { job: pub(start(newId(), file, file, options((k) => req.body?.[k]), false)) };

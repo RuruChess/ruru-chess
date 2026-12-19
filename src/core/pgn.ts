@@ -250,10 +250,21 @@ export interface CommentParts {
 
 const CMD_RE = /\[%(\w+)\s+([^\]]*)\]/g;
 
+/** Collapse single wrap newlines into spaces while preserving deliberate blank-line (`\n\n`) paragraph breaks. */
+function normalizeCommentText(s: string): string {
+  if (!s.includes('\n\n') && !s.includes('\r\n\r\n')) return s.replace(/\s+/g, ' ').trim();
+  return s
+    .replace(/\r\n?/g, '\n')
+    .split(/\n{2,}/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 export function parseComment(raw: string): CommentParts {
   const out: CommentParts = { text: '', shapes: [], clock: '', emt: '', evalText: '' };
   if (raw.indexOf('[%') < 0) {
-    out.text = raw.replace(/\s+/g, ' ').trim();
+    out.text = normalizeCommentText(raw);
     return out;
   }
   const text = raw.replace(CMD_RE, (_all, cmd: string, arg: string) => {
@@ -289,7 +300,7 @@ export function parseComment(raw: string): CommentParts {
         return _all;
     }
   });
-  out.text = text.replace(/\s+/g, ' ').trim();
+  out.text = normalizeCommentText(text);
   return out;
 }
 

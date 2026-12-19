@@ -12,6 +12,8 @@ import type {
   ChatBoardContext,
   ConfirmationCard,
 } from '../../core/assistant/types.ts';
+import { langDisplayName } from '../../core/assistant/bookAi.ts';
+import { isAppLang, type AppLang } from '../../core/lang.ts';
 import {
   buildRepertoire,
   evalToCp,
@@ -471,7 +473,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
             side: { type: 'string', enum: ['white', 'black'], description: 'Side we are building the repertoire for' },
             elo: { type: 'number', description: 'Target Elo (600-2600, default 1600)' },
             style: { type: 'string', enum: ['solid', 'aggressive', 'simple', 'gm'], description: 'Repertoire style (default solid)' },
-            depthMode: { type: 'string', enum: ['quick', 'standard', 'deep'], description: 'Depth preset (default quick for fast chat preview)' },
+            depthMode: { type: 'string', enum: ['quick', 'standard', 'deep'], description: 'Depth preset (default standard for full Elo-scaled depth)' },
           },
           required: ['openingQuery', 'side'],
         },
@@ -483,7 +485,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         const style: RepertoireStyle =
           args.style === 'aggressive' || args.style === 'simple' || args.style === 'gm' ? args.style : 'solid';
         const depthMode: RepertoireDepthMode =
-          args.depthMode === 'standard' || args.depthMode === 'deep' ? args.depthMode : 'quick';
+          args.depthMode === 'quick' || args.depthMode === 'deep' ? args.depthMode : 'standard';
 
         const hits = searchOpeningsTsv(getOpeningsTsv(), q, 1);
         const parsedDirect = parseOpeningMoves(q);
@@ -710,6 +712,59 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         };
         ctx.confirmations.push(card);
         return { queuedForConfirmation: true, cardId: card.id };
+      },
+    },
+    {
+      tier: 'confirm',
+      labelEl: 'Μετάφραση βάσης',
+      labelEn: 'Translate database',
+      schema: {
+        name: 'translate_database_comments',
+        description:
+          'Proposes translating all prose comments and chapter titles inside an existing local database or imported book into a target language while mathematically guaranteeing 100% identical chess moves, variations, NAGs, and arrows. Never modifies the database without user confirmation.',
+        parameters: {
+          type: 'object',
+          properties: {
+            dbName: { type: 'string', description: 'Database or book name (partial match allowed)' },
+            dbId: { type: 'string', description: 'Exact database ID if known' },
+            targetLang: {
+              type: 'string',
+              enum: ['en', 'el', 'fr', 'de', 'es', 'ru', 'uk', 'tr', 'uz', 'zh'],
+              description: 'Target language code (e.g. el for Greek, en for English)',
+            },
+          },
+          required: ['targetLang'],
+        },
+      },
+      execute: async (args, ctx) => {
+        const rawLang = String(args.targetLang ?? ctx.lang).trim().toLowerCase();
+        const targetLang: AppLang = isAppLang(rawLang) ? rawLang : ctx.lang;
+        const all = lib.list().filter((d) => !d.busy);
+        const byId = typeof args.dbId === 'string' && args.dbId.trim() ? all.find((d) => d.id === args.dbId) : undefined;
+        const q = typeof args.dbName === 'string' ? args.dbName.trim().toLowerCase() : '';
+        const byName = q ? all.find((d) => d.name.toLowerCase() === q) ?? all.find((d) => d.name.toLowerCase().includes(q)) : undefined;
+        const latestBook = !byId && !byName && !q ? all.filter((d) => d.origin === 'book').sort((a, b) => b.created - a.created)[0] : undefined;
+        const target = byId ?? byName ?? latestBook;
+        if (!target) {
+          return {
+            ok: false,
+            error: 'Database not found.',
+            availableDatabases: all.slice(0, 12).map((d) => ({ id: d.id, name: d.name, games: d.games, origin: d.origin ?? null })),
+          };
+        }
+        const langName = langDisplayName(targetLang);
+        const card: ConfirmationCard = {
+          id: crypto.randomUUID().slice(0, 10),
+          kind: 'translate_database_comments',
+          titleEl: 'Μετάφραση σχολίων βάσης',
+          titleEn: 'Translate database comments',
+          summaryEl: `${target.name} (${target.games} εγγραφές) -> ${langName} (οι κινήσεις μένουν 100% άθικτες)`,
+          summaryEn: `${target.name} (${target.games} entries) -> ${langName} (all moves stay 100% untouched)`,
+          payload: { dbId: target.id, dbName: target.name, targetLang },
+          status: 'pending',
+        };
+        ctx.confirmations.push(card);
+        return { queuedForConfirmation: true, cardId: card.id, dbId: target.id, dbName: target.name, targetLang };
       },
     },
   ];

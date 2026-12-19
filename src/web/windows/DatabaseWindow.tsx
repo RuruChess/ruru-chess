@@ -1,6 +1,6 @@
 /** Database window: game list, search, players, tournaments, openings, statistics. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Search, FilterX, FilePlus2, Copy, Trash2, RotateCcw, Download, Layers, ListTree, Users, Trophy, BarChart3, Rows3, DatabaseZap, Eraser, BookOpen, History, Settings2, Square, Tag, X } from 'lucide-react';
+import { Search, FilterX, FilePlus2, Copy, Trash2, RotateCcw, Download, Layers, ListTree, Users, Trophy, BarChart3, Rows3, DatabaseZap, Eraser, BookOpen, BookText, History, Languages, Settings2, Square, Tag, X } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
 import { api, onServerEvent, pickFiles, type ApiError, type GameRow, type SearchCriteria, type ViewSpec } from '../api.ts';
 import { L, fmtNum } from '../i18n.ts';
@@ -20,9 +20,12 @@ import type { DictName } from '../components/AutocompleteInput.tsx';
 import { MyGamesSyncButton } from '../components/MyGamesSyncButton.tsx';
 import { MyGamesDialog, MyGamesHistoryDialog } from '../components/MyGamesSetting.tsx';
 import { useMyGamesSync } from '../mygamesSync.ts';
+import { BookReaderPane } from '../books/BookReaderPane.tsx';
+import { useAssistantStore } from '../assistant/store.ts';
+import { APP_LANGS, type AppLang } from '../../core/lang.ts';
 
 type DbTab = Extract<Tab, { kind: 'db' }>;
-type Pane = 'games' | 'players' | 'tournaments' | 'openings' | 'repertoire' | 'stats';
+type Pane = 'book' | 'games' | 'players' | 'tournaments' | 'openings' | 'repertoire' | 'stats';
 
 export function DatabaseWindow({ tab }: { tab: DbTab }) {
   const dbId = tab.dbId;
@@ -31,9 +34,11 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
   const openTab = useApp((s) => s.openTab);
   const toast = useApp((s) => s.toast);
   const info = library.find((d) => d.id === dbId);
+  const isBook = info?.origin === 'book';
   const style: NotationStyle = ((settings?.ui as Record<string, unknown> | undefined)?.notation as NotationStyle) ?? 'figurine';
 
   const [pane, setPane] = useState<Pane>('games');
+  const [bookRefresh, setBookRefresh] = useState(0);
   // "Openings": keep the selected line and board flip when switching to "Games" and back
   const [opLine, setOpLine] = useState<OpeningLine>([]);
   const [opFlip, setOpFlip] = useState(false);
@@ -47,7 +52,17 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
   const [focus, setFocus] = useState<GameRow | null>(null);
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [dialog, setDialog] = useState<null | 'search' | 'copy' | 'reindex' | 'mygames' | 'mygames-history'>(tab.openSearch ? 'search' : null);
+  const [dialog, setDialog] = useState<null | 'search' | 'copy' | 'reindex' | 'mygames' | 'mygames-history' | 'translate'>(tab.openSearch ? 'search' : null);
+  const configVersion = useAssistantStore((s) => s.configVersion);
+  const [aiReady, setAiReady] = useState(false);
+  const [trLang, setTrLang] = useState<AppLang>('el');
+  const [trBusy, setTrBusy] = useState(false);
+  useEffect(() => {
+    void api
+      .get<{ ready: boolean }>('/api/assistant/config')
+      .then((r) => setAiReady(Boolean(r.ready)))
+      .catch(() => setAiReady(false));
+  }, [configVersion]);
   const [nameEditor, setNameEditor] = useState<{
     kind?: DictName;
     from?: string;
@@ -308,6 +323,7 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
     <div className="db-window">
       <nav className="db-side">
         {paneButton('games', <Rows3 size={18} />, L('Παρτίδες', 'Games'))}
+        {isBook && paneButton('book', <BookText size={18} />, L('Βιβλίο', 'Book'), importing)}
         {paneButton('players', <Users size={18} />, L('Παίκτες', 'Players'), importing)}
         {paneButton('tournaments', <Trophy size={18} />, L('Τουρνουά', 'Tournaments'), importing)}
         {paneButton('openings', <ListTree size={18} />, L('Ανοίγματα', 'Openings'), importing)}
@@ -327,6 +343,19 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
               {L('η λίστα ανανεώνεται μόνη της· αναζήτηση θέσης, δέντρο, παίκτες, τουρνουά και αλλαγές μόλις τελειώσει.', 'the list refreshes by itself; position search, tree, players, tournaments and changes once it finishes.')}
             </span>
           </div>
+        )}
+        {pane === 'book' && isBook && (
+          <BookReaderPane
+            dbId={dbId}
+            style={style}
+            refreshToken={bookRefresh}
+            onGameSaved={() => setRefresh((r) => r + 1)}
+            onDatabaseUpdated={() => {
+              setRefresh((r) => r + 1);
+              setBookRefresh((r) => r + 1);
+              void useApp.getState().refreshLibrary();
+            }}
+          />
         )}
         {pane === 'games' && (
           <>
@@ -441,6 +470,15 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
               >
                 <Tag size={16} /> {L('Ονόματα', 'Names')}
               </button>
+              {aiReady && (
+                <button
+                  disabled={importing || Boolean(busy) || trBusy}
+                  onClick={() => setDialog('translate')}
+                  title={L('Μετάφραση σχολίων και τίτλων με AI (οι κινήσεις μένουν 100% άθικτες)', 'Translate comments and titles with AI (all moves stay 100% untouched)')}
+                >
+                  <Languages size={16} /> {L('Μετάφραση AI', 'AI Translate')}
+                </button>
+              )}
               <span className="spacer" />
               {loading && <span className="spinner" />}
               {scan && (scan.total > 1 || scan.slow) && (
@@ -609,6 +647,61 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
       )}
       {dialog === 'mygames-history' && isMyGames && (
         <MyGamesHistoryDialog status={mg.status} onStart={mg.history} onStop={mg.stopHistory} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'translate' && (
+        <Dialog
+          title={L('Μετάφραση σχολίων βάσης με AI', 'Translate database comments with AI')}
+          onClose={() => !trBusy && setDialog(null)}
+          footer={
+            <>
+              <button disabled={trBusy} onClick={() => setDialog(null)}>
+                {L('Άκυρο', 'Cancel')}
+              </button>
+              <button
+                className="primary"
+                disabled={trBusy}
+                onClick={async () => {
+                  setTrBusy(true);
+                  try {
+                    const r = await api.post<{ translatedGames: number; translatedComments: number }>('/api/assistant/translate-db', {
+                      dbId,
+                      targetLang: trLang,
+                    });
+                    toast(
+                      `${L('Μεταφράστηκαν', 'Translated')} ${fmtNum(r.translatedComments)} ${L('σχόλια σε', 'comments across')} ${fmtNum(r.translatedGames)} ${L('ενότητες', 'entries')}`,
+                      'ok',
+                    );
+                    setDialog(null);
+                    setRefresh((x) => x + 1);
+                    void useApp.getState().refreshLibrary();
+                  } catch (e) {
+                    reportError(e);
+                  } finally {
+                    setTrBusy(false);
+                  }
+                }}
+              >
+                {trBusy ? L('Μετάφραση…', 'Translating…') : L('Μετάφραση', 'Translate')}
+              </button>
+            </>
+          }
+        >
+          <p className="muted small">
+            {L(
+              'Μεταφράζει μόνο τα σχόλια και τους τίτλους κεφαλαίων. Όλες οι σκακιστικές κινήσεις, βαριάντες, σύμβολα και βέλη ελέγχονται αυτόματα και μένουν 100% άθικτα.',
+              'Translates only comments and chapter titles. All chess moves, variations, symbols, and arrows are verified automatically and stay 100% untouched.',
+            )}
+          </p>
+          <Field label={L('Γλώσσα στόχος', 'Target language')} wide>
+            <select value={trLang} disabled={trBusy} onChange={(e) => setTrLang(e.target.value as AppLang)}>
+              {APP_LANGS.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </Dialog>
       )}
       {dialog === 'copy' && (
         <Dialog

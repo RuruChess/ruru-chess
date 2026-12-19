@@ -209,7 +209,15 @@ export function AssistantDock() {
       if (card.kind === 'save_repertoire_to_db') {
         payload.withAiComments = aiCommentToggle[card.id] ?? Boolean(card.payload.withAiComments);
       }
-      const r = await api.post<{ ok: boolean; entry?: DbInfo; appliedNotes?: number; drill?: Record<string, unknown> }>('/api/assistant/confirm', {
+      const r = await api.post<{
+        ok: boolean;
+        entry?: DbInfo;
+        appliedNotes?: number;
+        drill?: Record<string, unknown>;
+        dbId?: string;
+        translatedGames?: number;
+        translatedComments?: number;
+      }>('/api/assistant/confirm', {
         kind: card.kind,
         payload,
         lang,
@@ -250,6 +258,16 @@ export function AssistantDock() {
           status: 'confirmed',
           resultMessage: L('Άνοιξε στο «Παίξε τη θέση».', 'Opened in "Play it out".'),
         });
+      } else if (card.kind === 'translate_database_comments') {
+        await refreshLibrary();
+        const dbIdStr = String(card.payload.dbId ?? r.dbId ?? '');
+        const dbNameStr = String(card.payload.dbName ?? '');
+        updateConfirmation(msgId, card.id, {
+          status: 'confirmed',
+          resultMessage: `${L('Μεταφράστηκαν', 'Translated')} ${r.translatedComments ?? 0} ${L('σχόλια σε', 'comments across')} ${r.translatedGames ?? 0} ${L('ενότητες', 'entries')}`,
+          ...(dbIdStr ? { openedDb: { id: dbIdStr, name: dbNameStr || 'Book' } } : {}),
+        });
+        toast(`${L('Ολοκληρώθηκε η μετάφραση:', 'Translation complete:')} ${dbNameStr}`, 'ok');
       }
     } catch (err) {
       updateConfirmation(msgId, card.id, { status: 'error', resultMessage: (err as Error).message });
@@ -394,7 +412,9 @@ export function AssistantDock() {
                                 ? wantsAiComments
                                   ? L('Αποθήκευση & AI σχόλια…', 'Saving & AI comments…')
                                   : L('Αποθήκευση…', 'Saving…')
-                                : L('Άνοιγμα…', 'Opening…')
+                                : card.kind === 'translate_database_comments'
+                                  ? L('Μετάφραση…', 'Translating…')
+                                  : L('Άνοιγμα…', 'Opening…')
                               : L('Επιβεβαίωση', 'Confirm')}
                           </button>
                           <button

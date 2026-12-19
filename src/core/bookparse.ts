@@ -77,6 +77,8 @@ export interface BookOptions {
   fixed?: (id: number) => boolean;
   /** minimum count of dotless moves ("1 d4") to enable bareNumbering (default 20; 3 for snips) */
   bareMin?: number;
+  /** preserve full book structure including text-only chapters (Preface, Intro, Theory, Conclusions) with BookOrder/BookChapter/BookKind headers */
+  fullBook?: boolean;
 }
 
 /** Text move following a diagram (for validating its position). */
@@ -113,6 +115,12 @@ export interface BookStats {
   verified?: number;
   /** pages read with OCR */
   ocrPages?: number;
+  /** moveless text chapters/sections preserved when `fullBook` is enabled */
+  textSections?: number;
+  /** AI Book Enhancer optional counters */
+  aiSolvedExercises?: number;
+  aiRepairedMoves?: number;
+  aiTranslatedComments?: number;
 }
 
 export interface BookWarning {
@@ -125,6 +133,8 @@ export interface BookResult {
   stats: BookStats;
   warnings: BookWarning[];
   pgn: string;
+  /** paragraph indices already consumed by exercise-solution matching (used by optional AI matcher) */
+  consumedIndices?: Set<number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -1574,6 +1584,8 @@ class Builder {
   private altRun: number | null = null;
   /** chapter intro or heading section: with no moves, becomes a comment on the next game (not an unread game) */
   section = false;
+  /** fullBook mode: preserve paragraph breaks (`\n\n`) inside text-only root comments */
+  fullBook = false;
   /** moves sequentially following the move being placed (so `where` can pick a position) */
   seq: string[] = [];
 
@@ -2449,8 +2461,9 @@ class Builder {
   private addComment(node: GameNode, text: string, before = false): void {
     const t = cleanComment(text);
     if (!t || /^[\s.,;:!?–-]*$/.test(t)) return;
+    const sep = this.fullBook && node.isRoot && !this.game.root.children.length ? '\n\n' : ' ';
     if (before && !node.isRoot) node.preComment = node.preComment ? `${node.preComment} ${t}` : t;
-    else node.comment = node.comment ? `${node.comment} ${t}` : t;
+    else node.comment = node.comment ? `${node.comment}${sep}${t}` : t;
   }
 
   /**
@@ -5490,6 +5503,34 @@ export function parseBook(paragraphs: BookParagraph[], opts: BookOptions): BookR
   }
 }
 
+const PDF_PUA_RE = /[\uE000-\uF8FF\uFFFD]/;
+const MOVE_TITLE_RE = /^\d{1,3}\s*\.{1,3}\s*(?:O-O(?:-O)?|0-0(?:-0)?|[KQRBN♔-♟a-h])/;
+
+/** Strip PDF Private-Use-Area dingbats/glyphs from headers across all books (converting known chess figurines first). */
+export function sanitizePdfHeader(v?: string): string {
+  if (!v) return '';
+  const trimmed = v.trim();
+  if (!trimmed || trimmed === '?') return trimmed;
+  if (!PDF_PUA_RE.test(trimmed)) return trimmed;
+  // Only run chess-figurine decoding when a PUA glyph sits directly before a move square;
+  // otherwise strip decorative PDF dingbats directly so they never turn into "?".
+  const hasChessGlyph = /[\uE000-\uF8FF][a-h1-8]?x?[a-h][1-8]/.test(trimmed);
+  const decoded = hasChessGlyph ? glyphShown(normalizeBookText(trimmed)) : trimmed;
+  return decoded
+    .replace(/[\uE000-\uF8FF\uFFFD]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isValidFullBookTextTitle(w?: string, b?: string): boolean {
+  const rawB = (b ?? '').trim();
+  const isPlaceholderB = !rawB || rawB === '?' || /^(?:Εισαγωγή|Όλο το κεφάλαιο|Ασκήσεις)$/.test(rawB);
+  const title = isPlaceholderB ? sanitizePdfHeader(w) : sanitizePdfHeader(rawB);
+  if (!title || title === '?') return false;
+  if (MOVE_TITLE_RE.test(title)) return false;
+  return (title.match(/\p{L}/gu)?.length ?? 0) >= 2;
+}
+
 /**
  * Does the paragraph start with a clean sequence of ≥2 consecutive legal moves from `1.` in the chess start position
  * (outside parentheses and references)? The first move, the text before it, how many plies of the sequence play one
@@ -5684,7 +5725,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       let n = last.root;
       while (n.children[0]) n = n.children[0];
       n.comment = n.comment ? `${n.comment} ${held.root.comment}` : held.root.comment;
-    } else if (held) games.push(held);
+    } else if (held) {
+      if (!opts.fullBook || held.root.children.length || !held.isStandardStart || isValidFullBookTextTitle(held.headers.White, held.headers.Black)) {
+        games.push(held);
+      }
+    }
     held = null;
   };
 
@@ -5708,7 +5753,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       if (framed && !builder.exercise) for (const [name, l] of builder.labels) nodeLabel.set(l.first, name);
       if (!exercises) builder.foldMentions();
       // no moves in the tree while the text has moves (or exercises chapter): the position is a diagram
-      // (image) in the book, so it would be an empty board with wrong arrows
+      // (image) in the book, so it would be an empty board with wrong arrows (never keep unplaced move fragments as text sections)
       if (!g.root.children.length && !builder.exercise && (exercises || builder.unplaced.length > 0)) {
         skippedDiagrams++;
         diagramPage ||= builder.unplaced[0]?.page ?? 0;
@@ -5718,10 +5763,19 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         builder.tidy();
         // numbers without a dot: split sections into their own games (a chapter-game with thousands of moves renders slowly)
         const parts = splitSections(g, builder.sections);
-        // only if it has content: moves or a comment; without moves it waits for the next game (`held`)
-        if (!g.root.children.length && !builder.exercise && !parts.length && !exercises && builder.section) {
+        // only if it has content: moves or a comment; without moves it waits for the next game (`held`) unless fullBook preserves genuine standalone prose
+        const standaloneProse = Boolean(
+          opts.fullBook &&
+            !glyphVotes &&
+            !builder.unplaced.length &&
+            g.isStandardStart &&
+            g.root.comment.trim().length >= 25 &&
+            isValidFullBookTextTitle(g.headers.White, g.headers.Black),
+        );
+        if (!g.root.children.length && !builder.exercise && !parts.length && !exercises && builder.section && !standaloneProse) {
           if (g.root.comment) {
-            const title = g.headers.Black && !/^(?:Εισαγωγή|Ασκήσεις)$/.test(g.headers.Black) ? g.headers.Black : '';
+            const rawTitle = sanitizePdfHeader(g.headers.Black);
+            const title = rawTitle && !/^(?:Εισαγωγή|Ασκήσεις|\?)$/.test(rawTitle) ? rawTitle : '';
             const lead = title ? `${title}${/[.:!?]$/.test(title) ? '' : ':'} ${g.root.comment}` : g.root.comment;
             // (right after the chapter introduction, which has moves: the "I. ... IV. ..." overview is its end)
             const prev = games.length > chapterFrom ? games[games.length - 1] : null;
@@ -5735,7 +5789,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               g.root.comment = lead;
             }
           }
-        } else if (g.root.children.length || g.root.comment || builder.exercise) {
+        } else if (
+          g.root.children.length ||
+          builder.exercise ||
+          (g.root.comment && (!opts.fullBook || !g.isStandardStart || isValidFullBookTextTitle(g.headers.White, g.headers.Black)))
+        ) {
           if (held && g.root.children.length && !builder.exercise) {
             g.root.comment = g.root.comment ? `${held.root.comment} ${g.root.comment}` : held.root.comment;
             held = null;
@@ -5813,6 +5871,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     finish();
     builder = new Builder(headersFor(white, black), bare);
     builder.section = section;
+    builder.fullBook = Boolean(opts.fullBook);
     builder.seeds = games.slice(-6).reverse();
     if (black === 'Εισαγωγή') {
       intro = builder.game;
@@ -6668,8 +6727,19 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       }
     }
     if (!started) {
-      // before the first chapter: cover, copyright, table of contents; if the text starts
-      // directly with moves (no chapters), start a game (also in descriptive notation: "1. P-K4")
+      // before the first chapter: cover, copyright, table of contents; in fullBook mode keep front-matter
+      // sections (Preface, Foreword, Introduction, Symbols, How to Use) in reading order
+      const FRONT_MATTER_RE =
+        /^(?:preface|foreword|introduction|acknowledgements?|about\s+(?:this\s+)?book|how\s+to\s+use|symbols?|notation|bibliography|epilogue|afterword|πρόλογος|εισαγωγή|προλεγόμενα|ευχαριστίες|σύμβολα|επίλογος|vorwort|einleitung|avant-propos|pr[oó]logo|introducci[oó]n)\b/i;
+      const cleanFront = sanitizePdfHeader(text);
+      if (opts.fullBook && !glyphVotes && p.heading && FRONT_MATTER_RE.test(cleanFront) && !TOC_RE.test(cleanFront)) {
+        started = true;
+        chapterNo = '';
+        chapterTitle = cleanFront;
+        start(cleanFront, '', true);
+        continue;
+      }
+      // if the text starts directly with moves (no chapters), start a game (also in descriptive notation: "1. P-K4")
       if (!p.heading && (bare ? /\b1\s(e4|d4|c4|Nf3|g3|b3|f4|[\uE800-\uEFFF]a1)(?!\w)/ : /\b1\.\s?(e4|d4|c4|Nf3|g3|b3|f4|[\uE800-\uEFFF]a1)(?!\w)/).test(normalizeBookText(text))) {
         started = true;
         start(opts.title || 'Βιβλίο', '');
@@ -7001,6 +7071,109 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     stats.exercises = exerciseGames;
     stats.solved = games.filter((g) => g.headers.Exercise && g.root.children.length).length;
   }
+  // Sanitize any untranslated PDF Private-Use-Area glyphs ([\uE000-\uF8FF]) from headers across all books
+  if (!glyphVotes) {
+    for (const g of games) {
+      for (const key of ['White', 'Black', 'Event', 'Site', 'BookChapter'] as const) {
+        const rawVal = g.headers[key];
+        if (!rawVal || !PDF_PUA_RE.test(rawVal)) continue;
+        const cleaned = sanitizePdfHeader(rawVal);
+        if (cleaned) g.headers[key] = cleaned;
+        else if (key === 'White' || key === 'Black' || key === 'Event') g.headers[key] = '?';
+        else delete g.headers[key];
+      }
+    }
+  }
+  if (opts.fullBook && !glyphVotes) {
+    let textSections = 0;
+    for (let idx = 0; idx < games.length; idx++) {
+      const g = games[idx];
+      const h = g.headers;
+      const clean = (v?: string) => {
+        const s = sanitizePdfHeader(v);
+        return s && s !== '?' ? s : '';
+      };
+      const hasMoves = g.root.children.length > 0;
+      const isExercise =
+        h.Exercise !== undefined ||
+        (!g.isStandardStart && !hasMoves && /exercis|ασκήσ|puzzle|test|quiz|aufgab|problem/i.test(`${h.White ?? ''} ${h.Black ?? ''} ${h.Event ?? ''}`));
+      const kind: 'text' | 'game' | 'exercise' = isExercise ? 'exercise' : !hasMoves && g.isStandardStart ? 'text' : 'game';
+      if (kind === 'text') textSections++;
+      const w = clean(h.White);
+      const b = clean(h.Black);
+      const bNamed = /^(?:Εισαγωγή|Όλο το κεφάλαιο|Ασκήσεις)$/.test(b) ? '' : b;
+      const ev = clean(h.Event);
+      const exNum = clean(h.Exercise);
+      const exPlayers = w && bNamed && w !== bNamed ? `${w} - ${bNamed}` : w || bNamed;
+      const exHasNum = exNum && exPlayers && new RegExp(`^(?:ex(?:ercise)?\\.?\\s*#?|άσκηση\\s*#?)?\\s*${exNum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:[.\\s:\\-)]|$)`, 'i').test(exPlayers);
+      const chapter =
+        kind === 'exercise'
+          ? exNum
+            ? exPlayers
+              ? exHasNum
+                ? exPlayers
+                : `${exNum}. ${exPlayers}`
+              : `Exercise ${exNum}`
+            : exPlayers || ev || opts.title || 'Book'
+          : kind === 'text'
+            ? [w, bNamed].filter(Boolean).join(' · ') || ev || opts.title || 'Book'
+            : w && bNamed
+              ? `${w} - ${bNamed}`
+              : w || bNamed || ev || opts.title || 'Book';
+      h.BookOrder = String(idx + 1);
+      h.BookChapter = chapter;
+      h.BookKind = kind;
+    }
+    stats.textSections = textSections;
+  }
   const pgn = games.map((g) => writeGame(g)).join('\n\n') + '\n';
-  return { games, stats, warnings, pgn };
+  return { games, stats, warnings, pgn, consumedIndices: ex.consumed };
+}
+
+/**
+ * Deterministic move-tree parser for a single diagram FEN + candidate solution paragraphs (used by AI Book Enhancer
+ * to verify cross-page exercise solutions and repaired OCR move snippets strictly against legal moves on the board).
+ * Tries the given turn first; if 0 moves parse and `tryOppositeTurn` is true, also tests the opposite side to move.
+ */
+export function parseBookParagraphsOnFen(
+  fen: string,
+  paragraphs: BookParagraph[],
+  opts: { bare?: boolean; tryOppositeTurn?: boolean } = {},
+): { game: Game; placedMoves: number; usedFlippedTurn: boolean } | null {
+  const tryParse = (testFen: string): { game: Game; placedMoves: number } | null => {
+    let pos: Position;
+    try {
+      pos = Position.fromFen(testFen);
+    } catch {
+      return null;
+    }
+    const parts = pos.fen().split(' ');
+    const placement = parts[0];
+    const turn = parts[1] === 'b' ? 'b' : 'w';
+    const b = new Builder({}, Boolean(opts.bare));
+    if (!b.startFrom(placement, turn, pos.fen())) return null;
+    for (const p of paragraphs) b.paragraph(p);
+    b.promoteLines();
+    b.tidy();
+    const countNodes = (n: GameNode): number => n.children.reduce((s, c) => s + 1 + countNodes(c), 0);
+    const placedMoves = countNodes(b.game.root);
+    return placedMoves > 0 ? { game: b.game, placedMoves } : null;
+  };
+
+  const origTurn = fen.trim().split(/\s+/)[1] === 'b' ? 'b' : 'w';
+  const primary = tryParse(fen);
+  if (primary) {
+    const finalTurn = primary.game.startFen.trim().split(/\s+/)[1] === 'b' ? 'b' : 'w';
+    return { ...primary, usedFlippedTurn: finalTurn !== origTurn };
+  }
+
+  if (opts.tryOppositeTurn) {
+    const parts = fen.trim().split(/\s+/);
+    if (parts.length >= 2) {
+      parts[1] = parts[1] === 'b' ? 'w' : 'b';
+      const flipped = tryParse(parts.join(' '));
+      if (flipped) return { ...flipped, usedFlippedTurn: true };
+    }
+  }
+  return null;
 }
