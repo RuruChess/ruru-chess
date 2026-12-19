@@ -7,6 +7,7 @@ import { bergerTable } from './berger.ts';
 import { buildDoubleKo } from './doubleKo.ts';
 import { buildKnockout, resolveBracket } from './knockout.ts';
 import { rng, shuffle } from './rng.ts';
+import { lastEnteredRound } from './standings.ts';
 import { pairSwiss } from './swiss.ts';
 import {
   autoForfeit,
@@ -136,7 +137,9 @@ export function nextRound(state: TournamentState, opts: { relaxColors?: boolean 
   if (state.format !== 'swiss') return fail('NOT_ALLOWED');
   const done = state.rounds.length;
   if (done >= state.settings.rounds) return fail('FINISHED');
-  if (done && state.rounds[done - 1].games.some((g) => g.result === null)) return fail('RESULTS_MISSING', { round: done });
+  // every paired round, not only the last: a result cleared in an earlier round holds the next pairing back too
+  const gap = state.rounds.findIndex((r) => r.games.some((g) => g.result === null));
+  if (gap >= 0) return fail('RESULTS_MISSING', { round: gap + 1 });
   const res = pairSwiss(state, opts.relaxColors === true);
   if (!res.ok) return res;
   const next = structuredClone(state);
@@ -187,6 +190,7 @@ function settle(before: TournamentState, next: TournamentState): Outcome<Tournam
 /** Sets, corrects or clears (null) a result. */
 export function setResult(state: TournamentState, ref: GameRef, result: Result | null): Outcome<TournamentState> {
   if (result !== null && !RESULTS.includes(result)) return fail('BAD_INPUT');
+  if (state.ended !== undefined) return fail('FINISHED');
   const ko = state.format === 'ko' || state.format === 'dko';
   if (('round' in ref) === ko) return fail('NOT_ALLOWED');
   const next = structuredClone(state);
@@ -220,6 +224,7 @@ function lastPlayed(state: TournamentState, id: number): number {
  * result in). Round-robin and knockouts: the player's later games are lost by forfeit. null cancels a withdrawal.
  */
 export function withdrawPlayer(state: TournamentState, player: number, lastRound?: number | null): Outcome<TournamentState> {
+  if (state.ended !== undefined) return fail('FINISHED');
   const next = structuredClone(state);
   const p = next.players.find((x) => x.id === player);
   if (!p) return fail('UNKNOWN_PLAYER');
@@ -247,6 +252,7 @@ export function setAbsent(state: TournamentState, player: number, round: number,
     return fail('BAD_INPUT');
   }
   if (state.format !== 'swiss' && points === 0.5) return fail('NOT_ALLOWED');
+  if (state.ended !== undefined) return fail('FINISHED');
   if (state.format === 'swiss') {
     if (round <= state.rounds.length) return fail('ROUND_PAIRED', { round });
     if (round < p.joined) return fail('BAD_INPUT');
@@ -280,6 +286,7 @@ export function addLatePlayer(state: TournamentState, player: NewPlayer): Outcom
     });
     return ok(next);
   }
+  if (state.ended !== undefined) return fail('FINISHED');
   if (hasResults(state)) return fail('NOT_ALLOWED');
   const old = [...state.players].sort((a, b) => a.id - b.id);
   const res = createTournament({
@@ -298,6 +305,25 @@ export function addLatePlayer(state: TournamentState, player: NewPlayer): Outcom
   return ok(next);
 }
 
+/**
+ * Round-robin: ends the tournament now (on) or lets it go on again (off). It ends after the last round with a result
+ * the organizer entered, also when that round has only some results; the games left keep no result and do not count.
+ * While it is ended, results, absences, withdrawals and new players are refused (FINISHED).
+ */
+export function endRoundRobin(state: TournamentState, on: boolean): Outcome<TournamentState> {
+  if (state.format !== 'rr') return fail('NOT_ALLOWED');
+  const next = structuredClone(state);
+  if (!on) {
+    delete next.ended;
+    return ok(next);
+  }
+  if (state.ended !== undefined || state.rounds.every((r) => r.games.every((g) => g.result !== null))) return fail('FINISHED');
+  const last = lastEnteredRound(state);
+  if (last === 0) return fail('RESULTS_MISSING', { round: 1 });
+  next.ended = last;
+  return ok(next);
+}
+
 /** Checks a state read from a file or received over the network: version and overall shape. */
 export function parseTournament(x: unknown): Outcome<TournamentState> {
   if (!x || typeof x !== 'object') return fail('BAD_STATE');
@@ -312,6 +338,7 @@ export function parseTournament(x: unknown): Outcome<TournamentState> {
     Array.isArray(s.players) &&
     Array.isArray(s.rounds) &&
     Array.isArray(s.matches) &&
-    Array.isArray(s.absences);
+    Array.isArray(s.absences) &&
+    (s.ended === undefined || (s.format === 'rr' && Number.isInteger(s.ended) && (s.ended as number) >= 1));
   return shapeOk ? ok(x as TournamentState) : fail('BAD_STATE');
 }

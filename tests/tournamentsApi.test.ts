@@ -26,7 +26,13 @@ afterAll(() => {
 });
 
 type Handler = (req: unknown) => unknown;
-type Doc = { id: string; rev: number; state: { name: string; players: Array<{ name: string }>; rounds: Array<{ games: Array<{ result: unknown }> }> }; meta: { dates: Record<string, string> }; fromBak?: boolean };
+type Doc = {
+  id: string;
+  rev: number;
+  state: { name: string; players: Array<{ name: string }>; rounds: Array<{ games: Array<{ result: unknown }> }>; ended?: number };
+  meta: { dates: Record<string, string> };
+  fromBak?: boolean;
+};
 type Out = { ok: true; doc: Doc; warn: string[] } | { ok: false; code: string; data?: unknown };
 
 /** A store in its own folder and the routes it registers. */
@@ -252,6 +258,40 @@ describe('list and creation details', () => {
 
     expect(await t.refused(t.create({ date: '20/12/2026' }))).toEqual({ status: 400, code: 'BAD_INPUT' });
     expect(await t.refused(t.create({ classId: '../x' }))).toEqual({ status: 400, code: 'BAD_INPUT' });
+  });
+
+  it('a round-robin ends early after the last round with a result, refuses changes, and goes on again', async () => {
+    const t = await setup();
+    const doc = await t.create({ format: 'rr', players: KIDS.slice(0, 4).map((name) => ({ name })), settings: undefined });
+    expect(await t.change(doc.id, { rev: 1, op: 'end', on: true })).toEqual({ ok: false, code: 'RESULTS_MISSING', data: { round: 1 } });
+    await t.change(doc.id, { rev: 1, op: 'setResult', ref: { round: 1, board: 1 }, result: '1-0' });
+    let out = await t.change(doc.id, { rev: 2, op: 'end', on: true });
+    expect(out.ok && out.doc.state.ended).toBe(1);
+    expect((await t.call('GET /api/tournaments')).tournaments[0].progress.kind).toBe('done');
+    expect(await t.change(doc.id, { rev: 3, op: 'setResult', ref: { round: 1, board: 2 }, result: '1-0' })).toEqual({ ok: false, code: 'FINISHED' });
+    out = await t.change(doc.id, { rev: 3, op: 'end', on: false });
+    expect(out.ok && out.doc.state.ended).toBeUndefined();
+    expect((await t.call('GET /api/tournaments')).tournaments[0].progress).toEqual({ kind: 'round', round: 1, of: 3 });
+    expect(await t.refused(t.change(doc.id, { rev: 4, op: 'end', on: 'yes' }))).toEqual({ status: 400, code: 'BAD_INPUT' });
+    const swiss = await t.create();
+    expect(await t.change(swiss.id, { rev: 1, op: 'end', on: true })).toEqual({ ok: false, code: 'NOT_ALLOWED' });
+  });
+
+  it('Swiss: the server refuses the next round while an earlier round has a result cleared', async () => {
+    const t = await setup();
+    const doc = await t.create({ players: KIDS.slice(0, 4).map((name) => ({ name })), settings: { rounds: 3 } });
+    let rev = 1;
+    const step = async (body: Record<string, unknown>) => {
+      const out = await t.change(doc.id, { rev, ...body });
+      if (!out.ok) throw new Error(out.code);
+      rev = out.doc.rev;
+    };
+    for (const r of [1, 2]) {
+      await step({ op: 'nextRound' });
+      for (const board of [1, 2]) await step({ op: 'setResult', ref: { round: r, board }, result: '1/2' });
+    }
+    await step({ op: 'setResult', ref: { round: 1, board: 2 }, result: null });
+    expect(await t.change(doc.id, { rev, op: 'nextRound' })).toEqual({ ok: false, code: 'RESULTS_MISSING', data: { round: 1 } });
   });
 
   it('undoing a round keeps a later day the organizer chose; today or an earlier day goes with the round', async () => {

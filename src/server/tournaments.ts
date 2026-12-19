@@ -22,6 +22,7 @@ import { progress } from '../core/tournament/progress.ts';
 import {
   addLatePlayer,
   createTournament,
+  endRoundRobin,
   nextRound,
   parseTournament,
   setAbsent,
@@ -325,6 +326,9 @@ export class TournamentStore {
       }
       case 'setRounds':
         out = isInt(body.rounds, 1, 1000) ? setRounds(s, body.rounds) : bad('BAD_INPUT');
+        break;
+      case 'end':
+        out = typeof body.on === 'boolean' ? endRoundRobin(s, body.on) : bad('BAD_INPUT');
         break;
       case 'rename': {
         const next = structuredClone(s);

@@ -48,8 +48,10 @@ function RoundCell({ s, id, r }: { s: TournamentState; id: number; r: number }) 
       </span>
     );
   }
+  // no game in the round: withdrew before it, or (a withdrawal undone after the round was paired) simply no game
+  const gone = p?.withdrawn !== undefined && p.withdrawn < r;
   return (
-    <span className="tour-rc bye" title={L('Αποχώρηση', 'Withdrew')}>
+    <span className="tour-rc bye" title={gone ? L('Αποχώρηση', 'Withdrew') : L('Χωρίς παρτίδα', 'No game')}>
       <b>0</b>
     </span>
   );

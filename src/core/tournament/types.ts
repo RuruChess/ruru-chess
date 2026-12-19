@@ -107,6 +107,11 @@ export interface TournamentState {
   matches: Match[];
   /** announced absences (rounds not played yet) */
   absences: Absence[];
+  /**
+   * rr: ended early by the organizer. The standings count the rounds up to this one (the last with a result the
+   * organizer entered); the games left keep no result. Absent while the tournament goes on.
+   */
+  ended?: number;
 }
 
 /**

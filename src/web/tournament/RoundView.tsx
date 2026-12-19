@@ -1,12 +1,14 @@
 /**
- * "Rounds" page of a Swiss tournament: the rounds strip, the pairings of the chosen round with their results, the
- * players without a game, and the next pairing. The games are played on real boards; here only the result is entered.
+ * "Rounds" page of a Swiss or round-robin tournament: the rounds strip, the pairings of the chosen round with their
+ * results, the players without a game, and (Swiss) the next pairing. The games are played on real boards; here only
+ * the result is entered. A round-robin has every round from the start, and announced absences and withdrawals give
+ * forfeits there on their own.
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, ChevronRight, Info, MoreHorizontal, Undo2 } from 'lucide-react';
 import { missingResult, pairPlan, type PairChoice } from '../../core/tournament/assist.ts';
-import { completedRounds, standings } from '../../core/tournament/standings.ts';
-import type { Result, TournamentState } from '../../core/tournament/types.ts';
+import { standings, standingsRound } from '../../core/tournament/standings.ts';
+import type { Game, Result, TournamentState } from '../../core/tournament/types.ts';
 import { ContextMenu, type MenuItem } from '../components/ui.tsx';
 import { L, Lv } from '../i18n.ts';
 import { PairingDialog } from './PairingDialog.tsx';
@@ -22,7 +24,7 @@ export const Sw = ({ white }: { white: boolean }) => <i className={`tour-sw${whi
 export const Medal = ({ rank }: { rank: number }) => (rank <= 3 ? <span className={`tour-medal m${rank}`}>{rank}</span> : <>{rank}</>);
 
 /** The three results of a played game; a click on the chosen one does nothing. */
-export function ResultPick({ value, onPick, sm }: { value: Result | null; onPick: (r: Result) => void; sm?: boolean }) {
+export function ResultPick({ value, onPick, sm, disabled }: { value: Result | null; onPick: (r: Result) => void; sm?: boolean; disabled?: boolean }) {
   const opts: [Result, string, string][] = [
     ['1-0', '1-0', L('Κέρδισαν τα Λευκά', 'White won')],
     ['1/2', '½', L('Ισοπαλία', 'Draw')],
@@ -31,7 +33,7 @@ export function ResultPick({ value, onPick, sm }: { value: Result | null; onPick
   return (
     <span className={`tour-res${sm ? ' sm' : ''}`} role="group" aria-label={L('Αποτέλεσμα', 'Result')}>
       {opts.map(([r, label, title]) => (
-        <button key={r} type="button" title={title} aria-pressed={value === r} onClick={() => value !== r && onPick(r)}>
+        <button key={r} type="button" title={title} aria-pressed={value === r} disabled={disabled} onClick={() => value !== r && onPick(r)}>
           {label}
         </button>
       ))}
@@ -52,16 +54,44 @@ export function gameMenu(result: Result | null, set: (r: Result | null) => void)
   ];
 }
 
+/** Round-robin forfeit given on its own: the side that is out withdrew or announced an absence. */
+export function AutoPill({ s, g, round, wide }: { s: TournamentState; g: Game; round: number; wide?: boolean }) {
+  const r = resultLabel(g.result!);
+  const gone = (id: number) => {
+    const w = s.players.find((p) => p.id === id)?.withdrawn;
+    return w !== undefined && round > w;
+  };
+  const out = g.result === '-+' ? [g.white] : g.result === '+-' ? [g.black] : [g.white, g.black];
+  const withdrew = out.every(gone);
+  return (
+    <span
+      className={`kb-pill tour-auto${wide ? ' tour-ff' : ''}`}
+      title={withdrew ? L('Αποχώρησε: χάνει με forfeit', 'Withdrew: lost by forfeit') : L('Δηλωμένη απουσία: χάνει με forfeit', 'Announced absence: lost by forfeit')}
+    >
+      {withdrew ? Lv('{r} · αποχώρηση', '{r} · withdrew', { r }) : Lv('{r} · απουσία', '{r} · absent', { r })}
+    </span>
+  );
+}
+
 export function RoundView({ ctx }: { ctx: TourCtx }) {
   const s = ctx.doc.state;
+  const rr = s.format === 'rr';
+  const ended = s.ended !== undefined;
   const n = s.rounds.length;
   const R = s.settings.rounds;
-  const [pick, setPick] = useState<number | null>(null);
+  const k = standingsRound(s);
+  // round-robin: the round being played (or the one it ended after); Swiss: the last round paired
+  const current = rr ? Math.max(1, Math.min(n, s.ended ?? k + 1)) : n;
+  const [pick, setPick] = useState<number | null>(rr ? current : null);
   const [menu, setMenu] = useState<{ x: number; y: number; board: number } | null>(null);
   const [plan, setPlan] = useState<PairChoice | null>(null);
-  // a new pairing (or one cancelled) shows the last round
-  useEffect(() => setPick(null), [n]);
-  const sel = pick !== null && pick <= n ? pick : n;
+  // a new pairing (or one cancelled), or a round-robin built again with a new player
+  const [forN, setForN] = useState(n);
+  if (forN !== n) {
+    setForN(n);
+    setPick(rr ? current : null);
+  }
+  const sel = pick !== null && pick <= n ? pick : current;
   const missing = missingResult(s);
 
   const pairNext = () => {
@@ -69,8 +99,15 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
     if (p.kind === 'ok' || p.kind === 'error') ctx.act({ op: 'nextRound' });
     else setPlan(p);
   };
-  const next =
-    n < R ? (
+  const complete = (r: number) => s.rounds[r - 1].games.every((g) => g.result !== null);
+  const next = rr ? (
+    sel < n && (
+      <button type="button" className={`kb-btn${complete(sel) ? ' primary' : ''}`} onClick={() => setPick(sel + 1)}>
+        {Lv('Γύρος {n}', 'Round {n}', { n: sel + 1 })}
+        <ChevronRight aria-hidden />
+      </button>
+    )
+  ) : n < R ? (
       <button
         type="button"
         className="kb-btn primary"
@@ -95,9 +132,9 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
   }
 
   const round = s.rounds[sel - 1];
-  const before = new Map(standings(s, sel - 1).map((x) => [x.player, x.points]));
+  // round-robin: rounds ahead may already hold forfeits, so the points stop at the standings round
+  const before = new Map(standings(s, rr ? Math.min(sel - 1, k) : sel - 1).map((x) => [x.player, x.points]));
   const done = round.games.filter((g) => g.result !== null).length;
-  const k = completedRounds(s);
   const table = standings(s, k);
   const set = (board: number, r: Result | null) => ctx.act({ op: 'setResult', ref: { round: sel, board }, result: r });
   const player = (id: number, white: boolean, right: boolean) => (
@@ -108,21 +145,29 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
       {right && <Sw white={white} />}
     </span>
   );
-  // without a game: byes and absences of the round, players who came later, players who withdrew
+  // without a game: byes and absences of the round, and every other player with no game in it (came later,
+  // withdrew before it, or a withdrawal undone after the round was paired)
+  const seen = new Set([...round.games.flatMap((g) => [g.white, g.black]), ...round.byes.map((b) => b.player)]);
   const away: { id: number; tag: string; cls: string; note?: string }[] = [
-    ...round.byes
-      .filter((b) => b.kind !== 'rest')
-      .map((b) =>
-        b.kind === 'pab'
-          ? { id: b.player, tag: Lv('Ρεπό · {p}', 'Bye · {p}', { p: pointsText(b.points) }), cls: 'plain', note: L('μονός αριθμός παικτών', 'odd number of players') }
-          : { id: b.player, tag: Lv('Απουσία · {p}', 'Absent · {p}', { p: pointsText(b.points) }), cls: 'warn', note: L('δηλώθηκε πριν από τον γύρο', 'announced before the round') },
+    ...round.byes.map((b) =>
+      b.kind === 'absent'
+        ? { id: b.player, tag: Lv('Απουσία · {p}', 'Absent · {p}', { p: pointsText(b.points) }), cls: 'warn', note: L('δηλώθηκε πριν από τον γύρο', 'announced before the round') }
+        : {
+            id: b.player,
+            tag: b.kind === 'pab' ? Lv('Ρεπό · {p}', 'Bye · {p}', { p: pointsText(b.points) }) : L('Ρεπό', 'Bye'),
+            cls: 'plain',
+            note: L('μονός αριθμός παικτών', 'odd number of players'),
+          },
+    ),
+    ...s.players
+      .filter((p) => !seen.has(p.id))
+      .map((p) =>
+        p.joined > sel
+          ? { id: p.id, tag: Lv('Μπήκε από τον γύρο {j} · {p}', 'Joined from round {j} · {p}', { j: p.joined, p: pointsText(s.settings.latePoints) }), cls: 'plain' }
+          : p.withdrawn !== undefined && p.withdrawn < sel
+            ? { id: p.id, tag: Lv('Αποχώρηση · {p}', 'Withdrew · {p}', { p: pointsText(0) }), cls: 'danger' }
+            : { id: p.id, tag: Lv('Χωρίς παρτίδα · {p}', 'No game · {p}', { p: pointsText(0) }), cls: 'plain' },
       ),
-    ...s.players
-      .filter((p) => p.joined > sel)
-      .map((p) => ({ id: p.id, tag: Lv('Μπήκε από τον γύρο {j} · {p}', 'Joined from round {j} · {p}', { j: p.joined, p: pointsText(s.settings.latePoints) }), cls: 'plain' })),
-    ...s.players
-      .filter((p) => p.withdrawn !== undefined && p.withdrawn < sel && p.joined <= sel)
-      .map((p) => ({ id: p.id, tag: Lv('Αποχώρηση · {p}', 'Withdrew · {p}', { p: pointsText(0) }), cls: 'danger' })),
   ];
   const last = sel === n;
   const started = round.games.some((g) => g.result !== null);
@@ -134,17 +179,17 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
         <div className="kb-card-h tour-rhead">
           <div className="tour-rstrip" role="group" aria-label={L('Γύρος', 'Round')}>
             <span className="tour-muted small">{L('Γύρος', 'Round')}</span>
-            {Array.from({ length: R }, (_, i) => i + 1).map((i) => {
+            {Array.from({ length: Math.max(R, n) }, (_, i) => i + 1).map((i) => {
               if (i > n)
                 return (
                   <span key={i} className="tour-rchip fut" title={L('Δεν έχει ζευγάρια ακόμα', 'Not paired yet')}>
                     {i}
                   </span>
                 );
-              const complete = s.rounds[i - 1].games.every((g) => g.result !== null);
+              const full = complete(i);
               return (
-                <button key={i} type="button" className={`tour-rchip${complete ? ' done' : ''}`} aria-pressed={i === sel} onClick={() => setPick(i)}>
-                  {complete && i !== sel && <Check aria-hidden />}
+                <button key={i} type="button" className={`tour-rchip${full ? ' done' : ''}`} aria-pressed={i === sel} onClick={() => setPick(i)}>
+                  {full && i !== sel && <Check aria-hidden />}
                   {i}
                 </button>
               );
@@ -157,7 +202,7 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                 <i style={{ width: `${round.games.length ? (100 * done) / round.games.length : 100}%` }} />
               </span>
             </div>
-            {last && next}
+            {(rr || last) && next}
           </div>
         </div>
         <div className="tour-sep" />
@@ -177,25 +222,31 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                   <td className="tour-bn">{i + 1}</td>
                   <td className="r">{player(g.white, true, true)}</td>
                   <td className="c nowrap">
-                    {g.result === null || g.result === '1-0' || g.result === '0-1' || g.result === '1/2' ? (
-                      <ResultPick value={g.result} onPick={(r) => set(i + 1, r)} />
+                    {g.auto ? (
+                      <AutoPill s={s} g={g} round={sel} wide />
+                    ) : ended && g.result === null ? (
+                      <span className="tour-muted small tour-ff">{L('δεν παίχτηκε', 'not played')}</span>
+                    ) : g.result === null || g.result === '1-0' || g.result === '0-1' || g.result === '1/2' ? (
+                      <ResultPick value={g.result} disabled={ended} onPick={(r) => set(i + 1, r)} />
                     ) : (
                       <span className="kb-pill warn tour-ff" title={L('Δεν παίχτηκε', 'Not played')}>
                         {resultLabel(g.result)}
                       </span>
                     )}
-                    <button
-                      type="button"
-                      className="kb-btn icon ghost tour-more"
-                      aria-label={Lv('Περισσότερα για τη σκακιέρα {n}', 'More for board {n}', { n: i + 1 })}
-                      title={L('Περισσότερα', 'More')}
-                      onClick={(e) => {
-                        const r = e.currentTarget.getBoundingClientRect();
-                        setMenu({ x: r.right - 240, y: r.bottom + 4, board: i + 1 });
-                      }}
-                    >
-                      <MoreHorizontal aria-hidden />
-                    </button>
+                    {!g.auto && !ended && (
+                      <button
+                        type="button"
+                        className="kb-btn icon ghost tour-more"
+                        aria-label={Lv('Περισσότερα για τη σκακιέρα {n}', 'More for board {n}', { n: i + 1 })}
+                        title={L('Περισσότερα', 'More')}
+                        onClick={(e) => {
+                          const r = e.currentTarget.getBoundingClientRect();
+                          setMenu({ x: r.right - 240, y: r.bottom + 4, board: i + 1 });
+                        }}
+                      >
+                        <MoreHorizontal aria-hidden />
+                      </button>
+                    )}
                   </td>
                   <td>{player(g.black, false, false)}</td>
                 </tr>
@@ -220,7 +271,7 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
           </>
         )}
         <div className="tour-rfoot">
-          {last && (
+          {!rr && last && (
             <button
               type="button"
               className="kb-btn ghost"
@@ -237,9 +288,9 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
             <input className="kb-input" type="date" value={date} onChange={(e) => e.target.value && ctx.act({ op: 'setDate', round: sel, date: e.target.value })} />
           </label>
           <span className="tour-grow" />
-          {last && n < R && missing && <span className="tour-muted small">{Lv('Πέρασε όλα τα αποτελέσματα του γύρου {n}.', 'Enter every result of round {n}.', { n: missing.round })}</span>}
-          {last && n >= R && missing === null && <span className="kb-pill ok">{L('Το τουρνουά τελείωσε', 'The tournament is over')}</span>}
-          {last && next}
+          {!rr && last && n < R && missing && <span className="tour-muted small">{Lv('Πέρασε όλα τα αποτελέσματα του γύρου {n}.', 'Enter every result of round {n}.', { n: missing.round })}</span>}
+          {(rr ? ended || k >= n : last && n >= R && missing === null) && <span className="kb-pill ok">{L('Το τουρνουά τελείωσε', 'The tournament is over')}</span>}
+          {(rr || last) && next}
         </div>
       </section>
       <div className="tour-stack">
@@ -270,10 +321,15 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
         <div className="kb-callout tour-info">
           <Info size={16} aria-hidden />
           <span>
-            {L(
-              'Οι παρτίδες παίζονται σε πραγματικές σκακιέρες. Εδώ πατάς μόνο το αποτέλεσμα. Για να διορθώσεις έναν παλιό γύρο, διάλεξέ τον πάνω αριστερά: αλλάζει η κατάταξη, όχι τα ζευγάρια που βγήκαν.',
-              'The games are played on real boards. Here you only enter the result. To correct an earlier round, choose it at the top left: the standings change, not the pairings already made.',
-            )}
+            {rr
+              ? L(
+                  'Οι παρτίδες παίζονται σε πραγματικές σκακιέρες. Εδώ πατάς μόνο το αποτέλεσμα. Όλοι οι γύροι βγήκαν από την αρχή: διάλεξε γύρο πάνω αριστερά. Μια δηλωμένη απουσία ή αποχώρηση βάζει μόνη της το forfeit.',
+                  'The games are played on real boards. Here you only enter the result. Every round was made at the start: choose a round at the top left. An announced absence or a withdrawal puts in the forfeit on its own.',
+                )
+              : L(
+                  'Οι παρτίδες παίζονται σε πραγματικές σκακιέρες. Εδώ πατάς μόνο το αποτέλεσμα. Για να διορθώσεις έναν παλιό γύρο, διάλεξέ τον πάνω αριστερά: αλλάζει η κατάταξη, όχι τα ζευγάρια που βγήκαν.',
+                  'The games are played on real boards. Here you only enter the result. To correct an earlier round, choose it at the top left: the standings change, not the pairings already made.',
+                )}
           </span>
         </div>
       </div>

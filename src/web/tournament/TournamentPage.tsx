@@ -7,12 +7,14 @@ import { History, MoreVertical, TriangleAlert, X } from 'lucide-react';
 import { maxSwissRounds } from '../../core/tournament/advisor.ts';
 import { earlyEnd } from '../../core/tournament/assist.ts';
 import { progress } from '../../core/tournament/progress.ts';
+import { lastEnteredRound } from '../../core/tournament/standings.ts';
 import type { ErrCode } from '../../core/tournament/types.ts';
 import { api, ApiError, onServerEvent } from '../api.ts';
 import { ContextMenu, Dialog, type MenuItem } from '../components/ui.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv } from '../i18n.ts';
 import { ConfirmDelete, deleteTournamentText } from './ConfirmDelete.tsx';
+import { CrossView } from './CrossView.tsx';
 import { PlayersView } from './PlayersView.tsx';
 import { RoundView } from './RoundView.tsx';
 import { StandingsView } from './StandingsView.tsx';
@@ -97,6 +99,7 @@ export function TournamentPage({ id }: { id: string }) {
 
   const s = doc.state;
   const swiss = s.format === 'swiss';
+  const rr = s.format === 'rr';
   const p = progress(s);
   const names = new Map(s.players.map((x) => [x.id, x.name]));
   const listed = p.kind === 'done' ? { kind: 'done' as const, first: p.first.map((x) => names.get(x) ?? '') } : p;
@@ -107,12 +110,21 @@ export function TournamentPage({ id }: { id: string }) {
     go: setTab,
   };
   const end = swiss ? earlyEnd(s) : null;
+  // round-robin: ends after the last round with a result the organizer entered, while some game is still open
+  const rrEnd = rr && s.ended === undefined && p.kind === 'round' ? lastEnteredRound(s) : 0;
   const items: MenuItem[] = [
     { label: L('Αλλαγή ονόματος…', 'Rename…'), onClick: () => setAsk('rename') },
     ...(swiss
       ? [
           { label: L('Αριθμός γύρων…', 'Number of rounds…'), onClick: () => setAsk('rounds') },
           { label: L('Τέλος τουρνουά…', 'End the tournament…'), disabled: !end, onClick: () => setAsk('end') },
+        ]
+      : []),
+    ...(rr
+      ? [
+          s.ended !== undefined
+            ? { label: L('Συνέχισε το τουρνουά', 'Resume the tournament'), onClick: () => ctx.act({ op: 'end', on: false }) }
+            : { label: L('Τέλος τουρνουά…', 'End the tournament…'), disabled: rrEnd === 0, onClick: () => setAsk('end') },
         ]
       : []),
     { label: '', separator: true },
@@ -133,7 +145,7 @@ export function TournamentPage({ id }: { id: string }) {
           </div>
         </div>
         <div className="tour-hact">
-          {swiss && (
+          {(swiss || rr) && (
             <div className="tour-tabs">
               <Segmented
                 kb
@@ -142,7 +154,7 @@ export function TournamentPage({ id }: { id: string }) {
                 onChange={setTab}
                 options={[
                   { value: 'rounds', label: L('Γύροι', 'Rounds') },
-                  { value: 'standings', label: L('Κατάταξη', 'Standings') },
+                  { value: 'standings', label: rr ? L('Πίνακας', 'Crosstable') : L('Κατάταξη', 'Standings') },
                   { value: 'players', label: L('Παίκτες', 'Players') },
                 ]}
               />
@@ -177,14 +189,16 @@ export function TournamentPage({ id }: { id: string }) {
           </button>
         </div>
       )}
-      {swiss && tab === 'rounds' && <RoundView ctx={ctx} />}
+      {(swiss || rr) && tab === 'rounds' && <RoundView ctx={ctx} />}
       {swiss && tab === 'standings' && <StandingsView ctx={ctx} />}
-      {swiss && tab === 'players' && <PlayersView ctx={ctx} />}
+      {rr && tab === 'standings' && <CrossView ctx={ctx} />}
+      {(swiss || rr) && tab === 'players' && <PlayersView ctx={ctx} />}
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
       {ask === 'rename' && <RenameDialog ctx={ctx} onClose={close} />}
       {ask === 'rounds' && <RoundsDialog ctx={ctx} onClose={close} />}
       {ask === 'end' && end && <EndDialog ctx={ctx} end={end} onClose={close} />}
+      {ask === 'end' && rrEnd > 0 && <RrEndDialog ctx={ctx} after={rrEnd} onClose={close} />}
       {ask === 'delete' && (
         <ConfirmDelete
           title={L('Διαγραφή τουρνουά', 'Delete tournament')}
@@ -339,6 +353,53 @@ function EndDialog({ ctx, end, onClose }: { ctx: TourCtx; end: { after: number; 
             : Lv('Το τουρνουά τελειώνει μετά τον γύρο {n}. Η κατάταξη μένει όπως είναι τώρα.', 'The tournament ends after round {n}. The standings stay as they are now.', { n: end.after })}
         </span>
       </p>
+      {error && <p className="tour-ferr">{error}</p>}
+    </Dialog>
+  );
+}
+
+/**
+ * Round-robin: end after the last round with a result, also when that round or an earlier one still has games
+ * without a result; those games are not played and do not count. It can go on again from the same menu.
+ */
+function RrEndDialog({ ctx, after, onClose }: { ctx: TourCtx; after: number; onClose: () => void }) {
+  const s = ctx.doc.state;
+  const [rev0] = useState(ctx.doc.rev);
+  const { busy, error, run } = useRun(onClose);
+  const open = s.rounds.slice(0, after).reduce((a, r) => a + r.games.filter((g) => g.result === null).length, 0);
+  return (
+    <Dialog
+      title={L('Τέλος τουρνουά', 'End the tournament')}
+      onClose={onClose}
+      width={480}
+      footer={
+        <>
+          <button type="button" className="kb-btn" onClick={onClose}>
+            {L('Ακύρωση', 'Cancel')}
+          </button>
+          <button type="button" className="kb-btn primary" disabled={busy} onClick={() => run(() => ctx.change({ op: 'end', on: true }, rev0))}>
+            {Lv('Τέλος μετά τον γύρο {n}', 'End after round {n}', { n: after })}
+          </button>
+        </>
+      }
+    >
+      <p className="tour-confirm">
+        <span>
+          {Lv(
+            'Το τουρνουά τελειώνει μετά τον γύρο {n}, τον τελευταίο με αποτέλεσμα. Οι παρτίδες χωρίς αποτέλεσμα δεν παίζονται και δεν μετράνε, ούτε τα forfeit από απουσίες στους επόμενους γύρους.',
+            'The tournament ends after round {n}, the last one with a result. The games without a result are not played and do not count, and neither do forfeits from absences in later rounds.',
+            { n: after },
+          )}
+        </span>
+      </p>
+      {open > 0 && (
+        <p className="tour-ferr warn">
+          {open === 1
+            ? Lv('Ως τον γύρο {n} λείπει 1 αποτέλεσμα. Αν η παρτίδα παίχτηκε, πέρασέ το πρώτα.', 'Up to round {n}, 1 result is missing. If the game was played, enter it first.', { n: after })
+            : Lv('Ως τον γύρο {n} λείπουν {k} αποτελέσματα. Αν οι παρτίδες παίχτηκαν, πέρασέ τα πρώτα.', 'Up to round {n}, {k} results are missing. If the games were played, enter them first.', { n: after, k: open })}
+        </p>
+      )}
+      <p className="tour-note">{L('Μπορείς να το συνεχίσεις αργότερα από το ίδιο μενού.', 'You can resume it later from the same menu.')}</p>
       {error && <p className="tour-ferr">{error}</p>}
     </Dialog>
   );

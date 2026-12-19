@@ -83,6 +83,8 @@ export function refusedText(code: ErrCode, data?: Record<string, unknown>): stri
       return L('Το τουρνουά έφτασε στον τελευταίο γύρο.', 'The tournament has reached its last round.');
     case 'NO_LEGAL_PAIRING':
       return L('Ο γύρος δεν βγαίνει. Δες τους παίκτες και ξαναδοκίμασε.', 'The round cannot be paired. Check the players and try again.');
+    case 'TOO_FEW_PLAYERS':
+      return L('Για τον γύρο χρειάζονται τουλάχιστον 2 παίκτες.', 'A round needs at least 2 players.');
     case 'SWISS_TOO_MANY_ROUNDS':
       return Lv('Με αυτούς τους παίκτες βγαίνουν έως {max} γύροι.', 'These players can have up to {max} rounds.', { max: typeof data?.max === 'number' ? data.max : 0 });
     default:

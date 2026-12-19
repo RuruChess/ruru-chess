@@ -5,6 +5,7 @@ import { rng } from '../../src/core/tournament/rng.ts';
 import {
   addLatePlayer,
   createTournament,
+  endRoundRobin,
   nextRound,
   parseTournament,
   setAbsent,
@@ -12,7 +13,8 @@ import {
   undoRound,
   withdrawPlayer,
 } from '../../src/core/tournament/state.ts';
-import { placements, standings } from '../../src/core/tournament/standings.ts';
+import { progress } from '../../src/core/tournament/progress.ts';
+import { completedRounds, lastEnteredRound, placements, standings, standingsRound } from '../../src/core/tournament/standings.ts';
 import type { Format, TournamentState } from '../../src/core/tournament/types.ts';
 import { deepFreeze, must, playLastRound } from './helpers.ts';
 
@@ -41,6 +43,63 @@ describe('tournament state', () => {
     }
     expect(nextRound(s)).toEqual({ ok: false, code: 'FINISHED' });
     expect(standings(s)).toHaveLength(7);
+  });
+
+  it('Swiss: a result cleared in an earlier round holds the next pairing back (the first round with a gap)', () => {
+    const fill = (x: TournamentState, r: number) => {
+      x.rounds[r - 1].games.forEach((_, b) => (x = must(setResult(x, { round: r, board: b + 1 }, '1/2'))));
+      return x;
+    };
+    let s = fill(must(nextRound(make('swiss', 6, 4))), 1);
+    s = fill(must(nextRound(s)), 2);
+    s = must(setResult(s, { round: 1, board: 2 }, null));
+    expect(nextRound(s)).toEqual({ ok: false, code: 'RESULTS_MISSING', data: { round: 1 } });
+    s = must(setResult(s, { round: 2, board: 3 }, null));
+    expect(nextRound(s)).toEqual({ ok: false, code: 'RESULTS_MISSING', data: { round: 1 } });
+    s = must(setResult(s, { round: 1, board: 2 }, '1-0'));
+    expect(nextRound(s)).toEqual({ ok: false, code: 'RESULTS_MISSING', data: { round: 2 } });
+    expect(nextRound(must(setResult(s, { round: 2, board: 3 }, '0-1'))).ok).toBe(true);
+  });
+
+  it('round-robin ended early: after the last round with an entered result, then no changes until it goes on again', () => {
+    let s = make('rr', 4);
+    expect(endRoundRobin(s, true)).toEqual({ ok: false, code: 'RESULTS_MISSING', data: { round: 1 } });
+    expect(endRoundRobin(make('swiss', 4, 2), true)).toEqual({ ok: false, code: 'NOT_ALLOWED' });
+    s = must(setResult(s, { round: 1, board: 1 }, '1-0'));
+    s = must(setResult(s, { round: 1, board: 2 }, '1/2'));
+    s = must(setResult(s, { round: 2, board: 1 }, '0-1'));
+    // an absence in round 3: its forfeit comes on its own and is not a result the organizer entered
+    s = must(setAbsent(s, s.rounds[2].games[0].white, 3, 0));
+    expect(s.rounds[2].games[0]).toMatchObject({ result: '-+', auto: true });
+    expect(lastEnteredRound(s)).toBe(2);
+    expect(completedRounds(s)).toBe(1);
+
+    const e = must(endRoundRobin(s, true));
+    expect(e.ended).toBe(2);
+    expect(standingsRound(e)).toBe(2);
+    // round 1 (2 points) and the one game of round 2 (1 point); round 2 board 2 and round 3 do not count
+    expect(standings(e, standingsRound(e)).reduce((a, x) => a + x.points, 0)).toBe(3);
+    expect(progress(e).kind).toBe('done');
+    const refused = [
+      (x: TournamentState) => setResult(x, { round: 2, board: 2 }, '1-0'),
+      (x: TournamentState) => setAbsent(x, 1, 3, 0),
+      (x: TournamentState) => withdrawPlayer(x, 1),
+      (x: TournamentState) => addLatePlayer(x, { name: 'L' }),
+      (x: TournamentState) => endRoundRobin(x, true),
+    ];
+    for (const op of refused) expect(op(e)).toEqual({ ok: false, code: 'FINISHED' });
+    expect(must(parseTournament(JSON.parse(JSON.stringify(e))))).toEqual(e);
+    expect(parseTournament({ ...e, ended: 0 })).toEqual({ ok: false, code: 'BAD_STATE' });
+    expect(parseTournament({ ...must(nextRound(make('swiss', 4, 2))), ended: 1 })).toEqual({ ok: false, code: 'BAD_STATE' });
+
+    const back = must(endRoundRobin(e, false));
+    expect(back.ended).toBeUndefined();
+    expect(progress(back)).toEqual({ kind: 'round', round: 2, of: 3 });
+    expect(must(setResult(back, { round: 2, board: 2 }, '1-0')).rounds[1].games[1].result).toBe('1-0');
+    // every result in: nothing to end early
+    let full = make('rr', 4);
+    full.rounds.forEach((r, i) => r.games.forEach((_, b) => (full = must(setResult(full, { round: i + 1, board: b + 1 }, '1-0')))));
+    expect(endRoundRobin(full, true)).toEqual({ ok: false, code: 'FINISHED' });
   });
 
   it('knockouts from start to finish', () => {

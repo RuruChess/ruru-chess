@@ -53,6 +53,21 @@ export function completedRounds(state: TournamentState): number {
   return k < 0 ? state.rounds.length : k;
 }
 
+/** Last round with a result the organizer entered (automatic forfeits do not count), 0 when there is none. */
+export function lastEnteredRound(state: TournamentState): number {
+  let last = 0;
+  state.rounds.forEach((r, i) => r.games.some((g) => g.result !== null && !g.auto) && (last = i + 1));
+  return last;
+}
+
+/**
+ * The round the current standings are after: the complete rounds, or for a round-robin ended early the round it
+ * ended after (a round with only some results then counts, and the games left were not played).
+ */
+export function standingsRound(state: TournamentState): number {
+  return state.ended ?? completedRounds(state);
+}
+
 /**
  * Round-robin and Swiss standings after round `upTo` (default: every round; the current standings use
  * completedRounds). Empty for the knockouts, see placements.
