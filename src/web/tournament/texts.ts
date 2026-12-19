@@ -1,7 +1,7 @@
 /** Texts of the private tournaments that more than one page uses: names of the formats, progress, dates, errors. */
 import { intlLocale } from '../../core/lang.ts';
 import type { Clock, ListProgress } from '../../core/tournament/doc.ts';
-import type { Format } from '../../core/tournament/types.ts';
+import type { ErrCode, Format, Result } from '../../core/tournament/types.ts';
 import { ApiError } from '../api.ts';
 import { L, Lv, language } from '../i18n.ts';
 
@@ -53,6 +53,43 @@ export function updatedText(iso: string, done: boolean): string {
   return Lv('άλλαξε {date}', 'changed {date}', { date: shortDate(d) });
 }
 
+/** Points: 1.5 is "1½", 0.5 is "½". */
+export function half(x: number): string {
+  const w = Math.floor(x + 1e-9);
+  const h = x - w > 0.01;
+  return (w || !h ? String(w) : '') + (h ? '½' : '');
+}
+
+/** "1 point", "½ point", "0 points". */
+export const pointsText = (x: number) => (x === 1 ? L('1 βαθμός', '1 point') : x === 0.5 ? L('½ βαθμός', '½ point') : Lv('{p} βαθμοί', '{p} points', { p: half(x) }));
+
+/** Tie-break values with the decimal mark of the language (1,5 in Greek). */
+export const dec = (x: number) => new Intl.NumberFormat(intlLocale(language()), { maximumFractionDigits: 2 }).format(x);
+
+const RESULT_LABEL: Record<Result, string> = { '1-0': '1-0', '0-1': '0-1', '1/2': '½-½', '+-': '+/-', '-+': '-/+', '--': '-/-' };
+export const resultLabel = (r: Result) => RESULT_LABEL[r];
+
+/** Text for a code the tournament core refused a change with. */
+export function refusedText(code: ErrCode, data?: Record<string, unknown>): string {
+  const round = typeof data?.round === 'number' ? data.round : 0;
+  switch (code) {
+    case 'RESULTS_MISSING':
+      return Lv('Λείπουν αποτελέσματα στον γύρο {n}.', 'Results are missing in round {n}.', { n: round });
+    case 'ROUND_HAS_RESULTS':
+      return Lv('Ο γύρος {n} έχει ήδη αποτελέσματα.', 'Round {n} already has results.', { n: round });
+    case 'ROUND_PAIRED':
+      return Lv('Ο γύρος {n} έχει ήδη ζευγάρια.', 'Round {n} is already paired.', { n: round });
+    case 'FINISHED':
+      return L('Το τουρνουά έφτασε στον τελευταίο γύρο.', 'The tournament has reached its last round.');
+    case 'NO_LEGAL_PAIRING':
+      return L('Ο γύρος δεν βγαίνει. Δες τους παίκτες και ξαναδοκίμασε.', 'The round cannot be paired. Check the players and try again.');
+    case 'SWISS_TOO_MANY_ROUNDS':
+      return Lv('Με αυτούς τους παίκτες βγαίνουν έως {max} γύροι.', 'These players can have up to {max} rounds.', { max: typeof data?.max === 'number' ? data.max : 0 });
+    default:
+      return L('Δεν αποθηκεύτηκε. Ξαναδοκίμασε.', 'It was not saved. Try again.');
+  }
+}
+
 /** Text for an error of the tournament routes (codes from src/server/tournaments.ts). */
 export function errorText(e: unknown): string {
   const code = e instanceof ApiError ? e.message : '';
@@ -61,6 +98,8 @@ export function errorText(e: unknown): string {
       return L('Άλλαξε σε άλλο παράθυρο. Δες τις αλλαγές και ξαναδοκίμασε.', 'It changed in another window. Check the changes and try again.');
     case 'BROKEN':
       return L('Το αρχείο δεν διαβάζεται.', 'The file cannot be read.');
+    case 'DUPLICATE_NAME':
+      return L('Υπάρχει ήδη παίκτης με αυτό το όνομα.', 'A player with this name is already there.');
     case 'NOT_FOUND':
       return L('Δεν υπάρχει πια. Ίσως σβήστηκε σε άλλο παράθυρο.', 'It is no longer there. It may have been deleted in another window.');
     default:

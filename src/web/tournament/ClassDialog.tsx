@@ -11,7 +11,8 @@ import { saveClass } from './store.ts';
 import { errorText } from './texts.ts';
 
 export function ClassDialog({ entry, rev, onClose }: { entry: ClassEntry | null; rev: number; onClose: () => void }) {
-  // the revision when the dialog opened: a change from another window meanwhile is refused (REV), never overwritten
+  // a change or delete sends the revision when the dialog opened: a change from another window meanwhile is refused
+  // (REV), never overwritten. A new class sends the current one: adding removes nothing another window did.
   const [rev0] = useState(rev);
   const [name, setName] = useState(entry?.name ?? '');
   const [kids, setKids] = useState<string[]>(entry?.kids ?? []);
@@ -23,7 +24,7 @@ export function ClassDialog({ entry, rev, onClose }: { entry: ClassEntry | null;
     setBusy(true);
     setError('');
     try {
-      await saveClass(rev0, entry?.id ?? null, what);
+      await saveClass(entry ? rev0 : rev, entry?.id ?? null, what);
       onClose();
     } catch (e) {
       setError(errorText(e));

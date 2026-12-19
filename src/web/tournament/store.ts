@@ -15,6 +15,22 @@ export interface ClassList {
 
 export type OpenDoc = TournamentDoc & { id: string; fromBak: boolean };
 
+export type TourTab = 'rounds' | 'standings' | 'players';
+
+/** One open tournament, for its pages: the document and how to change it. */
+export interface TourCtx {
+  doc: OpenDoc;
+  /**
+   * Sends one change, after the ones already sent, on revision `rev`: a dialog passes the revision it opened with, so
+   * a change from another window meanwhile is refused; otherwise the latest this window has. Resolves to the text of
+   * an error, '' when done.
+   */
+  change: (body: Record<string, unknown>, rev?: number) => Promise<string>;
+  /** a change from a button: an error shows above the page */
+  act: (body: Record<string, unknown>) => void;
+  go: (tab: TourTab) => void;
+}
+
 interface TourState {
   page: TourPage;
   /** null until loaded */
