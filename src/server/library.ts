@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { GameDatabase } from './db/store.ts';
 import { PositionIndex } from './db/posindex.ts';
+import { invalidateTreeCache, releaseTreeDb } from './db/treePool.ts';
 import { importAny, rebuildIndex, type ImportProgress } from './db/importer.ts';
 import { APP_DIR, defaultDatabasesDir, ensureDir, migrateAppDir, quickFolders, readPreset, relocateLegacy } from './paths.ts';
 import { safeFileName } from './text.ts';
@@ -294,6 +295,7 @@ export class Library {
       h.index?.close();
       h.db.close();
       this.open.delete(id);
+      void releaseTreeDb(h.db.file);
     }
   }
 
@@ -301,6 +303,7 @@ export class Library {
   markChanged(id: string): void {
     const h = this.open.get(id);
     if (!h || h.db.growing) return;
+    invalidateTreeCache(h.db.file);
     h.db.setMeta('edited', '1');
     h.db.setMeta('indexStale', '1');
     if (h.db.count() <= 300_000) this.scheduleReindex(id);
@@ -561,6 +564,7 @@ export class Library {
     this.closeHandle(entry.id);
     const job = this.newJob(entry.id, 'import', files.length > 1 ? `Εισαγωγή ${files.length} αρχείων` : `Εισαγωγή ${path.basename(file)}`);
     const run = async () => {
+      await releaseTreeDb(entry.file);
       const db = new GameDatabase(entry.file);
       this.importBase.set(entry.id, { count: db.count(), maxId: db.maxId() });
       let total = 0;
@@ -598,6 +602,7 @@ export class Library {
         // done: close the read connection; the next open uses the regular connection (with position index)
         this.importBase.delete(entry.id);
         this.closeHandle(entry.id);
+        invalidateTreeCache(entry.file);
       }
       if (job.status !== 'done' && entry.kind === 'imported' && (entry.source?.path === file || cleanup)) {
         // failed initial import: do not keep a partial database
@@ -616,6 +621,7 @@ export class Library {
     if (existing) return existing;
     const job = this.newJob(id, 'index', 'Ευρετήριο θέσεων');
     const run = async () => {
+      await releaseTreeDb(e.file);
       const h = this.handle(id);
       h.index?.close();
       h.index = null;
@@ -629,6 +635,7 @@ export class Library {
           },
         });
         h.index = new PositionIndex(baseOf(e.file));
+        invalidateTreeCache(e.file);
         job.status = 'done';
       } catch (err) {
         job.status = 'error';
@@ -650,6 +657,7 @@ export class Library {
     this.closeHandle(id);
     const job = this.newJob(id, 'convert', 'Μετατροπή στη νέα μορφή');
     const run = async () => {
+      await releaseTreeDb(e.file);
       try {
         const r = await GameDatabase.convertToCurrentFormat(e.file, {
           signal: job.abort.signal,
@@ -685,6 +693,7 @@ export class Library {
           job.progress = { phase: 'reading', games: done, bytes: done, totalBytes: total, errors: 0, skipped: 0, message };
           this.onJob(job);
         });
+        invalidateTreeCache(db.file);
         job.status = job.abort.signal.aborted ? 'cancelled' : 'done';
       } catch (err) {
         job.status = 'error';

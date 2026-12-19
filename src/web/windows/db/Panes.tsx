@@ -1,5 +1,5 @@
 /** Database window tabs: Players, Tournaments, Openings, Stats, Preview. */
-import { useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { Cpu, FlipVertical2, Search } from 'lucide-react';
 import { Position, START_FEN } from '../../../core/chess.ts';
 import { parseGames } from '../../../core/pgn.ts';
@@ -434,7 +434,7 @@ export function TournamentsPane({
 // ---------------------------------------------------------------------------
 // Openings (database tree explorer)
 
-export type OpeningLine = Array<{ uci: string; san: string; fen: string }>;
+export type OpeningLine = Array<{ uci: string; san: string; fen: string; hashHi?: number; hashLo?: number }>;
 
 interface OpeningsProps {
   dbId: string;
@@ -457,31 +457,58 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
   // engine starts off whenever the tab opens; stops on leave (unmount -> analysis/close)
   const [engine, setEngine] = useState(false);
   const fen = line.length ? line[line.length - 1].fen : START_FEN;
+  const fenRef = useRef(fen);
+  fenRef.current = fen;
   const eco = useEcoBook();
   const opening = useMemo(() => {
     if (!eco) return null;
     for (let i = line.length - 1; i >= 0; i--) {
-      const p = Position.fromFen(line[i].fen);
-      const o = eco.lookup(p.hashHi, p.hashLo);
+      const item = line[i];
+      let hi = item.hashHi;
+      let lo = item.hashLo;
+      if (hi === undefined || lo === undefined) {
+        const p = Position.fromFen(item.fen);
+        hi = p.hashHi;
+        lo = p.hashLo;
+      }
+      const o = eco.lookup(hi, lo);
       if (o) return o;
     }
     return null;
   }, [eco, line]);
 
-  /** Plays one or more UCI moves (engine line) from the current position. */
-  const play = (...ucis: string[]) => {
-    const p = Position.fromFen(fen);
-    const add: OpeningLine = [];
-    for (const uci of ucis) {
-      const m = p.parseUci(uci);
-      if (!m) break;
+  /** Plays one or more UCI moves (engine line or tree click) from the current position. */
+  const play = useCallback(
+    (...ucis: string[]) => {
+      const p = Position.fromFen(fenRef.current);
+      const add: OpeningLine = [];
+      for (const uci of ucis) {
+        const m = p.parseUci(uci);
+        if (!m) break;
+        const san = p.san(m);
+        p.makeMove(m);
+        add.push({ uci, san, fen: p.fen(), hashHi: p.hashHi, hashLo: p.hashLo });
+      }
+      if (add.length) setLine((l) => [...l, ...add]);
+    },
+    [setLine],
+  );
+
+  const onBoardMove = useCallback(
+    (from: number, to: number, promo: number) => {
+      const p = Position.fromFen(fenRef.current);
+      const m = p.findMove(from, to, promo);
+      if (!m) return;
+      const uci = p.moveToUci(m);
       const san = p.san(m);
       p.makeMove(m);
-      add.push({ uci, san, fen: p.fen() });
-    }
-    if (add.length) setLine((l) => [...l, ...add]);
-  };
+      setLine((l) => [...l, { uci, san, fen: p.fen(), hashHi: p.hashHi, hashLo: p.hashLo }]);
+    },
+    [setLine],
+  );
+
   const drawn = useDrawnShapes(fen);
+  const oneClick = (settings?.ui as Record<string, unknown> | undefined)?.oneClick !== false;
 
   return (
     <div className="openings-pane">
@@ -494,12 +521,10 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
           onShape={drawn.onShape}
           theme={settings?.boardTheme}
           pieceSet={settings?.pieceSet}
+          animationMs={settings?.animationMs}
+          oneClick={oneClick}
           frame={false}
-          onMove={(from, to, promo) => {
-            const p = Position.fromFen(fen);
-            const m = p.findMove(from, to, promo);
-            if (m) play(p.moveToUci(m));
-          }}
+          onMove={onBoardMove}
         />
         <div className="op-line">
           <button onClick={() => setLine([])}>{L('Αρχή', 'Start')}</button>

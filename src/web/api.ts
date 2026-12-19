@@ -10,11 +10,20 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
+export function isAbortError(e: unknown): boolean {
+  return Boolean(e && typeof e === 'object' && (e as { name?: string }).name === 'AbortError');
+}
+
+async function call<T>(method: string, url: string, body?: unknown, opts?: RequestOptions): Promise<T> {
   const res = await fetch(url, {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: opts?.signal,
   });
   const text = await res.text();
   let data: unknown = null;
@@ -28,10 +37,10 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 }
 
 export const api = {
-  get: <T>(url: string) => call<T>('GET', url),
-  post: <T>(url: string, body: unknown = {}) => call<T>('POST', url, body),
-  put: <T>(url: string, body: unknown = {}) => call<T>('PUT', url, body),
-  del: <T>(url: string) => call<T>('DELETE', url),
+  get: <T>(url: string, opts?: RequestOptions) => call<T>('GET', url, undefined, opts),
+  post: <T>(url: string, body: unknown = {}, opts?: RequestOptions) => call<T>('POST', url, body, opts),
+  put: <T>(url: string, body: unknown = {}, opts?: RequestOptions) => call<T>('PUT', url, body, opts),
+  del: <T>(url: string, opts?: RequestOptions) => call<T>('DELETE', url, undefined, opts),
 };
 
 // ---------------------------------------------------------------------------

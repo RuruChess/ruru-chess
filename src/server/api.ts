@@ -14,9 +14,10 @@ import { parseGames, writeGame } from '../core/pgn.ts';
 import { myGamesOf } from './mygames.ts';
 import { checkPgnFile, pgnForSending } from '../core/pgnFile.ts';
 import { FILE_MAX_GAMES } from '../core/social.ts';
-import { GF_DELETED, type DictName, type GameDatabase, type GameRow, type SearchCriteria } from './db/store.ts';
+import { GF_DELETED, type DictName, type GameDatabase, type SearchCriteria } from './db/store.ts';
 import { HANDLED, type Req, type Router } from './http.ts';
-import { HttpError, Library, type EngineConfig } from './library.ts';
+import { AFTER_IMPORT, HttpError, Library, type EngineConfig } from './library.ts';
+import { invalidateTreeCache, positionGamesQuery, releaseTreeDb, treeQuery } from './db/treePool.ts';
 import { AnalysisManager, addEngine, probeEngine, validHistory } from './analysis.ts';
 import { pressureMove } from './pressure.ts';
 import { discoverEngines } from './engine.ts';
@@ -342,8 +343,20 @@ export function registerApi(
 
   function invalidateViews(dbId: string): void {
     // and in other windows: reload this database's list
+    const entry = lib.entries.find((e) => e.id === dbId);
+    if (entry) invalidateTreeCache(entry.file);
     r.broadcast('db', { id: dbId });
     for (const k of [...views.keys()]) if (k.startsWith(dbId + ':')) views.delete(k);
+  }
+
+  /** AbortSignal that fires if the HTTP client disconnects before the response finishes. */
+  function requestSignal(req: Req): { signal: AbortSignal; cleanup: () => void } {
+    const ac = new AbortController();
+    const onClose = () => {
+      if (!req.res.writableEnded) ac.abort();
+    };
+    req.res.on('close', onClose);
+    return { signal: ac.signal, cleanup: () => req.res.off('close', onClose) };
   }
 
   function rememberView(key: string, v: CachedView): void {
@@ -372,7 +385,9 @@ export function registerApi(
   r.post('/api/library/new', (req) => ({ entry: lib.create(String(req.body?.name ?? 'Νέα βάση'), req.body?.file ? String(req.body.file) : undefined) }));
   r.post('/api/library/:id/rename', (req) => ({ entry: lib.rename(req.params.id, String(req.body?.name ?? '')) }));
   r.post('/api/library/:id/remove', async (req) => {
-    releaseQueryDb(lib.find(req.params.id).file);
+    const file = lib.find(req.params.id).file;
+    releaseQueryDb(file);
+    await releaseTreeDb(file);
     await new Promise((res) => setTimeout(res, 50));
     lib.remove(req.params.id, Boolean(req.body?.deleteFiles));
     invalidateViews(req.params.id);
@@ -390,9 +405,11 @@ export function registerApi(
     invalidateViews(req.params.id);
     return { job: lib.publicJob(job) };
   });
-  // migrate to new format (tag dictionary): close the list worker's connection first
+  // migrate to new format (tag dictionary): close worker connections first
   r.post('/api/library/:id/convert', async (req) => {
-    releaseQueryDb(lib.find(req.params.id).file);
+    const file = lib.find(req.params.id).file;
+    releaseQueryDb(file);
+    await releaseTreeDb(file);
     await new Promise((res) => setTimeout(res, 50));
     const job = lib.convertFormat(req.params.id);
     invalidateViews(req.params.id);
@@ -816,77 +833,22 @@ export function registerApi(
     return { path: file, entries: n, positions: new Set(entries.map((e) => e.key)).size, source: fromTree ? 'tree' : 'games' };
   });
 
-  r.post('/api/db/:id/tree', (req) => {
+  r.post('/api/db/:id/tree', async (req) => {
     const fen = String(req.body?.fen ?? START_FEN);
-    const h = lib.handle(req.params.id);
-    const pos = Position.fromFen(fen);
-    const stale = h.db.getMeta('indexStale') === '1';
-    if (!h.index) return { indexed: false, total: 0, moves: [] };
-    const pre = h.index.tree(pos.hashHi, pos.hashLo);
-    let total = 0;
-    let moves: Array<{ token: number; games: number; w: number; d: number; l: number; elo: number; oppElo: number; year: number }>;
-    if (pre) {
-      moves = pre.moves;
-      total = h.index.count(pos.hashHi, pos.hashLo);
-    } else {
-      const { ids } = h.index.gameIds(pos.hashHi, pos.hashLo, 5000);
-      total = ids.length;
-      const agg = new Map<number, { token: number; games: number; w: number; d: number; l: number; eloSum: number; eloN: number; oppSum: number; oppN: number; year: number }>();
-      const rows = new Map(h.db.rows(ids).map((row) => [row.id, row]));
-      const p = new Position();
-      for (const id of ids) {
-        const md = h.db.moveData(id);
-        const row = rows.get(id);
-        if (!md || !row) continue;
-        let next = -1;
-        replayMainline(md.tokens, p, md.fen, (pp, _ply, nx) => {
-          if (pp.hashHi === pos.hashHi && pp.hashLo === pos.hashLo) {
-            next = nx;
-            return true;
-          }
-          return false;
-        });
-        if (next < 0 || next === 0xffff) continue;
-        let a = agg.get(next);
-        if (!a) agg.set(next, (a = { token: next, games: 0, w: 0, d: 0, l: 0, eloSum: 0, eloN: 0, oppSum: 0, oppN: 0, year: 0 }));
-        a.games++;
-        if (row.result === 1) a.w++;
-        else if (row.result === 2) a.d++;
-        else if (row.result === 3) a.l++;
-        const own = pos.turn === 0 ? row.welo : row.belo;
-        const opp = pos.turn === 0 ? row.belo : row.welo;
-        if (own) {
-          a.eloSum += own;
-          a.eloN++;
-        }
-        if (opp) {
-          a.oppSum += opp;
-          a.oppN++;
-        }
-        a.year = Math.max(a.year, Math.floor(row.date / 10000));
-      }
-      moves = [...agg.values()]
-        .map((a) => ({ token: a.token, games: a.games, w: a.w, d: a.d, l: a.l, elo: a.eloN ? Math.round(a.eloSum / a.eloN) : 0, oppElo: a.oppN ? Math.round(a.oppSum / a.oppN) : 0, year: a.year }))
-        .sort((x, y) => y.games - x.games);
+    const e = lib.find(req.params.id);
+    const job = lib.busy(req.params.id);
+    if (job?.kind === 'import') throw new HttpError(409, AFTER_IMPORT);
+    if (job?.kind === 'convert') throw new HttpError(409, 'Η βάση μετατρέπεται στη νέα μορφή…');
+    if (job?.kind === 'index') return { indexed: false, stale: true, total: 0, moves: [] };
+    const { signal, cleanup } = requestSignal(req);
+    try {
+      return await treeQuery(e.file, fen, signal);
+    } catch (err) {
+      if (signal.aborted) throw new HttpError(499, 'Η αναζήτηση ακυρώθηκε');
+      throw err;
+    } finally {
+      cleanup();
     }
-    const out = moves.map((m) => {
-      const mv = tokenToMove(pos, m.token);
-      const legal = pos.board[mv & 0x7f] !== 0 && pos.isLegalPseudo(mv);
-      const score = m.games ? (pos.turn === 0 ? m.w + m.d / 2 : m.l + m.d / 2) / m.games : 0;
-      return {
-        san: legal ? pos.san(mv) : '?',
-        uci: legal ? pos.moveToUci(mv) : '',
-        games: m.games,
-        w: m.w,
-        d: m.d,
-        l: m.l,
-        score,
-        elo: m.elo,
-        perf: m.oppElo ? Math.round(m.oppElo + Math.max(-800, Math.min(800, 800 * (score - 0.5)))) : 0,
-        year: m.year,
-      };
-    });
-    return { indexed: true, stale, total, moves: out.filter((m) => m.uci), maxPly: h.index.maxPly };
   });
 
   // Catalogs
@@ -1075,60 +1037,34 @@ export function registerApi(
     return { id: job.id };
   });
 
-  /** Where a database's newest games reside: at low IDs (e.g., Lumbras, 2026 -> 1950) or high IDs. */
-  const newestFirst = new WeakMap<GameDatabase, boolean>();
-  const isNewestFirst = (gdb: GameDatabase): boolean => {
-    let v = newestFirst.get(gdb);
-    if (v === undefined) {
-      const avg = (where: string, ...args: number[]) => (gdb.db.prepare(`SELECT avg(date) AS d FROM games WHERE ${where} AND date > 0`).get(...args) as { d: number | null }).d ?? 0;
-      v = avg('id <= ?', gdb.minId() + 500) > avg('id >= ?', gdb.maxId() - 500);
-      newestFirst.set(gdb, v);
-    }
-    return v;
-  };
-
   /**
    * "Reference": games for a position. Out of the 6,000 most recent
    * for the position, strong-player games first (both >= 2400) sorted by date, then
    * the rest by average Elo; includes the game continuation from the position.
+   * Runs off the main thread in `treeWorker` with two-stage SQL ranking and client abort support.
    */
   r.post('/api/db/:id/position-games', async (req) => {
-    const h = lib.handle(req.params.id);
+    const e = lib.find(req.params.id);
+    const job = lib.busy(req.params.id);
+    if (job?.kind === 'import') throw new HttpError(409, AFTER_IMPORT);
+    if (job?.kind === 'convert') throw new HttpError(409, 'Η βάση μετατρέπεται στη νέα μορφή…');
+    if (job?.kind === 'index') return { total: 0, games: [] };
     const fen = String(req.body?.fen ?? START_FEN);
     const limit = Math.min(100, Math.max(1, num(req.body?.limit, 40)));
-    const pos = Position.fromFen(fen);
-    const ply = (pos.fullmove - 1) * 2 + pos.turn;
-    const fromEnd = !isNewestFirst(h.db);
-    let ids: Int32Array;
-    let total: number;
-    if (h.index && h.db.getMeta('indexStale') !== '1' && (ply < h.index.maxPly || h.index.count(pos.hashHi, pos.hashLo) > 0)) {
-      ({ ids, total } = h.index.edgeGameIds(pos.hashHi, pos.hashLo, 6000, fromEnd));
-    } else {
-      const p = await positionIds(req, fen);
-      total = p.total;
-      ids = fromEnd ? p.ids.subarray(Math.max(0, p.ids.length - 6000)) : p.ids.subarray(0, 6000);
+    const { signal, cleanup } = requestSignal(req);
+    try {
+      const res = await positionGamesQuery(e.file, fen, limit, { signal });
+      if (!res.needsScan) return { total: res.total, games: res.games, ...(res.limited ? { limited: true } : {}) };
+      const p = await positionIds(req, fen, { signal });
+      if (!p.ids.length) return { total: p.total, games: [] };
+      const ranked = await positionGamesQuery(e.file, fen, limit, { candidateIds: p.ids, candidateTotal: p.total, signal });
+      return { total: ranked.total, games: ranked.games };
+    } catch (err) {
+      if (signal.aborted) throw new HttpError(499, 'Η αναζήτηση ακυρώθηκε');
+      throw err;
+    } finally {
+      cleanup();
     }
-    const strong = (g: GameRow) => Math.min(g.welo, g.belo) >= 2400;
-    const rows = h.db.rows(ids).filter((g) => !(g.flags & GF_DELETED));
-    rows.sort((a, b) => Number(strong(b)) - Number(strong(a)) || (strong(a) ? b.date - a.date : b.welo + b.belo - (a.welo + a.belo) || b.date - a.date));
-    const scratch = new Position();
-    const games = rows.slice(0, limit).map((g) => {
-      // next moves of the game from this position
-      const next: string[] = [];
-      const md = h.db.moveData(g.id);
-      let found = false;
-      if (md) {
-        replayMainline(md.tokens, scratch, md.fen, (pp, _ply, tk) => {
-          if (!found && pp.hashHi === pos.hashHi && pp.hashLo === pos.hashLo) found = true;
-          if (!found) return false;
-          if (tk === 0xffff || next.length >= 4) return true;
-          next.push(pp.san(tokenToMove(pp, tk)));
-          return false;
-        });
-      }
-      return { id: g.id, white: g.white, black: g.black, welo: g.welo, belo: g.belo, result: g.result, date: g.date, event: g.event, next };
-    });
-    return { total, games };
   });
 
   /** Find duplicate games (same players, result, and moves); they are marked as deleted. */
