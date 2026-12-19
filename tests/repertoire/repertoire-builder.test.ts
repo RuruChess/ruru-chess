@@ -7,6 +7,7 @@ import { coachLeelaNote, coachMove } from '../../src/core/coach.ts';
 import { encodeGame } from '../../src/core/codec.ts';
 import { parseGames } from '../../src/core/pgn.ts';
 import {
+  allocateChapterBudgets,
   auditCoachMove,
   auditGameComments,
   buildRepertoire,
@@ -15,6 +16,7 @@ import {
   explainMoveOnBoard,
   extractPositionFacts,
   extractPvPlan,
+  formatMovePath,
   isPositionUnsettled,
   openingHeuristicScore,
   parseOpeningMoves,
@@ -417,7 +419,7 @@ describe('Elo-Scaled Repertoire Builder (end-to-end PGN validity, Elo scaling, f
     expect(low.stats.auditStripped).toBe(0);
     expect(high.combinedPgn).toMatch(/\$\d+/);
 
-    // Clean human coach PGN style: zero raw stats, zero percentages, zero engine/specialist dumps, zero glued arrows
+    // Clean human coach PGN style: zero raw stats, zero percentages in headers or comments, zero engine dumps
     expect(high.combinedPgn).not.toMatch(/Leela:|GM Specialists:|\d+%|->/);
     expect(low.combinedPgn).not.toMatch(/Leela:|GM Specialists:|\d+%|->/);
 
@@ -552,5 +554,152 @@ describe('Coach 2.0 (Leela intuition/sharpness + Maia practical traps)', () => {
       leela: { sharpnessBefore: 0.3, sharpness: 0.72 },
     });
     expect(sharp?.key).toBe('sharpens');
+  });
+});
+
+describe('Dynamic chess-aware chapter splitting, sidelines grouping, and proportional budgets', () => {
+  it('formats descriptive move paths and allocates proportional budgets via reachProb^0.55', () => {
+    const f1 = parseOpeningMoves('1. d4 d5 2. Bf4 Nf6').fen;
+    const f2 = parseOpeningMoves('1. d4 d5 2. Bf4 Nf6 3. e3').fen;
+    const f3 = parseOpeningMoves('1. d4 d5 2. Bf4 Nf6 3. e3 c5').fen;
+    expect(formatMovePath([{ fenBefore: f1, san: 'e3' }, { fenBefore: f2, san: 'c5' }, { fenBefore: f3, san: 'c3' }])).toBe(
+      '3. e3 c5 4. c3',
+    );
+    expect(formatMovePath([{ fenBefore: f2, san: 'c5' }])).toBe('3... c5');
+
+    const budgets = allocateChapterBudgets(
+      [
+        { reachProb: 0.3, isSidelines: false, branchCount: 1 },
+        { reachProb: 0.16, isSidelines: false, branchCount: 1 },
+        { reachProb: 0.08, isSidelines: true, branchCount: 2 },
+      ],
+      90,
+    );
+    expect(budgets[0]).toBeGreaterThan(budgets[1]);
+    expect(budgets[1]).toBeGreaterThan(budgets[2]);
+  });
+
+  it('splits dominant London 3. e3 branch into descriptive chapters, groups rare root sidelines, and preserves audit integrity', async () => {
+    const rootAfterNf6 = parseOpeningMoves('1. d4 d5 2. Bf4 Nf6').fen;
+    const afterE3 = parseOpeningMoves('1. d4 d5 2. Bf4 Nf6 3. e3').fen;
+    const afterE3C5 = parseOpeningMoves('1. d4 d5 2. Bf4 Nf6 3. e3 c5').fen;
+    const key4 = (f: string) => f.split(' ').slice(0, 4).join(' ');
+
+    const mockSignals: RepertoireSignals = {
+      explorer: async (fen) => {
+        const k = key4(fen);
+        if (k === key4(parseOpeningMoves('1. d4 d5 2. Bf4').fen)) {
+          return {
+            total: 10000,
+            moves: [
+              { uci: 'g8f6', san: 'Nf6', white: 4000, draws: 1500, black: 4500, total: 10000, freq: 1, score: 0.525 },
+            ],
+          };
+        }
+        if (k === key4(rootAfterNf6)) {
+          // Dominant 3. e3 (65%), solid 3. Nf3 (18%), plus 3 minor sidelines (<8%) to be grouped
+          return {
+            total: 10000,
+            moves: [
+              { uci: 'e2e3', san: 'e3', white: 3000, draws: 1000, black: 2500, total: 6500, freq: 0.65, score: 0.54 },
+              { uci: 'g1f3', san: 'Nf3', white: 800, draws: 300, black: 700, total: 1800, freq: 0.18, score: 0.53 },
+              { uci: 'b1c3', san: 'Nc3', white: 220, draws: 80, black: 200, total: 500, freq: 0.05, score: 0.52 },
+              { uci: 'b1d2', san: 'Nd2', white: 180, draws: 60, black: 160, total: 400, freq: 0.04, score: 0.52 },
+              { uci: 'c2c4', san: 'c4', white: 170, draws: 60, black: 170, total: 400, freq: 0.04, score: 0.5 },
+            ],
+          };
+        }
+        if (k === key4(afterE3)) {
+          return {
+            total: 6500,
+            moves: [
+              { uci: 'c7c5', san: 'c5', white: 2500, draws: 1200, black: 2800, total: 6500, freq: 1, score: 0.52 },
+            ],
+          };
+        }
+        if (k === key4(afterE3C5)) {
+          // Inside dominant 3. e3 c5: 4 major subsystems + 2 small sidelines
+          return {
+            total: 6500,
+            moves: [
+              { uci: 'c2c3', san: 'c3', white: 1000, draws: 400, black: 940, total: 2340, freq: 0.36, score: 0.51 },
+              { uci: 'g1f3', san: 'Nf3', white: 700, draws: 300, black: 690, total: 1690, freq: 0.26, score: 0.5 },
+              { uci: 'b1d2', san: 'Nd2', white: 400, draws: 200, black: 440, total: 1040, freq: 0.16, score: 0.48 },
+              { uci: 'd4c5', san: 'dxc5', white: 320, draws: 140, black: 320, total: 780, freq: 0.12, score: 0.5 },
+              { uci: 'b1c3', san: 'Nc3', white: 150, draws: 60, black: 115, total: 325, freq: 0.05, score: 0.55 },
+              { uci: 'f1b5', san: 'Bb5+', white: 120, draws: 50, black: 90, total: 260, freq: 0.04, score: 0.56 },
+            ],
+          };
+        }
+        return null;
+      },
+      stockfish: async (fen, _multipv, _signal, searchmoves) => {
+        const pos = Position.fromFen(fen);
+        const legals = searchmoves?.length
+          ? searchmoves.map((u) => pos.parseUci(u)).filter((m): m is number => Boolean(m))
+          : pos.legalMoves().slice(0, 3);
+        return {
+          lines: legals.map((m, idx) => ({
+            uci: pos.moveToUci(m),
+            san: pos.san(m),
+            cp: 15 - idx * 8,
+            mate: null,
+            pvUci: [pos.moveToUci(m)],
+            pvSan: [pos.san(m)],
+          })),
+        };
+      },
+    };
+
+    const res = await buildRepertoire({
+      openingName: 'London System',
+      eco: 'D00',
+      rootMovesSan: ['d4', 'd5', 'Bf4'],
+      side: 'black',
+      elo: 1900,
+      style: 'solid',
+      depthMode: 'quick',
+      lang: 'en',
+      maxPositions: 90,
+      signals: mockSignals,
+    });
+
+    // Dynamic chapter count > 5 because dominant 3. e3 split into subsystems + root Nf3 + Sidelines!
+    expect(res.chapters.length).toBeGreaterThanOrEqual(6);
+    expect(res.chapters.length).toBeLessThanOrEqual(10);
+
+    // Dominant split chapters have descriptive move-path titles (e.g. "vs 3. e3 c5 4. c3")
+    const splitChapters = res.chapters.filter((c) => c.kind === 'split');
+    expect(splitChapters.length).toBeGreaterThanOrEqual(3);
+    expect(splitChapters.some((c) => c.title.includes('3. e3 c5 4. c3'))).toBe(true);
+    expect(splitChapters.some((c) => c.title.includes('3. e3 c5 4. Nf3'))).toBe(true);
+
+    // Minor root replies grouped cleanly into 1 Sidelines chapter with sibling variations inside 1 PGN game
+    const rootSidelines = res.chapters.find((c) => c.kind === 'sidelines' && c.pathLabel?.startsWith('Sidelines ('));
+    expect(rootSidelines).toBeTruthy();
+    expect(rootSidelines!.pathLabel).toContain('3. Nc3');
+    expect(rootSidelines!.pathLabel).toContain('3. Nd2');
+    const parsedSide = parseGames(rootSidelines!.pgn);
+    expect(parsedSide.length).toBe(1);
+    expect(parsedSide[0].error).toBeNull();
+    // Walk to after 2... Nf6 (ply 4) -> must have >= 2 sibling variations!
+    let cur = parsedSide[0].game.root;
+    for (let i = 0; i < 4 && cur.children.length; i++) cur = cur.children[0];
+    expect(cur.children.length).toBeGreaterThanOrEqual(2);
+
+    // Proportional budget: top split chapter (3. e3 c5 4. c3, ~23%) has larger budget than 4. dxc5 (~8%)
+    const c3Ch = res.chapters.find((c) => c.pathLabel === '3. e3 c5 4. c3');
+    const dxc5Ch = res.chapters.find((c) => c.pathLabel === '3. e3 c5 4. dxc5');
+    expect(c3Ch).toBeTruthy();
+    expect(dxc5Ch).toBeTruthy();
+    expect((c3Ch!.budgetPositions ?? 0)).toBeGreaterThan(dxc5Ch!.budgetPositions ?? 0);
+
+    // Every generated chapter must parse cleanly and have 0 board-audit issues
+    for (const ch of res.chapters) {
+      const p = parseGames(ch.pgn);
+      expect(p.length).toBe(1);
+      expect(p[0].error).toBeNull();
+      expect(auditGameComments(p[0].game, 'black').issues).toEqual([]);
+    }
   });
 });

@@ -1,0 +1,223 @@
+/**
+ * Shared pure core types, model presets, and strict URL validation for Ruru Assistant (Phase 2).
+ * Zero Node/browser dependencies.
+ */
+import type { RepertoireSide } from '../repertoire/types.ts';
+
+export type AssistantProviderId = 'gemini' | 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'lmstudio' | 'custom';
+
+export interface AssistantProviderPreset {
+  id: AssistantProviderId;
+  labelEl: string;
+  labelEn: string;
+  needsKey: boolean;
+  needsBaseUrl: boolean;
+  defaultBaseUrl: string;
+  defaultModel: string;
+  models: readonly string[];
+  localOnly?: boolean;
+}
+
+export const ASSISTANT_PROVIDERS: readonly AssistantProviderPreset[] = [
+  {
+    id: 'gemini',
+    labelEl: 'Google Gemini (Δωρεάν tier / AI Studio)',
+    labelEn: 'Google Gemini (Free tier / AI Studio)',
+    needsKey: true,
+    needsBaseUrl: false,
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com',
+    defaultModel: 'gemini-3.5-flash-lite',
+    models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-pro'],
+  },
+  {
+    id: 'openai',
+    labelEl: 'OpenAI (ChatGPT API)',
+    labelEn: 'OpenAI (ChatGPT API)',
+    needsKey: true,
+    needsBaseUrl: false,
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4.1-mini',
+    models: ['gpt-4.1-mini', 'gpt-4.1', 'o4-mini', 'gpt-4o-mini'],
+  },
+  {
+    id: 'anthropic',
+    labelEl: 'Anthropic Claude',
+    labelEn: 'Anthropic Claude',
+    needsKey: true,
+    needsBaseUrl: false,
+    defaultBaseUrl: 'https://api.anthropic.com',
+    defaultModel: 'claude-sonnet-4-5',
+    models: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1'],
+  },
+  {
+    id: 'openrouter',
+    labelEl: 'OpenRouter',
+    labelEn: 'OpenRouter',
+    needsKey: true,
+    needsBaseUrl: false,
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'google/gemini-2.5-flash',
+    models: ['google/gemini-2.5-flash', 'anthropic/claude-sonnet-4.5', 'openai/gpt-4.1-mini'],
+  },
+  {
+    id: 'ollama',
+    labelEl: 'Ollama (Τοπικό, 100% offline)',
+    labelEn: 'Ollama (Local, 100% offline)',
+    needsKey: false,
+    needsBaseUrl: true,
+    defaultBaseUrl: 'http://127.0.0.1:11434',
+    defaultModel: 'qwen2.5:14b',
+    models: ['qwen2.5:14b', 'qwen2.5:7b', 'llama3.1:8b', 'gemma3:12b'],
+    localOnly: true,
+  },
+  {
+    id: 'lmstudio',
+    labelEl: 'LM Studio (Τοπικό, 100% offline)',
+    labelEn: 'LM Studio (Local, 100% offline)',
+    needsKey: false,
+    needsBaseUrl: true,
+    defaultBaseUrl: 'http://127.0.0.1:1234',
+    defaultModel: 'local-model',
+    models: ['local-model'],
+    localOnly: true,
+  },
+  {
+    id: 'custom',
+    labelEl: 'Custom OpenAI-compatible',
+    labelEn: 'Custom OpenAI-compatible',
+    needsKey: true,
+    needsBaseUrl: true,
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4.1-mini',
+    models: [],
+  },
+];
+
+export function providerPreset(id: AssistantProviderId): AssistantProviderPreset {
+  return ASSISTANT_PROVIDERS.find((p) => p.id === id) ?? ASSISTANT_PROVIDERS[0];
+}
+
+/**
+ * Public configuration returned to the browser.
+ * SECURITY: NEVER includes the raw API key (only `hasKey` + `keyLast4`).
+ */
+export interface AssistantPublicConfig {
+  enabled: boolean;
+  provider: AssistantProviderId;
+  model: string;
+  baseUrl: string;
+  hasKey: boolean;
+  keyLast4: string;
+}
+
+/**
+ * Validate provider base URL against SSRF / cleartext remote leakage:
+ * - `ollama` / `lmstudio`: strictly `http://127.0.0.1` or `http://localhost` ONLY.
+ * - `custom`: strictly `https://` OR `http://127.0.0.1` / `http://localhost`.
+ * - Fixed cloud providers always return their official HTTPS base URL.
+ */
+export function validateProviderUrl(provider: AssistantProviderId, rawUrl: string): { ok: true; url: string } | { ok: false; error: string } {
+  const preset = providerPreset(provider);
+  if (!preset.needsBaseUrl) {
+    return { ok: true, url: preset.defaultBaseUrl };
+  }
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return { ok: true, url: preset.defaultBaseUrl };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: 'Μη έγκυρο URL διακομιστή.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'Δεν επιτρέπονται credentials μέσα στο URL.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+  if (preset.localOnly) {
+    if (parsed.protocol !== 'http:' || !isLoopback) {
+      return { ok: false, error: 'Για Ollama/LM Studio επιτρέπονται μόνο διευθύνσεις 127.0.0.1 ή localhost.' };
+    }
+    return { ok: true, url: trimmed };
+  }
+  // Custom OpenAI-compatible endpoint
+  if (parsed.protocol === 'https:') {
+    return { ok: true, url: trimmed };
+  }
+  if (parsed.protocol === 'http:' && isLoopback) {
+    return { ok: true, url: trimmed };
+  }
+  return { ok: false, error: 'Για custom endpoint επιτρέπεται μόνο https:// ή http://127.0.0.1 / localhost.' };
+}
+
+export interface ChatBoardContext {
+  fen: string;
+  pgn?: string;
+  eco?: string;
+  openingName?: string;
+  tabId?: string;
+  targetElo?: number;
+}
+
+export interface AssistantToolBadge {
+  name: string;
+  labelEl: string;
+  labelEn: string;
+  ok: boolean;
+  summary?: string;
+}
+
+export type ConfirmationActionKind = 'save_repertoire_to_db' | 'annotate_repertoire_with_ai' | 'open_endgame_drill';
+
+export interface ConfirmationCard {
+  id: string;
+  kind: ConfirmationActionKind;
+  titleEl: string;
+  titleEn: string;
+  summaryEl: string;
+  summaryEn: string;
+  payload: Record<string, unknown>;
+  status: 'pending' | 'confirmed' | 'cancelled' | 'error';
+  resultMessage?: string;
+  openedDb?: { id: string; name: string };
+}
+
+export interface AssistantChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: number;
+  tools?: AssistantToolBadge[];
+  confirmations?: ConfirmationCard[];
+  verifiedMoves?: Array<{ san: string; uci: string; from: number; to: number }>;
+  warning?: string;
+}
+
+/** Structured JSON node metadata sent to LLM for AI Coach repertoire annotation (LLM NEVER writes raw PGN!). */
+export interface RepertoireAnnotationPromptNode {
+  nodeId: string;
+  ply: number;
+  moveNum: string;
+  san: string;
+  isOurs: boolean;
+  isMainline: boolean;
+  isLeaf: boolean;
+  nags: number[];
+  fenBefore: string;
+  fenAfter: string;
+  factsSummary: string;
+}
+
+export interface AiChapterAnnotationResult {
+  chapterIdea?: string;
+  notes: Array<{ nodeId: string; comment: string }>;
+}
+
+export interface AiAnnotateRepertoireStats {
+  chapters: number;
+  appliedNotes: number;
+  rejectedNotes: number;
+  side: RepertoireSide;
+}

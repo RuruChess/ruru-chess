@@ -4,7 +4,7 @@
  * friendly 1-click Lc0 fallback when Leela/Maia are missing, and a collapsed-by-default Advanced drawer.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Database, Play, Sparkles, Square, Swords, Users } from 'lucide-react';
+import { Bot, Check, ChevronDown, ChevronRight, Database, Play, Sparkles, Square, Swords, Users } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
 import {
   presetForElo,
@@ -22,6 +22,7 @@ import { Dialog, Progress } from '../components/ui.tsx';
 import { L, fmtNum, language } from '../i18n.ts';
 import { useLc0 } from '../play/lc0.ts';
 import { reportError } from '../store.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 
 interface Capabilities {
   stockfish: { ready: boolean; engineId: string | null; name: string | null };
@@ -118,6 +119,9 @@ export function RepertoireWizard({
   const [job, setJob] = useState<BuildJobPayload | null>(null);
   const [saveName, setSaveName] = useState('');
   const [saving, setSaving] = useState(false);
+  const [assistantReady, setAssistantReady] = useState(false);
+  const [annotatingAi, setAnnotatingAi] = useState(false);
+  const [aiNotesInfo, setAiNotesInfo] = useState<{ applied: number; rejected: number } | null>(null);
   const jobIdRef = useRef<string | null>(null);
 
   const preset = useMemo(() => presetForElo(elo, depthMode), [elo, depthMode]);
@@ -160,6 +164,15 @@ export function RepertoireWizard({
   useEffect(() => {
     void loadCaps();
   }, [loadCaps, lc0?.leela, lc0?.maia.length]);
+
+  const configVersion = useAssistantStore((s) => s.configVersion);
+
+  useEffect(() => {
+    void api
+      .get<{ ready: boolean }>('/api/assistant/config')
+      .then((r) => setAssistantReady(Boolean(r.ready)))
+      .catch(() => setAssistantReady(false));
+  }, [configVersion]);
 
   // Debounced opening search from openings.tsv
   useEffect(() => {
@@ -226,6 +239,7 @@ export function RepertoireWizard({
 
   const startBuild = async () => {
     if (running) return;
+    setAiNotesInfo(null);
     try {
       const lang = language() === 'el' ? 'el' : 'en';
       const created = await api.post<BuildJobPayload>('/api/repertoire/build', {
@@ -265,6 +279,32 @@ export function RepertoireWizard({
   const handleClose = () => {
     if (running) void cancelBuild();
     onClose();
+  };
+
+  const handleAiAnnotate = async () => {
+    if (!result || annotatingAi) return;
+    setAnnotatingAi(true);
+    try {
+      const lang = language() === 'el' ? 'el' : 'en';
+      const r = await api.post<{ combinedPgn: string; appliedNotes: number; rejectedNotes: number; chapters: number }>(
+        '/api/assistant/annotate-repertoire',
+        {
+          pgn: result.combinedPgn,
+          openingName: result.title,
+          side,
+          elo,
+          lang,
+        },
+      );
+      setJob((prev) =>
+        prev && prev.result ? { ...prev, result: { ...prev.result, combinedPgn: r.combinedPgn } } : prev,
+      );
+      setAiNotesInfo({ applied: r.appliedNotes, rejected: r.rejectedNotes });
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setAnnotatingAi(false);
+    }
   };
 
   const handleSave = async (openTrainer: boolean) => {
@@ -693,6 +733,28 @@ export function RepertoireWizard({
                 </div>
               ))}
             </div>
+            {assistantReady && (
+              <div className="rw-save-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="kb-btn sm"
+                  disabled={annotatingAi || saving}
+                  onClick={() => void handleAiAnnotate()}
+                >
+                  <Bot size={14} aria-hidden />
+                  {annotatingAi
+                    ? L('Εμπλουτισμός με AI σχόλια…', 'Adding AI coach notes…')
+                    : aiNotesInfo
+                      ? L('Ξανά σχόλια AI', 'Regenerate AI notes')
+                      : L('Προσθήκη επαληθευμένων σχολίων AI', 'Add verified AI coach notes')}
+                </button>
+                {aiNotesInfo && (
+                  <span className="muted small tnum">
+                    +{aiNotesInfo.applied} {L('επαληθευμένα σχόλια', 'verified notes')}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="rw-save-row">
               <label htmlFor="rw-save-name">{L('Όνομα βάσης:', 'Database name:')}</label>
               <input

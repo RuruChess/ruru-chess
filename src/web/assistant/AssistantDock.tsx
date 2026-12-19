@@ -1,0 +1,504 @@
+/**
+ * Discreet Ruru Assistant floating dock (bottom-right near Friends, accessible WITH OR WITHOUT a 16+ account).
+ * - Uses clean Lucide icons (never emoji) and dynamically offsets left of any open `ChatDock` friend windows.
+ * - Supports live tool badges, clickable board-verified ⟨SAN⟩ moves, 1-click Confirmation Cards,
+ *   and 1-click "Copy Verified Brief" (100% functional offline / without any API key!).
+ */
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, Check, ClipboardCopy, FolderOpen, Loader2, Send, Settings as SettingsIcon, Square, Trash2, X } from 'lucide-react';
+import type {
+  AssistantChatMessage,
+  AssistantPublicConfig,
+  ConfirmationCard,
+} from '../../core/assistant/types.ts';
+import type { PersonalizedEndgameDrill } from '../../core/repertoire/endgames.ts';
+import { api, onServerEvent, type DbInfo } from '../api.ts';
+import { L, language } from '../i18n.ts';
+import { useSocial } from '../social/social.ts';
+import { setUiLater } from '../tactics/store.ts';
+import { reportError, useApp } from '../store.ts';
+import { useAssistantStore } from './store.ts';
+import './assistant.css';
+
+function renderMoveChips(
+  segment: string,
+  map: Map<string, string>,
+  onPlayUci: ((uci: string) => void) | undefined,
+  keyPrefix: string,
+) {
+  const parts = segment.split(/⟨([^⟩]+)⟩/);
+  return parts.map((part, idx) => {
+    if (idx % 2 === 0) return <Fragment key={`${keyPrefix}-t-${idx}`}>{part}</Fragment>;
+    const uci = map.get(part.trim());
+    if (uci && onPlayUci) {
+      return (
+        <button
+          key={`${keyPrefix}-m-${idx}`}
+          type="button"
+          className="ra-move-chip"
+          title={L('Παίξε στη σκακιέρα', 'Play on board')}
+          onClick={() => onPlayUci(uci)}
+        >
+          {part}
+        </button>
+      );
+    }
+    return (
+      <strong key={`${keyPrefix}-s-${idx}`} style={{ fontWeight: 600 }}>
+        {part}
+      </strong>
+    );
+  });
+}
+
+function renderTextWithMoveChips(
+  text: string,
+  verifiedMoves: Array<{ san: string; uci: string; from: number; to: number }> | undefined,
+  onPlayUci?: (uci: string) => void,
+) {
+  const map = new Map((verifiedMoves ?? []).map((m) => [m.san, m.uci]));
+  const boldSegments = text.split(/(\*\*[^*\n]+?\*\*)/g);
+  return boldSegments.map((seg, i) => {
+    if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
+      return <strong key={`b-${i}`}>{renderMoveChips(seg.slice(2, -2), map, onPlayUci, `b-${i}`)}</strong>;
+    }
+    return <Fragment key={`p-${i}`}>{renderMoveChips(seg, map, onPlayUci, `p-${i}`)}</Fragment>;
+  });
+}
+
+export function AssistantDock() {
+  const open = useAssistantStore((s) => s.open);
+  const messages = useAssistantStore((s) => s.messages);
+  const board = useAssistantStore((s) => s.board);
+  const toggleDock = useAssistantStore((s) => s.toggleDock);
+  const closeDock = useAssistantStore((s) => s.closeDock);
+  const pushMessage = useAssistantStore((s) => s.pushMessage);
+  const updateConfirmation = useAssistantStore((s) => s.updateConfirmation);
+  const clearMessages = useAssistantStore((s) => s.clearMessages);
+  const setPendingDrill = useAssistantStore((s) => s.setPendingDrill);
+  const configVersion = useAssistantStore((s) => s.configVersion);
+
+  const openSocialChats = useSocial((s) => s.chats);
+  const openTab = useApp((s) => s.openTab);
+  const refreshLibrary = useApp((s) => s.refreshLibrary);
+  const toast = useApp((s) => s.toast);
+
+  const [ready, setReady] = useState(false);
+  const [cfg, setCfg] = useState<AssistantPublicConfig | null>(null);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [copyingBrief, setCopyingBrief] = useState(false);
+  const [aiCommentToggle, setAiCommentToggle] = useState<Record<string, boolean>>({});
+  const [confirmingIds, setConfirmingIds] = useState<Record<string, boolean>>({});
+  const confirmingRef = useRef<Set<string>>(new Set());
+  const reqIdRef = useRef<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const loadStatus = async () => {
+    try {
+      const r = await api.get<{ config: AssistantPublicConfig; ready: boolean }>('/api/assistant/config');
+      setCfg(r.config);
+      setReady(r.ready);
+    } catch {
+      setReady(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open || configVersion > 0) void loadStatus();
+  }, [open, configVersion]);
+
+  useEffect(() => {
+    return onServerEvent('assistantConfig', (payload: { config: AssistantPublicConfig; ready: boolean }) => {
+      if (!payload?.config) return;
+      setCfg(payload.config);
+      setReady(Boolean(payload.ready));
+    });
+  }, []);
+
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [messages.length, busy]);
+
+  // Dynamically offset left of any open `ChatDock` friend chats so they NEVER overlap!
+  const rightOffset = useMemo(() => {
+    if (!openSocialChats.length) return 14;
+    const chatsWidth = openSocialChats.reduce((acc, c) => acc + (c.min ? 226 : 306), 0);
+    return 18 + chatsWidth;
+  }, [openSocialChats]);
+
+  const sendPrompt = async (rawText: string) => {
+    const text = rawText.trim();
+    if (!text || busy) return;
+    setInput('');
+    const userMsg: AssistantChatMessage = {
+      id: `u_${Date.now()}`,
+      role: 'user',
+      text,
+      createdAt: Date.now(),
+    };
+    const history = messages.slice(-10).map((m) => ({ role: m.role, text: m.text }));
+    pushMessage(userMsg);
+    setBusy(true);
+    const reqId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    reqIdRef.current = reqId;
+
+    try {
+      const lang = language() === 'el' ? 'el' : 'en';
+      const r = await api.post<{ reply: AssistantChatMessage }>('/api/assistant/chat', {
+        requestId: reqId,
+        message: text,
+        history,
+        lang,
+        ...(board ? { board: { fen: board.fen, eco: board.eco, openingName: board.openingName, tabId: board.tabId } } : {}),
+      });
+      pushMessage(r.reply);
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (!/Ακυρώθηκε|Aborted/i.test(msg)) {
+        pushMessage({
+          id: `err_${Date.now()}`,
+          role: 'assistant',
+          text: msg,
+          createdAt: Date.now(),
+        });
+      }
+    } finally {
+      reqIdRef.current = null;
+      setBusy(false);
+    }
+  };
+
+  const cancelTurn = async () => {
+    const id = reqIdRef.current;
+    if (!id) return;
+    try {
+      await api.post(`/api/assistant/chat/${id}/cancel`, {});
+    } catch {
+      // ignore
+    }
+  };
+
+  const copyBrief = async () => {
+    if (copyingBrief) return;
+    setCopyingBrief(true);
+    try {
+      const lang = language() === 'el' ? 'el' : 'en';
+      const r = await api.post<{ fen: string; brief: string }>('/api/assistant/brief', {
+        fen: board?.fen,
+        openingName: board?.openingName,
+        eco: board?.eco,
+        lang,
+      });
+      await navigator.clipboard.writeText(r.brief);
+      toast(L('Αντιγράφηκε το επαληθευμένο Brief στο πρόχειρο.', 'Verified Brief copied to clipboard.'), 'ok');
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setCopyingBrief(false);
+    }
+  };
+
+  const confirmCard = async (msgId: string, card: ConfirmationCard) => {
+    if (confirmingRef.current.has(card.id) || card.status !== 'pending') return;
+    confirmingRef.current.add(card.id);
+    setConfirmingIds((p) => ({ ...p, [card.id]: true }));
+    try {
+      const lang = language() === 'el' ? 'el' : 'en';
+      const payload = { ...card.payload };
+      if (card.kind === 'save_repertoire_to_db') {
+        payload.withAiComments = aiCommentToggle[card.id] ?? Boolean(card.payload.withAiComments);
+      }
+      const r = await api.post<{ ok: boolean; entry?: DbInfo; appliedNotes?: number; drill?: Record<string, unknown> }>('/api/assistant/confirm', {
+        kind: card.kind,
+        payload,
+        lang,
+      });
+      if (card.kind === 'save_repertoire_to_db' && r.entry) {
+        await refreshLibrary();
+        const notesSuffix = r.appliedNotes ? ` (+${r.appliedNotes} ${L('επαληθευμένα σχόλια AI', 'verified AI notes')})` : '';
+        updateConfirmation(msgId, card.id, {
+          status: 'confirmed',
+          resultMessage: `${L('Αποθηκεύτηκε:', 'Saved:')} ${r.entry.name}${notesSuffix}`,
+          openedDb: { id: r.entry.id, name: r.entry.name },
+        });
+        toast(`${L('Αποθηκεύτηκε το ρεπερτόριο:', 'Saved repertoire:')} ${r.entry.name}`, 'ok');
+      } else if (card.kind === 'open_endgame_drill') {
+        const src = card.payload.source as PersonalizedEndgameDrill['source'] | undefined;
+        const drill: PersonalizedEndgameDrill = {
+          id: `drill_${Date.now()}`,
+          cat: (card.payload.cat as PersonalizedEndgameDrill['cat']) ?? 'rook',
+          fen: String(card.payload.fen ?? ''),
+          goal: card.payload.goal === 'win' ? 'win' : 'draw',
+          level: 2,
+          title: {
+            el: String(card.payload.titleEl ?? card.payload.title ?? 'Φινάλε'),
+            en: String(card.payload.titleEn ?? card.payload.title ?? 'Endgame'),
+          },
+          idea: {
+            el: String(card.payload.ideaEl ?? card.summaryEl),
+            en: String(card.payload.ideaEn ?? card.summaryEn),
+          },
+          source: src ?? { kind: 'game', white: '', black: '', event: 'My Games', year: new Date().getFullYear(), result: '*' },
+          eval: typeof card.payload.eval === 'number' ? card.payload.eval : 0,
+          pv: Array.isArray(card.payload.pv) ? (card.payload.pv as string[]) : [],
+        };
+        setPendingDrill(drill);
+        setUiLater({ improvePage: 'endgame', endgameView: 'play' });
+        openTab({ id: 'tactics', kind: 'tactics', title: L('Βελτίωση', 'Improve') });
+        updateConfirmation(msgId, card.id, {
+          status: 'confirmed',
+          resultMessage: L('Άνοιξε στο «Παίξε τη θέση».', 'Opened in "Play it out".'),
+        });
+      }
+    } catch (err) {
+      updateConfirmation(msgId, card.id, { status: 'error', resultMessage: (err as Error).message });
+      reportError(err);
+    } finally {
+      confirmingRef.current.delete(card.id);
+      setConfirmingIds((p) => {
+        const next = { ...p };
+        delete next[card.id];
+        return next;
+      });
+    }
+  };
+
+  const openAiSettings = () => {
+    openTab({ id: 'settings', kind: 'settings', title: L('Ρυθμίσεις', 'Settings') });
+  };
+
+  return (
+    <div className="ra-dock-root" style={{ right: rightOffset }}>
+      {open && (
+        <section className="ra-panel" aria-label="Ruru Assistant">
+          <header className="ra-head">
+            <div className="ra-head-left">
+              <Bot size={16} aria-hidden />
+              <span>Ruru Assistant</span>
+              {board?.fen && (
+                <span className="ra-ctx-pill" title={board.openingName || board.fen}>
+                  {board.eco || L('Θέση', 'Board')}
+                </span>
+              )}
+            </div>
+            <div className="ra-head-actions">
+              {messages.length > 0 && (
+                <button type="button" title={L('Καθαρισμός συνομιλίας', 'Clear chat')} onClick={clearMessages}>
+                  <Trash2 size={14} />
+                </button>
+              )}
+              <button type="button" title={L('Ρυθμίσεις Βοηθού AI', 'AI Assistant Settings')} onClick={openAiSettings}>
+                <SettingsIcon size={14} />
+              </button>
+              <button type="button" title={L('Κλείσιμο', 'Close')} onClick={closeDock}>
+                <X size={15} />
+              </button>
+            </div>
+          </header>
+
+          <div className="ra-messages" ref={listRef}>
+            {messages.length === 0 && (
+              <div className="ra-empty">
+                {!ready && (
+                  <div className="ra-setup-banner">
+                    <span>
+                      {L(
+                        'Σύνδεσε προαιρετικά το δικό σου API key (π.χ. δωρεάν Gemini) ή τοπικό Ollama στις Ρυθμίσεις, ή αντέγραψε άμεσα το επαληθευμένο Brief της θέσης χωρίς κλειδί.',
+                        'Optionally connect your own API key (such as free Gemini) or local Ollama in Settings, or copy the verified position Brief right away without any key.',
+                      )}
+                    </span>
+                    <div className="ra-setup-banner-actions">
+                      <button type="button" className="primary" onClick={openAiSettings}>
+                        {L('Ρυθμίσεις Βοηθού AI', 'AI Assistant Settings')}
+                      </button>
+                      <button type="button" disabled={copyingBrief} onClick={() => void copyBrief()}>
+                        <ClipboardCopy size={13} aria-hidden />
+                        {L('Αντιγραφή Brief', 'Copy Brief')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className="ra-starters">
+                  <button
+                    type="button"
+                    className="ra-starter-btn"
+                    disabled={!ready || busy}
+                    onClick={() => void sendPrompt(L('Εξήγησε τα κύρια πλάνα και τις κρίσιμες κινήσεις αυτής της θέσης.', 'Explain the main plans and critical moves in this position.'))}
+                  >
+                    {L('Εξήγησε τα κύρια πλάνα αυτής της θέσης', 'Explain the main plans in this position')}
+                  </button>
+                  <button
+                    type="button"
+                    className="ra-starter-btn"
+                    disabled={!ready || busy}
+                    onClick={() => void sendPrompt(L('Φτιάξε μου ρεπερτόριο Cozio για 1900 Elo με τα μαύρα.', 'Build a Cozio repertoire for 1900 Elo as Black.'))}
+                  >
+                    {L('Χτίσε ρεπερτόριο Cozio για 1900 Elo', 'Build a Cozio repertoire for 1900 Elo')}
+                  </button>
+                  <button
+                    type="button"
+                    className="ra-starter-btn"
+                    disabled={!ready || busy}
+                    onClick={() => void sendPrompt(L('Βρες τα αδύναμα φινάλε από τις παρτίδες μου και δώσε μου ασκήσεις.', 'Find my weak endgames from My Games and give me drills.'))}
+                  >
+                    {L('Βρες τα αδύναμα φινάλε από τις παρτίδες μου', 'Find weak endgames from My Games')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {messages.map((m) => (
+              <div key={m.id} className={`ra-msg ${m.role}`}>
+                {m.tools && m.tools.length > 0 && (
+                  <div className="ra-tools">
+                    {m.tools.map((t, idx) => (
+                      <span key={`${t.name}-${idx}`} className={`ra-tool-badge${t.ok ? ' ok' : ''}`}>
+                        {t.ok && <Check size={10} aria-hidden />}
+                        {L(t.labelEl, t.labelEn)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div>{renderTextWithMoveChips(m.text, m.verifiedMoves, board?.onPlayUci)}</div>
+                {m.warning && <div className="ra-warn">{m.warning}</div>}
+                {m.confirmations?.map((card) => {
+                  const isConfirming = Boolean(confirmingIds[card.id]);
+                  const wantsAiComments = aiCommentToggle[card.id] ?? Boolean(card.payload.withAiComments);
+                  return (
+                    <div key={card.id} className="ra-card">
+                      <div className="ra-card-title">{L(card.titleEl, card.titleEn)}</div>
+                      <div className="ra-card-sub">{L(card.summaryEl, card.summaryEn)}</div>
+                      {card.kind === 'save_repertoire_to_db' && card.status === 'pending' && ready && (
+                        <label className="ra-card-opt">
+                          <input
+                            type="checkbox"
+                            disabled={isConfirming}
+                            checked={wantsAiComments}
+                            onChange={(e) => setAiCommentToggle((p) => ({ ...p, [card.id]: e.target.checked }))}
+                          />
+                          <span>{L('Πρόσθεσε επαληθευμένα AI σχόλια προπονητή', 'Add verified AI coach comments')}</span>
+                        </label>
+                      )}
+                      {card.status === 'pending' ? (
+                        <div className="ra-card-actions">
+                          <button
+                            type="button"
+                            className="primary"
+                            disabled={isConfirming}
+                            onClick={() => void confirmCard(m.id, card)}
+                          >
+                            {isConfirming && <Loader2 size={13} className="ra-spin" aria-hidden />}
+                            {isConfirming
+                              ? card.kind === 'save_repertoire_to_db'
+                                ? wantsAiComments
+                                  ? L('Αποθήκευση & AI σχόλια…', 'Saving & AI comments…')
+                                  : L('Αποθήκευση…', 'Saving…')
+                                : L('Άνοιγμα…', 'Opening…')
+                              : L('Επιβεβαίωση', 'Confirm')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isConfirming}
+                            onClick={() => updateConfirmation(m.id, card.id, { status: 'cancelled' })}
+                          >
+                            {L('Άκυρο', 'Cancel')}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="ra-card-done-row">
+                          <div className="ra-card-status">
+                            {card.resultMessage ||
+                              (card.status === 'cancelled' ? L('Ακυρώθηκε.', 'Cancelled.') : L('Ολοκληρώθηκε.', 'Completed.'))}
+                          </div>
+                          {card.openedDb && (
+                            <button
+                              type="button"
+                              className="ra-brief-btn"
+                              onClick={() =>
+                                openTab({
+                                  id: `db-${card.openedDb!.id}`,
+                                  kind: 'db',
+                                  dbId: card.openedDb!.id,
+                                  title: card.openedDb!.name,
+                                })
+                              }
+                            >
+                              <FolderOpen size={12} aria-hidden />
+                              {L('Άνοιγμα', 'Open')}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+
+            {busy && (
+              <div className="ra-msg assistant">
+                <span className="muted">{L('Έλεγχος με Stockfish / Leela…', 'Checking with Stockfish / Leela…')}</span>
+              </div>
+            )}
+          </div>
+
+          <footer className="ra-foot">
+            <form
+              className="ra-foot-row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void sendPrompt(input);
+              }}
+            >
+              <input
+                type="text"
+                value={input}
+                disabled={busy || !ready}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={
+                  ready
+                    ? L('Ρώτησε τον Ruru για θέση, ρεπερτόριο ή φινάλε…', 'Ask Ruru about a position, repertoire, or endgame…')
+                    : L('Ρύθμισε πάροχο AI ή πάτα «Αντιγραφή Brief»…', 'Configure an AI provider or click "Copy Brief"…')
+                }
+              />
+              {busy ? (
+                <button type="button" title={L('Διακοπή', 'Stop')} onClick={() => void cancelTurn()}>
+                  <Square size={14} />
+                </button>
+              ) : (
+                <button type="submit" className="primary" disabled={!ready || !input.trim()} title={L('Αποστολή', 'Send')}>
+                  <Send size={14} />
+                </button>
+              )}
+            </form>
+            <div className="ra-foot-sub">
+              <button type="button" className="ra-brief-btn" disabled={copyingBrief} onClick={() => void copyBrief()}>
+                <ClipboardCopy size={12} aria-hidden />
+                {L('Αντιγραφή Brief', 'Copy Brief')}
+              </button>
+              <span>
+                {ready && cfg
+                  ? `${cfg.provider} · ${cfg.model}`
+                  : cfg?.hasKey && !cfg.enabled
+                    ? L('Απενεργοποιημένο στις Ρυθμίσεις', 'Disabled in Settings')
+                    : L('Offline / Χωρίς κλειδί', 'Offline / No key')}
+              </span>
+            </div>
+          </footer>
+        </section>
+      )}
+
+      <button
+        type="button"
+        className={`ra-launcher${open ? ' active' : ''}`}
+        onClick={toggleDock}
+        aria-expanded={open}
+        title={L('Άνοιγμα Ruru Assistant', 'Open Ruru Assistant')}
+      >
+        <Bot size={16} aria-hidden />
+        <span>Ruru Assistant</span>
+      </button>
+    </div>
+  );
+}

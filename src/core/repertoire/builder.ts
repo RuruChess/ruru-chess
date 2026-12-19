@@ -292,6 +292,51 @@ function populateGameTree(
   }
 }
 
+/** Format a sequence of moves from their exact `fenBefore` fullmove & turn (e.g. "3. e3 c5 4. c3" or "4... a6"). */
+export function formatMovePath(steps: Array<{ fenBefore: string; san: string }>): string {
+  const parts: string[] = [];
+  let prevWasWhite = false;
+  for (let i = 0; i < steps.length; i++) {
+    const { fenBefore, san } = steps[i];
+    const fenParts = fenBefore.split(' ');
+    const isBlack = fenParts[1] === 'b';
+    const full = Number(fenParts[5]) || 1;
+    if (!isBlack) {
+      parts.push(`${full}. ${san}`);
+      prevWasWhite = true;
+    } else {
+      parts.push(i === 0 || !prevWasWhite ? `${full}... ${san}` : san);
+      prevWasWhite = false;
+    }
+  }
+  return parts.join(' ');
+}
+
+/**
+ * Allocate total position budget across chapters proportionally to `reachProb^0.55`,
+ * guaranteeing every chapter (and every sideline branch) a sensible floor while giving major systems the deepest trees.
+ */
+export function allocateChapterBudgets(
+  items: Array<{ reachProb: number; isSidelines: boolean; branchCount: number }>,
+  totalBudget: number,
+): number[] {
+  if (!items.length) return [];
+  const safeTotal = Math.max(items.length * 3, Math.round(totalBudget));
+  const rawFloors = items.map((x) => (x.isSidelines ? Math.max(6, x.branchCount * 3) : 8));
+  const floorSum = rawFloors.reduce((s, v) => s + v, 0);
+  const floors =
+    floorSum <= safeTotal
+      ? rawFloors
+      : rawFloors.map((f) => Math.max(2, Math.floor((f / floorSum) * safeTotal)));
+
+  const usedFloors = floors.reduce((s, v) => s + v, 0);
+  const remaining = Math.max(0, safeTotal - usedFloors);
+  const weights = items.map((x) => Math.pow(Math.max(0.02, x.reachProb), 0.55));
+  const weightSum = weights.reduce((s, v) => s + v, 0) || 1;
+
+  return floors.map((fl, i) => fl + Math.round(remaining * (weights[i] / weightSum)));
+}
+
 /**
  * Main entry point: builds an Elo-scaled, deep, style-aware, verified opening repertoire (clean PGN + NAGs).
  */
@@ -554,13 +599,13 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     return replies;
   };
 
-  /** Attach an opponent reply child node onto `parent` cleanly. */
-  const attachReply = (parent: TreeNode, r: OpponentReply): TreeNode | null => {
+  /** Create a detached opponent reply node (used when planning independent split chapters without tree aliasing). */
+  const makeReplyNode = (parent: TreeNode, r: OpponentReply): TreeNode | null => {
     const pos = Position.fromFen(parent.fen);
     const m = pos.parseUci(r.uci);
     if (!m) return null;
     pos.makeMove(m);
-    const child: TreeNode = {
+    return {
       fen: pos.fen(),
       plyFromRoot: parent.plyFromRoot + 1,
       reachProb: parent.reachProb * r.prob,
@@ -570,11 +615,17 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       replyMeta: r,
       children: [],
     };
+  };
+
+  /** Attach an opponent reply child node onto `parent` cleanly. */
+  const attachReply = (parent: TreeNode, r: OpponentReply): TreeNode | null => {
+    const child = makeReplyNode(parent, r);
+    if (!child) return null;
     parent.children.push(child);
     return child;
   };
 
-  // 2. Root setup + per-chapter independent deep expansion
+  // 2. Root setup + chess-aware dynamic chapter planning (dominant-branch split + grouped sidelines + proportional budgets)
   let totalExpandedOur = 0;
   let totalTargetOur = req.maxPositions ?? preset.maxPositions;
   const emitProgress = (stage: 'specialists' | 'building' | 'formatting' | 'done', currentLine?: string) => {
@@ -590,24 +641,32 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     if (first) chapterParent = first;
   }
 
-  const rootReplySpecs = await getOpponentReplies(chapterParent, true, preset.maxChapters);
-  const rootReplies: TreeNode[] = [];
-  for (const r of rootReplySpecs) {
-    const node = attachReply(chapterParent, r);
-    if (node) rootReplies.push(node);
-  }
-
-  const chapterCount = Math.max(1, rootReplies.length);
-  const perChapterBudget = req.maxPositions
-    ? Math.max(5, Math.floor((req.maxPositions - totalExpandedOur) / chapterCount))
-    : preset.positionsPerChapter;
-  totalTargetOur = totalExpandedOur + perChapterBudget * chapterCount;
-
   interface SidelineSeed {
     parentOur: TreeNode;
     reply: OpponentReply;
     preview: string;
     priority: number;
+  }
+
+  interface ChapterPrefixStep {
+    fenBefore: string;
+    node: TreeNode;
+    isOurs: boolean;
+  }
+
+  interface ChapterPlan {
+    kind: 'main' | 'split' | 'sidelines';
+    prefixKey: string;
+    prefixSteps: ChapterPrefixStep[];
+    branchParentFen: string;
+    branchParentOur?: TreeNode;
+    oppNodes: TreeNode[];
+    precomputedFirstOur?: TreeNode | null;
+    reachProb: number;
+    pathLabel: string;
+    replySan: string;
+    budget: number;
+    targetMaxPly: number;
   }
 
   /** Helper: tag opponent mistake + practical trap after answering `oppNode`. */
@@ -637,6 +696,309 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       };
     }
   };
+
+  // Dynamic root scan: wider at higher Elo so rich openings don't drop real systems, while narrow openings stay compact
+  const MAX_DYNAMIC_CHAPTERS = req.elo <= 1100 ? 5 : 10;
+  const DOMINANT_SPLIT_PROB = 0.36;
+  const FORCED_REPLY_PROB = 0.7;
+  const SUBSYSTEM_MIN_COND_PROB = 0.12;
+  const SIDELINE_REACH_THRESHOLD = 0.08;
+  const maxRootScan = req.elo >= 1600 ? 10 : req.elo >= 1200 ? 8 : 6;
+
+  const rootReplySpecs = await getOpponentReplies(chapterParent, true, maxRootScan);
+  const plans: ChapterPlan[] = [];
+  const rootMinorNodes: TreeNode[] = [];
+  const baseParentOur = chapterParent !== rootNode ? chapterParent : undefined;
+
+  for (const r of rootReplySpecs) {
+    throwIfAborted(req.signal);
+    const rootOpp = makeReplyNode(chapterParent, r);
+    if (!rootOpp) continue;
+
+    // Dominant Branch Split: when a single root reply dominates (>= 36% at >= 1200 Elo), look inside for >= 2 subsystems
+    if (r.prob >= DOMINANT_SPLIT_PROB && req.elo >= 1200 && rootOpp.plyFromRoot + 4 < maxPlyFromRoot) {
+      const ourReply = await chooseOurMove(rootOpp, true, rootOpp.uci);
+      totalExpandedOur++;
+      emitProgress('building', `${rootOpp.san ?? ''} ${ourReply?.san ?? ''}`.trim());
+
+      if (ourReply) {
+        evaluateMistakeAndTrap(rootOpp, ourReply, baseParentOur);
+        if (rootOpp.oppMistake !== 'mistake') {
+          const prefix: ChapterPrefixStep[] = [
+            { fenBefore: chapterParent.fen, node: rootOpp, isOurs: false },
+            { fenBefore: rootOpp.fen, node: ourReply, isOurs: true },
+          ];
+          let curOur = ourReply;
+          let subReplies = await getOpponentReplies(curOur, true, 8);
+
+          // Automatically walk through forced opponent continuations (> 70%, e.g. obvious recaptures) before splitting
+          for (let hop = 0; hop < 2; hop++) {
+            if (!subReplies.length || subReplies[0].prob <= FORCED_REPLY_PROB) break;
+            if (curOur.plyFromRoot + 4 >= maxPlyFromRoot) break;
+            const forcedOpp = makeReplyNode(curOur, subReplies[0]);
+            if (!forcedOpp) break;
+            const nextOur = await chooseOurMove(forcedOpp, false, forcedOpp.uci);
+            totalExpandedOur++;
+            emitProgress('building', `${forcedOpp.san ?? ''} ${nextOur?.san ?? ''}`.trim());
+            if (!nextOur) break;
+            evaluateMistakeAndTrap(forcedOpp, nextOur, curOur);
+            if (forcedOpp.oppMistake === 'mistake') break;
+            prefix.push({ fenBefore: curOur.fen, node: forcedOpp, isOurs: false });
+            prefix.push({ fenBefore: forcedOpp.fen, node: nextOur, isOurs: true });
+            curOur = nextOur;
+            subReplies = await getOpponentReplies(curOur, true, 8);
+          }
+
+          const substantial = subReplies.filter((sr) => sr.prob >= SUBSYSTEM_MIN_COND_PROB);
+          if (substantial.length >= 2) {
+            const prefixKey = prefix.map((s) => s.node.uci ?? '').join(' ');
+            const splitMinors: TreeNode[] = [];
+            let majorCount = 0;
+
+            for (const sr of subReplies) {
+              const subNode = makeReplyNode(curOur, sr);
+              if (!subNode) continue;
+              const isMajorSub =
+                sr.prob >= SUBSYSTEM_MIN_COND_PROB &&
+                (subNode.reachProb >= SIDELINE_REACH_THRESHOLD || majorCount < 2);
+              if (isMajorSub) {
+                majorCount++;
+                const fullSteps = [
+                  ...prefix.map((s) => ({ fenBefore: s.fenBefore, san: s.node.san ?? '' })),
+                  { fenBefore: curOur.fen, san: subNode.san ?? '' },
+                ];
+                plans.push({
+                  kind: 'split',
+                  prefixKey,
+                  prefixSteps: [...prefix],
+                  branchParentFen: curOur.fen,
+                  branchParentOur: curOur,
+                  oppNodes: [subNode],
+                  reachProb: subNode.reachProb,
+                  pathLabel: formatMovePath(fullSteps),
+                  replySan: subNode.san ?? '',
+                  budget: 0,
+                  targetMaxPly: maxPlyFromRoot,
+                });
+              } else {
+                splitMinors.push(subNode);
+              }
+            }
+
+            if (splitMinors.length >= 2) {
+              const grouped = splitMinors.slice(0, 5);
+              const prefixLabel = formatMovePath(prefix.map((s) => ({ fenBefore: s.fenBefore, san: s.node.san ?? '' })));
+              const movesList = grouped
+                .map((n) => formatMovePath([{ fenBefore: curOur.fen, san: n.san ?? '' }]))
+                .join(', ');
+              plans.push({
+                kind: 'sidelines',
+                prefixKey,
+                prefixSteps: [...prefix],
+                branchParentFen: curOur.fen,
+                branchParentOur: curOur,
+                oppNodes: grouped,
+                reachProb: grouped.reduce((s, n) => s + n.reachProb, 0),
+                pathLabel:
+                  lang === 'el'
+                    ? `${prefixLabel} · Πλαϊνές γραμμές (${movesList})`
+                    : `${prefixLabel} · Sidelines (${movesList})`,
+                replySan: grouped[0]?.san ?? '',
+                budget: 0,
+                targetMaxPly: maxPlyFromRoot,
+              });
+            } else if (splitMinors.length === 1 && splitMinors[0].reachProb >= 0.045) {
+              const subNode = splitMinors[0];
+              const fullSteps = [
+                ...prefix.map((s) => ({ fenBefore: s.fenBefore, san: s.node.san ?? '' })),
+                { fenBefore: curOur.fen, san: subNode.san ?? '' },
+              ];
+              plans.push({
+                kind: 'split',
+                prefixKey,
+                prefixSteps: [...prefix],
+                branchParentFen: curOur.fen,
+                branchParentOur: curOur,
+                oppNodes: [subNode],
+                reachProb: subNode.reachProb,
+                pathLabel: formatMovePath(fullSteps),
+                replySan: subNode.san ?? '',
+                budget: 0,
+                targetMaxPly: maxPlyFromRoot,
+              });
+            }
+            continue;
+          }
+        }
+
+        // Dominant line had < 2 substantial subsystems (or was a blunder) -> keep as 1 crisp main chapter reusing ourReply
+        const singleLabel = formatMovePath([{ fenBefore: chapterParent.fen, san: rootOpp.san ?? '' }]);
+        plans.push({
+          kind: 'main',
+          prefixKey: '',
+          prefixSteps: [],
+          branchParentFen: chapterParent.fen,
+          branchParentOur: baseParentOur,
+          oppNodes: [rootOpp],
+          precomputedFirstOur: ourReply,
+          reachProb: rootOpp.reachProb,
+          pathLabel: singleLabel,
+          replySan: rootOpp.san ?? '',
+          budget: 0,
+          targetMaxPly: maxPlyFromRoot,
+        });
+        continue;
+      }
+    }
+
+    // Regular root reply: major (>= 8%) gets its own chapter; minor (< 8%) gets collected for Sidelines grouping
+    if (rootOpp.reachProb < SIDELINE_REACH_THRESHOLD && rootReplySpecs.length >= 3) {
+      rootMinorNodes.push(rootOpp);
+    } else {
+      const singleLabel = formatMovePath([{ fenBefore: chapterParent.fen, san: rootOpp.san ?? '' }]);
+      plans.push({
+        kind: 'main',
+        prefixKey: '',
+        prefixSteps: [],
+        branchParentFen: chapterParent.fen,
+        branchParentOur: baseParentOur,
+        oppNodes: [rootOpp],
+        reachProb: rootOpp.reachProb,
+        pathLabel: singleLabel,
+        replySan: rootOpp.san ?? '',
+        budget: 0,
+        targetMaxPly: maxPlyFromRoot,
+      });
+    }
+  }
+
+  // Group 2+ minor root replies (< 8%) into ONE clean Sidelines chapter; keep 1 minor reply standalone if it's alone
+  if (rootMinorNodes.length >= 2) {
+    const grouped = rootMinorNodes.slice(0, 5);
+    const movesList = grouped
+      .map((n) => formatMovePath([{ fenBefore: chapterParent.fen, san: n.san ?? '' }]))
+      .join(', ');
+    plans.push({
+      kind: 'sidelines',
+      prefixKey: '',
+      prefixSteps: [],
+      branchParentFen: chapterParent.fen,
+      branchParentOur: baseParentOur,
+      oppNodes: grouped,
+      reachProb: grouped.reduce((s, n) => s + n.reachProb, 0),
+      pathLabel:
+        lang === 'el' ? `Πλαϊνές γραμμές (${movesList})` : `Sidelines (${movesList})`,
+      replySan: grouped[0]?.san ?? '',
+      budget: 0,
+      targetMaxPly: maxPlyFromRoot,
+    });
+  } else if (rootMinorNodes.length === 1) {
+    const minor = rootMinorNodes[0];
+    plans.push({
+      kind: 'main',
+      prefixKey: '',
+      prefixSteps: [],
+      branchParentFen: chapterParent.fen,
+      branchParentOur: baseParentOur,
+      oppNodes: [minor],
+      reachProb: minor.reachProb,
+      pathLabel: formatMovePath([{ fenBefore: chapterParent.fen, san: minor.san ?? '' }]),
+      replySan: minor.san ?? '',
+      budget: 0,
+      targetMaxPly: maxPlyFromRoot,
+    });
+  }
+
+  // Enforce safe dynamic chapter ceiling (10 max, 5 at beginner Elo) by folding lowest-prob tails into Sidelines first
+  const refreshSidelinesLabel = (p: ChapterPlan): void => {
+    const movesList = p.oppNodes
+      .map((n) => formatMovePath([{ fenBefore: p.branchParentFen, san: n.san ?? '' }]))
+      .join(', ');
+    if (!p.prefixSteps.length) {
+      p.pathLabel = lang === 'el' ? `Πλαϊνές γραμμές (${movesList})` : `Sidelines (${movesList})`;
+    } else {
+      const prefixLabel = formatMovePath(p.prefixSteps.map((s) => ({ fenBefore: s.fenBefore, san: s.node.san ?? '' })));
+      p.pathLabel =
+        lang === 'el'
+          ? `${prefixLabel} · Πλαϊνές γραμμές (${movesList})`
+          : `${prefixLabel} · Sidelines (${movesList})`;
+    }
+  };
+
+  while (plans.length > MAX_DYNAMIC_CHAPTERS) {
+    // Pick lowest-reachProb non-sidelines chapter to fold into a matching sidelines chapter (same prefixKey)
+    let lowestIdx = -1;
+    let lowestProb = Infinity;
+    for (let i = 0; i < plans.length; i++) {
+      if (plans[i].kind !== 'sidelines' && plans[i].reachProb < lowestProb) {
+        lowestProb = plans[i].reachProb;
+        lowestIdx = i;
+      }
+    }
+    if (lowestIdx < 0) {
+      plans.pop();
+      continue;
+    }
+    const [removed] = plans.splice(lowestIdx, 1);
+    const matchingSide = plans.find((p) => p.kind === 'sidelines' && p.prefixKey === removed.prefixKey);
+    if (matchingSide && matchingSide.oppNodes.length < 5) {
+      matchingSide.oppNodes.push(...removed.oppNodes);
+      matchingSide.reachProb += removed.reachProb;
+      refreshSidelinesLabel(matchingSide);
+    } else {
+      // Or merge with the next lowest non-sidelines chapter sharing the exact same prefixKey
+      let peerIdx = -1;
+      let peerProb = Infinity;
+      for (let i = 0; i < plans.length; i++) {
+        if (plans[i].kind !== 'sidelines' && plans[i].prefixKey === removed.prefixKey && plans[i].reachProb < peerProb) {
+          peerProb = plans[i].reachProb;
+          peerIdx = i;
+        }
+      }
+      if (peerIdx >= 0 && plans.length >= MAX_DYNAMIC_CHAPTERS) {
+        const peer = plans[peerIdx];
+        peer.kind = 'sidelines';
+        peer.oppNodes = [...peer.oppNodes, ...removed.oppNodes];
+        peer.precomputedFirstOur = undefined;
+        peer.reachProb += removed.reachProb;
+        refreshSidelinesLabel(peer);
+      }
+    }
+  }
+
+  // Allocate proportional budgets (reachProb^0.55) and depths (full for main systems, ~65% for rare/sidelines)
+  const chapterCount = Math.max(1, plans.length);
+  const dynamicScale =
+    chapterCount > preset.maxChapters
+      ? Math.min(1.38, 1 + 0.08 * (chapterCount - preset.maxChapters))
+      : Math.max(0.78, chapterCount / Math.max(1, preset.maxChapters));
+  const totalBudgetPool = req.maxPositions
+    ? Math.max(chapterCount * 4, req.maxPositions - totalExpandedOur)
+    : Math.round(preset.maxPositions * dynamicScale);
+
+  const budgets = allocateChapterBudgets(
+    plans.map((p) => ({
+      reachProb: p.reachProb,
+      isSidelines: p.kind === 'sidelines',
+      branchCount: p.oppNodes.length,
+    })),
+    totalBudgetPool,
+  );
+
+  const topReachProb = plans.reduce((m, p) => Math.max(m, p.reachProb), 0);
+  for (let i = 0; i < plans.length; i++) {
+    const plan = plans[i];
+    plan.budget = budgets[i] ?? 8;
+    const startPly = plan.oppNodes[0]?.plyFromRoot ?? 1;
+    if (plan.kind === 'sidelines' || (plan.reachProb < SIDELINE_REACH_THRESHOLD && plan.reachProb < topReachProb)) {
+      plan.targetMaxPly = Math.max(startPly + 5, Math.round(maxPlyFromRoot * 0.65));
+    } else if (plan.reachProb < 0.12 && plan.reachProb < topReachProb) {
+      plan.targetMaxPly = Math.max(startPly + 6, Math.round(maxPlyFromRoot * 0.85));
+    } else {
+      plan.targetMaxPly = Math.max(maxPlyFromRoot, startPly + 8);
+    }
+  }
+  totalTargetOur = totalExpandedOur + plans.reduce((s, p) => s + p.budget, 0);
 
   /**
    * Expand a tactical punishment refutation for 2-4 plies until the position settles so the concrete gain is clear.
@@ -805,20 +1167,57 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     return lastOur;
   };
 
-  // Expand each chapter independently with its own guaranteed depth & sideline budget
-  for (const repNode of rootReplies) {
+  // Expand each dynamically planned chapter with its proportional budget & target depth
+  for (const plan of plans) {
     throwIfAborted(req.signal);
-    const budgetState = { used: 0, limit: perChapterBudget };
+
+    if (plan.kind === 'sidelines' && plan.oppNodes.length > 1) {
+      // Split the Sidelines chapter budget across its grouped minor moves proportionally to prob^0.55
+      const subBudgets = allocateChapterBudgets(
+        plan.oppNodes.map((n) => ({ reachProb: n.reachProb, isSidelines: false, branchCount: 1 })),
+        plan.budget,
+      );
+      for (let bi = 0; bi < plan.oppNodes.length; bi++) {
+        throwIfAborted(req.signal);
+        const oppNode = plan.oppNodes[bi];
+        const branchBudget = { used: 0, limit: Math.max(3, subBudgets[bi] ?? 4) };
+        const branchSidelines: SidelineSeed[] = [];
+        await expandSpine(
+          oppNode,
+          plan.branchParentOur,
+          plan.targetMaxPly,
+          branchBudget,
+          branchSidelines,
+          oppNode.san ?? plan.pathLabel,
+        );
+        // Expand 1 top sub-variation if budget remains
+        if (branchSidelines.length && branchBudget.limit - branchBudget.used >= 2) {
+          branchSidelines.sort((a, b) => b.priority - a.priority);
+          const topSeed = branchSidelines[0];
+          const sideOpp = attachReply(topSeed.parentOur, topSeed.reply);
+          if (sideOpp) {
+            const sideTarget = Math.min(plan.targetMaxPly, topSeed.parentOur.plyFromRoot + Math.max(4, preset.minSidelinePlies - 2));
+            await expandSpine(sideOpp, topSeed.parentOur, sideTarget, branchBudget, null, topSeed.preview);
+          }
+        }
+      }
+      continue;
+    }
+
+    const repNode = plan.oppNodes[0];
+    if (!repNode) continue;
+    const budgetState = { used: 0, limit: plan.budget };
     const sidelines: SidelineSeed[] = [];
 
     // Pass A: Full-depth chapter main line + quiescence + blunder demotion
     await expandSpine(
       repNode,
-      chapterParent !== rootNode ? chapterParent : undefined,
-      maxPlyFromRoot,
+      plan.branchParentOur,
+      plan.targetMaxPly,
       budgetState,
       sidelines,
-      repNode.san ?? '',
+      plan.pathLabel,
+      plan.precomputedFirstOur,
     );
 
     // Pass B: Expand highest-priority sub-variations, guaranteeing multi-move depth for each opened sideline
@@ -829,7 +1228,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       throwIfAborted(req.signal);
       const remaining = budgetState.limit - budgetState.used;
       if (remaining < minNeededForSideline) break;
-      const sideTargetPly = Math.min(maxPlyFromRoot, seed.parentOur.plyFromRoot + preset.minSidelinePlies);
+      const sideTargetPly = Math.min(plan.targetMaxPly, seed.parentOur.plyFromRoot + preset.minSidelinePlies);
       const sideOpp = attachReply(seed.parentOur, seed.reply);
       if (!sideOpp) continue;
 
@@ -840,7 +1239,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
         const topNested = nestedSeeds[0];
         const nestedOpp = attachReply(topNested.parentOur, topNested.reply);
         if (nestedOpp) {
-          const nestedTarget = Math.min(maxPlyFromRoot, topNested.parentOur.plyFromRoot + Math.max(4, preset.minSidelinePlies - 2));
+          const nestedTarget = Math.min(plan.targetMaxPly, topNested.parentOur.plyFromRoot + Math.max(4, preset.minSidelinePlies - 2));
           await expandSpine(nestedOpp, topNested.parentOur, nestedTarget, budgetState, null, topNested.preview);
         }
       }
@@ -849,36 +1248,79 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
 
   emitProgress('formatting');
 
-  for (const repNode of rootReplies) pruneUnansweredOpponentLeaves(repNode, true);
+  for (const plan of plans) {
+    for (const oppNode of plan.oppNodes) pruneUnansweredOpponentLeaves(oppNode, true);
+    plan.oppNodes = plan.oppNodes.filter((n) => n.children.length > 0);
+  }
 
-  // Order sound main chapters ahead of blunder chapters (preserving empirical frequency within each group)
-  const orderedRootReplies = [
-    ...rootReplies.filter((r) => r.oppMistake !== 'mistake'),
-    ...rootReplies.filter((r) => r.oppMistake === 'mistake'),
+  const validPlans = plans.filter((p) => p.oppNodes.length > 0);
+  const isBlunderPlan = (p: ChapterPlan) => p.oppNodes.every((n) => n.oppMistake === 'mistake');
+
+  // Order cleanly: sound main/split chapters (by reachProb desc) -> grouped Sidelines -> blunder punishment chapters
+  const orderedPlans = [
+    ...validPlans.filter((p) => p.kind !== 'sidelines' && !isBlunderPlan(p)).sort((a, b) => b.reachProb - a.reachProb),
+    ...validPlans.filter((p) => p.kind === 'sidelines' && !isBlunderPlan(p)).sort((a, b) => b.reachProb - a.reachProb),
+    ...validPlans.filter((p) => isBlunderPlan(p)).sort((a, b) => b.reachProb - a.reachProb),
   ];
 
-  // 3. Build 1 clean PGN chapter per root opponent reply (zero template prose!)
+  // 3. Build 1 clean PGN chapter per planned system (with descriptive move-path headers & grouped Sidelines!)
   const chapters: RepertoireChapter[] = [];
   const eco = req.eco || '';
   const title = `${req.openingName} (${req.elo} Elo · ${styleLabel(req.style, lang)})`;
 
   let totalAuditStripped = 0;
-  const chapterRoots = orderedRootReplies.length ? orderedRootReplies : [rootNode];
-  for (let idx = 0; idx < chapterRoots.length; idx++) {
-    const repNode = chapterRoots[idx];
-    if (repNode !== rootNode && !repNode.children.length) continue;
+
+  if (!orderedPlans.length) {
+    // Edge case (terminal/empty root): emit 1 minimal chapter cleanly
     const useStandardStart = rootMovesSan.length > 0 || rootFen === START_FEN;
     const game = new Game(useStandardStart ? START_FEN : rootFen);
-    const replyLabel = repNode.san ? repNode.san : req.openingName;
+    game.headers.Event = title;
+    game.headers.Site = 'Ruru Chess Repertoire';
+    game.headers.Round = '1';
+    game.headers.White = req.side === 'white' ? req.openingName : `vs ${req.openingName}`;
+    game.headers.Black = req.side === 'white' ? `vs ${req.openingName}` : req.openingName;
+    if (eco) game.headers.ECO = eco;
+    game.headers.Result = '*';
+    let cursor = game.root;
+    if (useStandardStart && rootMovesSan.length) {
+      const p = Position.fromFen(START_FEN);
+      for (const s of rootMovesSan) {
+        const m = p.parseSan(s);
+        if (!m) break;
+        cursor = game.addMove(cursor, m, p);
+        p.makeMove(m);
+      }
+    }
+    const pgn = writeGame(game, { maxLine: 90 }).trim();
+    chapters.push({
+      index: 1,
+      title: `1. ${req.openingName}`,
+      replySan: '',
+      replyFreq: 0,
+      kind: 'main',
+      pathLabel: req.openingName,
+      lineCount: 1,
+      positionCount: 1,
+      maxFullMove: Math.max(1, Math.ceil(cursor.ply / 2)),
+      pgn,
+    });
+  }
+
+  for (let idx = 0; idx < orderedPlans.length; idx++) {
+    const plan = orderedPlans[idx];
+    const useStandardStart = rootMovesSan.length > 0 || rootFen === START_FEN;
+    const game = new Game(useStandardStart ? START_FEN : rootFen);
+    const freqPct = Math.round(plan.reachProb * 100);
+    const headerOpponent = plan.kind === 'sidelines' ? plan.pathLabel : `vs ${plan.pathLabel}`;
 
     game.headers.Event = title;
     game.headers.Site = 'Ruru Chess Repertoire';
     game.headers.Round = String(chapters.length + 1);
     if (req.side === 'white') {
       game.headers.White = req.openingName;
-      game.headers.Black = `vs ${replyLabel}`;
+      game.headers.Black = headerOpponent;
     } else {
-      game.headers.White = `vs ${replyLabel}`;
+      game.headers.White = headerOpponent;
       game.headers.Black = req.openingName;
     }
     if (eco) game.headers.ECO = eco;
@@ -897,6 +1339,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
 
     const chStats = { lines: 0, positions: 1, maxFullMove: Math.ceil(cursor.ply / 2), auditStripped: 0 };
     let lastOnlyMovePly = -99;
+    let lastUci: string | undefined;
 
     if (chapterParent !== rootNode && chapterParent.uci) {
       const p = cursor.position();
@@ -909,33 +1352,77 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
           if (ann.emittedOnlyMove) lastOnlyMovePly = cursor.ply;
           applyVerifiedAnnotation(cursor, parentFen, chapterParent.uci, undefined, ann.nags, ann.shapes, chStats);
         }
+        lastUci = chapterParent.uci;
       }
     }
 
-    if (repNode !== rootNode && repNode.uci) {
+    // Walk any shared dominant-branch prefix steps (e.g. 3. e3 c5) cleanly before the chapter's branching point
+    for (const step of plan.prefixSteps) {
+      if (!step.node.uci) continue;
       const p = cursor.position();
       const parentFen = cursor.fen;
-      const m = p.parseUci(repNode.uci);
-      if (m) {
-        cursor = game.addMove(cursor, m, p);
+      const m = p.parseUci(step.node.uci);
+      if (!m) break;
+      cursor = game.addMove(cursor, m, p);
+      chStats.positions++;
+      if (step.isOurs) {
+        const ann = annotateOurMoveClean(step.node, req.side, false, false, cursor.ply, lastOnlyMovePly);
+        if (ann.emittedOnlyMove) lastOnlyMovePly = cursor.ply;
+        applyVerifiedAnnotation(cursor, parentFen, step.node.uci, lastUci, ann.nags, ann.shapes, chStats);
+      } else {
         const oppNags: number[] = [];
-        if (repNode.oppMistake === 'mistake') oppNags.push(2);
-        else if (repNode.oppMistake === 'dubious') oppNags.push(6);
-        applyVerifiedAnnotation(cursor, parentFen, repNode.uci, chapterParent.uci, oppNags, [], chStats);
+        if (step.node.oppMistake === 'mistake') oppNags.push(2);
+        else if (step.node.oppMistake === 'dubious') oppNags.push(6);
+        applyVerifiedAnnotation(cursor, parentFen, step.node.uci, lastUci, oppNags, [], chStats);
       }
+      lastUci = step.node.uci;
     }
 
-    chStats.maxFullMove = Math.max(chStats.maxFullMove, Math.ceil(cursor.ply / 2));
-    populateGameTree(game, cursor, repNode, req.side, lastOnlyMovePly, chStats);
+    if (plan.kind === 'sidelines' && plan.oppNodes.length > 1) {
+      // Grouped Sidelines chapter: render all minor opponent replies as clean sibling variations at `cursor`!
+      const wrapper: TreeNode = {
+        fen: cursor.fen,
+        plyFromRoot: cursor.ply,
+        reachProb: plan.reachProb,
+        uci: lastUci,
+        children: plan.oppNodes,
+      };
+      chStats.maxFullMove = Math.max(chStats.maxFullMove, Math.ceil(cursor.ply / 2));
+      populateGameTree(game, cursor, wrapper, req.side, lastOnlyMovePly, chStats);
+    } else {
+      const repNode = plan.oppNodes[0];
+      if (repNode && repNode.uci) {
+        const p = cursor.position();
+        const parentFen = cursor.fen;
+        const m = p.parseUci(repNode.uci);
+        if (m) {
+          cursor = game.addMove(cursor, m, p);
+          const oppNags: number[] = [];
+          if (repNode.oppMistake === 'mistake') oppNags.push(2);
+          else if (repNode.oppMistake === 'dubious') oppNags.push(6);
+          applyVerifiedAnnotation(cursor, parentFen, repNode.uci, lastUci, oppNags, [], chStats);
+        }
+      }
+      chStats.maxFullMove = Math.max(chStats.maxFullMove, Math.ceil(cursor.ply / 2));
+      populateGameTree(game, cursor, repNode, req.side, lastOnlyMovePly, chStats);
+    }
+
     totalAuditStripped += chStats.auditStripped;
 
     const pgn = writeGame(game, { maxLine: 90 }).trim();
-    const freqPct = repNode.replyMeta ? Math.round(repNode.replyMeta.prob * 100) : 0;
+    const displayTitle =
+      plan.kind === 'sidelines'
+        ? `${chapters.length + 1}. ${plan.pathLabel}${freqPct > 0 ? ` (${freqPct}%)` : ''}`
+        : `${chapters.length + 1}. vs ${plan.pathLabel}${freqPct > 0 ? ` (${freqPct}%)` : ''}`;
+
     chapters.push({
       index: chapters.length + 1,
-      title: `${chapters.length + 1}. ${replyLabel}${freqPct > 0 ? ` (${freqPct}%)` : ''}`,
-      replySan: repNode.san ?? '',
-      replyFreq: repNode.replyMeta?.prob ?? 0,
+      title: displayTitle,
+      replySan: plan.replySan,
+      replyFreq: Math.round(plan.reachProb * 10000) / 10000,
+      kind: plan.kind,
+      pathLabel: plan.pathLabel,
+      budgetPositions: plan.budget,
       lineCount: Math.max(1, chStats.lines),
       positionCount: chStats.positions,
       maxFullMove: chStats.maxFullMove,

@@ -113,14 +113,15 @@ export function combineOpponentDistribution(
   const totalProb = all.reduce((s, x) => s + x.prob, 0) || 1;
   for (const x of all) x.prob = Math.round((x.prob / totalProb) * 10000) / 10000;
 
-  const maxReplies = opts.maxReplies ?? (opts.isRoot ? Math.min(6, preset.maxRepliesPerNode + 1) : preset.maxRepliesPerNode);
-  const minProb = opts.isRoot ? Math.max(0.03, preset.minReplyProb * 0.7) : preset.minReplyProb;
+  const maxReplies = opts.maxReplies ?? (opts.isRoot ? Math.min(10, preset.maxRepliesPerNode + 5) : preset.maxRepliesPerNode);
+  const minProb = opts.isRoot ? Math.max(0.03, preset.minReplyProb * 0.55) : preset.minReplyProb;
+  const targetCoverage = opts.isRoot ? Math.min(0.95, preset.opponentCoverage + 0.05) : preset.opponentCoverage;
 
   const kept: OpponentReply[] = [];
   let covered = 0;
   for (const r of all) {
     if (kept.length >= maxReplies) break;
-    if (kept.length > 0 && (covered >= preset.opponentCoverage || r.prob < minProb)) break;
+    if (kept.length > 0 && (covered >= targetCoverage || r.prob < minProb)) break;
     kept.push(r);
     covered += r.prob;
   }

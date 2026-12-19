@@ -5,7 +5,7 @@
  * Engines update immediately (add, remove, default).
  */
 import { useEffect, useRef, useState } from 'react';
-import { AppWindow, Check, Cpu, Globe, Info, LayoutGrid, Palette, Plus, RefreshCw, Trash2, Type, Volume2 } from 'lucide-react';
+import { AppWindow, Bot, Check, Cpu, Globe, Info, LayoutGrid, Palette, Plus, RefreshCw, Trash2, Type, Volume2 } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
 import { WINDOW_ID, api, pickFiles, type EngineConfig, type Settings } from '../api.ts';
 import { APP_LANGS, intlLocale, type AppLang } from '../../core/lang.ts';
@@ -15,6 +15,7 @@ import { BOARD_THEMES, Board } from '../components/Board.tsx';
 import { Field } from '../components/ui.tsx';
 import { StockfishInstall } from '../components/StockfishInstall.tsx';
 import { Lc0Install } from '../components/Lc0Install.tsx';
+import { AssistantSettings } from '../assistant/AssistantSettings.tsx';
 import { AboutSection, useAppInfo } from '../components/About.tsx';
 import { MyGamesSetting } from '../components/MyGamesSetting.tsx';
 import { previewSound, soundThemeName, soundThemeNote } from '../components/SoundControl.tsx';
@@ -52,6 +53,7 @@ const SETTINGS_CATS = [
   { id: 'set-sound', el: 'Ήχος', en: 'Sound', Icon: Volume2 },
   { id: 'set-online', el: 'Βάσεις & Online', en: 'Databases & Online', Icon: Globe },
   { id: 'set-engines', el: 'Μηχανές (UCI)', en: 'Engines (UCI)', Icon: Cpu },
+  { id: 'set-assistant', el: 'Βοηθός AI', en: 'AI Assistant', Icon: Bot },
   { id: 'set-system', el: 'Ενημερώσεις & Σύστημα', en: 'Updates & System', Icon: RefreshCw },
   { id: 'set-about', el: 'Σχετικά', en: 'About', Icon: Info },
 ] as const;
@@ -600,6 +602,14 @@ export function SettingsWindow() {
                 'Stockfish is downloaded from its official releases (github.com/official-stockfish, GPLv3) and becomes the default engine.',
               )}
             </p>
+          </section>
+
+          <section id="set-assistant">
+            <h2>
+              <Bot size={17} aria-hidden /> {L('Βοηθός AI', 'AI Assistant')}
+            </h2>
+            <p className="settings-sec-desc">{L('Προαιρετική σύνδεση με δικό σου API key ή τοπικό Ollama για το Ruru Assistant και σχόλια ρεπερτορίου.', 'Optional connection to your own API key or local Ollama for Ruru Assistant and repertoire comments.')}</p>
+            <AssistantSettings />
           </section>
 
           <section id="set-system">

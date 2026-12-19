@@ -46,6 +46,7 @@ import { openingAt, useEcoBook } from '../eco.ts';
 import { practiceItems, winningChances, type GameReview } from '../../core/review.ts';
 import { printGame, printScoresheet } from '../print.ts';
 import { OpeningReportDialog } from '../components/OpeningReport.tsx';
+import { useAssistantStore } from '../assistant/store.ts';
 
 type GameTab = Extract<Tab, { kind: 'game' }>;
 
@@ -557,6 +558,29 @@ export function BoardWindow({
   }, [rv, mainNodes]);
   const pos = useMemo(() => Position.fromFen(fen), [fen]);
   const opening = useMemo(() => openingAt(eco, ctrl, node), [eco, ctrl, node]);
+  const playFromAssistant = useCallback(
+    (uci: string) => {
+      const p = Position.fromFen(ctrl.node.fen);
+      const m = p.parseUci(uci);
+      if (m) ctrl.play(m);
+    },
+    [ctrl],
+  );
+  useEffect(() => {
+    if (!active) return;
+    useAssistantStore.getState().setBoard({
+      fen,
+      eco: opening?.eco,
+      openingName: opening?.name,
+      tabId: tab.id,
+      onPlayUci: playFromAssistant,
+    });
+  }, [active, fen, opening?.eco, opening?.name, tab.id, playFromAssistant]);
+  useEffect(() => {
+    return () => {
+      if (useAssistantStore.getState().board?.tabId === tab.id) useAssistantStore.getState().setBoard(null);
+    };
+  }, [tab.id]);
 
   // ---------------------------------------------------------------------
   // moves
@@ -1437,6 +1461,22 @@ export function BoardWindow({
         </div>
       )}
       <span className="spacer" />
+      <button
+        className="bw-tb"
+        title={L('Άνοιγμα Βοηθού AI για αυτή τη θέση', 'Open AI Assistant for this position')}
+        onClick={() =>
+          useAssistantStore.getState().openDock({
+            fen,
+            eco: opening?.eco,
+            openingName: opening?.name,
+            tabId: tab.id,
+            onPlayUci: playFromAssistant,
+          })
+        }
+      >
+        <Bot size={15} />
+        <span>{L('Βοηθός AI', 'AI Assistant')}</span>
+      </button>
       {hasClocks && (
         <button
           className={`bw-tb ic${clocksOn ? ' on' : ''}`}

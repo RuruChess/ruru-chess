@@ -37,6 +37,7 @@ import { OtbErrorBoundary } from './otb/OtbErrorBoundary.tsx';
 const LazyOtbWindow = lazy(() => import('./otb/OtbWindow.tsx'));
 import { markEventsSeen, unseenEvents, useBigEvents, useBigEventsPoll } from './watch/events.ts';
 import { ChatDock, SocialNotices } from './social/ChatDock.tsx';
+import { AssistantDock } from './assistant/AssistantDock.tsx';
 import { InviteGameDialog } from './social/InviteGame.tsx';
 import { InviteAnalysisDialog } from './social/InviteAnalysis.tsx';
 import { TeamDialogs } from './social/TeamDialog.tsx';
@@ -420,6 +421,7 @@ export function App() {
         ))}
       </main>
       {SOCIAL && !OPEN_KEY && <ChatDock />}
+      {!OPEN_KEY && <AssistantDock />}
       {SOCIAL && !OPEN_KEY && <SocialNotices />}
       {SOCIAL && !OPEN_KEY && <InviteGameDialog />}
       {SOCIAL && !OPEN_KEY && <InviteAnalysisDialog />}

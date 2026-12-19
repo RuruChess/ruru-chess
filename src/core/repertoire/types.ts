@@ -346,6 +346,9 @@ export interface RepertoireChapter {
   title: string;
   replySan: string;
   replyFreq: number;
+  kind?: 'main' | 'split' | 'sidelines';
+  pathLabel?: string;
+  budgetPositions?: number;
   lineCount: number;
   positionCount: number;
   maxFullMove: number;

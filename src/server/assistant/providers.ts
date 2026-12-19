@@ -1,0 +1,454 @@
+/**
+ * Lightweight zero-SDK multi-provider LLM client for Ruru Assistant.
+ * Supports:
+ * - Google Gemini API (native v1beta REST, key in `x-goog-api-key` header, tool calling)
+ * - OpenAI / OpenRouter / Ollama / LM Studio / Custom OpenAI-compatible (`/v1/chat/completions`, tool calling)
+ * - Anthropic Claude API (`/v1/messages`, tool calling)
+ * Strict secret scrubbing guarantees API keys never appear in error messages or logs.
+ */
+import { providerPreset, validateProviderUrl, type AssistantProviderId } from '../../core/assistant/types.ts';
+
+export interface LlmToolSchema {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface LlmToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export type LlmTurnMessage =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string }
+  | { role: 'assistant'; content: string; toolCalls?: LlmToolCall[]; rawGeminiParts?: Array<Record<string, unknown>> }
+  | { role: 'tool'; toolCallId: string; name: string; content: string };
+
+export interface LlmCallOptions {
+  provider: AssistantProviderId;
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+  messages: LlmTurnMessage[];
+  tools?: LlmToolSchema[];
+  temperature?: number;
+  maxTokens?: number;
+  jsonMode?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface LlmCallResult {
+  text: string;
+  toolCalls: LlmToolCall[];
+  /** Verbatim Gemini model turn parts (preserves Gemini 3.x thoughtSignature on functionCall parts). */
+  rawGeminiParts?: Array<Record<string, unknown>>;
+}
+
+function scrubSecret(msg: string, secret: string): string {
+  if (!secret || secret.length < 4) return msg;
+  return msg.split(secret).join('***');
+}
+
+function safeParseJsonObj(raw: unknown): Record<string, unknown> {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>;
+  if (typeof raw === 'string') {
+    try {
+      const p = JSON.parse(raw);
+      if (p && typeof p === 'object' && !Array.isArray(p)) return p as Record<string, unknown>;
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+  return {};
+}
+
+async function fetchJsonWithTimeout(
+  url: string,
+  init: RequestInit,
+  apiKey: string,
+  timeoutMs = 60_000,
+): Promise<Record<string, unknown>> {
+  const timeoutAc = new AbortController();
+  const timer = setTimeout(() => timeoutAc.abort(), timeoutMs);
+  const combinedSignal = init.signal ? AbortSignal.any([init.signal, timeoutAc.signal]) : timeoutAc.signal;
+  try {
+    const res = await fetch(url, { ...init, signal: combinedSignal });
+    const text = await res.text();
+    if (!res.ok) {
+      let detail = text.slice(0, 260);
+      try {
+        const parsed = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
+        if (typeof parsed.error === 'string') detail = parsed.error;
+        else if (parsed.error?.message) detail = parsed.error.message;
+        else if (parsed.message) detail = parsed.message;
+      } catch {
+        // plain text error
+      }
+      throw new Error(scrubSecret(`HTTP ${res.status}: ${detail}`, apiKey));
+    }
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch (err) {
+    const e = err as Error;
+    if (e.name === 'AbortError' && init.signal?.aborted) throw e;
+    if (e.name === 'AbortError') throw new Error('Λήξη χρόνου αναμονής από τον πάροχο AI.');
+    throw new Error(scrubSecret(e.message || 'Σφάλμα επικοινωνίας με τον πάροχο AI.', apiKey));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Call Google Gemini native REST API (API key strictly in `x-goog-api-key` header, NEVER in URL!). */
+async function callGemini(opts: LlmCallOptions): Promise<LlmCallResult> {
+  const base = opts.baseUrl.replace(/\/+$/, '');
+  const model = encodeURIComponent(opts.model.replace(/^models\//, ''));
+  const url = `${base}/v1beta/models/${model}:generateContent`;
+
+  const systemParts: Array<{ text: string }> = [];
+  const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
+
+  for (const m of opts.messages) {
+    if (m.role === 'system') {
+      systemParts.push({ text: m.content });
+    } else if (m.role === 'user') {
+      contents.push({ role: 'user', parts: [{ text: m.content }] });
+    } else if (m.role === 'assistant') {
+      if (m.rawGeminiParts?.length) {
+        // Send verbatim Gemini model turn parts back so thoughtSignature is preserved untouched (no synthetic signatures)
+        contents.push({ role: 'model', parts: m.rawGeminiParts });
+      } else {
+        const parts: Array<Record<string, unknown>> = [];
+        if (m.content) parts.push({ text: m.content });
+        if (m.toolCalls?.length) {
+          for (const tc of m.toolCalls) {
+            parts.push({ functionCall: { name: tc.name, args: tc.arguments } });
+          }
+        }
+        if (parts.length) contents.push({ role: 'model', parts });
+      }
+    } else if (m.role === 'tool') {
+      let respObj: Record<string, unknown>;
+      try {
+        const parsed = JSON.parse(m.content);
+        respObj = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : { result: parsed };
+      } catch {
+        respObj = { result: m.content };
+      }
+      const frPart = { functionResponse: { name: m.name, response: respObj } };
+      const prev = contents[contents.length - 1];
+      if (prev && prev.role === 'user' && prev.parts.length > 0 && prev.parts.every((p) => 'functionResponse' in p)) {
+        prev.parts.push(frPart);
+      } else {
+        contents.push({ role: 'user', parts: [frPart] });
+      }
+    }
+  }
+
+  const body: Record<string, unknown> = {
+    contents,
+    generationConfig: {
+      temperature: opts.temperature ?? 0.35,
+      maxOutputTokens: opts.maxTokens ?? 1400,
+      ...(opts.jsonMode ? { responseMimeType: 'application/json' } : {}),
+    },
+  };
+  if (systemParts.length) {
+    body.systemInstruction = { parts: systemParts };
+  }
+  if (opts.tools?.length) {
+    body.tools = [
+      {
+        functionDeclarations: opts.tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+        })),
+      },
+    ];
+  }
+
+  const data = await fetchJsonWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': opts.apiKey,
+      },
+      body: JSON.stringify(body),
+      signal: opts.signal,
+    },
+    opts.apiKey,
+  );
+
+  const candidates = Array.isArray(data.candidates) ? (data.candidates as Array<Record<string, unknown>>) : [];
+  const first = candidates[0] ?? {};
+  const content = (first.content as { parts?: Array<Record<string, unknown>> } | undefined) ?? {};
+  const parts = Array.isArray(content.parts) ? content.parts : [];
+
+  const texts: string[] = [];
+  const toolCalls: LlmToolCall[] = [];
+  let tcSeq = 0;
+  for (const part of parts) {
+    if (typeof part.text === 'string' && part.text && part.thought !== true) texts.push(part.text);
+    if (part.functionCall && typeof part.functionCall === 'object') {
+      const fc = part.functionCall as { name?: string; args?: unknown };
+      if (fc.name) {
+        toolCalls.push({
+          id: `gem_${++tcSeq}_${fc.name}`,
+          name: fc.name,
+          arguments: safeParseJsonObj(fc.args),
+        });
+      }
+    }
+  }
+  return {
+    text: texts.join('\n').trim(),
+    toolCalls,
+    ...(parts.length ? { rawGeminiParts: parts } : {}),
+  };
+}
+
+/** Call OpenAI / OpenRouter / Ollama / LM Studio / Custom OpenAI-compatible `/chat/completions`. */
+async function callOpenAiCompatible(opts: LlmCallOptions): Promise<LlmCallResult> {
+  const base = opts.baseUrl.replace(/\/+$/, '');
+  const endpoint = base.endsWith('/v1') ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
+
+  const messages: Array<Record<string, unknown>> = [];
+  for (const m of opts.messages) {
+    if (m.role === 'system' || m.role === 'user') {
+      messages.push({ role: m.role, content: m.content });
+    } else if (m.role === 'assistant') {
+      const entry: Record<string, unknown> = { role: 'assistant', content: m.content || null };
+      if (m.toolCalls?.length) {
+        entry.tool_calls = m.toolCalls.map((tc) => ({
+          id: tc.id,
+          type: 'function',
+          function: { name: tc.name, arguments: JSON.stringify(tc.arguments) },
+        }));
+      }
+      messages.push(entry);
+    } else if (m.role === 'tool') {
+      messages.push({
+        role: 'tool',
+        tool_call_id: m.toolCallId,
+        name: m.name,
+        content: m.content,
+      });
+    }
+  }
+
+  const body: Record<string, unknown> = {
+    model: opts.model,
+    messages,
+    temperature: opts.temperature ?? 0.35,
+    max_tokens: opts.maxTokens ?? 1400,
+  };
+  if (opts.tools?.length) {
+    body.tools = opts.tools.map((t) => ({
+      type: 'function',
+      function: { name: t.name, description: t.description, parameters: t.parameters },
+    }));
+  }
+  if (opts.jsonMode && opts.provider !== 'ollama' && opts.provider !== 'lmstudio') {
+    body.response_format = { type: 'json_object' };
+  }
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (opts.apiKey) headers.Authorization = `Bearer ${opts.apiKey}`;
+  if (opts.provider === 'openrouter') {
+    headers['HTTP-Referer'] = 'https://ruruchess.com';
+    headers['X-Title'] = 'Ruru Chess';
+  }
+
+  const data = await fetchJsonWithTimeout(
+    endpoint,
+    { method: 'POST', headers, body: JSON.stringify(body), signal: opts.signal },
+    opts.apiKey,
+  );
+
+  const choices = Array.isArray(data.choices) ? (data.choices as Array<Record<string, unknown>>) : [];
+  const msg = (choices[0]?.message as Record<string, unknown> | undefined) ?? {};
+  const text = typeof msg.content === 'string' ? msg.content.trim() : '';
+  const rawCalls = Array.isArray(msg.tool_calls) ? (msg.tool_calls as Array<Record<string, unknown>>) : [];
+  const toolCalls: LlmToolCall[] = [];
+  let seq = 0;
+  for (const rc of rawCalls) {
+    const fn = rc.function as { name?: string; arguments?: unknown } | undefined;
+    if (!fn?.name) continue;
+    toolCalls.push({
+      id: typeof rc.id === 'string' && rc.id ? rc.id : `oai_${++seq}`,
+      name: fn.name,
+      arguments: safeParseJsonObj(fn.arguments),
+    });
+  }
+  return { text, toolCalls };
+}
+
+/** Call Anthropic Claude `/v1/messages` API with tool use. */
+async function callAnthropic(opts: LlmCallOptions): Promise<LlmCallResult> {
+  const base = opts.baseUrl.replace(/\/+$/, '');
+  const url = `${base}/v1/messages`;
+
+  const systemParts: string[] = [];
+  const messages: Array<{ role: 'user' | 'assistant'; content: Array<Record<string, unknown>> }> = [];
+
+  for (const m of opts.messages) {
+    if (m.role === 'system') {
+      systemParts.push(m.content);
+    } else if (m.role === 'user') {
+      messages.push({ role: 'user', content: [{ type: 'text', text: m.content }] });
+    } else if (m.role === 'assistant') {
+      const blocks: Array<Record<string, unknown>> = [];
+      if (m.content) blocks.push({ type: 'text', text: m.content });
+      if (m.toolCalls?.length) {
+        for (const tc of m.toolCalls) {
+          blocks.push({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.arguments });
+        }
+      }
+      if (blocks.length) messages.push({ role: 'assistant', content: blocks });
+    } else if (m.role === 'tool') {
+      const prev = messages[messages.length - 1];
+      const block = { type: 'tool_result', tool_use_id: m.toolCallId, content: m.content };
+      if (prev && prev.role === 'user' && prev.content[0]?.type === 'tool_result') {
+        prev.content.push(block);
+      } else {
+        messages.push({ role: 'user', content: [block] });
+      }
+    }
+  }
+
+  const body: Record<string, unknown> = {
+    model: opts.model,
+    max_tokens: opts.maxTokens ?? 1400,
+    temperature: opts.temperature ?? 0.35,
+    messages,
+  };
+  if (systemParts.length) body.system = systemParts.join('\n\n');
+  if (opts.tools?.length) {
+    body.tools = opts.tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.parameters,
+    }));
+  }
+
+  const data = await fetchJsonWithTimeout(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': opts.apiKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify(body),
+      signal: opts.signal,
+    },
+    opts.apiKey,
+  );
+
+  const blocks = Array.isArray(data.content) ? (data.content as Array<Record<string, unknown>>) : [];
+  const texts: string[] = [];
+  const toolCalls: LlmToolCall[] = [];
+  for (const b of blocks) {
+    if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text);
+    else if (b.type === 'tool_use' && typeof b.name === 'string') {
+      toolCalls.push({
+        id: typeof b.id === 'string' && b.id ? b.id : `ant_${toolCalls.length + 1}`,
+        name: b.name,
+        arguments: safeParseJsonObj(b.input),
+      });
+    }
+  }
+  return { text: texts.join('\n').trim(), toolCalls };
+}
+
+/** Unified entry point for all supported LLM providers (validates URL & key before any request). */
+export async function callLlmProvider(opts: LlmCallOptions): Promise<LlmCallResult> {
+  const preset = providerPreset(opts.provider);
+  const urlCheck = validateProviderUrl(opts.provider, opts.baseUrl);
+  if (!urlCheck.ok) throw new Error(urlCheck.error);
+  if (preset.needsKey && !opts.apiKey.trim()) {
+    throw new Error('Δεν έχει ρυθμιστεί API key για τον επιλεγμένο πάροχο AI.');
+  }
+  const normalized: LlmCallOptions = { ...opts, baseUrl: urlCheck.url };
+  if (opts.provider === 'gemini') return callGemini(normalized);
+  if (opts.provider === 'anthropic') return callAnthropic(normalized);
+  return callOpenAiCompatible(normalized);
+}
+
+/** Auto-discover available Gemini models supporting `generateContent` using `x-goog-api-key` header (never in URL). */
+export async function listGeminiModels(apiKey: string): Promise<{ ok: boolean; models: string[]; error?: string }> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
+    return { ok: false, models: [], error: 'Επικόλλησε ή αποθήκευσε πρώτα ένα Gemini API key.' };
+  }
+  try {
+    const data = await fetchJsonWithTimeout(
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
+      {
+        method: 'GET',
+        headers: { 'x-goog-api-key': cleanKey },
+      },
+      cleanKey,
+      15_000,
+    );
+    const rawModels = Array.isArray(data.models) ? (data.models as Array<Record<string, unknown>>) : [];
+    const models = rawModels
+      .filter((m) => {
+        const name = typeof m.name === 'string' ? m.name : '';
+        const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+        if (!methods.includes('generateContent')) return false;
+        const short = name.replace(/^models\//, '');
+        if (!/^gemini-/i.test(short)) return false;
+        if (/embedding|aqa|imagen|veo|tts/i.test(short)) return false;
+        return true;
+      })
+      .map((m) => String(m.name).replace(/^models\//, ''))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    return { ok: true, models: [...new Set(models)] };
+  } catch (err) {
+    return { ok: false, models: [], error: scrubSecret((err as Error).message, cleanKey) };
+  }
+}
+
+/** Auto-discover locally installed Ollama models from `127.0.0.1` / `localhost` (`/api/tags`). */
+export async function listOllamaModels(rawBaseUrl = 'http://127.0.0.1:11434'): Promise<{ ok: boolean; models: string[]; error?: string }> {
+  const urlCheck = validateProviderUrl('ollama', rawBaseUrl);
+  if (!urlCheck.ok) return { ok: false, models: [], error: urlCheck.error };
+  try {
+    const res = await fetch(`${urlCheck.url}/api/tags`, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) return { ok: false, models: [], error: `HTTP ${res.status}` };
+    const data = (await res.json()) as { models?: Array<{ name?: string }> };
+    const models = (data.models ?? [])
+      .map((m) => (typeof m.name === 'string' ? m.name.trim() : ''))
+      .filter(Boolean)
+      .sort();
+    return { ok: true, models };
+  } catch {
+    return { ok: false, models: [], error: 'Δεν βρέθηκε ενεργό Ollama στο τοπικό μηχάνημα.' };
+  }
+}
+
+/** Test connection to the configured provider with a minimal 1-word ping. */
+export async function testProviderConnection(opts: {
+  provider: AssistantProviderId;
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+}): Promise<{ ok: boolean; latencyMs: number; reply?: string; error?: string }> {
+  const t0 = Date.now();
+  try {
+    const r = await callLlmProvider({
+      ...opts,
+      messages: [{ role: 'user', content: 'Reply with OK only.' }],
+      maxTokens: 16,
+      temperature: 0,
+    });
+    return { ok: true, latencyMs: Date.now() - t0, reply: r.text.slice(0, 40) || 'OK' };
+  } catch (err) {
+    return { ok: false, latencyMs: Date.now() - t0, error: (err as Error).message };
+  }
+}
