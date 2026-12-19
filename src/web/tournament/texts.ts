@@ -1,7 +1,7 @@
 /** Texts of the private tournaments that more than one page uses: names of the formats, progress, dates, errors. */
 import { intlLocale } from '../../core/lang.ts';
 import type { Clock, ListProgress } from '../../core/tournament/doc.ts';
-import type { ErrCode, Format, Result } from '../../core/tournament/types.ts';
+import type { ErrCode, Format, Match, Result, TournamentState } from '../../core/tournament/types.ts';
 import { ApiError } from '../api.ts';
 import { L, Lv, language } from '../i18n.ts';
 
@@ -24,15 +24,46 @@ export const playersText = (n: number) => Lv('{n} παίκτες', '{n} players'
 export const kidsText = (n: number) => (n === 1 ? L('1 παιδί', '1 child') : Lv('{n} παιδιά', '{n} children', { n }));
 export const tournamentsText = (n: number) => (n === 1 ? L('1 τουρνουά', '1 tournament') : Lv('{n} τουρνουά', '{n} tournaments', { n }));
 
+/** A knockout round: the last three by name, the others by number. */
+export function koRoundName(n: number, of: number): string {
+  if (n === of) return L('Τελικός', 'Final');
+  if (n === of - 1) return L('Ημιτελικά', 'Semi-finals');
+  if (n === of - 2) return L('Προημιτελικά', 'Quarter-finals');
+  return Lv('Γύρος {n}', 'Round {n}', { n });
+}
+
 /** Round n of m; in a knockout the last three rounds by name. */
 export function roundText(format: Format, n: number, of: number): string {
-  if (format === 'ko') {
-    if (n === of) return L('Τελικός', 'Final');
-    if (n === of - 1) return L('Ημιτελικά', 'Semi-finals');
-    if (n === of - 2) return L('Προημιτελικά', 'Quarter-finals');
-  }
+  if (format === 'ko' && n >= of - 2) return koRoundName(n, of);
   return Lv('Γύρος {n} από {m}', 'Round {n} of {m}', { n, m: of });
 }
+
+/** A match with two players (no bye) is drawn in the bracket and numbered in its round. */
+export const drawn = (m: Match) => m.a !== 'bye' && m.b !== 'bye';
+
+/**
+ * Name of a match. Knockout: "Quarter-final 2", numbered among the drawn matches of its round. Double knockout: the
+ * bracket and the place in it ("W2.1" winners, "L3.2" losers), and the finals.
+ */
+export function matchName(s: TournamentState, m: Match): string {
+  if (m.id === 'GF') return L('Τελικός', 'Final');
+  if (m.id === 'GF2') return L('Τελικός 2', 'Final 2');
+  const [, br, r, j] = /^([WL])(\d+)-(\d+)$/.exec(m.id) ?? ['', 'W', '0', '0'];
+  if (s.format === 'dko') return br === 'W' ? Lv('Κ{r}.{j}', 'W{r}.{j}', { r, j }) : Lv('Η{r}.{j}', 'L{r}.{j}', { r, j });
+  const n = m.round;
+  const K = s.settings.rounds;
+  const i = s.matches.filter((x) => x.round === n && drawn(x)).indexOf(m) + 1;
+  if (n === K) return L('Τελικός', 'Final');
+  if (n === K - 1) return Lv('Ημιτελικός {i}', 'Semi-final {i}', { i });
+  if (n === K - 2) return Lv('Προημιτελικός {i}', 'Quarter-final {i}', { i });
+  return Lv('Γύρος {n} · αγώνας {i}', 'Round {n} · match {i}', { n, i });
+}
+
+/** "1 game + Armageddon", the games of a knockout match. */
+export const matchGamesText = (gpm: 1 | 2) => (gpm === 1 ? L('1 παρτίδα + Αρμαγεδδώνας', '1 game + Armageddon') : L('2 παρτίδες + Αρμαγεδδώνας', '2 games + Armageddon'));
+
+/** Clock minutes from seconds: 5′, or 4′30″. */
+export const minutesText = (sec: number) => `${Math.floor(sec / 60)}′${sec % 60 ? `${sec % 60}″` : ''}`;
 
 export function progressText(format: Format, p: ListProgress): string {
   if (p.kind === 'round') return roundText(format, p.round, p.of);
@@ -83,6 +114,8 @@ export function refusedText(code: ErrCode, data?: Record<string, unknown>): stri
       return L('Το τουρνουά έφτασε στον τελευταίο γύρο.', 'The tournament has reached its last round.');
     case 'NO_LEGAL_PAIRING':
       return L('Ο γύρος δεν βγαίνει. Δες τους παίκτες και ξαναδοκίμασε.', 'The round cannot be paired. Check the players and try again.');
+    case 'LOCKED':
+      return L('Ένας επόμενος αγώνας έχει ήδη αποτέλεσμα και θα άλλαζαν οι παίκτες του. Καθάρισε πρώτα εκείνο το αποτέλεσμα.', 'A later match already has a result and its players would change. Clear that result first.');
     case 'TOO_FEW_PLAYERS':
       return L('Για τον γύρο χρειάζονται τουλάχιστον 2 παίκτες.', 'A round needs at least 2 players.');
     case 'SWISS_TOO_MANY_ROUNDS':

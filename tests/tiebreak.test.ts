@@ -74,7 +74,7 @@ describe('tie-breaks by round (rounds without a game)', () => {
       ],
       ['de'],
     );
-    expect(ranked.map((x) => [x.name, x.rank, x.de])).toEqual([['S', 1, 0], ['P', 2, 1], ['Q', 3, 0]]);
+    expect(ranked.map((x) => [x.name, x.rank, x.de])).toEqual([['S', 1, null], ['P', 2, 1], ['Q', 3, 0]]);
   });
 
   it('direct encounter: three tied players who all met share the place when equal', () => {
@@ -98,7 +98,7 @@ describe('tie-breaks by round (rounds without a game)', () => {
       ],
       ['de'],
     );
-    expect(ranked.map((x) => [x.name, x.rank, x.de])).toEqual([['P', 1, 0], ['Q', 1, 0], ['R', 1, 0]]);
+    expect(ranked.map((x) => [x.name, x.rank, x.de])).toEqual([['P', 1, null], ['Q', 1, null], ['R', 1, null]]);
   });
 
   it('orders for round-robin and Swiss', () => {

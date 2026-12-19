@@ -95,7 +95,7 @@ export function CrossView({ ctx }: { ctx: TourCtx }) {
                     <td className="cell sum">{half(x?.points ?? 0)}</td>
                     {TB.map(([key]) => (
                       <td key={key} className={`r tnum${key === 'de' ? ' tour-muted' : ''}`}>
-                        {!x ? '' : key === 'de' ? (x.de ? dec(x.de) : '') : dec(x.tb[key])}
+                        {!x ? '' : key === 'de' ? (x.de === null ? '' : dec(x.de)) : dec(x.tb[key])}
                       </td>
                     ))}
                     <td className="r">{k > 0 && x && <Medal rank={x.rank} />}</td>

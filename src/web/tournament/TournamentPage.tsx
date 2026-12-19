@@ -1,6 +1,7 @@
 /**
- * One private tournament: the header (name, format, progress), its pages (rounds, standings, players) and the menu.
- * Changes go to the local server one at a time; the page reloads when another window changes the tournament.
+ * One private tournament: the header (name, format, progress), its pages (rounds, standings or crosstable, players;
+ * a knockout has the bracket and the players) and the menu. Changes go to the local server one at a time; the page
+ * reloads when another window changes the tournament.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { History, MoreVertical, TriangleAlert, X } from 'lucide-react';
@@ -13,13 +14,14 @@ import { api, ApiError, onServerEvent } from '../api.ts';
 import { ContextMenu, Dialog, type MenuItem } from '../components/ui.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv } from '../i18n.ts';
+import { BracketView } from './BracketView.tsx';
 import { ConfirmDelete, deleteTournamentText } from './ConfirmDelete.tsx';
 import { CrossView } from './CrossView.tsx';
 import { PlayersView } from './PlayersView.tsx';
 import { RoundView } from './RoundView.tsx';
 import { StandingsView } from './StandingsView.tsx';
 import { goTo, loadList, type OpenDoc, type TourCtx, type TourTab } from './store.ts';
-import { clockText, errorText, formatName, playersText, progressText, refusedText } from './texts.ts';
+import { clockText, errorText, formatName, matchGamesText, playersText, progressText, refusedText } from './texts.ts';
 
 type ChangeOut = { ok: true; doc: Omit<OpenDoc, 'fromBak'> } | { ok: false; code: ErrCode; data?: Record<string, unknown> };
 
@@ -71,6 +73,8 @@ export function TournamentPage({ id }: { id: string }) {
           const out = await api.post<ChangeOut>(`/api/tournaments/${id}`, { ...body, rev: at });
           if (!out.ok) return refusedText(out.code, out.data);
           show({ ...out.doc, fromBak: false });
+          // a change that went through (from a dialog or a popover too) takes an older error away
+          setError('');
           return '';
         } catch (e) {
           if (e instanceof ApiError && e.message === 'REV') void load();
@@ -100,6 +104,7 @@ export function TournamentPage({ id }: { id: string }) {
   const s = doc.state;
   const swiss = s.format === 'swiss';
   const rr = s.format === 'rr';
+  const ko = s.format === 'ko' || s.format === 'dko';
   const p = progress(s);
   const names = new Map(s.players.map((x) => [x.id, x.name]));
   const listed = p.kind === 'done' ? { kind: 'done' as const, first: p.first.map((x) => names.get(x) ?? '') } : p;
@@ -133,33 +138,38 @@ export function TournamentPage({ id }: { id: string }) {
   const close = () => setAsk(null);
 
   return (
-    <div className="kb-page tour-page wide">
+    <div className={`kb-page tour-page ${s.format === 'dko' ? 'xwide' : 'wide'}`}>
       <header className="tour-head tight">
         <div>
           <h1 className="kb-title">{s.name}</h1>
           <div className="tour-hpills">
             <span className="kb-pill plain">{formatName(s.format)}</span>
             <span className="kb-pill plain">{playersText(s.players.length)}</span>
-            <span className="kb-pill plain">{clockText(doc.meta.clock)}</span>
+            <span className="kb-pill plain">{ko ? matchGamesText(s.settings.gamesPerMatch) : clockText(doc.meta.clock)}</span>
             <span className={`kb-pill${listed.kind === 'done' ? ' ok' : ''}`}>{progressText(s.format, listed)}</span>
           </div>
         </div>
         <div className="tour-hact">
-          {(swiss || rr) && (
-            <div className="tour-tabs">
-              <Segmented
-                kb
-                label={L('Σελίδα του τουρνουά', 'Tournament page')}
-                value={tab}
-                onChange={setTab}
-                options={[
-                  { value: 'rounds', label: L('Γύροι', 'Rounds') },
-                  { value: 'standings', label: rr ? L('Πίνακας', 'Crosstable') : L('Κατάταξη', 'Standings') },
-                  { value: 'players', label: L('Παίκτες', 'Players') },
-                ]}
-              />
-            </div>
-          )}
+          <div className="tour-tabs">
+            <Segmented
+              kb
+              label={L('Σελίδα του τουρνουά', 'Tournament page')}
+              value={ko && tab === 'standings' ? 'rounds' : tab}
+              onChange={setTab}
+              options={
+                ko
+                  ? [
+                      { value: 'rounds', label: L('Πίνακας', 'Bracket') },
+                      { value: 'players', label: L('Παίκτες', 'Players') },
+                    ]
+                  : [
+                      { value: 'rounds', label: L('Γύροι', 'Rounds') },
+                      { value: 'standings', label: rr ? L('Πίνακας', 'Crosstable') : L('Κατάταξη', 'Standings') },
+                      { value: 'players', label: L('Παίκτες', 'Players') },
+                    ]
+              }
+            />
+          </div>
           <button
             type="button"
             className="kb-btn icon"
@@ -189,10 +199,11 @@ export function TournamentPage({ id }: { id: string }) {
           </button>
         </div>
       )}
-      {(swiss || rr) && tab === 'rounds' && <RoundView ctx={ctx} />}
+      {!ko && tab === 'rounds' && <RoundView ctx={ctx} />}
       {swiss && tab === 'standings' && <StandingsView ctx={ctx} />}
       {rr && tab === 'standings' && <CrossView ctx={ctx} />}
-      {(swiss || rr) && tab === 'players' && <PlayersView ctx={ctx} />}
+      {ko && tab !== 'players' && <BracketView ctx={ctx} />}
+      {tab === 'players' && <PlayersView ctx={ctx} />}
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={items} onClose={() => setMenu(null)} />}
       {ask === 'rename' && <RenameDialog ctx={ctx} onClose={close} />}

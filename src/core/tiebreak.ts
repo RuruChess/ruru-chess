@@ -98,8 +98,8 @@ export interface Ranked {
   name: string;
   points: number;
   tb: Tiebreaks;
-  /** points scored against the others of the tied group, 0 when direct encounter did not apply */
-  de: number;
+  /** points scored against the others of the tied group, null when direct encounter did not apply */
+  de: number | null;
   /** players still tied after every key share the rank */
   rank: number;
 }
@@ -114,7 +114,7 @@ export function rankStandings(entries: TbEntry[], order: RankKey[]): Ranked[] {
   const items = entries.map((e, i) => ({
     e,
     i,
-    out: { name: e.name, points: e.rounds.reduce((a, r) => a + r.score, 0), tb: tb.get(e.name)!, de: 0, rank: 0 },
+    out: { name: e.name, points: e.rounds.reduce((a, r) => a + r.score, 0), tb: tb.get(e.name)!, de: null as number | null, rank: 0 },
   }));
   type Item = (typeof items)[number];
   const split = (list: Item[], val: (x: Item) => number): Item[][] => {
@@ -132,7 +132,7 @@ export function rankStandings(entries: TbEntry[], order: RankKey[]): Ranked[] {
     groups = groups.flatMap((g) => {
       if (g.length < 2) return [g];
       if (k === 'de') directEncounter(g.map((x) => x.e)).forEach((v, j) => (g[j].out.de = v));
-      return split(g, (x) => (k === 'de' ? x.out.de : x.out.tb[k]));
+      return split(g, (x) => (k === 'de' ? (x.out.de ?? 0) : x.out.tb[k]));
     });
   }
   const ranked: Ranked[] = [];
@@ -140,7 +140,7 @@ export function rankStandings(entries: TbEntry[], order: RankKey[]): Ranked[] {
   return ranked;
 }
 
-function directEncounter(group: TbEntry[]): number[] {
+function directEncounter(group: TbEntry[]): (number | null)[] {
   const names = new Set(group.map((e) => e.name));
   const met = new Set<string>();
   const pts = group.map((e) => {
@@ -153,5 +153,5 @@ function directEncounter(group: TbEntry[]): number[] {
     return s;
   });
   const all = group.every((a) => group.every((b) => a === b || met.has(`${a.name}\n${b.name}`)));
-  return all ? pts : pts.map(() => 0);
+  return all ? pts : pts.map(() => null);
 }

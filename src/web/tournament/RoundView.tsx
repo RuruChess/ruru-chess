@@ -41,20 +41,20 @@ export function ResultPick({ value, onPick, sm, disabled }: { value: Result | nu
   );
 }
 
-/** Menu of one game: the results of a game that was not played, and clearing the result. */
-export function gameMenu(result: Result | null, set: (r: Result | null) => void): MenuItem[] {
+/** Menu of one game: the results of a game that was not played, and clearing the result. A knockout has no -/-. */
+export function gameMenu(result: Result | null, set: (r: Result | null) => void, double = true): MenuItem[] {
   const ff = (r: Result, label: string): MenuItem => ({ label, shortcut: resultLabel(r), checked: result === r, onClick: () => set(r) });
   return [
     { label: L('Δεν παίχτηκε', 'Not played'), heading: true },
     ff('+-', L('Δεν ήρθαν τα Μαύρα', 'Black did not come')),
     ff('-+', L('Δεν ήρθαν τα Λευκά', 'White did not come')),
-    ff('--', L('Δεν ήρθε κανείς', 'Neither came')),
+    ...(double ? [ff('--', L('Δεν ήρθε κανείς', 'Neither came'))] : []),
     { label: '', separator: true },
     { label: L('Καθάρισε το αποτέλεσμα', 'Clear the result'), disabled: result === null, onClick: () => set(null) },
   ];
 }
 
-/** Round-robin forfeit given on its own: the side that is out withdrew or announced an absence. */
+/** Forfeit given on its own: the side that is out withdrew or announced an absence; both change on the Players page. */
 export function AutoPill({ s, g, round, wide }: { s: TournamentState; g: Game; round: number; wide?: boolean }) {
   const r = resultLabel(g.result!);
   const gone = (id: number) => {
@@ -66,7 +66,11 @@ export function AutoPill({ s, g, round, wide }: { s: TournamentState; g: Game; r
   return (
     <span
       className={`kb-pill tour-auto${wide ? ' tour-ff' : ''}`}
-      title={withdrew ? L('Αποχώρησε: χάνει με forfeit', 'Withdrew: lost by forfeit') : L('Δηλωμένη απουσία: χάνει με forfeit', 'Announced absence: lost by forfeit')}
+      title={
+        withdrew
+          ? L('Αποχώρησε: χάνει με forfeit. Αλλάζει από τη σελίδα Παίκτες.', 'Withdrew: lost by forfeit. It changes on the Players page.')
+          : L('Δηλωμένη απουσία: χάνει με forfeit. Αλλάζει από τη σελίδα Παίκτες.', 'Announced absence: lost by forfeit. It changes on the Players page.')
+      }
     >
       {withdrew ? Lv('{r} · αποχώρηση', '{r} · withdrew', { r }) : Lv('{r} · απουσία', '{r} · absent', { r })}
     </span>
@@ -92,6 +96,8 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
     setPick(rr ? current : null);
   }
   const sel = pick !== null && pick <= n ? pick : current;
+  // round-robin ended early: the rounds after the end were not played, forfeits given on their own included
+  const gone = (r: number) => s.ended !== undefined && r > s.ended;
   const missing = missingResult(s);
 
   const pairNext = () => {
@@ -134,7 +140,7 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
   const round = s.rounds[sel - 1];
   // round-robin: rounds ahead may already hold forfeits, so the points stop at the standings round
   const before = new Map(standings(s, rr ? Math.min(sel - 1, k) : sel - 1).map((x) => [x.player, x.points]));
-  const done = round.games.filter((g) => g.result !== null).length;
+  const done = gone(sel) ? 0 : round.games.filter((g) => g.result !== null).length;
   const table = standings(s, k);
   const set = (board: number, r: Result | null) => ctx.act({ op: 'setResult', ref: { round: sel, board }, result: r });
   const player = (id: number, white: boolean, right: boolean) => (
@@ -186,7 +192,7 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                     {i}
                   </span>
                 );
-              const full = complete(i);
+              const full = complete(i) && !gone(i);
               return (
                 <button key={i} type="button" className={`tour-rchip${full ? ' done' : ''}`} aria-pressed={i === sel} onClick={() => setPick(i)}>
                   {full && i !== sel && <Check aria-hidden />}
@@ -222,10 +228,10 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                   <td className="tour-bn">{i + 1}</td>
                   <td className="r">{player(g.white, true, true)}</td>
                   <td className="c nowrap">
-                    {g.auto ? (
-                      <AutoPill s={s} g={g} round={sel} wide />
-                    ) : ended && g.result === null ? (
+                    {ended && (gone(sel) || g.result === null) ? (
                       <span className="tour-muted small tour-ff">{L('δεν παίχτηκε', 'not played')}</span>
+                    ) : g.auto ? (
+                      <AutoPill s={s} g={g} round={sel} wide />
                     ) : g.result === null || g.result === '1-0' || g.result === '0-1' || g.result === '1/2' ? (
                       <ResultPick value={g.result} disabled={ended} onPick={(r) => set(i + 1, r)} />
                     ) : (

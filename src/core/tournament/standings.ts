@@ -39,8 +39,8 @@ export interface Standing {
   rank: number;
   points: number;
   tb: Tiebreaks;
-  /** direct encounter points, 0 when it did not apply */
-  de: number;
+  /** direct encounter points, null when it did not apply */
+  de: number | null;
 }
 
 /**

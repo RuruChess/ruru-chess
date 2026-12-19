@@ -142,7 +142,7 @@ export function StandingsView({ ctx }: { ctx: TourCtx }) {
                       ))}
                       {TB.map(([key]) => (
                         <td key={key} className={`r tnum${key === 'de' ? ' tour-muted' : ''}`}>
-                          {key === 'de' ? (x.de ? dec(x.de) : '') : dec(x.tb[key])}
+                          {key === 'de' ? (x.de === null ? '' : dec(x.de)) : dec(x.tb[key])}
                         </td>
                       ))}
                     </tr>

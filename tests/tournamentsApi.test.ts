@@ -29,7 +29,14 @@ type Handler = (req: unknown) => unknown;
 type Doc = {
   id: string;
   rev: number;
-  state: { name: string; players: Array<{ name: string }>; rounds: Array<{ games: Array<{ result: unknown }> }>; ended?: number };
+  state: {
+    name: string;
+    players: Array<{ id: number; name: string }>;
+    rounds: Array<{ games: Array<{ result: unknown }> }>;
+    matches: Array<{ id: string; round: number; a: unknown; b: unknown; games: Array<{ white: number; black: number; result: unknown; armageddon?: true }> }>;
+    settings: { rounds: number };
+    ended?: number;
+  };
   meta: { dates: Record<string, string> };
   fromBak?: boolean;
 };
@@ -292,6 +299,55 @@ describe('list and creation details', () => {
     }
     await step({ op: 'setResult', ref: { round: 1, board: 2 }, result: null });
     expect(await t.change(doc.id, { rev, op: 'nextRound' })).toEqual({ ok: false, code: 'RESULTS_MISSING', data: { round: 1 } });
+  });
+
+  it('knockouts: a result by match and game, the Armageddon game after a tie, a locked match, and the day of the last round', async () => {
+    const t = await setup();
+    const doc = await t.create({ format: 'ko', players: KIDS.slice(0, 4).map((name) => ({ name })), settings: { gamesPerMatch: 1 } });
+    // 4 players: two semi-finals (round 1) and the final (round 2)
+    expect(doc.state.settings.rounds).toBe(2);
+    expect(doc.state.matches.map((m) => m.id)).toEqual(['W1-1', 'W1-2', 'W2-1']);
+    let rev = doc.rev;
+    const step = async (body: Record<string, unknown>) => {
+      const out = await t.change(doc.id, { rev, ...body });
+      if (!out.ok) throw new Error(out.code);
+      rev = out.doc.rev;
+      return out.doc;
+    };
+    const match = (d: Doc, id: string) => d.state.matches.find((m) => m.id === id)!;
+    // a draw: the Armageddon game comes as game 2, and the first result sets the day of round 1
+    let d = await step({ op: 'setResult', ref: { match: 'W1-1', game: 1 }, result: '1/2' });
+    expect(match(d, 'W1-1').games.map((g) => [g.result, g.armageddon ?? false])).toEqual([['1/2', false], [null, true]]);
+    expect(d.meta.dates).toEqual({ 1: '2026-12-18' });
+    // a knockout game is named by match and game; no -/-, no game 3 here, no round and board
+    expect(await t.change(doc.id, { rev, op: 'setResult', ref: { match: 'W1-1', game: 1 }, result: '--' })).toEqual({ ok: false, code: 'NOT_ALLOWED' });
+    expect(await t.change(doc.id, { rev, op: 'setResult', ref: { match: 'W1-1', game: 3 }, result: '1-0' })).toEqual({ ok: false, code: 'UNKNOWN_GAME' });
+    expect(await t.change(doc.id, { rev, op: 'setResult', ref: { round: 1, board: 1 }, result: '1-0' })).toEqual({ ok: false, code: 'NOT_ALLOWED' });
+    expect(await t.refused(t.change(doc.id, { rev, op: 'setResult', ref: { match: 'X1-1', game: 1 }, result: '1-0' }))).toEqual({ status: 400, code: 'BAD_INPUT' });
+    expect(await t.refused(t.change(doc.id, { rev, op: 'setResult', ref: { match: 'W1-1', game: 4 }, result: '1-0' }))).toEqual({ status: 400, code: 'BAD_INPUT' });
+    // a draw in the Armageddon game sends Black through
+    d = await step({ op: 'setResult', ref: { match: 'W1-1', game: 2 }, result: '1/2' });
+    expect(match(d, 'W2-1').a).toBe(match(d, 'W1-1').games[1].black);
+    d = await step({ op: 'setResult', ref: { match: 'W1-2', game: 1 }, result: '1-0' });
+    const final = match(d, 'W2-1');
+    expect([final.a, final.b]).toEqual([match(d, 'W1-1').games[1].black, match(d, 'W1-2').games[0].white]);
+    d = await step({ op: 'setResult', ref: { match: 'W2-1', game: 1 }, result: '0-1' });
+    expect(d.meta.dates).toEqual({ 1: '2026-12-18', 2: '2026-12-18' });
+    const champion = d.state.players.find((p) => p.id === match(d, 'W2-1').games[0].black)!.name;
+    expect(t.store.list()[0]).toMatchObject({ progress: { kind: 'done', first: [champion] } });
+    // clearing the Armageddon result would move a player of the final, which has a result: refused, nothing written
+    expect(await t.change(doc.id, { rev, op: 'setResult', ref: { match: 'W1-1', game: 2 }, result: null })).toEqual({ ok: false, code: 'LOCKED', data: { match: 'W2-1' } });
+    expect(readJson(t.file(doc.id)).rev).toBe(rev);
+    // the day of the last round (the final) can be set; there is no round after it
+    d = await step({ op: 'setDate', round: 2, date: '2026-12-20' });
+    expect(d.meta.dates[2]).toBe('2026-12-20');
+    expect(await t.refused(t.change(doc.id, { rev, op: 'setDate', round: 3, date: '2026-12-20' }))).toEqual({ status: 400, code: 'BAD_INPUT' });
+    // double knockout of 4 players: 2 rounds of the winners bracket, the final in round 4 and the reset final in round 5
+    const dk = await t.create({ format: 'dko', players: KIDS.slice(0, 4).map((name) => ({ name })) });
+    expect(dk.state.settings.rounds).toBe(5);
+    const set5 = await t.change(dk.id, { rev: dk.rev, op: 'setDate', round: 5, date: '2026-12-22' });
+    expect(set5.ok && set5.doc.meta.dates).toEqual({ 5: '2026-12-22' });
+    expect(await t.refused(t.change(dk.id, { rev: dk.rev + 1, op: 'setDate', round: 6, date: '2026-12-22' }))).toEqual({ status: 400, code: 'BAD_INPUT' });
   });
 
   it('undoing a round keeps a later day the organizer chose; today or an earlier day goes with the round', async () => {
