@@ -14,9 +14,53 @@ import { parseGames, writeGame } from '../core/pgn.ts';
 import { myGamesOf } from './mygames.ts';
 import { checkPgnFile, pgnForSending } from '../core/pgnFile.ts';
 import { FILE_MAX_GAMES } from '../core/social.ts';
-import { GF_DELETED, type DictName, type GameDatabase, type GameRow, type SearchCriteria } from './db/store.ts';
+import { GF_DELETED, type DictName, type GameDatabase, type SearchCriteria } from './db/store.ts';
 import { HANDLED, type Req, type Router } from './http.ts';
 import { HttpError, Library, type EngineConfig } from './library.ts';
+
+export type PositionGamesSortCol = 'welo' | 'belo' | 'result' | 'date';
+export interface PositionGamesSort {
+  col: PositionGamesSortCol;
+  desc: boolean;
+}
+
+const PG_SORT_COLS = new Set<PositionGamesSortCol>(['welo', 'belo', 'result', 'date']);
+
+export function parsePositionGamesSort(raw: unknown): PositionGamesSort | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const { col, desc } = raw as { col?: unknown; desc?: unknown };
+  if (typeof col !== 'string' || !PG_SORT_COLS.has(col as PositionGamesSortCol)) return undefined;
+  return { col: col as PositionGamesSortCol, desc: Boolean(desc) };
+}
+
+function compareNonZero(a: number, b: number, desc: boolean): number {
+  if (a === b) return 0;
+  if (a === 0) return 1;
+  if (b === 0) return -1;
+  return desc ? b - a : a - b;
+}
+
+const resultRank = (r: number): number => (r === 1 ? 3 : r === 2 ? 2 : r === 3 ? 1 : 0);
+
+/** Sort candidate games for `/api/db/:id/position-games` (pushing 0/unknown values to the bottom). */
+export function sortPositionGameRows<T extends { welo: number; belo: number; date: number; result: number }>(
+  rows: T[],
+  sort?: PositionGamesSort,
+): T[] {
+  const strong = (g: T) => Math.min(g.welo, g.belo) >= 2400;
+  const defaultCmp = (a: T, b: T) =>
+    Number(strong(b)) - Number(strong(a)) ||
+    (strong(a) ? b.date - a.date : b.welo + b.belo - (a.welo + a.belo) || b.date - a.date);
+  if (!sort) return rows.sort(defaultCmp);
+  return rows.sort((a, b) => {
+    let d = 0;
+    if (sort.col === 'welo') d = compareNonZero(a.welo, b.welo, sort.desc);
+    else if (sort.col === 'belo') d = compareNonZero(a.belo, b.belo, sort.desc);
+    else if (sort.col === 'date') d = compareNonZero(a.date, b.date, sort.desc);
+    else if (sort.col === 'result') d = compareNonZero(resultRank(a.result), resultRank(b.result), sort.desc);
+    return d || defaultCmp(a, b);
+  });
+}
 import { AnalysisManager, addEngine, probeEngine, validHistory } from './analysis.ts';
 import { pressureMove } from './pressure.ts';
 import { discoverEngines } from './engine.ts';
@@ -1096,6 +1140,7 @@ export function registerApi(
     const h = lib.handle(req.params.id);
     const fen = String(req.body?.fen ?? START_FEN);
     const limit = Math.min(100, Math.max(1, num(req.body?.limit, 40)));
+    const sort = parsePositionGamesSort(req.body?.sort);
     const pos = Position.fromFen(fen);
     const ply = (pos.fullmove - 1) * 2 + pos.turn;
     const fromEnd = !isNewestFirst(h.db);
@@ -1108,9 +1153,8 @@ export function registerApi(
       total = p.total;
       ids = fromEnd ? p.ids.subarray(Math.max(0, p.ids.length - 6000)) : p.ids.subarray(0, 6000);
     }
-    const strong = (g: GameRow) => Math.min(g.welo, g.belo) >= 2400;
     const rows = h.db.rows(ids).filter((g) => !(g.flags & GF_DELETED));
-    rows.sort((a, b) => Number(strong(b)) - Number(strong(a)) || (strong(a) ? b.date - a.date : b.welo + b.belo - (a.welo + a.belo) || b.date - a.date));
+    sortPositionGameRows(rows, sort);
     const scratch = new Position();
     const games = rows.slice(0, limit).map((g) => {
       // next moves of the game from this position

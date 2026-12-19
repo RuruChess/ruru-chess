@@ -10,7 +10,8 @@ import { MergeDialog } from '../components/MergeDialog.tsx';
 import { MAX_MERGE } from '../../core/merge.ts';
 import { SearchDialog, describeFilter, type SearchSpec } from '../components/SearchDialog.tsx';
 import { ContextMenu, Dialog, Field, Progress, type MenuItem } from '../components/ui.tsx';
-import { GamePreview, OpeningsPane, PlayersPane, RepertoirePane, StatsPane, TournamentsPane, type OpeningLine } from './db/Panes.tsx';
+import { GamePreview, OpeningsPane, PlayersPane, RepertoirePane, StatsPane, TournamentsPane } from './db/Panes.tsx';
+import { EMPTY_OPENING_STATE, type OpeningState } from './db/openingNav.ts';
 import type { NotationStyle } from '../components/Notation.tsx';
 import { openSend } from '../social/social.ts';
 import { SOCIAL } from '../../core/features.ts';
@@ -34,8 +35,8 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
   const style: NotationStyle = ((settings?.ui as Record<string, unknown> | undefined)?.notation as NotationStyle) ?? 'figurine';
 
   const [pane, setPane] = useState<Pane>('games');
-  // "Openings": keep the selected line and board flip when switching to "Games" and back
-  const [opLine, setOpLine] = useState<OpeningLine>([]);
+  // "Openings": keep the selected line, cursor ply, and board flip when switching to "Games" and back
+  const [opState, setOpState] = useState<OpeningState>(EMPTY_OPENING_STATE);
   const [opFlip, setOpFlip] = useState(false);
   const visible = useApp((s) => s.active === tab.id);
   const [search, setSearch] = useState<SearchSpec & { ids?: number[]; label?: string; deep?: boolean }>({ filter: tab.filter ?? {}, fen: tab.fen ?? null });
@@ -545,8 +546,8 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
           <OpeningsPane
             dbId={dbId}
             style={style}
-            line={opLine}
-            setLine={setOpLine}
+            state={opState}
+            setState={setOpState}
             flipped={opFlip}
             setFlipped={setOpFlip}
             visible={visible}

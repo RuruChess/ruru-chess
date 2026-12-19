@@ -5,7 +5,7 @@
  * in the "Book" tab, not in Settings). Shows online tablebase with few pieces.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { ListTree, ListOrdered, BookOpen, FolderOpen, X, DatabaseZap } from 'lucide-react';
+import { ArrowDown, ArrowUp, ListTree, ListOrdered, BookOpen, FolderOpen, X, DatabaseZap } from 'lucide-react';
 import { Position } from '../../core/chess.ts';
 import { INDEX_MAX_PLY_WHOLE, nextIndexDepth } from '../../core/indexDepth.ts';
 import { api, pickFiles, type DbInfo, type TreeMoveInfo } from '../api.ts';
@@ -13,6 +13,18 @@ import { L, fmtNum } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { ReindexDialog } from './DbTools.tsx';
 import { displaySan, type NotationStyle } from './Notation.tsx';
+import {
+  DEFAULT_TREE_SORT,
+  nextRefSort,
+  nextTreeSort,
+  serverRefSortOf,
+  sortRefGames,
+  sortTreeMoves,
+  type RefSort,
+  type RefSortCol,
+  type TreeSort,
+  type TreeSortCol,
+} from './treeSort.ts';
 
 interface Props {
   fen: string;
@@ -61,7 +73,6 @@ interface TablebaseResponse {
 
 const RESULTS = ['*', '1-0', '½-½', '0-1'];
 const surname = (name: string) => name.split(',')[0] || '?';
-
 export function ScoreBar({ w, d, l }: { w: number; d: number; l: number }) {
   const t = w + d + l || 1;
   const pw = (w / t) * 100;
@@ -82,12 +93,17 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
   const saveSettings = useApp((s) => s.saveSettings);
   const [source, setSource] = useState<'db' | 'book'>('db');
   const [book, setBook] = useState<BookResponse | null>(null);
-  const [tree, setTree] = useState<TreeResponse | null>(null);
+  const [treeState, setTreeState] = useState<{ fen: string; dbId: string; data: TreeResponse } | null>(null);
   const [games, setGames] = useState<{ total: number; games: RefGame[] } | null>(null);
+  const [treeSort, setTreeSort] = useState<TreeSort>(DEFAULT_TREE_SORT);
+  const [refSort, setRefSort] = useState<RefSort | null>(null);
   const [tb, setTb] = useState<TablebaseResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [treeLoading, setTreeLoading] = useState(false);
+  const [gamesLoading, setGamesLoading] = useState(false);
   const [reindexTarget, setReindexTarget] = useState<{ db: DbInfo; suggested?: number } | null>(null);
+  const tree = treeState?.data ?? null;
+  const loading = treeLoading || gamesLoading;
 
   const eligibleDbs = library.filter((d) => d.games > 0 && d.busy?.kind !== 'convert');
   const effectiveDb =
@@ -111,24 +127,22 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
     }
   }, [fen]);
 
+  // Effect 1: Opening tree (or Polyglot book) + optional online tablebase
   useEffect(() => {
     let alive = true;
     setError(null);
     const t = setTimeout(async () => {
-      setLoading(true);
+      setTreeLoading(true);
       try {
         if (source === 'db') {
           if (!effectiveDb) {
-            setTree(null);
+            setTreeState(null);
             setGames(null);
             return;
           }
           const r = await api.post<TreeResponse>(`/api/db/${effectiveDb}/tree`, { fen });
           if (!alive) return;
-          setTree(r);
-          // load games for this position after the tree (tree renders immediately)
-          const g = await api.post<{ total: number; games: RefGame[] }>(`/api/db/${effectiveDb}/position-games`, { fen, limit: 40 }).catch(() => null);
-          if (alive) setGames(g);
+          setTreeState({ fen, dbId: effectiveDb, data: r });
         } else {
           const r = await api.get<BookResponse>(`/api/book?fen=${encodeURIComponent(fen)}`);
           if (alive) setBook(r);
@@ -140,7 +154,7 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
       } catch (e) {
         if (alive) setError((e as Error).message);
       } finally {
-        if (alive) setLoading(false);
+        if (alive) setTreeLoading(false);
       }
     }, 150);
     return () => {
@@ -148,6 +162,39 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
       clearTimeout(t);
     };
   }, [fen, source, effectiveDb, effectiveBusy, pieces, settings?.onlineLookups, settings?.bookPath]);
+
+  const serverSort = useMemo(() => serverRefSortOf(refSort), [refSort]);
+  const serverSortKey = serverSort ? `${serverSort.col}:${serverSort.desc ? 'd' : 'a'}` : '';
+
+  // Effect 2: Reference games for the current position (re-runs independently when server sort changes, without refetching /tree)
+  useEffect(() => {
+    if (source !== 'db' || !effectiveDb) {
+      setGames(null);
+      setGamesLoading(false);
+      return;
+    }
+    if (!treeState || treeState.fen !== fen || treeState.dbId !== effectiveDb) return;
+    let alive = true;
+    setGamesLoading(true);
+    void api
+      .post<{ total: number; games: RefGame[] }>(`/api/db/${effectiveDb}/position-games`, {
+        fen,
+        limit: 40,
+        ...(serverSort ? { sort: serverSort } : {}),
+      })
+      .then((g) => {
+        if (alive) setGames(g);
+      })
+      .catch(() => {
+        if (alive) setGames(null);
+      })
+      .finally(() => {
+        if (alive) setGamesLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [fen, source, effectiveDb, treeState, serverSort, serverSortKey]);
 
   /** Polyglot book: file picker dialog (empty = detach; file stays on disk). */
   const chooseBook = async () => {
@@ -181,10 +228,46 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
   const totalW = tree ? tree.moves.reduce((a, m) => a + m.w, 0) : 0;
   const totalD = tree ? tree.moves.reduce((a, m) => a + m.d, 0) : 0;
   const totalL = tree ? tree.moves.reduce((a, m) => a + m.l, 0) : 0;
+  const sortedMoves = useMemo(() => (tree ? sortTreeMoves(tree.moves, treeSort) : []), [tree, treeSort]);
+  const sortedGames = useMemo(() => (games ? sortRefGames(games.games, refSort) : []), [games, refSort]);
   const posPly = (pos.fullmove - 1) * 2 + pos.turn;
   const beyondIndex = Boolean(
     tree?.indexed && tree.maxPly && tree.maxPly < INDEX_MAX_PLY_WHOLE && posPly >= tree.maxPly && !tree.moves.length && tree.total === 0,
   );
+
+  const treeHeader = (col: TreeSortCol, label: string, opts?: { num?: boolean; title?: string }) => {
+    const active = treeSort.col === col;
+    return (
+      <th
+        className={`sortable${opts?.num ? ' num' : ''}${active ? ' sorted' : ''}`}
+        aria-sort={active ? (treeSort.desc ? 'descending' : 'ascending') : 'none'}
+        title={opts?.title ?? L('Ταξινόμηση', 'Sort')}
+        onClick={() => setTreeSort((cur) => nextTreeSort(cur, col))}
+      >
+        <span className="th-sort">
+          <span>{label}</span>
+          {active && (treeSort.desc ? <ArrowDown size={11} aria-hidden /> : <ArrowUp size={11} aria-hidden />)}
+        </span>
+      </th>
+    );
+  };
+
+  const refHeader = (col: RefSortCol, label: string, opts?: { num?: boolean; title?: string }) => {
+    const active = refSort?.col === col;
+    return (
+      <th
+        className={`sortable${opts?.num ? ' num' : ''}${active ? ' sorted' : ''}`}
+        aria-sort={active ? (refSort.desc ? 'descending' : 'ascending') : 'none'}
+        title={opts?.title ?? L('Ταξινόμηση', 'Sort')}
+        onClick={() => setRefSort((cur) => nextRefSort(cur, col))}
+      >
+        <span className="th-sort">
+          <span>{label}</span>
+          {active && (refSort.desc ? <ArrowDown size={11} aria-hidden /> : <ArrowUp size={11} aria-hidden />)}
+        </span>
+      </th>
+    );
+  };
 
   return (
     <div className="panel tree-panel">
@@ -262,17 +345,17 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
         <table className="tree-table">
           <thead>
             <tr>
-              <th>{L('Κίνηση', 'Move')}</th>
-              <th className="num">{L('Παρτίδες', 'Games')}</th>
-              <th>{L('Αποτελέσματα', 'Results')}</th>
-              <th className="num">{L('Βαθμ.', 'Score')}</th>
-              <th className="num" title={L('Μέσο Elo όσων έπαιξαν την κίνηση', 'Average rating of players')}>Elo</th>
-              <th className="num" title={L('Επίδοση', 'Performance')}>Perf</th>
-              <th className="num" title={L('Τελευταία φορά που παίχτηκε', 'Last played')}>{L('Έτος', 'Year')}</th>
+              {treeHeader('move', L('Κίνηση', 'Move'))}
+              {treeHeader('games', L('Παρτίδες', 'Games'), { num: true })}
+              {treeHeader('results', L('Αποτελέσματα', 'Results'))}
+              {treeHeader('score', L('Βαθμ.', 'Score'), { num: true })}
+              {treeHeader('elo', 'Elo', { num: true, title: L('Μέσο Elo όσων έπαιξαν την κίνηση', 'Average rating of players') })}
+              {treeHeader('perf', 'Perf', { num: true, title: L('Επίδοση', 'Performance') })}
+              {treeHeader('year', L('Έτος', 'Year'), { num: true, title: L('Τελευταία φορά που παίχτηκε', 'Last played') })}
             </tr>
           </thead>
           <tbody>
-            {tree.moves.map((m) => (
+            {sortedMoves.map((m) => (
               <tr key={m.uci} onClick={() => onPlay(m.uci)}>
                 <td className="tree-move">{displaySan(m.san, style)}</td>
                 <td className="num">{fmtNum(m.games)}</td>
@@ -331,22 +414,34 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
         <div className="ref-games">
           <div className="ref-head">
             {L('Παρτίδες της θέσης', 'Games with this position')}{' '}
-            <span className="muted">· {L('πρώτα οι πρόσφατες με παίκτες 2400+ · διπλό κλικ για άνοιγμα', 'recent 2400+ games first · double-click to open')}</span>
+            <span className="muted">
+              · {refSort ? (
+                <>
+                  <button type="button" className="link-btn" onClick={() => setRefSort(null)}>
+                    {L('Επαναφορά ταξινόμησης', 'Reset sort')}
+                  </button>
+                  {' · '}
+                </>
+              ) : (
+                `${L('πρώτα οι πρόσφατες με παίκτες 2400+', 'recent 2400+ games first')} · `
+              )}
+              {L('διπλό κλικ για άνοιγμα', 'double-click to open')}
+            </span>
           </div>
           <table className="tree-table ref-table">
             <thead>
               <tr>
-                <th>{L('Λευκά', 'White')}</th>
-                <th className="num">Elo</th>
-                <th>{L('Μαύρα', 'Black')}</th>
-                <th className="num">Elo</th>
-                <th>{L('Αποτ.', 'Res.')}</th>
-                <th className="num">{L('Έτος', 'Year')}</th>
-                <th>{L('Συνέχεια', 'Continuation')}</th>
+                {refHeader('white', L('Λευκά', 'White'))}
+                {refHeader('welo', 'Elo', { num: true, title: L('Elo λευκών', 'White Elo') })}
+                {refHeader('black', L('Μαύρα', 'Black'))}
+                {refHeader('belo', 'Elo', { num: true, title: L('Elo μαύρων', 'Black Elo') })}
+                {refHeader('result', L('Αποτ.', 'Res.'))}
+                {refHeader('date', L('Έτος', 'Year'), { num: true })}
+                {refHeader('continuation', L('Συνέχεια', 'Continuation'))}
               </tr>
             </thead>
             <tbody>
-              {games.games.map((g) => (
+              {sortedGames.map((g) => (
                 <tr key={g.id} onDoubleClick={() => onOpenGame?.(effectiveDb, g.id)} title={`${g.white} – ${g.black}${g.event ? ` · ${g.event}` : ''}`}>
                   <td>{surname(g.white)}</td>
                   <td className="num">{g.welo || ''}</td>
