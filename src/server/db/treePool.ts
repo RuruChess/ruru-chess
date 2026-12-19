@@ -8,7 +8,7 @@
  */
 import { Worker } from 'node:worker_threads';
 import { Position, START_FEN } from '../../core/chess.ts';
-import type { PositionGamesResult, TreeResult } from './treeWorker.ts';
+import type { PositionGamesResult, PositionGamesSort, TreeResult } from './treeWorker.ts';
 
 const WORKER_URL = new URL('./treeWorker.ts', import.meta.url);
 const MAX_CACHE = 512;
@@ -51,7 +51,7 @@ class LruCache<V> {
 
 type JobPayload =
   | { op: 'tree'; file: string; fen: string }
-  | { op: 'position-games'; file: string; fen: string; limit: number; candidateIds?: Int32Array; candidateTotal?: number };
+  | { op: 'position-games'; file: string; fen: string; limit: number; candidateIds?: Int32Array; candidateTotal?: number; sort?: PositionGamesSort };
 
 interface QueuedJob {
   id: number;
@@ -204,10 +204,11 @@ export async function positionGamesQuery(
   file: string,
   fen: string,
   limit: number,
-  opts: { candidateIds?: Int32Array; candidateTotal?: number; signal?: AbortSignal } = {},
+  opts: { candidateIds?: Int32Array; candidateTotal?: number; sort?: PositionGamesSort; signal?: AbortSignal } = {},
 ): Promise<PositionGamesResult> {
   const cacheable = !opts.candidateIds;
-  const key = cacheable ? `${file}\0pg\0${positionKey(fen)}\0${limit}` : '';
+  const sortKey = opts.sort ? `${opts.sort.col}:${opts.sort.desc ? 'd' : 'a'}` : '';
+  const key = cacheable ? `${file}\0pg\0${positionKey(fen)}\0${limit}\0${sortKey}` : '';
   if (cacheable) {
     const hit = cache.get(key) as PositionGamesResult | undefined;
     if (hit) return hit;
@@ -220,6 +221,7 @@ export async function positionGamesQuery(
       limit,
       candidateIds: opts.candidateIds,
       candidateTotal: opts.candidateTotal,
+      sort: opts.sort,
     },
     opts.signal,
   );

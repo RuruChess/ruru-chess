@@ -1161,6 +1161,17 @@ button:focus-visible,
   font-size: 13px;
 }
 
+.op-moves .pv-move.active {
+  font-weight: 700;
+  color: var(--accent, var(--text));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.op-moves .pv-move.future {
+  opacity: 0.5;
+}
+
 .op-tree {
   flex: 1;
   min-width: 0;
@@ -2894,6 +2905,27 @@ button:focus-visible,
   font-weight: 600;
   padding: 3px 6px;
   border-bottom: 1px solid var(--border);
+}
+
+.tree-table th.sortable {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.tree-table th.sortable:hover,
+.tree-table th.sorted {
+  color: var(--text);
+}
+
+.tree-table th .th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.tree-table th.num .th-sort {
+  justify-content: flex-end;
 }
 
 .tree-table td {

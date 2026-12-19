@@ -19,6 +19,13 @@ import { GF_DELETED, type DictName, type GameDatabase, type SearchCriteria } fro
 import { HANDLED, type Req, type Router } from './http.ts';
 import { AFTER_IMPORT, HttpError, Library, type EngineConfig } from './library.ts';
 import { invalidateTreeCache, positionGamesQuery, releaseTreeDb, treeQuery } from './db/treePool.ts';
+import {
+  parsePositionGamesSort,
+  sortPositionGameRows,
+  type PositionGamesSort,
+  type PositionGamesSortCol,
+} from './db/treeWorker.ts';
+export { parsePositionGamesSort, sortPositionGameRows, type PositionGamesSort, type PositionGamesSortCol };
 import { AnalysisManager, addEngine, probeEngine, validHistory } from './analysis.ts';
 import { pressureMove } from './pressure.ts';
 import { discoverEngines } from './engine.ts';
@@ -1052,13 +1059,14 @@ export function registerApi(
     if (job?.kind === 'index') return { total: 0, games: [] };
     const fen = String(req.body?.fen ?? START_FEN);
     const limit = Math.min(100, Math.max(1, num(req.body?.limit, 40)));
+    const sort = parsePositionGamesSort(req.body?.sort);
     const { signal, cleanup } = requestSignal(req);
     try {
-      const res = await positionGamesQuery(e.file, fen, limit, { signal });
+      const res = await positionGamesQuery(e.file, fen, limit, { sort, signal });
       if (!res.needsScan) return { total: res.total, games: res.games, ...(res.limited ? { limited: true } : {}) };
       const p = await positionIds(req, fen, { signal });
       if (!p.ids.length) return { total: p.total, games: [] };
-      const ranked = await positionGamesQuery(e.file, fen, limit, { candidateIds: p.ids, candidateTotal: p.total, signal });
+      const ranked = await positionGamesQuery(e.file, fen, limit, { candidateIds: p.ids, candidateTotal: p.total, sort, signal });
       return { total: ranked.total, games: ranked.games };
     } catch (err) {
       if (signal.aborted) throw new HttpError(499, 'Η αναζήτηση ακυρώθηκε');

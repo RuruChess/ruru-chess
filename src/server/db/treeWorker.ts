@@ -53,9 +53,53 @@ export interface PositionGamesResult {
   needsScan?: boolean;
 }
 
+export type PositionGamesSortCol = 'welo' | 'belo' | 'result' | 'date';
+export interface PositionGamesSort {
+  col: PositionGamesSortCol;
+  desc: boolean;
+}
+
+const PG_SORT_COLS = new Set<PositionGamesSortCol>(['welo', 'belo', 'result', 'date']);
+
+export function parsePositionGamesSort(raw: unknown): PositionGamesSort | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const { col, desc } = raw as { col?: unknown; desc?: unknown };
+  if (typeof col !== 'string' || !PG_SORT_COLS.has(col as PositionGamesSortCol)) return undefined;
+  return { col: col as PositionGamesSortCol, desc: Boolean(desc) };
+}
+
+function compareNonZero(a: number, b: number, desc: boolean): number {
+  if (a === b) return 0;
+  if (a === 0) return 1;
+  if (b === 0) return -1;
+  return desc ? b - a : a - b;
+}
+
+const resultRank = (r: number): number => (r === 1 ? 3 : r === 2 ? 2 : r === 3 ? 1 : 0);
+
+/** Sort candidate games for `/api/db/:id/position-games` (pushing 0/unknown values to the bottom). */
+export function sortPositionGameRows<T extends { welo: number; belo: number; date: number; result: number }>(
+  rows: T[],
+  sort?: PositionGamesSort,
+): T[] {
+  const strong = (g: T) => Math.min(g.welo, g.belo) >= 2400;
+  const defaultCmp = (a: T, b: T) =>
+    Number(strong(b)) - Number(strong(a)) ||
+    (strong(a) ? b.date - a.date : b.welo + b.belo - (a.welo + a.belo) || b.date - a.date);
+  if (!sort) return rows.sort(defaultCmp);
+  return rows.sort((a, b) => {
+    let d = 0;
+    if (sort.col === 'welo') d = compareNonZero(a.welo, b.welo, sort.desc);
+    else if (sort.col === 'belo') d = compareNonZero(a.belo, b.belo, sort.desc);
+    else if (sort.col === 'date') d = compareNonZero(a.date, b.date, sort.desc);
+    else if (sort.col === 'result') d = compareNonZero(resultRank(a.result), resultRank(b.result), sort.desc);
+    return d || defaultCmp(a, b);
+  });
+}
+
 export type WorkerMsg =
   | { id: number; op: 'tree'; file: string; fen: string }
-  | { id: number; op: 'position-games'; file: string; fen: string; limit: number; candidateIds?: Int32Array; candidateTotal?: number }
+  | { id: number; op: 'position-games'; file: string; fen: string; limit: number; candidateIds?: Int32Array; candidateTotal?: number; sort?: PositionGamesSort }
   | { type: 'close'; reqId: number; file: string };
 
 const DB_FILE_RE = /\.(kbdb|skdb)$/i;
@@ -157,6 +201,7 @@ export function computePositionGames(
   limit: number,
   candidateIds?: Int32Array,
   candidateTotal?: number,
+  sort?: PositionGamesSort,
 ): PositionGamesResult {
   const pos = Position.fromFen(fen || START_FEN);
   const ply = (pos.fullmove - 1) * 2 + pos.turn;
@@ -178,13 +223,8 @@ export function computePositionGames(
   }
   if (!ids.length) return { total, games: [] };
 
-  const strong = (g: { welo: number; belo: number }) => Math.min(g.welo, g.belo) >= 2400;
   const candidates = db.rankCandidates(ids);
-  candidates.sort(
-    (a, b) =>
-      Number(strong(b)) - Number(strong(a)) ||
-      (strong(a) ? b.date - a.date : b.welo + b.belo - (a.welo + a.belo) || b.date - a.date),
-  );
+  sortPositionGameRows(candidates, sort);
   const topIds = candidates.slice(0, limit).map((c) => c.id);
   const rows = db.rows(topIds);
   const movesMap = db.moveDataBatch(topIds);
@@ -307,7 +347,7 @@ if (parentPort) {
         const result = computeTree(h.db, h.index, m.fen);
         parentPort!.postMessage({ id: m.id, result });
       } else {
-        const result = computePositionGames(h.db, h.index, m.fen, m.limit, m.candidateIds, m.candidateTotal);
+        const result = computePositionGames(h.db, h.index, m.fen, m.limit, m.candidateIds, m.candidateTotal, m.sort);
         parentPort!.postMessage({ id: m.id, result });
       }
     } catch (e) {
