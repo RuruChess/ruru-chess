@@ -2672,14 +2672,20 @@ class Builder {
       this.proseSidelines.delete(node);
     }
     if (main) {
-      const onMainSpine = parent.isRoot || this.mainNodes.has(parent) || this.mainTip.isRoot;
+      let inAltBranch = false;
+      for (let anc: GameNode | null = parent; anc && !anc.isRoot && !this.mainNodes.has(anc); anc = anc.parent) {
+        if (anc.parent && anc.parent.children.some((sib) => sib !== anc && this.mainNodes.has(sib))) {
+          inAltBranch = true;
+          break;
+        }
+      }
       // main line first, unless another main-line move is already there
       const first = parent.children[0];
       if (first !== node && !this.mainNodes.has(first)) {
         parent.children.splice(parent.children.indexOf(node), 1);
         parent.children.unshift(node);
       }
-      if (onMainSpine) {
+      if (!inAltBranch) {
         this.mainNodes.add(node);
         this.mainTip = node;
       }
@@ -3562,7 +3568,7 @@ class Builder {
       const joined = last !== null && (!/[.!?;:]/.test(pending) || /^\s*[,;]+\s*$/.test(pending));
       // chapter main-line move: first at its end (after sections A)…E), "4.d4" continues
       // the chapter's 3…g6, not the 4.d4 of section E) 3…♗e7)
-      const tokMain = t.main && !altDemoted;
+      const tokMain = t.main && !altDemoted && !stack.length;
       let spot = t.top ? this.topSpot(ply, t.san, t.check) : null;
       this.seq = aheadOf(i, undefined, imageText ? 8 : 4);
       if (imageText && t.num !== null) {
@@ -3606,6 +3612,21 @@ class Builder {
       }
       // Mark the previous move if trailing pending prose held an inline "(Game N)" reference before a bold move
       if (last && !this.mainNodes.has(last) && INLINE_GAME_REF_RE.test(pending)) this.gameRefNodes.add(last);
+      // Consecutive unnumbered continuation move ("6.Re1 b5"): stays directly on `last` when legal instead of jumping to another branch at the same ply.
+      if (
+        !spot &&
+        t.num === null &&
+        seq &&
+        tokMain &&
+        last &&
+        last === this.cursor &&
+        last !== this.mainTip &&
+        ply === last.ply + 1 &&
+        !/[\uE000-\uF8FF]/.test(t.san)
+      ) {
+        const directMove = this.legal(last, t.san, t.check);
+        if (directMove) spot = { parent: last, move: directMove };
+      }
       // Mid-sentence bold reply explicitly continuing a non-bold variation ("Alternatively 6...Nf6 is met by 7.Qd2"):
       // keep it attached to the active non-bold variation `last` instead of jumping back to `mainTip` mid-sentence.
       if (
@@ -3808,9 +3829,9 @@ class Builder {
         inProseVar = true;
         proseSavedCursor = this.cursor;
       }
-      const keepMain = !citedMiniature && ((t.main && !altDemoted) || (unnumberedBlackReply && spot.parent === this.mainTip && !inProseVar));
+      const keepMain = !citedMiniature && !stack.length && ((t.main && !altDemoted) || (unnumberedBlackReply && spot.parent === this.mainTip && !inProseVar));
       const node = put(spot, before, keepMain, inProseVar || citedMiniature);
-      if (citedMiniature) this.citedMiniatureNodes.add(node);
+      if (citedMiniature && !this.mainNodes.has(node)) this.citedMiniatureNodes.add(node);
       if (hasInlineGameRef && !this.mainNodes.has(node)) this.gameRefNodes.add(node);
       if (t.top) this.topTip = node;
       this.after(node, t);
@@ -3837,10 +3858,10 @@ class Builder {
     if (pending.trim()) {
       if (last) {
         this.addComment(last, pending);
-        if (citedMiniature) this.citedMiniatureNodes.add(last);
+        if (citedMiniature && !this.mainNodes.has(last)) this.citedMiniatureNodes.add(last);
       } else {
         this.addComment(this.cursor, pending);
-        if (citedMiniature) this.citedMiniatureNodes.add(this.cursor);
+        if (citedMiniature && !this.mainNodes.has(this.cursor)) this.citedMiniatureNodes.add(this.cursor);
       }
     }
     if (proseSavedCursor && !isMainPara) this.cursor = proseSavedCursor;
@@ -4919,7 +4940,7 @@ const MARKED_PLAYER_PREFIX_RE = /^[▶►▸▪•●]\s*(?:(\d{1,3}(?:\.\d{1,3}
 const MARKED_NON_PLAYER_WORD_RE =
   /^(?:semi|anti|king|kings|queen|queens|rook|rooks|bishop|bishops|knight|knights|pawn|pawns|white|black|open|closed|half|wave|counter|endgame|endgames|middlegame|opening|openings|variation|variations|system|systems|main|side|double|passed|isolated|hanging|backward|weak|strong|good|bad|light|dark|short|long|center|centre|file|files|rank|ranks|line|lines|move|moves|play|attack|attacks|defence|defense|structure|structures|formation|technique|techniques|method|methods|chapter|part|section|example|examples|study|studies|diagram|position|positions|theme|themes|plan|plans|idea|ideas|strategy|tactic|tactics|sacrifice|exchange|advantage|minority|majority|castling|check|checkmate|mate|draw|stalemate|trapped|pin|fork|skewer|prophylaxis|initiative|tempo|zugzwang|opposition|vs|and|or|the|of|in|on|with|without|against|for|from|to)$/i;
 const CITED_MINIATURE_HEAD_RE =
-  /(?:^|[\s([,;:])\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?\s*[-\u2013\u2014]\s*\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?(?:\s*,\s*|\s+)[^\n()]{2,45}?\b(?:1[5-9]|20)\d\d\b[^\n]{0,18}?[:;),]\s*(?=1\s*(?:\.\s*|\s+)(?:[KQRBNW\uE000-\uF8FFa-h]|O-O|0-0))/gu;
+  /(?:^|[\s([,;:])\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?\s*[-\u2013\u2014]\s*\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?(?:\s*,\s*|\s+\(|\s+)[^\n()]{2,45}?\b(?:1[5-9]|20)\d\d\b[^\n]{0,18}?(?:[:;),.]?\s+)(?:(?:went|continued|was|saw|began|started|ran)\s+)?(?=1(?:\s*\.\s*|\s+)(?:[KQRBNW\u2654-\u265F\uE000-\uF8FFa-h]|O-O|0-0))/gu;
 const CITED_MINIATURE_RES_RE =
   /(?:\((?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½)\)|(?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½))\.?/;
 
@@ -6125,6 +6146,284 @@ function playersKey(text: string): string {
   return a.length >= 3 && b.length >= 3 ? `${a}|${b}` : '';
 }
 
+const SOLUTIONS_SECTION_HEAD_RE =
+  /^(?:(?:chapter|part|section)\s+[IVXLC\d]+\s*[:.\-\u2013\u2014]?\s*)?(?:solutions?(?:\s+to(?:\s+the)?\s+(?:exercises?|problems?|puzzles?|tests?|positions?|tactics?))?|answers?(?:\s+to(?:\s+the)?\s+(?:exercises?|problems?|puzzles?|tests?))?|λ[ύυ]σεις|l[öo]sungen|soluciones|r[ée]ponses|решения)\b[^.]{0,50}$/i;
+const INLINE_DASH_SOL_RE =
+  /(?:^|[\s;])(\d{1,4})\s*[-\u2013\u2014\u2212]\s*(?=\d{1,3}\s*\.(?:\s*\.\s*\.)?\s*(?:[KQRBNW\u2654-\u265F\uE000-\uF8FFa-h]|O-O|0-0))/g;
+const INLINE_PAREN_SOL_RE = /(?:^|\s)(\d{1,4})\)\s+/g;
+
+interface InlineSolutionEntry {
+  num: number;
+  head: string;
+  text: string;
+  paraIndices: number[];
+  page: number;
+  inlinePacked: boolean;
+}
+
+interface InlineSolutionsRegion {
+  headIdx: number;
+  endIdx: number;
+  solParaIndices: Set<number>;
+  entries: InlineSolutionEntry[];
+  hasInlinePacked: boolean;
+}
+
+function normalizeInlineSolutionText(raw: string): string {
+  // Convert bracketed move variations like "[1...Bxe8 2.Qg8#]" into standard parenthesized variations "(1...Bxe8 2.Qg8#)"
+  return raw
+    .replace(/\[([^\[\]]*\d{1,3}\s*\.[^\[\]]*)\]/g, '($1)')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitInlineSolutionHeadAndMoves(raw: string): { head: string; text: string } {
+  const clean = normalizeInlineSolutionText(raw);
+  const mv = FIRST_MOVE_RE.exec(clean);
+  if (mv && mv.index > 0) {
+    const head = clean.slice(0, mv.index).replace(/[:;,\s]+$/, '').trim();
+    const text = clean.slice(mv.index).trim();
+    if (text) return { head, text };
+  }
+  return { head: '', text: clean };
+}
+
+function topLevelMatches(text: string, re: RegExp): Array<{ index: number; end: number; num: number; matchStart: number }> {
+  const out: Array<{ index: number; end: number; num: number; matchStart: number }> = [];
+  let depth = 0;
+  const depths = new Int16Array(text.length + 1);
+  for (let i = 0; i < text.length; i++) {
+    depths[i] = depth;
+    const ch = text[i];
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+  }
+  depths[text.length] = depth;
+  re.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const digitOff = m[0].indexOf(m[1]);
+    const matchStart = m.index + (digitOff >= 0 ? digitOff : 0);
+    if (depths[matchStart] !== 0) continue;
+    const num = Number(m[1]);
+    if (!num || num > 5000) continue;
+    out.push({ index: m.index, end: m.index + m[0].length, num, matchStart });
+  }
+  return out;
+}
+
+/** Verifies whether a solution's leading 1..2 moves play legally on diagram `d` (checking both w and b turns). */
+function solutionFitsDiagram(
+  d: BookDiagram,
+  solText: string,
+  bare: boolean,
+): { fits: boolean; depth: number; side: 'w' | 'b'; flippedNum: boolean } {
+  const toks = tokenize([{ text: normalizeBookText(normalizeInlineSolutionText(solText)), main: false }], bare);
+  const leadMoves: Array<Extract<Token, { k: 'move' }>> = [];
+  let depth = 0;
+  for (const t of toks) {
+    if (t.k === 'open') depth++;
+    else if (t.k === 'close') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && t.k === 'move') {
+      leadMoves.push(t);
+      if (leadMoves.length >= 2) break;
+    }
+  }
+  if (!leadMoves.length) return { fits: false, depth: 0, side: 'w', flippedNum: false };
+  const m0 = leadMoves[0];
+  const m1 = leadMoves[1];
+  const indicated: 'w' | 'b' = m0.num !== null ? (m0.black ? 'b' : 'w') : d.turn ?? 'w';
+  const sides: Array<'w' | 'b'> = indicated === 'w' ? ['w', 'b'] : ['b', 'w'];
+  let best: { fits: boolean; depth: number; side: 'w' | 'b'; flippedNum: boolean } = {
+    fits: false,
+    depth: 0,
+    side: indicated,
+    flippedNum: false,
+  };
+  const startNum = m0.num ?? 1;
+  for (const side of sides) {
+    const flippedNum = m0.num !== null && (m0.black ? 'b' : 'w') !== side;
+    const trialFen = diagramFen(d.placement, side, startNum);
+    if (oppKingInCheck(trialFen)) continue;
+    let pos: Position | null = null;
+    let mv0 = 0;
+    try {
+      pos = Position.fromFen(trialFen);
+      mv0 = sanIn(pos, m0.san);
+    } catch {
+      pos = null;
+      mv0 = 0;
+    }
+    if (!mv0) {
+      const ep = epDiagramFen(d.placement, side, startNum, m0.san);
+      if (ep) {
+        try {
+          pos = Position.fromFen(ep);
+          mv0 = sanIn(pos, m0.san);
+        } catch {
+          pos = null;
+          mv0 = 0;
+        }
+      }
+    }
+    if (!mv0 || !pos) continue;
+    let dCount = 1;
+    if (m1) {
+      pos.makeMove(mv0);
+      if (sanIn(pos, m1.san)) dCount = 2;
+    }
+    if (!best.fits || dCount > best.depth) {
+      best = { fits: true, depth: dCount, side, flippedNum };
+      if (dCount === 2 && !flippedNum) break;
+    }
+  }
+  return best;
+}
+
+/** Extracts inline-packed ("1-1.Rxa6# 2 - 1.Bf6#", "1) Theme 21.Ra2! 2) ...") and single-line solutions under `Solutions` headings. */
+function extractInlineSolutionsRegions(paras: BookParagraph[]): InlineSolutionsRegion[] {
+  const regions: InlineSolutionsRegion[] = [];
+  for (let i = 0; i < paras.length; i++) {
+    const p = paras[i];
+    if (p.diagram) continue;
+    const t = p.text.replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 75 || !SOLUTIONS_SECTION_HEAD_RE.test(t) || FIRST_MOVE_RE.test(t)) continue;
+
+    // Region extends until a cluster of >= 3 diagrams starts a new exercise chapter or end of book
+    let endIdx = paras.length;
+    let diagRun = 0;
+    for (let j = i + 1; j < paras.length; j++) {
+      if (paras[j].diagram) {
+        diagRun++;
+        if (diagRun >= 3) {
+          endIdx = j - 2;
+          break;
+        }
+      } else if (paras[j].text.trim().length > 25 && FIRST_MOVE_RE.test(paras[j].text)) {
+        diagRun = 0;
+      }
+    }
+
+    const entries: InlineSolutionEntry[] = [];
+    const solParaIndices = new Set<number>();
+    let hasInlinePacked = false;
+    let lastNum = 0;
+    let curEntry: InlineSolutionEntry | null = null;
+
+    for (let j = i + 1; j < endIdx; j++) {
+      const q = paras[j];
+      if (q.diagram) {
+        curEntry = null;
+        continue;
+      }
+      const raw = q.text.replace(/\s+/g, ' ').trim();
+      if (!raw) continue;
+
+      // 1) Dash-separated inline solutions: "1-1.Rxa6# 2 − 1.Bf6# 58 - 1.Bg5+ Ke8 2.Rh8#"
+      const dashHits = topLevelMatches(raw, INLINE_DASH_SOL_RE);
+      if (dashHits.length >= 2 || (dashHits.length === 1 && dashHits[0].matchStart <= 2)) {
+        if (dashHits.length >= 2) hasInlinePacked = true;
+        solParaIndices.add(j);
+        for (let k = 0; k < dashHits.length; k++) {
+          const h = dashHits[k];
+          const bodyEnd = k + 1 < dashHits.length ? dashHits[k + 1].matchStart : raw.length;
+          const body = normalizeInlineSolutionText(raw.slice(h.end, bodyEnd));
+          if (!body) continue;
+          const entry: InlineSolutionEntry = {
+            num: h.num,
+            head: '',
+            text: body,
+            paraIndices: [j],
+            page: q.page,
+            inlinePacked: dashHits.length >= 2 || true,
+          };
+          entries.push(entry);
+          curEntry = entry;
+          lastNum = h.num;
+        }
+        continue;
+      }
+
+      // 2) Paren-separated inline solutions: "1) Theme ... 21.Ra2! 2) Theme ... 13...Bc6!"
+      const parenHits = topLevelMatches(raw, INLINE_PAREN_SOL_RE).filter((h) => {
+        const prevCh = h.matchStart > 0 ? raw[h.matchStart - 1] : '';
+        return prevCh !== '(' && prevCh !== '.';
+      });
+      if (parenHits.length >= 2) {
+        // Keep strictly increasing monotonic subsequence of exercise numbers
+        const mono: typeof parenHits = [];
+        for (const h of parenHits) {
+          const prev = mono.length ? mono[mono.length - 1].num : lastNum;
+          if (mono.length === 0 ? (prev === 0 ? h.num <= 50 : h.num > prev && h.num <= prev + 10) : h.num > prev && h.num <= prev + 10) {
+            mono.push(h);
+          }
+        }
+        if (mono.length >= 2) {
+          hasInlinePacked = true;
+          solParaIndices.add(j);
+          for (let k = 0; k < mono.length; k++) {
+            const h = mono[k];
+            const bodyEnd = k + 1 < mono.length ? mono[k + 1].matchStart : raw.length;
+            const { head, text } = splitInlineSolutionHeadAndMoves(raw.slice(h.end, bodyEnd));
+            if (!text) continue;
+            const entry: InlineSolutionEntry = {
+              num: h.num,
+              head,
+              text,
+              paraIndices: [j],
+              page: q.page,
+              inlinePacked: true,
+            };
+            entries.push(entry);
+            curEntry = entry;
+            lastNum = h.num;
+          }
+          continue;
+        }
+      }
+
+      // 3) Single numbered solution per paragraph inside `Solutions` ("1) Theme ... 21.Ra2!", "1. 1.Rxa6#", "1: 1.Bg5+")
+      const single = /^(\d{1,4})\s*(?:([):])|(\.)\s*(?=\d{1,3}\s*\.|\p{Lu}[\p{L}'’.-]+\s*[-\u2013\u2014])|[-\u2013\u2014\u2212])\s*(.+)$/u.exec(raw);
+      if (single && !q.heading) {
+        const num = Number(single[1]);
+        const rest = single[4].trim();
+        const isMonotonic = lastNum === 0 ? num >= 1 && num <= 50 : num > lastNum && num <= lastNum + 15;
+        if (isMonotonic && rest && (FIRST_MOVE_RE.test(rest) || /\b[KQRBN][a-h]?[1-8]?x?[a-h][1-8]/.test(rest) || single[2] === ')')) {
+          const { head, text } = splitInlineSolutionHeadAndMoves(rest);
+          const entry: InlineSolutionEntry = {
+            num,
+            head,
+            text,
+            paraIndices: [j],
+            page: q.page,
+            inlinePacked: false,
+          };
+          entries.push(entry);
+          solParaIndices.add(j);
+          curEntry = entry;
+          lastNum = num;
+          continue;
+        }
+      }
+
+      // Continuation paragraph of the current solution entry (not a section heading)
+      if (curEntry && !q.heading && !SOLUTIONS_SECTION_HEAD_RE.test(raw)) {
+        curEntry.text = `${curEntry.text} ${normalizeInlineSolutionText(raw)}`.trim();
+        curEntry.paraIndices.push(j);
+        solParaIndices.add(j);
+      } else if (q.heading) {
+        curEntry = null;
+      }
+    }
+
+    if (entries.length >= 2) {
+      regions.push({ headIdx: i, endIdx, solParaIndices, entries, hasInlinePacked });
+      i = endIdx - 1;
+    }
+  }
+  return regions;
+}
+
 function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<number, { head: string; paras: BookParagraph[]; loose?: boolean; intro?: string; ex?: number[]; fromStart?: boolean; mark?: RegExp }>; consumed: Set<number>; breaks?: Map<number, { head: string; skip: boolean }> } {
   const solutions = new Map<number, { head: string; paras: BookParagraph[]; loose?: boolean; intro?: string; ex?: number[]; fromStart?: boolean; mark?: RegExp }>();
   const consumed = new Set<number>();
@@ -6196,6 +6495,180 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
     const key = p.diagram?.caption ? playersKey(p.diagram.caption) : above ? playersKey(above) : '';
     if (key) byPlayers.set(key, [...(byPlayers.get(key) ?? []), i]);
   });
+
+  // Helper to build a clean synthetic solution paragraph from an inline-extracted solution entry
+  const makeInlineSolPara = (sol: InlineSolutionEntry, fit: { side: 'w' | 'b'; flippedNum: boolean }): BookParagraph => {
+    let txt = sol.text;
+    if (fit.flippedNum) {
+      txt = fit.side === 'b' ? txt.replace(/^(\d{1,3})\s*\.\s*(?!\.\.)/, '$1...') : txt.replace(/^(\d{1,3})\s*\.{3}\s*/, '$1.');
+    }
+    return {
+      page: sol.page,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs: [{ text: txt, main: true }],
+      text: txt,
+    };
+  };
+
+  const inlineRegions = !exOnly ? extractInlineSolutionsRegions(paras) : [];
+
+  // (a) Labeled exercise books with packed inline Solutions ("1-1.Rxa6# 2 - 1.Bf6#" or "1) ... 2) ...")
+  if (byLabel.size >= 2 && inlineRegions.length) {
+    for (const reg of inlineRegions) {
+      if (!reg.hasInlinePacked) continue;
+      let regionHits = 0;
+      for (const sol of reg.entries) {
+        const direct = (byLabel.get(String(sol.num)) ?? []).filter((d) => d < reg.headIdx && !solutions.has(d));
+        let chosen: { d: number; fit: ReturnType<typeof solutionFitsDiagram> } | null = null;
+        for (const d of direct) {
+          const fit = solutionFitsDiagram(paras[d].diagram!, sol.text, bare);
+          if (fit.fits) {
+            chosen = { d, fit };
+            break;
+          }
+        }
+        if (!chosen) {
+          const nearby: Array<{ d: number; fit: ReturnType<typeof solutionFitsDiagram>; dist: number }> = [];
+          for (const delta of [-1, 1, -2, 2, -3, 3]) {
+            const cands = (byLabel.get(String(sol.num + delta)) ?? []).filter((d) => d < reg.headIdx && !solutions.has(d));
+            for (const d of cands) {
+              const fit = solutionFitsDiagram(paras[d].diagram!, sol.text, bare);
+              if (fit.fits) nearby.push({ d, fit, dist: Math.abs(delta) });
+            }
+          }
+          if (nearby.length === 1) chosen = { d: nearby[0].d, fit: nearby[0].fit };
+          else if (nearby.length > 1) {
+            nearby.sort((a, b) => b.fit.depth - a.fit.depth || a.dist - b.dist);
+            if (nearby[0].fit.depth > nearby[1].fit.depth) chosen = { d: nearby[0].d, fit: nearby[0].fit };
+          }
+        }
+        if (chosen) {
+          solutions.set(chosen.d, { head: sol.head, paras: [makeInlineSolPara(sol, chosen.fit)] });
+          for (const pi of sol.paraIndices) consumed.add(pi);
+          regionHits++;
+        }
+      }
+      if (regionHits >= 2) {
+        consumed.add(reg.headIdx);
+        for (const pi of reg.solParaIndices) consumed.add(pi);
+        for (let k = reg.headIdx + 1; k < reg.endIdx; k++) {
+          if (paras[k].heading && !paras[k].diagram) consumed.add(k);
+        }
+      }
+    }
+  }
+
+  // (b) Unlabeled exercise workbooks: >= 3 (or >= 20) unlabeled moveless diagrams BEFORE a Solutions section
+  // matched sequentially 1..N with 100% board-verified legality + k +/- 3 drift tolerance!
+  if (inlineRegions.length) {
+    const diagramHasOwnMoves = (di: number): boolean => {
+      let mvCount = 0;
+      for (let j = di + 1; j < paras.length && j <= di + 4; j++) {
+        const q = paras[j];
+        if (q.diagram || q.heading) break;
+        const hits = normalizeBookText(q.text).match(/\b\d{1,3}\s*(?:\.{1,3}|\u2026)\s*(?:[KQRBNW\uE000-\uF8FFa-h]|O-O|0-0)/g);
+        if (hits) mvCount += hits.length;
+        if (mvCount >= 2) return true;
+      }
+      return false;
+    };
+
+    for (const reg of inlineRegions) {
+      if (reg.entries.length < 3) continue;
+      const candDiags: number[] = [];
+      for (let di = 0; di < reg.headIdx; di++) {
+        const d = paras[di].diagram;
+        if (!d || d.label || solutions.has(di)) continue;
+        if (!isValidDiagramPlacement(d.placement)) continue;
+        if (diagramHasOwnMoves(di)) continue;
+        candDiags.push(di);
+      }
+      if (candDiags.length < 3) continue;
+
+      // Detect initial offset (0..5) in case 1-2 intro/example diagrams precede Exercise 1
+      let bestInitOffset = 0;
+      let bestInitHits = -1;
+      const probeCount = Math.min(12, reg.entries.length);
+      const maxOff = Math.min(5, Math.max(0, candDiags.length - 1));
+      for (let off = 0; off <= maxOff; off++) {
+        let hits = 0;
+        for (let e = 0; e < probeCount; e++) {
+          const sol = reg.entries[e];
+          const slot = sol.num - 1 + off;
+          if (slot < 0 || slot >= candDiags.length) continue;
+          if (solutionFitsDiagram(paras[candDiags[slot]].diagram!, sol.text, bare).fits) hits++;
+        }
+        if (hits > bestInitHits) {
+          bestInitHits = hits;
+          bestInitOffset = off;
+        }
+      }
+
+      let drift = bestInitOffset;
+      const usedSlots = new Set<number>();
+      const matched: Array<{ diagIdx: number; sol: InlineSolutionEntry; fit: ReturnType<typeof solutionFitsDiagram> }> = [];
+
+      for (const sol of reg.entries) {
+        const expected = sol.num - 1 + drift;
+        let pickSlot = -1;
+        let pickFit: ReturnType<typeof solutionFitsDiagram> | null = null;
+
+        if (expected >= 0 && expected < candDiags.length && !usedSlots.has(expected)) {
+          const fit = solutionFitsDiagram(paras[candDiags[expected]].diagram!, sol.text, bare);
+          if (fit.fits) {
+            pickSlot = expected;
+            pickFit = fit;
+          }
+        }
+        if (pickSlot < 0) {
+          const win: Array<{ slot: number; fit: ReturnType<typeof solutionFitsDiagram>; dist: number }> = [];
+          for (const delta of [-1, 1, -2, 2, -3, 3]) {
+            const s = expected + delta;
+            if (s < 0 || s >= candDiags.length || usedSlots.has(s)) continue;
+            const fit = solutionFitsDiagram(paras[candDiags[s]].diagram!, sol.text, bare);
+            if (fit.fits) win.push({ slot: s, fit, dist: Math.abs(delta) });
+          }
+          if (win.length === 1) {
+            pickSlot = win[0].slot;
+            pickFit = win[0].fit;
+          } else if (win.length > 1) {
+            win.sort((a, b) => b.fit.depth - a.fit.depth || Number(a.fit.flippedNum) - Number(b.fit.flippedNum) || a.dist - b.dist);
+            if (win[0].fit.depth > win[1].fit.depth || (!win[0].fit.flippedNum && win[1].fit.flippedNum)) {
+              pickSlot = win[0].slot;
+              pickFit = win[0].fit;
+            }
+          }
+        }
+        if (pickSlot >= 0 && pickFit) {
+          usedSlots.add(pickSlot);
+          const newDrift = pickSlot - (sol.num - 1);
+          if (Math.abs(newDrift - drift) <= 2) drift = newDrift;
+          matched.push({ diagIdx: candDiags[pickSlot], sol, fit: pickFit });
+        }
+      }
+
+      const denom = Math.min(reg.entries.length, candDiags.length);
+      const accepted = matched.length >= 20 || (matched.length >= 3 && matched.length / Math.max(1, denom) >= 0.7);
+      if (accepted) {
+        for (const { diagIdx, sol, fit } of matched) {
+          const oldD = paras[diagIdx].diagram!;
+          paras[diagIdx] = {
+            ...paras[diagIdx],
+            diagram: { ...oldD, label: String(sol.num), turn: oldD.turn ?? fit.side },
+          };
+          solutions.set(diagIdx, { head: sol.head, paras: [makeInlineSolPara(sol, fit)] });
+        }
+        consumed.add(reg.headIdx);
+        for (const pi of reg.solParaIndices) consumed.add(pi);
+        for (let k = reg.headIdx + 1; k < reg.endIdx; k++) {
+          if (paras[k].heading && !paras[k].diagram) consumed.add(k);
+        }
+      }
+    }
+  }
+
   if (byLabel.size < 2) return { solutions, consumed };
   let cur: { head: string; paras: BookParagraph[]; titled?: boolean; intro?: string; d?: number; ex?: number[] } | null = null;
   let lastLabel = -1;
@@ -7006,6 +7479,154 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     }
     return null;
   };
+  // Comment-Move Bridge for theory groups: scans move chains inside comments of preceding tree tails and `g.root.comment`,
+  // replays them legally from matching STD tree nodes (at the exact parent ply), and attaches `g` if reached exact,
+  // within <= 3 OCR squares, or clean OCR subset (with >= 2 legal moves of `g`).
+  const commentMoveBridge = (g: Game): { node: GameNode; ocr: boolean } | null => {
+    if (!opts.theoryGroup || g.isStandardStart) return null;
+    const gMain = g.mainline();
+    const want = Position.fromFen(g.root.fen);
+    const gIdx = gs.indexOf(g);
+
+    const stdByPly = new Map<number, Array<{ n: GameNode; owner: Game }>>();
+    for (const item of pool) {
+      if (item.owner === g || gone.has(item.owner) || !item.owner.isStandardStart) continue;
+      const arr = stdByPly.get(item.absPly);
+      if (arr) arr.push({ n: item.n, owner: item.owner });
+      else stdByPly.set(item.absPly, [{ n: item.n, owner: item.owner }]);
+    }
+    if (!stdByPly.size) return null;
+
+    const rawComments: string[] = [];
+    const seenComments = new Set<string>();
+    const pushComment = (c: string) => {
+      const t = c.trim();
+      if (t.length < 6 || seenComments.has(t) || rawComments.length >= 24) return;
+      if (!/\d{1,3}\s*(?:\.{1,3}|\u2026|\s+[KQRBNa-hO0])/.test(t)) return;
+      seenComments.add(t);
+      rawComments.push(t);
+    };
+    const collectTailComments = (owner: Game) => {
+      const main = [owner.root, ...owner.mainline()];
+      for (let i = main.length - 1; i >= Math.max(0, main.length - 8); i--) {
+        pushComment(main[i].comment);
+        pushComment(main[i].preComment);
+      }
+      const stack: GameNode[] = [owner.root];
+      while (stack.length && rawComments.length < 20) {
+        const cur = stack.pop()!;
+        if (!cur.children.length && cur.comment) pushComment(cur.comment);
+        for (const ch of cur.children) stack.push(ch);
+      }
+    };
+    if (g.root.comment) pushComment(g.root.comment);
+    for (let pi = gIdx - 1; pi >= Math.max(0, gIdx - 2); pi--) {
+      const prev = gs[pi];
+      if (prev && !gone.has(prev)) collectTailComments(prev);
+    }
+    if (!gone.has(base)) collectTailComments(base);
+    if (!rawComments.length) return null;
+
+    const verifyGLeads = (fen: string, minMoves: number): boolean => {
+      if (minMoves <= 0) return true;
+      if (gMain.length < minMoves) return false;
+      let p: Position;
+      try {
+        p = Position.fromFen(fen);
+      } catch {
+        return false;
+      }
+      const check = Math.min(Math.max(2, minMoves), gMain.length);
+      for (let k = 0; k < check; k++) {
+        const mv = p.parseSan(gMain[k].san);
+        if (!mv) return false;
+        p.makeMove(mv);
+      }
+      return true;
+    };
+
+    let bestHit: { anchor: GameNode; owner: Game; path: number[]; diff: number; ocr: boolean } | null = null;
+    for (const raw of rawComments) {
+      const norm = normalizeBookText(raw);
+      const toks = tokenize([{ text: norm, main: false }], false);
+      for (let ti = 0; ti < toks.length; ti++) {
+        const t0 = toks[ti];
+        if (t0.k !== 'move' || t0.num === null) continue;
+        const startPly = (t0.num - 1) * 2 + (t0.black ? 2 : 1);
+        const anchors = stdByPly.get(startPly - 1);
+        if (!anchors?.length) continue;
+
+        for (const { n: anchor, owner } of anchors.slice(-6)) {
+          let pos: Position;
+          try {
+            pos = Position.fromFen(anchor.fen);
+          } catch {
+            continue;
+          }
+          const path: number[] = [];
+          let curPly = startPly - 1;
+          let bDepth = 0;
+          for (let tj = ti; tj < toks.length && path.length < 16; tj++) {
+            const tk = toks[tj];
+            if (tk.k === 'open') {
+              if (path.length > 0) bDepth++;
+              continue;
+            }
+            if (tk.k === 'close') {
+              if (bDepth > 0) bDepth--;
+              continue;
+            }
+            if (bDepth > 0) continue;
+            if (tk.k === 'text') {
+              if (path.length > 0 && /[.!?]\s+\p{Lu}\p{Ll}/u.test(tk.raw)) break;
+              continue;
+            }
+            if (tk.k !== 'move') continue;
+            const tkPly = tk.num === null ? curPly + 1 : (tk.num - 1) * 2 + (tk.black ? 2 : 1);
+            if (tkPly !== curPly + 1) break;
+            const mv = sanIn(pos, tk.san);
+            if (!mv) break;
+            pos.makeMove(mv);
+            path.push(mv);
+            curPly = tkPly;
+
+            if (pos.turn !== want.turn) continue;
+            const d = boardDiff(pos.board, want.board);
+            if (d === 0) {
+              if (verifyGLeads(pos.fen(), gMain.length > 0 ? 1 : 0)) {
+                bestHit = { anchor, owner, path: [...path], diff: 0, ocr: false };
+                break;
+              }
+            } else {
+              const sub = subsetIntBoardDiff(pos.board, want.board);
+              const cleanSub = sub.extra === 0 && sub.wrong === 0 && sub.missing >= 1 && sub.missing <= 8;
+              if (d <= 3 || cleanSub) {
+                const need = gMain.length === 1 && d <= 2 ? 1 : 2;
+                if (verifyGLeads(pos.fen(), need) && (!bestHit || d < bestHit.diff)) {
+                  bestHit = { anchor, owner, path: [...path], diff: d, ocr: true };
+                }
+              }
+            }
+          }
+          if (bestHit?.diff === 0) break;
+        }
+        if (bestHit?.diff === 0) break;
+      }
+      if (bestHit?.diff === 0) break;
+    }
+
+    if (!bestHit) return null;
+    let x = bestHit.anchor;
+    for (const m of bestHit.path) {
+      const had = x.children.find((c) => c.move === m);
+      x = had ?? bestHit.owner.addMove(x, m);
+      if (!had) {
+        add(x, bestHit.owner);
+        owners.set(x, bestHit.owner);
+      }
+    }
+    return { node: x, ocr: bestHit.ocr };
+  };
   index(base.root, base);
   let joined = 0;
   const left: Game[] = [];
@@ -7033,6 +7654,7 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     const misreadAllFailedAt = new Map<Game, number>();
     const fuzzyStdFailedAt = new Map<Game, number>();
     const fuzzyAllFailedAt = new Map<Game, number>();
+    const commentBridgeFailedAt = new Map<Game, number>();
     let fuzzyNonStdRuns = 0;
     for (let progress = true; progress; ) {
       progress = false;
@@ -7092,6 +7714,20 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
         }
         if (!onlyStd && ranNonStd) fuzzyNonStdRuns++;
         if (progress) break;
+      }
+      if (!progress) {
+        for (const g of left) {
+          if (gone.has(g) || commentBridgeFailedAt.get(g) === stdPoolVersion) continue;
+          const hit = commentMoveBridge(g);
+          if (!hit) {
+            commentBridgeFailedAt.set(g, stdPoolVersion);
+            continue;
+          }
+          absorb(g, hit.node, hit.ocr);
+          joined++;
+          progress = true;
+          break;
+        }
       }
     }
   } else {
@@ -7364,20 +8000,34 @@ function joinGameParts(
   if (gone.size) games.splice(0, games.length, ...games.filter((g) => !gone.has(g)));
 }
 
-/** Merge non-player theory section fragments ("Part 1", "Part 2 - Step by Step", "Part 2 - Quick Repertoire") when chess-verified. */
+/** Merge non-player theory chapter/section fragments (all chapters with >=1 standard-start tree and >=1 custom-FEN fragment) when chess-verified. */
 function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>): void {
   const THEORY_SKIP_GAMES_RE = /\b(?:Complete Games|Illustrative Games|Model Games|Annotated Games)$/i;
   const THEORY_GROUP_WHITE_RE = /^(?:Part\s+[IVXLC\d]+\b|.*\b(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$)/i;
-  const groups = new Map<string, Game[]>();
+  const groups = new Map<string, { gs: Game[]; explicitPart: boolean }>();
   for (const g of games) {
-    if (g.headers.Exercise !== undefined || gameGroup.has(g)) continue;
+    if (g.headers.Exercise !== undefined || g.headers.BookKind === 'exercise' || g.headers.BookKind === 'text' || gameGroup.has(g)) continue;
     const w = (g.headers.White ?? '').trim();
-    if (!w || THEORY_SKIP_GAMES_RE.test(w) || !THEORY_GROUP_WHITE_RE.test(w)) continue;
-    groups.set(w, [...(groups.get(w) ?? []), g]);
+    const b = (g.headers.Black ?? '').trim();
+    if (!w || THEORY_SKIP_GAMES_RE.test(w)) continue;
+    const explicitPart = THEORY_GROUP_WHITE_RE.test(w);
+    const key = explicitPart ? `P\0${w}` : `C\0${w}\0${b}`;
+    const bucket = groups.get(key);
+    if (bucket) bucket.gs.push(g);
+    else groups.set(key, { gs: [g], explicitPart });
   }
   const gone = new Set<Game>();
-  for (const [, gs] of groups) {
+  for (const [, { gs, explicitPart }] of groups) {
     if (gs.length < 2) continue;
+    if (!explicitPart) {
+      const stdGames = gs.filter((g) => g.isStandardStart && g.root.children.length > 0);
+      const customGames = gs.filter((g) => !g.isStandardStart);
+      if (!stdGames.length || !customGames.length) continue;
+      // Only run universal chapter joining on titled chapters/sections (skip bare number-only headers like "1." with empty Black)
+      const w0 = (stdGames[0].headers.White ?? '').trim();
+      const b0 = (stdGames[0].headers.Black ?? '').trim();
+      if (!/\p{L}{2,}/u.test(w0) && !/\p{L}{2,}/u.test(b0)) continue;
+    }
     // Absorb leading 0-ply intro fragments (e.g. tabia diagram + comment) into the section's main game.
     const stdIdx = gs.findIndex((g) => g.isStandardStart && g.root.children.length > 0);
     const targetIdx = stdIdx >= 0 ? stdIdx : gs.findIndex((g) => g.root.children.length > 0);
@@ -7398,8 +8048,8 @@ function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>)
     }
     const liveGs = gs.filter((g) => !gone.has(g));
     if (liveGs.length >= 2) joinGroup(liveGs, gone, { clearIntro: true, theoryGroup: true });
-    // Absorb any remaining intermediate/trailing 0-ply custom-FEN illustrative fragments inside the same theory subsection
-    // into their matching node (or root) of the primary theory tree so no orphan empty diagrams survive.
+    // Absorb remaining 0-ply and untitled 1-ply (FEN@1, non-mate) custom-FEN stubs inside standard-start theory chapters
+    // into their matching node (or root) of the primary theory tree so no orphan 0-1 move stubs survive.
     const postLive = gs.filter((g) => !gone.has(g));
     const hostTheory =
       postLive.find((g) => g.isStandardStart && g.root.children.length > 0) ??
@@ -7435,20 +8085,37 @@ function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>)
         return bestNode;
       };
       for (const frag of postLive) {
-        if (frag === hostTheory || frag.isStandardStart || frag.root.children.length > 0) continue;
-        const c = frag.root.comment.trim();
-        if (c) {
+        if (frag === hostTheory || frag.isStandardStart) continue;
+        const fragMain = frag.mainline();
+        const isZeroPly = frag.root.children.length === 0;
+        const isOnePlyFen1Stub =
+          hostTheory.isStandardStart &&
+          frag.startFullmove === 1 &&
+          fragMain.length === 1 &&
+          frag.root.children.length === 1 &&
+          !fragMain[0].san.endsWith('#') &&
+          !gameGroup.has(frag);
+        if (!isZeroPly && !isOnePlyFen1Stub) continue;
+        const parts: string[] = [];
+        const rc = frag.root.comment.trim();
+        if (rc) parts.push(rc);
+        if (isOnePlyFen1Stub) {
+          const mc = fragMain[0].comment.trim();
+          if (mc && !parts.includes(mc)) parts.push(mc);
+        }
+        const combined = parts.join(' ').trim();
+        if (combined) {
           const matched = findBestNodeForPlacement(hostTheory.root, frag.startFen.split(' ')[0]) ?? hostTheory.root;
-          if (!matched.comment.includes(c)) {
-            matched.comment = matched.comment.trim() ? `${matched.comment.trim()} ${c}` : c;
+          if (!matched.comment.includes(combined)) {
+            matched.comment = matched.comment.trim() ? `${matched.comment.trim()} ${combined}` : combined;
           }
         }
         gone.add(frag);
       }
     }
-    // Ensure a standard-start theoryMain tree never lands after custom-FEN fragments opened under the same section
+    // Ensure a standard-start theoryMain tree never lands after custom-FEN fragments opened under the same Part subsection
     const surviving = gs.filter((g) => !gone.has(g));
-    if (surviving.length >= 2) {
+    if (explicitPart && surviving.length >= 2) {
       const idxs = surviving.map((g) => games.indexOf(g)).filter((idx) => idx >= 0);
       if (idxs.length === surviving.length) {
         const roundSub = (g: Game): number => {
@@ -7465,6 +8132,23 @@ function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>)
     }
   }
   if (gone.size) games.splice(0, games.length, ...games.filter((g) => !gone.has(g)));
+}
+
+/** True when a heading string is actually a chess move chain (e.g. "2 Be6 h6 Qxf6 Qh4 Bd7") rather than a section title. */
+function isMoveChainHeading(raw: string): boolean {
+  const s = normalizeBookText(raw).replace(/\s+/g, ' ').trim();
+  if (!s) return false;
+  const toks = tokenize([{ text: s, main: false }], true);
+  let mvCount = 0;
+  let proseWords = 0;
+  for (const t of toks) {
+    if (t.k === 'move') mvCount++;
+    else if (t.k === 'text') {
+      const ws = t.raw.match(/\p{L}{4,}/gu);
+      if (ws) proseWords += ws.length;
+    }
+  }
+  return mvCount >= 3 && proseWords <= 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -8441,8 +9125,15 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   // «known as the ‘little centre’»)
   let headTitle: { kind: 'chapter' | 'section'; pi: number; text: string } | null = null;
   let lastRealHeadPi = -2;
-  // inside a chapter's "Conclusion" (its title, until the next heading or diagram)
+  // inside a chapter's "Conclusion" (its title, until the next heading, diagram, or new move-rich analysis)
   let conclusion: string | null = null;
+  let conclusionParas = 0;
+  let conclusionChars = 0;
+  const clearConclusion = () => {
+    conclusion = null;
+    conclusionParas = 0;
+    conclusionChars = 0;
+  };
   // section or introduction without moves (text only, e.g. system overview): not a separate "game", but the
   // first comment of the next game in the chapter that has moves (or standalone if none follows)
   let held: Game | null = null;
@@ -8952,7 +9643,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         continue;
       }
     }
-    if (p.heading || p.diagram) conclusion = null;
+    if (p.heading || p.diagram) clearConclusion();
     const d = p.diagram;
     if (d) {
       if (inToc && !isBackMatterToc() && p.page > tocPage) {
@@ -9776,7 +10467,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
           lastSubheadPage = -1;
           lastSubheadLabel = '';
         } else {
-          conclusion = null;
+          clearConclusion();
           finalize();
           finish();
           closeChapter();
@@ -9877,7 +10568,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         lastSubheadLabel = '';
         continue;
       }
-      conclusion = null;
+      clearConclusion();
       finalize();
       finish();
       closeChapter();
@@ -9901,7 +10592,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       continue;
     }
     if (!inToc && isTheorySubhead(text)) {
-      conclusion = null;
+      clearConclusion();
       finalize();
       finish();
       closeChapter();
@@ -9973,7 +10664,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       lastSubheadPage = -1;
       lastSubheadLabel = '';
       // (the previous chapter's "Conclusion" ends here, even if "GAME 3" is not a heading)
-      conclusion = null;
+      clearConclusion();
       const theory = builder as Builder | null;
       if (gameNo !== null && (!gameChapter || theory?.section || theory?.game === intro) && !exercises && theory && !theory.exercise && theory.labelNames.size && theory.game.root.children.length) {
         finalize();
@@ -10040,7 +10731,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         continue;
       }
     }
-    if (p.heading && waitChapterTitle && !markedPlayerHead(text)) {
+    if (p.heading && waitChapterTitle && !markedPlayerHead(text) && !CONCLUSION_RE.test(text) && !/^\d{1,3}\.?$/.test(text) && !isMoveChainHeading(text)) {
       chapterTitle = text;
       waitChapterTitle = false;
       exercises = /exercis|ασκήσ|aufgab|test your/i.test(chapterTitle);
@@ -10098,12 +10789,32 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     const open2 = builder as Builder | null;
     if (CONCLUSION_RE.test(text) && (p.heading || p.centered || text.length < 20) && open2 && !open2.empty && !open2.exercise) {
       conclusion = text.replace(/[.:]$/, '');
+      conclusionParas = 0;
+      conclusionChars = 0;
       continue;
     }
     if (conclusion !== null && open2 && !p.heading) {
-      open2.noteEnd(normalizeBookText(conclusion ? `${conclusion}: ${text}` : text));
-      conclusion = '';
-      continue;
+      const normConc = normalizeBookText(text);
+      const numMovesInPara = (normConc.match(/\b\d{1,3}\s*(?:\.{1,3}|\u2026)\s*(?:[KQRBNW\u2654-\u265F\uE000-\uF8FFa-h]|O-O|0-0)/g) ?? []).length;
+      const startsMove1Game = /(?:^|\s)1\s*(?:\.\s*|\s+)(?:e4|d4|c4|Nf3|Nc3|g3|b3|f4|c3|d3|e3)\b/.test(normConc);
+      const startsNewStructure =
+        numMovesInPara >= 4 ||
+        startsMove1Game ||
+        LABEL_RE.test(text) ||
+        SECTION_RE.test(text) ||
+        /^(?:part|chapter|section|game)\s+[IVXLC\d]+\b/i.test(text) ||
+        (text.length <= 100 && (PLAYERS_RE.test(text) || markedPlayerHead(text) !== null)) ||
+        (imageText && !exercises && !bare && text.length <= 80 && exampleHead(pi, text) !== null) ||
+        ((conclusionParas >= 4 || conclusionChars >= 1500) && numMovesInPara >= 1);
+      if (startsNewStructure) {
+        clearConclusion();
+      } else {
+        open2.noteEnd(normalizeBookText(conclusion ? `${conclusion}: ${text}` : text));
+        conclusion = '';
+        conclusionParas++;
+        conclusionChars += text.length;
+        continue;
+      }
     }
     // book game: "Kochiev - Ivanov USSR 1976" and moves from move 1 (place/year also on the next
     // line: "Club Match 1988"); its diagrams stay inside it
@@ -10396,8 +11107,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         const { tip, diagram } = new Builder({}, bare).runsAfter(next, d.placement, d.turn);
         return diagram > 0 && diagram >= tip;
       };
+      const bareNumHead = /^\d{1,3}\.?$/.test(text);
+      const moveChainHead = isMoveChainHeading(text);
+      if (bareNumHead && current && !current.empty) continue;
       const boardTitle = imageText && !!above && !!current?.fromImage && current.empty && (/^[A-Z][a-z]{2,10}\s?\d{1,3}$/.test(text) || (text.length <= 40 && !/\d\.\s?\S/.test(text) && playsHere(above)));
-      if (bare || inGame || composer || boardTitle) p = { ...p, heading: false };
+      if (bare || inGame || composer || boardTitle || bareNumHead || moveChainHead) p = { ...p, heading: false };
       else {
         // chapter section ("a) 3.Bc4") or another title: new game; "Variation Index" takes the
         // chapter title preceding it
@@ -10810,7 +11524,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     if (merged > 0) stats.mergedParts = (stats.mergedParts ?? 0) + merged;
     stats.games = games.length;
   }
-  if (!glyphVotes && hasTheorySubSections) {
+  if (!glyphVotes) {
     joinTheorySubsections(games, gameGroup);
     stats.games = games.length;
   }
@@ -10819,6 +11533,43 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     if (extracted.addedMoves > 0) {
       stats.moves += extracted.addedMoves;
       stats.variations += extracted.addedVariations;
+    }
+  }
+  // Clean broken non-player Black headers (bare numbers like "63." or move chains) and drop empty
+  // "Part N - Complete/Illustrative/Model/Annotated Games" banners immediately before a named player game.
+  if (!glyphVotes) {
+    const PART_GAMES_BANNER_RE = /^Part\s+([IVXLC\d]+)\s*-\s*(?:Complete|Illustrative|Model|Annotated)\s+Games$/i;
+    const hasCommentOrVar = (root: GameNode): boolean => {
+      const stack: GameNode[] = [root];
+      while (stack.length) {
+        const cur = stack.pop()!;
+        if (cur.comment.trim() || cur.preComment.trim() || cur.children.length > 1) return true;
+        for (const ch of cur.children) stack.push(ch);
+      }
+      return false;
+    };
+    const dropBanners = new Set<number>();
+    for (let idx = 0; idx < games.length; idx++) {
+      const g = games[idx];
+      if (!gameGroup.has(g) && g.headers.Exercise === undefined) {
+        const b = (g.headers.Black ?? '').trim();
+        if (b && (/^\d{1,3}\.?$/.test(b) || isMoveChainHeading(b))) {
+          g.headers.Black = '';
+        }
+      }
+      const w = (g.headers.White ?? '').trim();
+      const bm = PART_GAMES_BANNER_RE.exec(w);
+      if (bm && !gameGroup.has(g) && g.headers.Exercise === undefined && g.plyCount() <= 12 && !hasCommentOrVar(g.root)) {
+        const next = games[idx + 1];
+        if (next && gameGroup.has(next)) {
+          dropBanners.add(idx);
+        }
+      }
+    }
+    if (dropBanners.size) {
+      const kept = games.filter((_, idx) => !dropBanners.has(idx));
+      games.splice(0, games.length, ...kept);
+      stats.games = games.length;
     }
   }
   // Final custom-FEN validation pass: drop unrecoverable decorative/illegal 0-move FENs and auto-flip w <-> b

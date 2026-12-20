@@ -3461,3 +3461,173 @@ describe('Wave 9: mainSpine guard, prose-only custom FEN, embedded theory exampl
     expect(header(gs[2])).toContain('[Round "17.6"]');
   });
 });
+
+describe('Wave 10: inline Solutions & unlabeled exercises, safe Conclusion stop, universal theory join & Comment-Move Bridge, and OCR mainTip/dotless miniature', () => {
+  const opts = { title: 'T', author: '', trusted: () => true, fixed: () => true };
+  const headOn = (text: string, page: number): BookParagraph => ({ ...para(text, false, page), heading: true });
+  const diag = (id: number, placement: string, turn: 'w' | 'b' | null = null, page = 1, label: string | null = null): BookParagraph => ({
+    page,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs: [],
+    text: '',
+    diagram: { placement, turn, label, caption: '', id },
+  });
+  const header = (g: string) => g.split(/\n(?!\[)/)[0];
+  const mainMoves = (g: string) => {
+    let s = moves(g);
+    for (let prev = ''; prev !== s; ) (prev = s), (s = s.replace(/\([^()]*\)/g, ''));
+    return s.replace(/\s+/g, ' ').trim();
+  };
+
+  it('links inline dash-separated Solutions and unlabeled exercise diagrams with intro-diagram offset tolerance and bracket variations', () => {
+    // 1 intro diagram before 3 unlabeled exercise diagrams -> offset=1 auto-detected and verified on board!
+    const introDiag = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR';
+    const ex1Pl = 'k7/2K5/pp6/8/8/8/8/R7'; // 1.Rxa6# (mate: b6 pawn cannot capture a6!)
+    const ex2Pl = '6bk/R6p/8/6B1/8/8/8/4K3'; // 1.Bf6# (Bg5-f6 checks Kh8 without Kh8 starting in check)
+    const ex3Pl = '3q3k/8/7P/1b4Q1/8/8/8/4R2K'; // 1.Re8+ Qxe8 [1...Bxe8 2.Qg7#] 2.Qg7#
+    const res = parseBook(
+      [
+        headOn('Chapter 1', 1),
+        para('Introductory diagram before the tactical exercises.', false, 1),
+        diag(1, introDiag, 'b', 1, null),
+        headOn('Exercises', 2),
+        diag(2, ex1Pl, null, 2, null),
+        diag(3, ex2Pl, null, 2, null),
+        diag(4, ex3Pl, null, 2, null),
+        headOn('Solutions', 10),
+        para('1-1.Rxa6# 2 \u2212 1.Bf6# 3 - 1.Re8+ Qxe8 [1...Bxe8 2.Qg7#] 2.Qg7#', false, 10),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    const exGames = gs.filter((g) => g.includes('[Exercise '));
+    expect(exGames).toHaveLength(3);
+    expect(header(exGames[0])).toContain('[Exercise "1"]');
+    expect(mainMoves(exGames[0])).toContain('1. Rxa6#');
+    expect(header(exGames[1])).toContain('[Exercise "2"]');
+    expect(mainMoves(exGames[1])).toContain('1. Bf6#');
+    expect(header(exGames[2])).toContain('[Exercise "3"]');
+    expect(mainMoves(exGames[2])).toContain('1. Re8+ Qxe8 2. Qg7#');
+    expect(moves(exGames[2])).toContain('(1... Bxe8 2. Qg7#)');
+    // Solutions paragraph was consumed cleanly so no raw packed solution text leaks into comments
+    expect(res.pgn).not.toContain('1-1.Rxa6#');
+
+    // Also test paren-separated inline solutions ("1) Theme ... 2) Theme ... 3) Theme ...")
+    const resParen = parseBook(
+      [
+        headOn('Exercises', 1),
+        diag(5, ex1Pl, null, 1, null),
+        diag(6, ex2Pl, null, 1, null),
+        diag(7, ex3Pl, null, 1, null),
+        headOn('Solutions to the exercises', 5),
+        para('1) Back rank theme 1.Rxa6# 2) Diagonal mate 1.Bf6# 3) Deflection 1.Re8+ Qxe8 2.Qg7#', false, 5),
+      ],
+      opts,
+    );
+    const parenEx = games(resParen.pgn).filter((g) => g.includes('[Exercise '));
+    expect(parenEx).toHaveLength(3);
+    expect(mainMoves(parenEx[0])).toContain('1. Rxa6#');
+    expect(mainMoves(parenEx[1])).toContain('1. Bf6#');
+    expect(mainMoves(parenEx[2])).toContain('1. Re8+ Qxe8 2. Qg7#');
+  });
+
+  it('closes Conclusion cleanly before a following move-rich section or move-1 analysis', () => {
+    const res = parseBook(
+      [
+        headOn('Chapter 1', 1),
+        headOn('Main Opening', 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6', true, 1),
+        headOn('Conclusion', 2),
+        para('White keeps a slight central initiative here.', false, 2),
+        // Next analysis starts without a heading -> Conclusion must stop instead of swallowing moves!
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7', true, 3),
+      ],
+      opts,
+    );
+    expect(res.pgn).toContain('Conclusion: White keeps a slight central initiative here.');
+    // The new analysis was parsed as moves, NOT trapped inside the Conclusion comment
+    expect(moves(res.pgn)).toContain('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7');
+  });
+
+  it('runs universal joinTheorySubsections with Comment-Move Bridge, absorbs 1-ply FEN@1 stubs, and cleans broken headers & empty Part banners', () => {
+    // 1) Non-"Part N" chapter ("2. The Open Line") with Comment-Move Bridge (4 plies in comment!) + 1-ply FEN@1 stub
+    const after6OO = 'rnbq1rk1/ppp1bppp/8/3pP3/3Pn3/2N2N2/PPP3PP/R1BQKB1R';
+    const stubPl = 'r1bq1rk1/pp2bppp/2np1n2/4p3/4P3/2N1BP2/PPP3PP/R2QKB1R';
+    const resJoin = parseBook(
+      [
+        headOn('Chapter 2', 1),
+        headOn('The Open Line', 1),
+        para('1.e4 e5 2.Nc3 Nf6 3.f4 d5 4.fxe5 Nxe4', true, 1),
+        para('Note that after 5.Nf3 Be7 6.d4 O-O White gets good piece activity.', false, 1),
+        diag(30, after6OO, 'w', 2),
+        para('7.Bd3 f5 8.exf6 Bxf6', true, 2),
+        // Untitled 1-ply FEN@1 stub inside the same theory chapter -> absorbed cleanly!
+        diag(31, stubPl, 'w', 3),
+        para('1.Qd2', true, 3),
+      ],
+      opts,
+    );
+    const gsJoin = games(resJoin.pgn);
+    expect(gsJoin).toHaveLength(1);
+    expect(gsJoin[0]).not.toContain('[FEN ');
+    expect(moves(gsJoin[0])).toContain('5. Nf3 Be7 6. d4 O-O 7. Bd3 f5 8. exf6 Bxf6');
+
+    // 2) Bare number heading ("63.") and move-chain heading never become Black headers, and empty Part 3 - Complete Games banner is dropped
+    const resClean = parseBook(
+      [
+        headOn('Part 3', 10),
+        para('COMPLETE GAMES', false, 10),
+        para('1.e4 e5 2.Nf3 Nc6', true, 10),
+        para('Mercer - Kovac', true, 11),
+        para('Harbor 2012', false, 11),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 1-0', true, 11),
+        headOn('Chapter 4', 20),
+        headOn('63.', 20),
+        headOn('2 Be6 h6 Qxf6 Qh4 Bd7', 20),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6', true, 20),
+      ],
+      opts,
+    );
+    const gsClean = games(resClean.pgn);
+    expect(gsClean.some((g) => header(g).includes('[White "Part 3 - Complete Games"]'))).toBe(false);
+    expect(gsClean.some((g) => header(g).includes('[White "Mercer"]'))).toBe(true);
+    expect(gsClean.some((g) => header(g).includes('[Black "63."]'))).toBe(false);
+    expect(gsClean.some((g) => header(g).includes('2 Be6 h6 Qxf6'))).toBe(false);
+  });
+
+  it('advances mainTip across OCR dropped-bold mainline moves and shields active dotless named games from bold dotless miniatures', () => {
+    // 1) OCR dropped bold on 2...Nc6 (no bold sibling on 2.Nf3) -> 3.Bb5 a6 4.Ba4 still advances mainTip!
+    const resOcr = parseBook(
+      [
+        headOn('Game 1', 1),
+        headOn('Alpha - Beta', 1),
+        para('1.e4 e5 2.Nf3', true, 1),
+        para('2...Nc6', false, 1),
+        para('3.Bb5 a6 4.Ba4 Nf6', true, 1),
+      ],
+      opts,
+    );
+    const gsOcr = games(resOcr.pgn);
+    expect(gsOcr).toHaveLength(1);
+    expect(mainMoves(gsOcr[0])).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6');
+
+    // 2) Dotless cited miniature without colon ("Mercer-Kovac, Old City 1893 1 e4 c5 ... 6 Nd6# (1-0)") inside a dotless named game
+    const resDotless = parseBook(
+      [
+        headOn('Game 2', 1),
+        headOn('Alpha - Beta', 1),
+        para('Harbor 2010', false, 1),
+        para('1 e4 c5 2 Nf3 Nc6 3 d4 cxd4 4 Nxd4', true, 1),
+        para('Compare Mercer-Kovac, Old City 1893 1 e4 c5 2 Nf3 Nc6 3 d4 cxd4 4 Nxd4 e5 5 Nb5 d6 6 Nd6# (1-0).', true, 1),
+        para('4...Nf6 5 Nc3 a6', true, 1),
+      ],
+      { ...opts, bareMin: 3 },
+    );
+    const gsDot = games(resDotless.pgn);
+    expect(gsDot).toHaveLength(1);
+    expect(header(gsDot[0])).toContain('[Result "*"]');
+    expect(mainMoves(gsDot[0])).toContain('1. e4 c5 2. Nf3 Nc6 3. d4 cxd4 4. Nxd4 4... Nf6 5. Nc3 a6');
+  });
+});

@@ -727,10 +727,10 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 20px 26px;
-  max-width: 74ch;
+  padding: 14px 20px 26px;
+  max-width: none;
   width: 100%;
-  margin: 0 auto;
+  margin: 0;
   box-sizing: border-box;
   font-size: 14.5px;
   line-height: 1.72;
