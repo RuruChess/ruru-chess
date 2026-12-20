@@ -311,12 +311,12 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
           <span>
             {rr
               ? L(
-                  'Οι παρτίδες παίζονται σε πραγματικές σκακιέρες. Εδώ πατάς μόνο το αποτέλεσμα. Όλοι οι γύροι βγήκαν από την αρχή: διάλεξε γύρο πάνω αριστερά. Μια δηλωμένη απουσία ή αποχώρηση βάζει μόνη της το forfeit.',
-                  'The games are played on real boards. Here you only enter the result. Every round was made at the start: choose a round at the top left. An announced absence or a withdrawal puts in the forfeit on its own.',
+                  'Οι παρτίδες παίζονται σε πραγματικές σκακιέρες. Εδώ πατάς το αποτέλεσμα. Τις κινήσεις, αν θέλεις, τις περνάς από το ⋯ της σκακιέρας. Όλοι οι γύροι βγήκαν από την αρχή: διάλεξε γύρο πάνω αριστερά. Μια δηλωμένη απουσία ή αποχώρηση βάζει μόνη της το forfeit.',
+                  'The games are played on real boards. Here you enter the result. If you want, you enter the moves from the ⋯ of the board. Every round was made at the start: choose a round at the top left. An announced absence or a withdrawal puts in the forfeit on its own.',
                 )
               : L(
-                  'Οι παρτίδες παίζονται σε πραγματικές σκακιέρες. Εδώ πατάς μόνο το αποτέλεσμα. Για να διορθώσεις έναν παλιό γύρο, διάλεξέ τον πάνω αριστερά: αλλάζει η κατάταξη, όχι τα ζευγάρια που βγήκαν.',
-                  'The games are played on real boards. Here you only enter the result. To correct an earlier round, choose it at the top left: the standings change, not the pairings already made.',
+                  'Οι παρτίδες παίζονται σε πραγματικές σκακιέρες. Εδώ πατάς το αποτέλεσμα. Τις κινήσεις, αν θέλεις, τις περνάς από το ⋯ της σκακιέρας. Για να διορθώσεις έναν παλιό γύρο, διάλεξέ τον πάνω αριστερά: αλλάζει η κατάταξη, όχι τα ζευγάρια που βγήκαν.',
+                  'The games are played on real boards. Here you enter the result. If you want, you enter the moves from the ⋯ of the board. To correct an earlier round, choose it at the top left: the standings change, not the pairings already made.',
                 )}
           </span>
         </div>
