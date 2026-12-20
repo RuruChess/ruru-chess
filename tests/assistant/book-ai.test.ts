@@ -1999,4 +1999,55 @@ describe('Phase 4.6: Strict Split Pairs, Move-Focused AI Bridge, Exercise Dedup 
     expect(anchor5Be7.children.length).toBe(2);
     expect(anchor5Be7.children[1].comment).toContain('Embedded example.');
   });
+
+  it('Wave 7: stitches a 1-ply standard-start Part 1 ("1.d4") with a >=4-ply custom-FEN Part 2 via RefDB (white, black) match', () => {
+    const fullSans = [
+      'd4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'Bg5', 'Be7', 'e3', 'O-O',
+      'Nf3', 'Nbd7', 'Rc1', 'c6', 'Bd3', 'dxc4', 'Bxc4',
+    ];
+    const refGame = parseFirstGame(
+      '[White "Mercer, A."]\n[Black "Kovac, B."]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3 Nbd7 7. Rc1 c6 8. Bd3 dxc4 9. Bxc4 1-0',
+    );
+    const enc = encodeGame(refGame);
+    const fakeLib = {
+      list: () => [{ id: 'ref1', name: 'Ref', file: 'ref.kbdb', games: 1, indexed: true, origin: 'pgn' }],
+      handle: () => ({
+        db: {
+          search: () => [1],
+          getGame: () => ({ tokens: enc.tokens, comments: enc.comments, fen: START_FEN, headers: refGame.headers }),
+        },
+        index: null,
+      }),
+    } as unknown as Library;
+
+    const after5OO = 'rnbq1rk1/ppp1bppp/4pn2/3p2B1/2PP4/2N1P3/PP3PPP/R2QKBNR w KQ - 1 6';
+    // 1) Positive: 1-ply Part 1 ("1. d4") + 6-ply Part 2 ("6. Nf3 Nbd7 7. Rc1 c6 8. Bd3 dxc4 9. Bxc4") -> stitched cleanly!
+    const p1 = parseFirstGame('[White "Mercer, A."]\n[Black "Kovac, B."]\n[Round "3"]\n[Result "*"]\n\n1. d4 *');
+    const p2 = parseFirstGame(
+      `[White "Mercer, A."]\n[Black "Kovac, B."]\n[Round "3.2"]\n[SetUp "1"]\n[FEN "${after5OO}"]\n[Result "1-0"]\n\n6. Nf3 Nbd7 7. Rc1 c6 8. Bd3 dxc4 9. Bxc4 1-0`,
+    );
+    expect(findSplitGamePairs([p1, p2])).toHaveLength(1);
+    const list = [p1, p2];
+    const merged = stitchSplitGamesWithRefDb(list, fakeLib);
+    expect(merged).toBe(1);
+    expect(list).toHaveLength(1);
+    expect(list[0].headers.Result).toBe('1-0');
+    expect(list[0].mainline().map((n) => n.san)).toEqual(fullSans);
+
+    // 2) Negative: 1-ply Part 1 with < 4 plies in Part 2 is NOT paired or stitched
+    const p1Short = parseFirstGame('[White "Mercer, A."]\n[Black "Kovac, B."]\n[Round "4"]\n[Result "*"]\n\n1. d4 *');
+    const p2Short = parseFirstGame(
+      `[White "Mercer, A."]\n[Black "Kovac, B."]\n[Round "4.2"]\n[SetUp "1"]\n[FEN "${after5OO}"]\n[Result "*"]\n\n6. Nf3 Nbd7 7. Rc1 *`,
+    );
+    expect(findSplitGamePairs([p1Short, p2Short])).toHaveLength(0);
+
+    // 3) Negative: 1-ply Part 1 ("1. e4") does NOT match refGame starting with "1. d4"
+    const p1Wrong = parseFirstGame('[White "Mercer, A."]\n[Black "Kovac, B."]\n[Round "5"]\n[Result "*"]\n\n1. e4 *');
+    const p2Wrong = parseFirstGame(
+      `[White "Mercer, A."]\n[Black "Kovac, B."]\n[Round "5.2"]\n[SetUp "1"]\n[FEN "${after5OO}"]\n[Result "*"]\n\n6. Nf3 Nbd7 7. Rc1 c6 8. Bd3 *`,
+    );
+    const listWrong = [p1Wrong, p2Wrong];
+    expect(stitchSplitGamesWithRefDb(listWrong, fakeLib)).toBe(0);
+    expect(listWrong).toHaveLength(2);
+  });
 });

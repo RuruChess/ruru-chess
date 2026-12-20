@@ -407,6 +407,52 @@ function tryStitchViaRefGame(
     (surnamesFuzzyMatch(p1.headers.White, refGame.headers.White) &&
       surnamesFuzzyMatch(p1.headers.Black, refGame.headers.Black));
 
+  // Strict 1-ply Part 1 stitch (e.g. Part 1 has only "1.d4" and Part 2 starts from a custom FEN with >= 4 moves):
+  // requires verified (white, black) match, exact prefix match of p1 at start of refGame, and k in [p1.length..16]
+  // where both the board placement and >= 3 consecutive leading moves of p2 match refMain[k+1..k+3].
+  const p1Moves = p1.mainline();
+  if (p1Moves.length === 1) {
+    if (!p1.isStandardStart || !refGame.isStandardStart || !refPlayersOk) return false;
+    const p2Main = p2.mainline();
+    if (p2Main.length < 4 || refMain.length <= 4) return false;
+    if (refMain[1].move !== p1Moves[0].move) return false;
+    const p2Turn = p2.startTurn === BLACK ? 'b' : 'w';
+    const maxK = Math.min(refMain.length - 4, 16);
+    const cands1: Array<{ k: number; effDiff: number; diff: number; plyDist: number }> = [];
+    for (let k = p1Moves.length; k <= maxK; k++) {
+      const nParts = refMain[k].fen.split(' ');
+      if (nParts[1] !== p2Turn) continue;
+      const { diff, caseSwaps, nonSwapDiff } = placementDiffDetail(nParts[0], targetPl);
+      if (!(diff <= 5 || (diff <= 6 && caseSwaps >= 2 && nonSwapDiff <= 4))) continue;
+      let checkPos: Position;
+      try {
+        checkPos = Position.fromFen(refMain[k].fen);
+      } catch {
+        continue;
+      }
+      let matched3 = true;
+      for (let m = 0; m < 3; m++) {
+        const mv = checkPos.parseSan(p2Main[m].san);
+        if (!mv || mv !== refMain[k + 1 + m].move) {
+          matched3 = false;
+          break;
+        }
+        checkPos.makeMove(mv);
+      }
+      if (!matched3) continue;
+      const effDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
+      cands1.push({ k, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
+    }
+    cands1.sort((a, b) => a.effDiff - b.effDiff || a.diff - b.diff || a.plyDist - b.plyDist || a.k - b.k);
+    for (const { k } of cands1) {
+      const bridgeInts = refMain.slice(p1Moves.length + 1, k + 1).map((n) => n.move);
+      if (verifyAndStitchGameParts(p1, p2, bridgeInts, { rewindPlies: 0 }).stitched) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   let bestMatchIdx = -1;
   let bestRewind = Infinity;
   for (let idx = 0; idx < refMain.length; idx++) {
@@ -587,8 +633,8 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
       }
       if (stitched) continue;
 
-      // (b) PositionIndex Rewind Lookup fallback (rewind = 0..10, up to 30 candidate games per ply)
-      if (refHandle?.index && refHandle?.db) {
+      // (b) PositionIndex Rewind Lookup fallback (rewind = 0..10, up to 30 candidate games per ply; skipped for 1-ply Part 1)
+      if (p1Main.length > 2 && refHandle?.index && refHandle?.db) {
         const maxPosRewind = Math.min(10, p1Main.length - 1);
         for (let rw = 0; rw <= maxPosRewind && !stitched; rw++) {
           const anchorNode = p1Main[p1Main.length - 1 - rw];
@@ -617,7 +663,7 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
       if (stitched) continue;
 
       // (c) Direct 0-bridge rewind fallback (catches Part 1 drifting 1..6 plies past Part 2's diagram without ref DB)
-      const maxDirectRewind = Math.min(6, p1Main.length - 1);
+      const maxDirectRewind = p1Main.length > 2 ? Math.min(6, p1Main.length - 1) : 0;
       for (let rw = 1; rw <= maxDirectRewind; rw++) {
         if (verifyAndStitchGameParts(p1, p2, [], { rewindPlies: rw }).stitched) {
           gone.add(p2);

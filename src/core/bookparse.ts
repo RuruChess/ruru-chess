@@ -426,12 +426,12 @@ function hasShortCaptures(paragraphs: BookParagraph[], image = false): boolean {
 const IMG_LONE = '';
 /** lone image symbols (with visual hint U+E0FA-U+E0FE or without U+E0FF): do not vote as a shared cluster */
 const isImgLone = (g: string): boolean => g.length === 1 && g.charCodeAt(0) >= 0xe0fa && g.charCodeAt(0) <= 0xe0ff;
-const IMG_SAN_SRC = String.raw`(?:(?:[-]|[KQRBN])?[a-h]?[1-8]?x?[a-h][1-8]|[0O]-[0O](?:-[0O])?)[+#†‡]?[!?]{0,2}`;
+const IMG_SAN_SRC = String.raw`(?:(?:[-]|[KQRBN])?[a-h]?[1-8]?x?[a-h][1-8]|[0O]-[0O](?:-[0O])?)[+#†‡]{0,2}[!?]{0,2}`;
 /** two moves concatenated without a space between them ("21.g5hg5", "24.h5♗f6", "1.e4c52.♘f3", and without a dot "1 e4e5") */
 const IDEO_DOTS_RE = new RegExp(String.raw`(^|[\s(])(\d{1,3}) ?[㐀-鿿]{2,3} ?(?=${IMG_SAN_SRC})`, 'g');
 const GLUED_RE = new RegExp(String.raw`((?:^|[\s(])\d{1,3}(?:\.\s?|\s)${IMG_SAN_SRC})(?=${IMG_SAN_SRC}(?:\d{1,3}\.|[\s,;:.)∞±∓=²³⩲⩱□→↑⇄⇆]|$))`, 'g');
 /** bare capture (its piece symbol lost) stuck to the next move ("4.xc6dxc6", "25.xe6fxe626.") */
-const BARE_GLUED_RE = new RegExp(String.raw`(^|[\s(.…])(x[a-h][1-8][+#†‡]?[!?]{0,2})(?=${IMG_SAN_SRC}(?:\d{1,3}\.|[\s,;:.)…]|$))`, 'g');
+const BARE_GLUED_RE = new RegExp(String.raw`(^|[\s(.…])(x[a-h][1-8][+#†‡]{0,2}[!?]{0,2})(?=${IMG_SAN_SRC}(?:\d{1,3}\.|[\s,;:.)…]|$))`, 'g');
 
 /**
  * Text from the page image (image reader): moves concatenated without spaces, and foreign-script characters
@@ -721,6 +721,7 @@ function knightPromotion(pos: Position, san: string, check: '+' | '#'): number {
 /** how many extra moves must remain legal for an unlearned piece to beat a piece the book learned for the symbol */
 const PICK_MARGIN = 3;
 function sanIn(pos: Position, san: string, ahead: string[] = [], far?: () => string[], check?: '+' | '#'): number {
+  san = san.replace(/\+\+$/, '+');
   const ph = PUA_RE.exec(san)?.[0];
   // among multiple candidates: pick the one keeping the most subsequent moves legal (first wins on ties)
   // (`known`: pieces the book learned for this symbol. Another piece wins only if it allows
@@ -1139,12 +1140,12 @@ export function normalizeBookText(s: string): string {
     .replace(PREFIX_GLUED_RE, '$1$2 ')
     // "Nxd511.Bxd5", "f632...Ne5", "3.Kgl4.Nf3", "O-O11.Bxd5", ")11.Bxd5", "11.Bxd5exd5", "If4.Bf2": glued moves & numbers
     .replace(
-      /([a-h][1-8](?:=[-QRBN])?[+#†‡]?[!?]{0,2}[∞±∓=²³⩲⩱□→↑⇄⇆]{0,2}|[KQRBN][a-h]?[1-8]?x?[a-h][lI][+#†‡]?[!?]{0,2}|[0O][-\u2013\u2014\u2212][0O](?:[-\u2013\u2014\u2212][0O])?[+#†‡]?[!?]{0,2}[∞±∓=²³⩲⩱□→↑⇄⇆]{0,2})(?=\d{1,3}\s?(?:\.|…))/g,
+      /([a-h][1-8](?:=[-QRBN])?[+#†‡]{0,2}[!?]{0,2}[∞±∓=²³⩲⩱□→↑⇄⇆]{0,2}|[KQRBN][a-h]?[1-8]?x?[a-h][lI][+#†‡]{0,2}[!?]{0,2}|[0O][-\u2013\u2014\u2212][0O](?:[-\u2013\u2014\u2212][0O])?[+#†‡]{0,2}[!?]{0,2}[∞±∓=²³⩲⩱□→↑⇄⇆]{0,2})(?=\d{1,3}\s?(?:\.|…))/g,
       '$1 ',
     )
     .replace(/\)(?=\d{1,3}\s?(?:\.(?:\.\.)?|…)\s?(?:[-KQRBNa-h]|[0O][-\u2013\u2014\u2212][0O]))/g, ') ')
-    .replace(/([a-h][1-8][+#†‡]?[!?]{0,2})(?=[0O][-\u2013\u2014\u2212][0O](?:\s|$|[+#†‡!?.,;)]))/g, '$1 ')
-    .replace(/([a-h][1-8][+#†‡]?[!?]{0,2})(?=(?:1-0|0-1|½-½)(?![\d-]))/g, '$1 ')
+    .replace(/([a-h][1-8][+#†‡]{0,2}[!?]{0,2})(?=[0O][-\u2013\u2014\u2212][0O](?:\s|$|[+#†‡!?.,;)]))/g, '$1 ')
+    .replace(/([a-h][1-8][+#†‡]{0,2}[!?]{0,2})(?=(?:1-0|0-1|½-½)(?![\d-]))/g, '$1 ')
     .replace(/((?:^|[\s(.…])(?:[a-h]x)?[a-h][18]=[-QRBN])(?=[-KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|[0O][-\u2013\u2014\u2212][0O])/g, '$1 ')
     .replace(/(^|[\s(])([A-Za-z]{2,})(?=\d{1,3}\.(?:\.\.)?\s?(?:[a-h]x?[a-h]?[1-8]|[-KQRBN][a-h1-8]?x?[a-h][1-8]|[0O][-\u2013\u2014\u2212][0O]))/g, (m, pre: string, w: string) =>
       /^[KQRBN]?[a-h]?x?[a-h]?$/.test(w) ? m : `${pre}${w} `,
@@ -1213,8 +1214,8 @@ const SAN_SRC = String.raw`(?:O-O-O|O-O|0-0-0|0-0|[KQRBNW\uE100-\uF8FF][a-h]?[1-
  */
 const EVAL_SRC = String.raw`\+\/[-–−=]|[-–−=]\/\+|=\/[∞~]|\+=|=\+|\+[-–−]|[-–−]\+|[²³±μµ∞÷™„‚ƒ‰©⩲⩱∓□=→↑⇄⇆⊡⨀⊙ʘ⟳↻⊕⨁⯹~]|N(?![a-h1-8x])`;
 // "+" before "/" or "=" is an evaluation ("+/=", "+=", as e-books write ⩲), not check; when the
-// move delivers check, "+=" is check plus "=" (only the position knows: `Builder.after`)
-const SUFFIX_SRC = String.raw`((?:[#†‡]|\+(?!\/|=|[-–−](?!\+)))?)((?:!!|\?\?|!\?|\?!|!|\?)?)((?:${EVAL_SRC})*)`;
+// move delivers check, "+=" is check plus "=" (only the position knows: `Builder.after`); "++" is double check
+const SUFFIX_SRC = String.raw`((?:[#†‡]|\+\+(?!\/|=|[-\u2013\u2212](?!\+))|\+(?!\/|=|[-\u2013\u2212](?!\+)))?)((?:!!|\?\?|!\?|\?!|!|\?)?)((?:${EVAL_SRC})*)`;
 /**
  * Evaluation symbol separated by a space from the move ("22.Bxf8 ±", "15.♕xa7" / "⩲" on another line): belongs to the move.
  * Excludes arrows and standalone "=", which also appear inside prose ("Nb1→d2", "1.e4 = 1.d4").
@@ -1224,7 +1225,7 @@ const DETACHED_EVAL_SRC = String.raw`[²³±μµ∞÷∓⩲⩱⨀⊙ʘ⟳↻‰�
 const PREFIX_NAGS: Record<string, number> = { '⌓': 142, '≤': 143, RR: 145 };
 /** "∆ Ng5" (with the idea), "∇ Ng4" (against): the move represents a plan, not a continuation of the line. */
 const IDEA_RE = /^[∆Δ∇]$/;
-const REGLUE_RE = new RegExp(String.raw`([a-h][1-8](?:=?[QRBN])?[+#†‡]?[!?]{0,2}|O-O(?:-O)?[+#†‡]?[!?]{0,2})\s+(?=(?:${DETACHED_EVAL_SRC})+(?:\s|$|[.,;)]))`, 'g');
+const REGLUE_RE = new RegExp(String.raw`([a-h][1-8](?:=?[QRBN])?[+#†‡]{0,2}[!?]{0,2}|O-O(?:-O)?[+#†‡]{0,2}[!?]{0,2})\s+(?=(?:${DETACHED_EVAL_SRC})+(?:\s|$|[.,;)]))`, 'g');
 /** token after a move and a space that consists solely of an evaluation symbol (plus punctuation) */
 const DETACHED_RE = new RegExp(String.raw`^((?:${DETACHED_EVAL_SRC})+)([.,;:)]*)$`);
 /** move at the end of a span with its symbols (group 1), before normalization (including figurines) */
@@ -1718,7 +1719,8 @@ class Builder {
   /** The game starts from a diagram position (while it has no moves). */
   startFrom(placement: string, turn: 'w' | 'b' | null, fen?: string): boolean {
     // reject non-chess / decorative diagrams (> 1 K, > 1 k, > 32 pieces, pawn on 1st/8th rank)
-    if (!isValidDiagramPlacement(placement)) return false;
+    // and corrupted OCR diagrams where BOTH kings are simultaneously in check (`!hasLegalTurn`)
+    if (!isValidDiagramPlacement(placement) || !hasLegalTurn(placement)) return false;
     let initSide: 'w' | 'b' = turn ?? 'w';
     let initFen: string;
     try {
@@ -1733,6 +1735,8 @@ class Builder {
         if (!oppKingInCheck(altFen)) {
           initSide = altSide;
           initFen = altFen;
+        } else {
+          return false;
         }
       }
     } catch {
@@ -3920,10 +3924,11 @@ class Builder {
           // invalid position: keep the comment
         }
       }
-      const res = /^(1[–-]0|0[–-]1|½[–-]½|1\/2[–-]1\/2)(?![\d,])[.]?\s*/.exec(n.comment);
+      const res = /^(?:\((1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2)\)|(1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2))(?![\d,])[.]?\s*/.exec(n.comment);
       // (keep in a variation: it is the result of the cited game, "16…♔xh7 0-1 (Sikula-Marzolo)")
       if (res && main) {
-        if (this.game.headers.Result === '*') this.game.headers.Result = res[1].replace(/–/g, '-').replace('½-½', '1/2-1/2');
+        const tok = res[1] ?? res[2];
+        if (this.game.headers.Result === '*') this.game.headers.Result = tok.replace(/\u2013/g, '-').replace('½-½', '1/2-1/2');
         n.comment = n.comment.slice(res[0].length);
       }
       n.children.forEach((c, i) => walk(c, main && i === 0));
@@ -4708,6 +4713,39 @@ const DECIMAL_EXAMPLE_RE = new RegExp(String.raw`^[▶▸•]?\s*(\d{1,3}\.\d{1,
  */
 const SOURCE_LINE_RE = /^((?:\p{Lu}\.\s?){0,2}\p{Lu}[\p{Ll}'’-]+(?:\s\p{Lu}[\p{Ll}'’-]+)?),?\s?((?:1[5-9]|20)\d\d)$/u;
 const NON_PLAYER_WORD_RE = /^(?:semi|anti|king|queen|rook|bishop|knight|pawn|white|black|open|closed|half|wave|counter|endgame|middlegame|opening|main|side|double|passed|isolated|hanging|backward|weak|strong|good|bad|light|dark|short|long|center|centre|file|rank|line|move|play|attack|defence|defense|structure|formation|technique|chapter|part|section|example|study|diagram|position)$/i;
+const MARKED_PLAYER_PREFIX_RE = /^[▶►▸▪•●]\s*(?:(\d{1,3}(?:\.\d{1,3})?)\s+)?/;
+const MARKED_NON_PLAYER_WORD_RE =
+  /^(?:semi|anti|king|kings|queen|queens|rook|rooks|bishop|bishops|knight|knights|pawn|pawns|white|black|open|closed|half|wave|counter|endgame|endgames|middlegame|opening|openings|variation|variations|system|systems|main|side|double|passed|isolated|hanging|backward|weak|strong|good|bad|light|dark|short|long|center|centre|file|files|rank|ranks|line|lines|move|moves|play|attack|attacks|defence|defense|structure|structures|formation|technique|techniques|method|methods|chapter|part|section|example|examples|study|studies|diagram|position|positions|theme|themes|plan|plans|idea|ideas|strategy|tactic|tactics|sacrifice|exchange|advantage|minority|majority|castling|check|checkmate|mate|draw|stalemate|trapped|pin|fork|skewer|prophylaxis|initiative|tempo|zugzwang|opposition|vs|and|or|the|of|in|on|with|without|against|for|from|to)$/i;
+const MARKED_NAME_UNIT = String.raw`(?:(?:\p{Lu}\.\s?){1,2}|\p{Lu}[\p{L}'’.]+\s)?(?:(?:van|von|de|di|del|la|le|el|al)\s+(?:den\s+|der\s+|de\s+)?)?\p{Lu}[\p{L}'’]{1,26}(?:\s\p{Lu}[\p{L}'’]{1,22})?`;
+const MARKED_PAIR_RE = new RegExp(
+  String.raw`^(${MARKED_NAME_UNIT})(?:\s*[-\u2013\u2014]\s*)(${MARKED_NAME_UNIT})(?:(?:\s*,\s*|\s+\(|\s+)([^\d()]*?))?(?:,?\s*((?:1[5-9]|20)\d\d))?\)?\.?$`,
+  'u',
+);
+
+/** Parses marked player headers like "▶ 17.1 PlayerA - PlayerB" or "▶ 1.7 A.PlayerA - PlayerB, City 2005". */
+function markedPlayerHead(text: string): { num: string; white: string; black: string; site: string; year: string } | null {
+  const pm = MARKED_PLAYER_PREFIX_RE.exec(text);
+  if (!pm) return null;
+  const num = pm[1] ?? '';
+  const rest = text.slice(pm[0].length).trim();
+  if (!rest || rest.length > 90 || /\d\s*\.\s*\S*[a-h][1-8]/.test(rest)) return null;
+  const m = MARKED_PAIR_RE.exec(rest);
+  if (!m) return null;
+  const white = m[1].trim();
+  const black = m[2].trim();
+  const site = (m[3] ?? '').replace(/[,;:.(]+$/, '').trim();
+  const year = m[4] ?? '';
+  if (!white || !black) return null;
+  if (site.length > 50 || /\d\s?\.\s?\S*[a-h][1-8]/.test(site)) return null;
+  const hasBadWord = (s: string) =>
+    s
+      .split(/[\s./'-]+/)
+      .filter(Boolean)
+      .some((w) => MARKED_NON_PLAYER_WORD_RE.test(w));
+  if (hasBadWord(white) || hasBadWord(black)) return null;
+  if (white.replace(/[^A-Za-z\p{L}]/gu, '').length < 2 || black.replace(/[^A-Za-z\p{L}]/gu, '').length < 2) return null;
+  return { num, white, black, site, year };
+}
 const EXERCISE_HEAD_RE =/^[^\d[\]]{2,40},\s?[A-ZΑ-Ω][^\d]{0,4}\s?[–-]\s?[^\d[\]]{2,40}(,\s?[A-ZΑ-Ω][^\d]{0,4})?$/;
 
 /** Metrics of a move tree. */
@@ -7926,6 +7964,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   let lastSubheadLabel = '';
   let lastSubheadParas = 0;
   let lastSubheadDiags = 0;
+  const seenSubheadsForPart = new Set<string>();
+  let lastTheorySubheadPage = -1;
   let gameChapter = false;
   let section = 0;
   let exercises = false;
@@ -8286,6 +8326,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     if (builder && !withPlayers.has(builder)) plainBlack = builder.game.headers.Black;
     finish();
     builder = new Builder(headersFor(white, black), bare);
+    if (gameChapter) builder.isPlayerGame = true;
     builder.section = section;
     builder.fullBook = Boolean(opts.fullBook);
     builder.seeds = games.slice(-6).reverse();
@@ -8644,9 +8685,16 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         // (returning from a detour when a diagram repeats the position of the waiting mainline)
         let dPlacement = d.placement;
         let dFen = d.fen;
-        // Reject non-chess / decorative diagrams (> 1 K, > 1 k, > 32 pieces, pawn on 1st/8th rank):
-        // never split an active game and never open a broken FEN game (still record probe during image calibration).
-        if (!isValidDiagramPlacement(dPlacement)) {
+        // Reject non-chess / decorative diagrams (> 1 K, > 1 k, > 32 pieces, pawn on 1st/8th rank)
+        // and corrupted OCR diagrams where BOTH kings are in check (try swapQueenPair first before rejecting).
+        if (isValidDiagramPlacement(dPlacement) && !hasLegalTurn(dPlacement)) {
+          const qSwapFix = swapQueenPair(dPlacement);
+          if (qSwapFix && hasLegalTurn(qSwapFix)) {
+            dPlacement = qSwapFix;
+            if (dFen) dFen = dFen.replace(/^\S+/, qSwapFix);
+          }
+        }
+        if (!isValidDiagramPlacement(dPlacement) || !hasLegalTurn(dPlacement)) {
           if (image && opts.probe) {
             if (builder && !(builder as Builder).fromImage) {
               const at = (n: GameNode) => n.fen.split(' ')[0];
@@ -9069,7 +9117,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       const runs = sliceRuns(p.runs, numbered.end);
       p = { ...p, runs, text: runs.map((r) => r.text).join(''), lineStarts: undefined };
     }
-    const text = p.text.replace(/\s+/g, ' ').trim();
+    let text = p.text.replace(/\s+/g, ' ').trim();
     if (!text) continue;
     // Skip Table-of-Contents dot-leader lines ("... ....38 Part 3 ...", "....100 Part 6 ...") before they leak into comments
     if (TOC_DOT_LEADER_RE.test(text)) {
@@ -9280,6 +9328,103 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       s.length <= 45 &&
       THEORY_SUBHEAD_RE.test(s) &&
       ((s === s.toUpperCase() && /[A-Z]/.test(s)) || (chapterNo !== '' && /^Part\s+\d/i.test(chapterTitle)));
+    // Inline "Part N 1.e4 ..." (moves on the same line after Part N) or trailing "... Part N" on the same page
+    // as a preceding THEORY_SUBHEAD ("QUICK REPERTOIRE"): update Part number without losing the moves on the line.
+    if (!inToc && !hasTocPageNum) {
+      const leadPartMoves = /^(?:part|μέρος|teil)\s+(\d{1,2})(?:\s*[:.\-\u2013\u2014]?\s+)(?=\d{1,3}\s*\.)/i.exec(text);
+      const trailPartMoves =
+        !leadPartMoves &&
+        p.page === lastSubheadPage &&
+        lastSubheadLabel !== '' &&
+        lastSubheadDiags === 0 &&
+        lastSubheadParas <= 1 &&
+        (!builder || !withPlayers.has(builder))
+          ? /\s+(?:part|μέρος|teil)\s+(\d{1,2})\s*$/i.exec(text)
+          : null;
+      if (leadPartMoves) {
+        const partNo = leadPartMoves[1];
+        const sameSubPage =
+          p.page === lastSubheadPage &&
+          lastSubheadLabel !== '' &&
+          lastSubheadDiags === 0 &&
+          lastSubheadParas <= 1 &&
+          (!builder || !withPlayers.has(builder));
+        if (sameSubPage) {
+          chapterNo = partNo;
+          gameChapter = false;
+          chapterTitle = `Part ${partNo} - ${lastSubheadLabel}`;
+          waitPartTitle = false;
+          started = true;
+          seenSubheadsForPart.clear();
+          seenSubheadsForPart.add(lastSubheadLabel.toLowerCase());
+          lastTheorySubheadPage = p.page;
+          if (/^(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$/i.test(lastSubheadLabel)) {
+            hasTheorySubSections = true;
+          }
+          if (builder) {
+            (builder as Builder).game.headers.White = chapterTitle;
+            (builder as Builder).game.headers.Round = `${partNo}.${section || 1}`;
+          }
+          lastSubheadPage = -1;
+          lastSubheadLabel = '';
+        } else {
+          conclusion = null;
+          finalize();
+          finish();
+          closeChapter();
+          outer = null;
+          suspended = null;
+          detour = false;
+          numberedRun = false;
+          lastSubheadPage = -1;
+          lastSubheadLabel = '';
+          seenSubheadsForPart.clear();
+          lastTheorySubheadPage = -1;
+          chapterNo = partNo;
+          gameChapter = false;
+          chapterTitle = `Part ${partNo}`;
+          plainBlack = '';
+          section = 0;
+          exercises = false;
+          waitPartTitle = false;
+          started = true;
+          hasTheorySubSections = true;
+        }
+        const rawLead = /^\s*(?:part|μέρος|teil)\s+\d{1,2}(?:\s*[:.\-\u2013\u2014]?\s+)/i.exec(p.text);
+        if (rawLead) {
+          const runs = sliceRuns(p.runs, rawLead[0].length);
+          const nextText = runs.map((r) => r.text).join('');
+          p = { ...p, heading: false, runs, text: nextText, lineStarts: undefined };
+          text = nextText.replace(/\s+/g, ' ').trim();
+        }
+      } else if (trailPartMoves) {
+        const partNo = trailPartMoves[1];
+        const rawTrail = /\s+(?:part|μέρος|teil)\s+\d{1,2}\s*$/i.exec(p.text);
+        if (rawTrail && rawTrail.index > 0) {
+          chapterNo = partNo;
+          gameChapter = false;
+          chapterTitle = `Part ${partNo} - ${lastSubheadLabel}`;
+          waitPartTitle = false;
+          started = true;
+          seenSubheadsForPart.clear();
+          seenSubheadsForPart.add(lastSubheadLabel.toLowerCase());
+          lastTheorySubheadPage = p.page;
+          if (/^(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$/i.test(lastSubheadLabel)) {
+            hasTheorySubSections = true;
+          }
+          if (builder) {
+            (builder as Builder).game.headers.White = chapterTitle;
+            (builder as Builder).game.headers.Round = `${partNo}.${section || 1}`;
+          }
+          lastSubheadPage = -1;
+          lastSubheadLabel = '';
+          const runs = runsUpTo(p.runs, rawTrail.index);
+          const nextText = runs.map((r) => r.text).join('');
+          p = { ...p, heading: false, runs, text: nextText, lineStarts: undefined };
+          text = nextText.replace(/\s+/g, ' ').trim();
+        }
+      }
+    }
     const isShortPartLine =
       !inToc &&
       !hasTocPageNum &&
@@ -9310,6 +9455,9 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         chapterTitle = `Part ${partNo} - ${lastSubheadLabel}`;
         waitPartTitle = false;
         started = true;
+        seenSubheadsForPart.clear();
+        seenSubheadsForPart.add(lastSubheadLabel.toLowerCase());
+        lastTheorySubheadPage = p.page;
         if (/^(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$/i.test(lastSubheadLabel)) {
           hasTheorySubSections = true;
         }
@@ -9331,6 +9479,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       numberedRun = false;
       lastSubheadPage = -1;
       lastSubheadLabel = '';
+      seenSubheadsForPart.clear();
+      lastTheorySubheadPage = -1;
       chapterNo = partNo;
       gameChapter = false;
       chapterTitle = partNo ? (partRest ? `Part ${partNo} - ${partRest}` : `Part ${partNo}`) : text;
@@ -9358,6 +9508,21 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         .toLowerCase()
         .replace(/\b\w/g, (c) => c.toUpperCase())
         .replace(/\b(By|Of|In|To|And)\b/g, (w) => w.toLowerCase());
+      const subKind = subLabel.toLowerCase();
+      // If OCR dropped "PART N+1", auto-increment numeric chapterNo when a new "Quick Repertoire" starts
+      // on a later page after we already saw Complete/Illustrative/Model Games (or both Quick Repertoire + Step by Step).
+      const finishedPrevPart =
+        seenSubheadsForPart.has('complete games') ||
+        seenSubheadsForPart.has('illustrative games') ||
+        seenSubheadsForPart.has('model games') ||
+        seenSubheadsForPart.has('annotated games') ||
+        (seenSubheadsForPart.has('step by step') && seenSubheadsForPart.has('quick repertoire'));
+      if (subKind === 'quick repertoire' && /^\d+$/.test(chapterNo) && p.page > lastTheorySubheadPage && finishedPrevPart) {
+        chapterNo = String(Number(chapterNo) + 1);
+        seenSubheadsForPart.clear();
+      }
+      seenSubheadsForPart.add(subKind);
+      lastTheorySubheadPage = p.page;
       gameChapter = false;
       exercises = false;
       plainBlack = '';
@@ -9412,8 +9577,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       finish();
       closeChapter(gameNo !== null);
       // (the book chapter; for sections between "Game N" games, see below)
-      if (gameNo === null) outer = null;
-      else if (!gameChapter) outer = { no: chapterNo, title: chapterTitle, section };
+      if (gameNo === null) {
+        outer = null;
+        seenSubheadsForPart.clear();
+        lastTheorySubheadPage = -1;
+      } else if (!gameChapter) outer = { no: chapterNo, title: chapterTitle, section };
       chapterNo = chapter;
       gameChapter = gameNo !== null;
       chapterTitle = sectionNo !== null ? text : gameWordNo !== null ? '' : text.replace(gameChapter ? GAME_RE : CHAPTER_RE, '').replace(/^[\s–:-]+/, '').trim();
@@ -9426,8 +9594,19 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       exercises = false;
       started = true;
       const pl = gameChapter && chapterTitle ? gamePlayers(chapterTitle) : null;
+      const singleLinePair =
+        !pl && gameChapter && chapterTitle
+          ? /^(.+?)(?:\s+[-\u2013\u2014]\s+|\s*[\u2013\u2014]\s*)(.+)$/.exec(chapterTitle)
+          : null;
+      const validSinglePair =
+        singleLinePair &&
+        !MARKED_NON_PLAYER_WORD_RE.test(singleLinePair[1].trim().split(/\s+/)[0] ?? '') &&
+        !MARKED_NON_PLAYER_WORD_RE.test(singleLinePair[2].trim().split(/\s+/)[0] ?? '');
       if (pl) startPlayers(pl, pi);
-      else if (!waitChapterTitle) {
+      else if (validSinglePair && singleLinePair) {
+        start(pgnName(singleLinePair[1].trim()), pgnName(singleLinePair[2].trim()));
+        withPlayers.add(builder!);
+      } else if (!waitChapterTitle) {
         exercises = /exercis|ασκήσ|aufgab|test your/i.test(chapterTitle);
         start(chapterName(), exercises ? 'Ασκήσεις' : 'Εισαγωγή', !gameChapter);
         titleOpen = bare;
@@ -9449,12 +9628,12 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         continue;
       }
     }
-    if (p.heading && waitChapterTitle) {
+    if (p.heading && waitChapterTitle && !markedPlayerHead(text)) {
       chapterTitle = text;
       waitChapterTitle = false;
       exercises = /exercis|ασκήσ|aufgab|test your/i.test(chapterTitle);
-      // "Game 7" followed by "Spielmann - Wahle": the game's players
-      const players = gameChapter ? /^(.+?)\s+[-–]\s+(.+)$/.exec(chapterTitle) : null;
+      // "Game 7" followed by "PlayerA - PlayerB" (with spaced or unspaced dash): the game's players
+      const players = gameChapter ? /^(.+?)(?:\s+[-\u2013\u2014]\s+|\s*[\u2013\u2014]\s*)(.+)$/.exec(chapterTitle) : null;
       // (the chapter's intro read before its title, a "Contents" box beside "CHAPTER 2": that game, still without
       // moves, takes the title, instead of staying "2." with the title starting an empty game of its own)
       const intro = builder as Builder | null;
@@ -9467,7 +9646,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         continue;
       }
       if (players) {
-        start(players[1], players[2]);
+        start(players[1].trim(), players[2].trim());
         withPlayers.add(builder!);
       } else start(chapterName(), exercises ? 'Ασκήσεις' : 'Εισαγωγή', !gameChapter);
       titleOpen = bare && !players;
@@ -9548,6 +9727,35 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       h.Round = decEx.num;
       if (decEx.site) h.Site = decEx.site;
       if (decEx.year) h.Date = `${decEx.year.slice(0, 4)}.??.??`;
+      continue;
+    }
+    // EPUB/digital marked example player header: "▶ 17.1 PlayerA - PlayerB", "▶ 17.2 A.PlayerA - PlayerB"
+    const markedPl = !exercises && !inToc && text.length <= 100 ? markedPlayerHead(text) : null;
+    if (markedPl) {
+      commitTheoryMain();
+      let site = markedPl.site;
+      let year = markedPl.year;
+      if (!year) {
+        const { ni, next } = nextLine(pi);
+        const nextYear = siteOf(next);
+        if (nextYear) {
+          site = site || nextYear[1].trim();
+          year = nextYear[2];
+          ex.consumed.add(ni);
+        }
+      }
+      const prev = builder as Builder | null;
+      const lead = prev && !prev.game.root.children.length && !prev.exercise ? prev.game.root.comment : '';
+      if (lead) prev!.game.root.comment = '';
+      started = true;
+      start(pgnName(markedPl.white), pgnName(markedPl.black));
+      if (lead) builder!.game.root.comment = lead;
+      withPlayers.add(builder!);
+      const h = builder!.game.headers;
+      h.Event = chapterName();
+      if (markedPl.num) h.Round = markedPl.num;
+      if (site) h.Site = site;
+      if (year) h.Date = `${year}.??.??`;
       continue;
     }
     const named = !exercises && text.length <= 80 ? PLAYERS_RE.exec(text) : null;
@@ -10195,8 +10403,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       const g = games[idx];
       if (g.isStandardStart) continue;
       const pl = g.startFen.split(' ')[0];
-      if (!isValidDiagramPlacement(pl)) {
-        if (g.headers.Exercise === undefined && !g.root.children.length) dropIllegal.add(idx);
+      if (!isValidDiagramPlacement(pl) || !hasLegalTurn(pl)) {
+        if (g.headers.Exercise === undefined) dropIllegal.add(idx);
         continue;
       }
       if (!oppKingInCheck(g.startFen)) continue;

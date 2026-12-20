@@ -1163,7 +1163,9 @@ export function findSplitGamePairs(games: Game[]): SplitGamePair[] {
     const p1 = games[i];
     if (p1.headers.Exercise !== undefined || p1.headers.BookKind === 'exercise' || p1.headers.BookKind === 'text') continue;
     const main1 = p1.mainline();
-    if (main1.length < 2) continue;
+    if (main1.length < 1) continue;
+    const isSinglePlyStart = main1.length === 1;
+    if (isSinglePlyStart && !p1.isStandardStart) continue;
 
     // Never pair a game that already finished (explicit Result or checkmate on its final mainline move)
     const res1 = (p1.headers.Result ?? '').trim();
@@ -1188,6 +1190,7 @@ export function findSplitGamePairs(games: Game[]): SplitGamePair[] {
 
       const r2 = roundBaseOf(p2.headers.Round);
       const main2 = p2.mainline();
+      if (isSinglePlyStart && main2.length < 4) continue;
       const moveContinues = p2.startFullmove >= Math.max(1, endFullmove - 4);
       const customFenDefaultMove = !p2.isStandardStart && p2.startFullmove === 1;
       const customFenHasMoves = !p2.isStandardStart && main2.length >= 1;

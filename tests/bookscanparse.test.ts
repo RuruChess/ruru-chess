@@ -2914,3 +2914,186 @@ describe('Wave 6.5: TOC guard, theory subhead guard, and verified theory fragmen
     expect(mainMoves(gs[0])).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5');
   });
 });
+
+describe('Wave 7: double-check ++, marked player headers, inline/auto-increment Part N, double-check diagram rejection, and zero null moves in named games', () => {
+  const opts = { title: 'Test Book W7', author: '', trusted: () => true, fixed: () => true };
+  const headOn = (text: string, page: number): BookParagraph => ({ ...para(text, false, page), heading: true });
+  const diag = (id: number, placement: string, turn: 'w' | 'b' | null = 'w', fen?: string, page = 1): BookParagraph => ({
+    page,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs: [],
+    text: '',
+    diagram: { placement, turn, label: null, caption: '', id, fen },
+  });
+  const header = (g: string) => g.slice(0, g.indexOf('\n\n'));
+  const mainMoves = (g: string) => {
+    let m = moves(g);
+    for (let prev = ''; prev !== m; ) {
+      prev = m;
+      m = m.replace(/\([^()]*\)/g, '');
+    }
+    return m.replace(/\d+\.\.\.\s+/g, '').replace(/\s+/g, ' ').trim();
+  };
+
+  it('parses double check "++" (10.Bg5++ Kc7 11.Bd8#) cleanly and keeps the final mate diagram in the same game', () => {
+    const matePl = 'rnbB1b1r/ppk2ppp/2p5/4q3/4n3/8/PPP2PPP/2KR1BNR';
+    const res = parseBook(
+      [
+        headOn('Game 1', 1),
+        headOn('Mercer - Kovac', 1),
+        para(
+          '1.e4 c6 2.d4 d5 3.Nc3 dxe4 4.Nxe4 Nf6 5.Qd3 e5 6.dxe5 Qa5+ 7.Bd2 Qxe5 8.O-O-O Nxe4 9.Qd8+ Kxd8 10.Bg5++ Kc7 11.Bd8# (1-0)',
+          true,
+          1,
+        ),
+        diag(80, matePl, 'b', `${matePl} b - - 3 11`, 1),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(1);
+    expect(mainMoves(gs[0])).toContain('9. Qd8+ Kxd8 10. Bg5+ Kc7 11. Bd8#');
+    expect(header(gs[0])).toContain('[Result "1-0"]');
+
+    // Check-plus-eval "Bg5++-" must still parse as check "+" plus "+-" eval (NAG 18) without losing evaluation
+    const resEval = parseBook(
+      [
+        headOn('Chapter 1', 1),
+        para('1.e4 c6 2.d4 d5 3.Nc3 dxe4 4.Nxe4 Nf6 5.Qd3 e5 6.dxe5 Qa5+ 7.Bd2 Qxe5 8.O-O-O Nxe4 9.Qd8+ Kxd8 10.Bg5++- Kc7 11.Bd8#', true, 1),
+      ],
+      opts,
+    );
+    expect(resEval.pgn).toContain('10. Bg5+ $18 Kc7 11. Bd8#');
+  });
+
+  it('recognizes marked EPUB player headers ("▶ 17.1 PlayerA-PlayerB" / "▶ 17.2 A.PlayerA-PlayerB") while rejecting thematic titles', () => {
+    const after4Ba4 = 'r1bqkbnr/1ppp1ppp/p1n5/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R';
+    const res = parseBook(
+      [
+        headOn('Chapter 17', 1),
+        headOn(`▶ 17.1 Mercer\u2013Kovac`, 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4', true, 1),
+        diag(81, after4Ba4, 'b', `${after4Ba4} b KQkq - 1 4`, 1),
+        para('4...Nf6 5.O-O Be7 1-0', true, 1),
+        headOn(`▶ 17.2 A.Mercer\u2013Kovac`, 2),
+        para('Harbor 2005', false, 2),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6', true, 2),
+        headOn(`▶ 17.3 Pawn\u2013Structure`, 3),
+        para('1.c4 e5 2.Nc3 Nf6 3.Nf3 Nc6', true, 3),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(3);
+    expect(header(gs[0])).toContain('[White "Mercer"]');
+    expect(header(gs[0])).toContain('[Black "Kovac"]');
+    expect(header(gs[0])).toContain('[Round "17.1"]');
+    expect(mainMoves(gs[0])).toContain('4. Ba4 Nf6 5. O-O Be7 1-0');
+
+    expect(header(gs[1])).toContain('[White "A.Mercer"]');
+    expect(header(gs[1])).toContain('[Black "Kovac"]');
+    expect(header(gs[1])).toContain('[Round "17.2"]');
+    expect(header(gs[1])).toContain('[Site "Harbor"]');
+    expect(header(gs[1])).toContain('[Date "2005.??.??"]');
+
+    // Thematic title "▶ 17.3 Pawn-Structure" must NOT become White="Pawn", Black="Structure"
+    expect(header(gs[2])).not.toContain('[White "Pawn"]');
+    expect(header(gs[2])).toContain('Pawn\u2013Structure');
+  });
+
+  it('handles inline "Part 3 1.e4..." and trailing "... Part 9" with QUICK REPERTOIRE, and auto-increments Part N after COMPLETE GAMES', () => {
+    // 1) QUICK REPERTOIRE + "Part 3 1.e4..." on same page, then QUICK REPERTOIRE + "1.d4... Part 9" on same page
+    const resInline = parseBook(
+      [
+        para('QUICK REPERTOIRE', false, 10),
+        para('Part 3 1.e4 c5 2.Nf3 d6 3.d4 cxd4', true, 10),
+        para('QUICK REPERTOIRE', false, 20),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6 Part 9', true, 20),
+      ],
+      opts,
+    );
+    const gsIn = games(resInline.pgn);
+    expect(gsIn).toHaveLength(2);
+    expect(header(gsIn[0])).toContain('[White "Part 3 - Quick Repertoire"]');
+    expect(mainMoves(gsIn[0])).toContain('1. e4 c5 2. Nf3 d6 3. d4 cxd4');
+    expect(header(gsIn[1])).toContain('[White "Part 9 - Quick Repertoire"]');
+    expect(mainMoves(gsIn[1])).toContain('1. d4 d5 2. c4 e6 3. Nc3 Nf6');
+
+    // 2) OCR drops "PART 2" after Part 1's COMPLETE GAMES -> next QUICK REPERTOIRE auto-increments to Part 2!
+    const resAuto = parseBook(
+      [
+        headOn('Part 1', 10),
+        para('QUICK REPERTOIRE', false, 10),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6', true, 10),
+        para('STEP BY STEP', false, 18),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6', true, 18),
+        para('COMPLETE GAMES', false, 30),
+        para('Mercer - Kovac', true, 30),
+        para('Harbor 2012', false, 30),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 1-0', true, 30),
+        // OCR missed "PART 2" on page 39
+        para('QUICK REPERTOIRE', false, 39),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6', true, 39),
+        para('STEP BY STEP', false, 48),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7', true, 48),
+      ],
+      opts,
+    );
+    const gsAuto = games(resAuto.pgn);
+    const whites = gsAuto.map((g) => /\[White "([^"]+)"\]/.exec(header(g))?.[1] ?? '');
+    expect(whites).toContain('Part 1 - Quick Repertoire');
+    expect(whites).toContain('Part 1 - Step by Step');
+    expect(whites).toContain('Part 2 - Quick Repertoire');
+    expect(whites).toContain('Part 2 - Step by Step');
+  });
+
+  it('rejects corrupted OCR diagrams where both kings are in check and never inserts "--" in Game N named games', () => {
+    // Corrupted OCR position with 4 queens checking BOTH e8 (by Qe5) and e1 (by qe4) simultaneously
+    const bothInCheckPl = '4k3/8/8/4Q3/4q3/8/8/4K3';
+    const resBoth = parseBook(
+      [
+        headOn('Game 17', 1),
+        headOn(`Mercer\u2013Kovac`, 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6', true, 1),
+        diag(82, bothInCheckPl, 'w', `${bothInCheckPl} w - - 0 10`, 1),
+        para('4.Ba4 Nf6 5.O-O Be7', true, 1),
+      ],
+      opts,
+    );
+    const gsBoth = games(resBoth.pgn);
+    expect(gsBoth).toHaveLength(1);
+    expect(header(gsBoth[0])).toContain('[White "Mercer"]');
+    expect(header(gsBoth[0])).toContain('[Black "Kovac"]');
+    expect(mainMoves(gsBoth[0])).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7');
+
+    // Standalone both-kings-in-check diagram is rejected cleanly (never emitted as illegal FEN)
+    const resStandalone = parseBook(
+      [
+        headOn('Chapter 2', 1),
+        diag(83, bothInCheckPl, 'w', `${bothInCheckPl} w - - 0 10`, 1),
+        para('Corrupted board diagram.'),
+      ],
+      opts,
+    );
+    expect(resStandalone.pgn).not.toContain(bothInCheckPl);
+
+    // Game 17 with unspaced en-dash heading OR single-line "Game 18: Mercer - Kovac" must NEVER insert "--"
+    const resNoNull = parseBook(
+      [
+        headOn('Game 17', 1),
+        headOn(`Mercer\u2013Kovac`, 1),
+        para('1.e4', true, 1),
+        para('Commentary where Black move was dropped by OCR.', false, 1),
+        para('2.Nf3', true, 1),
+        headOn('Game 18: Mercer - Kovac', 2),
+        para('1.d4', true, 2),
+        para('Commentary where Black move was dropped by OCR.', false, 2),
+        para('2.c4', true, 2),
+      ],
+      opts,
+    );
+    expect(resNoNull.pgn).not.toContain('--');
+  });
+});
