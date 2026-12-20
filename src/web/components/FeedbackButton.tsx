@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { MessageSquareText } from 'lucide-react';
 import { FEEDBACK_MAX, FEEDBACK_MIN, cleanFeedback, validEmail, type FeedbackKind } from '../../core/feedback.ts';
-import { L, language } from '../i18n.ts';
+import { LT, L, language } from '../i18n.ts';
 import { playServer, serverDown } from '../online/server.ts';
 import { useApp } from '../store.ts';
 import { useAppInfo } from './About.tsx';
@@ -98,10 +98,7 @@ export function FeedbackButton() {
             {badEmail && <p className="small error-text">{L('Το email δεν φαίνεται σωστό.', 'The email does not look right.')}</p>}
             {error && <p className="small error-text">{error}</p>}
             <p className="muted small">
-              {L(
-                `Στέλνονται το είδος, το κείμενο, η έκδοση${version ? ` (${version})` : ''} και η γλώσσα. Το email μόνο αν το γράψεις. Κρατιέται το πολύ 12 μήνες.`,
-                `Sent: the type, your text, the app version${version ? ` (${version})` : ''} and language. Your email only if you write it. Kept for at most 12 months.`,
-              )}{' '}
+              {LT("Στέλνονται το είδος, το κείμενο, η έκδοση{version} και η γλώσσα. Το email μόνο αν το γράψεις. Κρατιέται το πολύ 12 μήνες.", "Sent: the type, your text, the app version{version} and language. Your email only if you write it. Kept for at most 12 months.", { version: version ? ` (${version})` : '' })}{' '}
               <button type="button" className="link-btn small" onClick={() => setPrivacy(true)}>
                 {legalTitle('privacy')}
               </button>

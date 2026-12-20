@@ -539,8 +539,8 @@ export async function importArchive(file: string, db: GameDatabase, base: string
   const all = await listArchive(file);
   const members = all.filter((m) => /\.pgn$/i.test(m.name));
   if (!members.length) {
-    const si4 = all.find((m) => /\.si4$/i.test(m.name));
-    if (si4) return importScidArchive(file, si4.name, db, base, opts);
+    const scid = all.find((m) => /\.si[45]$/i.test(m.name));
+    if (scid) return importScidArchive(file, scid.name, all, db, base, opts);
     throw new Error('Η αρχειοθήκη δεν περιέχει αρχείο PGN ή βάση Scid');
   }
   const chosen = opts.archiveMember ? members.filter((m) => m.name === opts.archiveMember) : members;
@@ -581,13 +581,16 @@ export async function importCbh(file: string, db: GameDatabase, base: string, op
 }
 
 /** Βάση Scid μέσα σε .7z / .zip: τα τρία αρχεία βγαίνουν σε προσωρινό φάκελο, εισάγονται και σβήνονται. */
-async function importScidArchive(file: string, si4: string, db: GameDatabase, base: string, opts: ImportOptions): Promise<ImportProgress> {
+async function importScidArchive(file: string, si: string, all: Array<{ name: string; size: number }>, db: GameDatabase, base: string, opts: ImportOptions): Promise<ImportProgress> {
   const dir = path.join(os.tmpdir(), 'knightbase-scid', crypto.randomUUID().slice(0, 8));
   fs.mkdirSync(dir, { recursive: true });
   try {
-    const stem = si4.replace(/\.si4$/i, '');
+    const version = /\.si5$/i.test(si) ? '5' : '4';
+    const stem = si.replace(/\.si[45]$/i, '');
+    const sn = all.find((m) => m.name.toLowerCase() === `${stem.toLowerCase()}.sn${version}`)?.name ?? `${stem}.sn${version}`;
+    const sg = all.find((m) => m.name.toLowerCase() === `${stem.toLowerCase()}.sg${version}`)?.name ?? `${stem}.sg${version}`;
     await new Promise<void>((res, rej) => {
-      const p = spawn(sevenZipPath(), ['e', '-y', `-o${dir}`, file, `${stem}.si4`, `${stem}.sn4`, `${stem}.sg4`], { windowsHide: true });
+      const p = spawn(sevenZipPath(), ['e', '-y', `-o${dir}`, file, si, sn, sg], { windowsHide: true });
       const kill = () => p.kill();
       opts.signal?.addEventListener('abort', kill, { once: true });
       p.on('error', rej);
@@ -598,7 +601,7 @@ async function importScidArchive(file: string, si4: string, db: GameDatabase, ba
         else rej(new Error(`7-Zip: κωδικός ${code}`));
       });
     });
-    return await importScid(path.join(dir, path.basename(`${stem}.si4`)), db, base, opts);
+    return await importScid(path.join(dir, path.basename(si)), db, base, opts);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -647,7 +650,7 @@ export async function importAny(file: string, db: GameDatabase, base: string, op
   if (ext === '.pgn') return importPgnFile(file, db, base, opts);
   if (ext === '.7z' || ext === '.zip' || ext === '.gz' || ext === '.bz2' || ext === '.xz') return importArchive(file, db, base, opts);
   if (ext === '.cbh') return importCbh(file, db, base, opts);
-  if (ext === '.si4') return importScid(file, db, base, opts);
+  if (ext === '.si4' || ext === '.si5') return importScid(file, db, base, opts);
   if (ext === '.hce') return importHce(file, db, base, opts);
   throw new Error(`Μη υποστηριζόμενη μορφή αρχείου: ${ext}`);
 }

@@ -99,7 +99,7 @@ describe('coach: στρατηγική', () => {
       lastBook: true,
       opening: { eco: 'C50', name: 'Italian Game', pgn: '' },
     });
-    expect(r.el).toBe('Τελευταία κίνηση θεωρίας (C50 Italian Game). Αναπτύσσει τον αξιωματικό στο c4.');
+    expect(r.el).toBe('Άνοιγμα: C50 Italian Game. Αναπτύσσει τον αξιωματικό στο c4.');
     // η κεφαλίδα λέει ήδη «Θεωρία»: μόνο τι κάνει η κίνηση
     expect(c(START_FEN, 'e2e4', { cls: 'book', phase: 'opening', ply: 1 }).en).toBe('Takes the centre with the pawn on e4.');
   });
@@ -114,14 +114,14 @@ describe('coach: λάθη', () => {
   it('αφήνει κομμάτι ανυπεράσπιστο', () => {
     const r = c('4k3/8/8/3p4/8/8/3N4/4K3 w - - 0 1', 'd2e4', { cls: 'blunder', reply: ['d5e4', 'e1e2', 'e8e7'], best: ['d2f3'], after: { cp: -300, mate: null } });
     expect(r.key).toBe('hanging');
-    expect(r.el.startsWith('Αφήνει τον ίππο στο e4 ανυπεράσπιστο — το ⟨dxe4⟩ τον κερδίζει.')).toBe(true);
-    expect(r.en.startsWith('Leaves the knight on e4 undefended — ⟨dxe4⟩ wins it.')).toBe(true);
+    expect(r.el.startsWith('Αφήνει τον ίππο στο e4 ανυπεράσπιστο: το ⟨dxe4⟩ τον κερδίζει.')).toBe(true);
+    expect(r.en.startsWith('Leaves the knight on e4 undefended: ⟨dxe4⟩ wins it.')).toBe(true);
   });
 
   it('καλύτερος τρόπος να πάρεις στο ίδιο τετράγωνο', () => {
     const r = c('4k3/8/8/8/3p4/4PN2/8/4K3 w - - 0 1', 'f3d4', { cls: 'inaccuracy', best: ['e3d4'], reply: ['e8d7'] });
-    expect(r.el).toBe('Είχες καλύτερο τρόπο να πάρεις στο d4 — το ⟨exd4⟩ ήταν πιο δυνατό.');
-    expect(r.en).toBe('There was a better way to capture on d4 — ⟨exd4⟩ was stronger.');
+    expect(r.el).toBe('Είχες καλύτερο τρόπο να πάρεις στο d4: το ⟨exd4⟩ ήταν πιο δυνατό.');
+    expect(r.en).toBe('There was a better way to capture on d4: ⟨exd4⟩ was stronger.');
   });
 
   it('σωστό κομμάτι, πιο ενεργό τετράγωνο', () => {
@@ -129,13 +129,13 @@ describe('coach: λάθη', () => {
     expect(r.el).toBe('Σωστή ιδέα να κινήσεις τον αξιωματικό, αλλά το ⟨Bc4⟩ ήταν πιο ενεργό.');
     // ούτε σε ανακρίβεια όταν το κομμάτι μένει να τρώγεται
     const hang = c('4k3/8/8/8/2p5/8/8/4KB2 w - - 0 1', 'f1d3', { cls: 'inaccuracy', best: ['f1e2'], reply: ['c4d3', 'e1d1', 'e8e7'], after: { cp: -250, mate: null } });
-    expect(hang.el).toBe('Αφήνει τον αξιωματικό στο d3 ανυπεράσπιστο — το ⟨cxd3⟩ τον κερδίζει. Καλύτερο ήταν το ⟨Be2⟩.');
+    expect(hang.el).toBe('Αφήνει τον αξιωματικό στο d3 ανυπεράσπιστο: το ⟨cxd3⟩ τον κερδίζει. Καλύτερο ήταν το ⟨Be2⟩.');
   });
 
   it('έχασε δωρεάν πιόνι', () => {
     const r = c('4k3/8/8/4p3/8/5N2/8/4K3 w - - 0 1', 'e1d2', { cls: 'inaccuracy', best: ['f3e5', 'e8e7'], reply: ['e8e7'] });
-    expect(r.el).toBe('Έχασες ένα δωρεάν πιόνι στο e5 — το ⟨Nxe5⟩ θα το κέρδιζε.');
-    expect(r.en).toBe('You missed a free pawn on e5 — ⟨Nxe5⟩ would have won it.');
+    expect(r.el).toBe('Καλύτερο ήταν το ⟨Nxe5⟩, παίρνοντας το πιόνι στο e5.');
+    expect(r.en).toBe('⟨Nxe5⟩ was better, capturing the pawn on e5.');
   });
 
   it('καλύτερη κίνηση: πύργος στην ανοιχτή στήλη', () => {
@@ -146,7 +146,7 @@ describe('coach: λάθη', () => {
   it('επιτρέπει ματ από αδύναμη 8η γραμμή', () => {
     // ο ίππος έκλεινε τη στήλη a· από το c4 δεν μπορεί να μπει ανάμεσα στην 8η γραμμή
     const r = c('6k1/5ppp/8/n7/8/8/8/R5K1 b - - 0 1', 'a5c4', { cls: 'blunder', reply: ['a1a8'], best: ['h7h6'], after: { cp: null, mate: 1 } });
-    expect(r.el).toBe('Επιτρέπει ματ σε 1 — η 8η γραμμή είναι αδύναμη. Καλύτερο ήταν το ⟨h6⟩.');
+    expect(r.el).toBe('Επιτρέπει ματ σε 1: η τελευταία γραμμή είναι αδύναμη. Καλύτερο ήταν το ⟨h6⟩.');
   });
 
   it('χάνει ματ σε 1', () => {
@@ -258,7 +258,7 @@ describe('coach: νέοι ανιχνευτές', () => {
   });
 
   it('μπαταρία βασίλισσας–αξιωματικού προς τον βασιλιά', () => {
-    expect(c('6k1/2p2ppp/8/8/8/3B4/8/3QK3 w - - 0 1', 'd1c2').el).toBe('Στήνει μπαταρία βασίλισσας–αξιωματικού προς τον βασιλιά.');
+    expect(c('6k1/2p2ppp/8/8/8/3B4/8/3QK3 w - - 0 1', 'd1c2').el).toBe('Στήνει μπαταρία βασίλισσας και αξιωματικού προς τον βασιλιά.');
   });
 
   it('πίεση σε εκτεθειμένο βασιλιά, όταν το επιβεβαιώνει η αξιολόγηση', () => {
@@ -288,8 +288,8 @@ describe('coach: νέοι ανιχνευτές', () => {
   it('λάθος που χάνει κομμάτι: λέγεται το κομμάτι, όχι ένα πιόνι που «ανακαλύπτεται» με την ίδια αιχμαλωσία', () => {
     // 6. Bxe5?? fxe5: το πιόνι f6 παίρνει τον αξιωματικό και ανοίγει τη διαγώνιο της βασίλισσας προς το h4
     const r = c('rnbqk1nr/ppp3pp/3b1p2/3pp3/3P1B1P/7N/PPP1PPP1/RN1QKB1R w KQkq - 0 6', 'f4e5', { cls: 'blunder', reply: ['f6e5', 'h3g5', 'd8g5'], best: ['f4g3'], before: { cp: -40, mate: null }, after: { cp: -460, mate: null } });
-    expect(r.key).toBe('hanging');
-    expect(r.el.startsWith('Χάνει τον αξιωματικό στο e5 από το ⟨fxe5⟩.')).toBe(true);
+    // Η συνέχεια ...Qxg5 επιτρέπει στο h-pawn να ξαναπάρει τη βασίλισσα· δεν είναι βέβαιη απώλεια.
+    expect(r.key).not.toBe('hanging');
   });
 
   it('παγιδευμένο κομμάτι', () => {

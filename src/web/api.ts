@@ -216,6 +216,7 @@ export interface PvLine {
   nodes: number;
   nps: number;
   time: number;
+  tbhits?: number;
   uci: string[];
   san: string[];
 }
@@ -233,7 +234,7 @@ export interface AnalysisEvent {
 }
 
 export interface Settings {
-  language: 'el' | 'en';
+  language: import('../core/lang.ts').AppLang;
   databasesDir: string;
   engines: EngineConfig[];
   defaultEngine: string | null;
@@ -246,6 +247,7 @@ export interface Settings {
   watchLive?: boolean;
   /** «Οι παρτίδες μου» αυτόματα από Lichess / Chess.com (null: κλειστό) */
   myGames?: { lichess?: string; chesscom?: string } | null;
+  myGamesDismissed?: boolean;
   /** έλεγχος για νέα έκδοση στην εκκίνηση (προεπιλογή: ναι) */
   updateCheck?: boolean;
   /** η νέα έκδοση κατεβαίνει μόνη της στο παρασκήνιο· η εγκατάσταση θέλει πάντα ένα κλικ (προεπιλογή: ναι) */
@@ -259,6 +261,7 @@ export interface AppInfo {
   name: string;
   version: string;
   node: string;
+  autoUpdateAvailable?: boolean;
   links: { site: string | null; support: string | null; repo: string | null; releases: string | null; youtube?: string | null };
 }
 

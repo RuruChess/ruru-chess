@@ -5,8 +5,9 @@
 import { useEffect, useState } from 'react';
 import { Download, Globe, Heart, RefreshCw, Sparkles, X } from 'lucide-react';
 import { api, onServerEvent, type AppInfo, type UpdateInfo } from '../api.ts';
-import { L, fmtBytes } from '../i18n.ts';
+import { L, LT, fmtBytes } from '../i18n.ts';
 import { NOTES_TAB, reportError, useApp } from '../store.ts';
+import { UpdateProgress } from './UpdateProgress.tsx';
 
 let infoRequest: Promise<AppInfo> | null = null;
 
@@ -70,7 +71,7 @@ function UpdateAction({ upd, auto = false }: { upd: UpdateInfo; auto?: boolean }
         .catch(reportError);
     };
     if (st?.status === 'downloading') {
-      return <span className="update-status">{L('Λήψη', 'Downloading')}… {st.total ? Math.round((st.got / st.total) * 100) : 0}%</span>;
+      return <UpdateProgress got={st.got} total={st.total} />;
     }
     if (st?.status === 'ready') {
       return (
@@ -96,7 +97,7 @@ function UpdateAction({ upd, auto = false }: { upd: UpdateInfo; auto?: boolean }
             {st.error}
           </span>
         )}
-        <button className="primary" onClick={start} title={L(`Λήψη ${fmtBytes(upd.setup.bytes)} και εγκατάσταση`, `${fmtBytes(upd.setup.bytes)} download and install`)}>
+        <button className="primary" onClick={start} title={LT('Λήψη {size} και εγκατάσταση', '{size} download and install', { size: fmtBytes(upd.setup.bytes) })}>
           <Download size={14} /> {L('Ενημέρωση', 'Update')}
         </button>
       </>
@@ -127,7 +128,7 @@ export function UpdateBanner() {
   return (
     <div className="update-banner">
       <Download size={16} />
-      <span>{L(`Κυκλοφόρησε το Ruru ${upd.latest} (έχεις το ${upd.current}).`, `Ruru ${upd.latest} is out (you have ${upd.current}).`)}</span>
+      <span>{LT('Κυκλοφόρησε το Ruru {latest} (έχεις το {current}).', 'Ruru {latest} is out (you have {current}).', { latest: upd.latest ?? '', current: upd.current })}</span>
       <UpdateAction upd={upd} auto={auto} />
       <button className="icon-btn" onClick={() => setHidden(true)} title={L('Κλείσιμο', 'Close')}>
         <X size={14} />
@@ -184,10 +185,10 @@ export function AboutSection({ databasesDir }: { databasesDir: string }) {
         <p className="small">
           {upd.newer ? (
             <>
-              {L(`Κυκλοφόρησε το Ruru ${upd.latest}.`, `Ruru ${upd.latest} is out.`)} <UpdateAction upd={upd} />
+              {LT('Κυκλοφόρησε το Ruru {latest}.', 'Ruru {latest} is out.', { latest: upd.latest ?? '' })} <UpdateAction upd={upd} />
             </>
           ) : upd.latest ? (
-            L(`Έχεις την τελευταία έκδοση (${upd.current}).`, `You have the latest version (${upd.current}).`)
+            LT('Έχεις την τελευταία έκδοση ({current}).', 'You have the latest version ({current}).', { current: upd.current })
           ) : (
             L('Δεν έχει δημοσιευτεί ακόμη καμία έκδοση.', 'No release has been published yet.')
           )}
@@ -210,8 +211,8 @@ export function AboutSection({ databasesDir }: { databasesDir: string }) {
       </p>
       <p className="muted small">
         {L(
-          'Μέρη της Τακτικής και οι τύποι πιθανότητας νίκης και ακρίβειας προέρχονται από τον κώδικα του lila των δημιουργών του Lichess (AGPL-3.0-or-later) και του lichess-puzzler του ornicar και των συντελεστών του (AGPL-3.0), με αλλαγές. Glicko-2: scalachess του Thibault Duplessis (MIT), με βάση το glicko2 του Jeremy Gooch (BSD-2-Clause). Θέματα puzzles: μέρος των ελληνικών από τους μεταφραστές του Lichess (AGPL-3.0-or-later). Ανάγνωση .si4: από το Scid των Shane Hudson, Pascal Georges και Fulvio Benini (GPL και MIT). Πλήρη κείμενα: αρχεία LICENSE, CREDITS.md και φάκελος licenses της εγκατάστασης. Χωρίς καμία εγγύηση.',
-          'Parts of Tactics and the winning-chance and accuracy formulas come from the code of lila by the Lichess authors (AGPL-3.0-or-later) and lichess-puzzler by ornicar and contributors (AGPL-3.0), modified. Glicko-2: scalachess by Thibault Duplessis (MIT), based on glicko2 by Jeremy Gooch (BSD-2-Clause). Puzzle themes: some Greek texts by the Lichess translators (AGPL-3.0-or-later). Reading .si4: from Scid by Shane Hudson, Pascal Georges and Fulvio Benini (GPL and MIT). Full texts: LICENSE, CREDITS.md and the licenses folder of the installation. No warranty of any kind.',
+          'Μέρη της Τακτικής και οι τύποι πιθανότητας νίκης και ακρίβειας προέρχονται από τον κώδικα του lila των δημιουργών του Lichess (AGPL-3.0-or-later) και του lichess-puzzler του ornicar και των συντελεστών του (AGPL-3.0), με αλλαγές. Glicko-2: scalachess του Thibault Duplessis (MIT), με βάση το glicko2 του Jeremy Gooch (BSD-2-Clause). Θέματα puzzles: μέρος των ελληνικών από τους μεταφραστές του Lichess (AGPL-3.0-or-later). Ανάγνωση .si4/.si5: από το Scid των Shane Hudson, Pascal Georges και Fulvio Benini (GPL και MIT). Πλήρη κείμενα: αρχεία LICENSE, CREDITS.md και φάκελος licenses της εγκατάστασης. Χωρίς καμία εγγύηση.',
+          'Parts of Tactics and the winning-chance and accuracy formulas come from the code of lila by the Lichess authors (AGPL-3.0-or-later) and lichess-puzzler by ornicar and contributors (AGPL-3.0), modified. Glicko-2: scalachess by Thibault Duplessis (MIT), based on glicko2 by Jeremy Gooch (BSD-2-Clause). Puzzle themes: some Greek texts by the Lichess translators (AGPL-3.0-or-later). Reading .si4/.si5: from Scid by Shane Hudson, Pascal Georges and Fulvio Benini (GPL and MIT). Full texts: LICENSE, CREDITS.md and the licenses folder of the installation. No warranty of any kind.',
         )}
       </p>
     </section>

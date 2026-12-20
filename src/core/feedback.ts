@@ -2,6 +2,8 @@
  * Feedback από την εφαρμογή (κουμπί πάνω δεξιά) προς τον relay (`POST /api/feedback`). Ο ίδιος έλεγχος τρέχει στη
  * φόρμα και στον relay. Ο υπεύθυνος τα διαβάζει με `node admin.mjs feedback` και στο Κέντρο Ελέγχου.
  */
+import { normalizeLang, type AppLang } from './lang.ts';
+
 export const FEEDBACK_KINDS = ['bug', 'idea', 'other'] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 
@@ -18,7 +20,7 @@ export interface FeedbackIn {
   /** προαιρετικό, μόνο για απάντηση· κενό αν δεν δόθηκε */
   email: string;
   version: string;
-  lang: 'el' | 'en';
+  lang: AppLang;
 }
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@.]+(\.[^\s@.]+)+$/;
@@ -37,6 +39,6 @@ export function cleanFeedback(v: unknown): FeedbackIn | null {
     text,
     email,
     version: typeof o.version === 'string' && /^[0-9A-Za-z.+-]{1,32}$/.test(o.version) ? o.version : '',
-    lang: o.lang === 'en' ? 'en' : 'el',
+    lang: normalizeLang(o.lang, 'el'),
   };
 }

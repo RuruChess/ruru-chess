@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { Check, Swords, UserPlus } from 'lucide-react';
 import type { Friend, TeamRow } from '../../core/social.ts';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { accountOf, inviteToGame, inviteToRoom, SOCIAL_HERE, togglePending, useSocial, type InviteInfo } from './social.ts';
 import { Avatar, statusLabel, TeamAvatar } from './FriendsPanel.tsx';
@@ -54,7 +54,7 @@ function TeamWho({ t }: { t: TeamRow }) {
       <TeamAvatar t={t} size={28} />
       <span className="fr-who">
         <span className="fr-name">{t.name}</span>
-        <span className="fr-status">{L(`όλη η ομάδα · ${t.count} ${t.count === 1 ? 'μέλος' : 'μέλη'}`, `whole team · ${t.count} ${t.count === 1 ? 'member' : 'members'}`)}</span>
+        <span className="fr-status">{LT("όλη η ομάδα · {count} {unit}", "whole team · {count} {unit}", { count: t.count, unit: t.count === 1 ? L('μέλος', 'member') : L('μέλη', 'members') })}</span>
       </span>
     </>
   );
@@ -129,7 +129,7 @@ export function GameFriendList({ color, tc, onSend }: { color: Color; tc: string
           ))}
         </div>
       )}
-      {status === 'open' && offline > 0 && <p className="ff-foot">{L(`${offline} εκτός σύνδεσης`, `${offline} offline`)}</p>}
+      {status === 'open' && offline > 0 && <p className="ff-foot">{LT("{count} εκτός σύνδεσης", "{count} offline", { count: offline })}</p>}
       {error && <div className="kb-callout danger ff-err">{error}</div>}
     </section>
   );

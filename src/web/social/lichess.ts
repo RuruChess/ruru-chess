@@ -6,7 +6,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api } from '../api.ts';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import { useSocial } from './social.ts';
 import { loadLichess, useLichess } from '../watch/account.ts';
@@ -99,8 +99,8 @@ const VARIANTS: Record<string, string> = { chess960: 'Chess960', crazyhouse: 'Cr
 export function lichessGameText(g: LichessGame, move?: number): string {
   const variant = g.variant === 'fromPosition' ? L('από θέση', 'from position') : VARIANTS[g.variant];
   const what = [g.clock, variant].filter(Boolean).join(' ');
-  const head = what ? L(`Παίζει ${what} στο Lichess`, `Playing ${what} on Lichess`) : L('Παίζει στο Lichess', 'Playing on Lichess');
-  const mv = move && move > 1 ? L(` · κίνηση ${move}`, ` · move ${move}`) : '';
+  const head = what ? LT("Παίζει {what} στο Lichess", "Playing {what} on Lichess", { what }) : L('Παίζει στο Lichess', 'Playing on Lichess');
+  const mv = move && move > 1 ? LT(" · κίνηση {move}", " · move {move}", { move }) : '';
   const tail = g.id ? L('\n👁 Παρακολούθηση: το Lichess δείχνει τις παρτίδες σε εξέλιξη 3 κινήσεις πίσω.', '\n👁 Watch: Lichess shows games in progress 3 moves behind.') : '';
   return head + mv + tail;
 }

@@ -5,8 +5,12 @@
  * Χωρίς εξαρτήσεις πέρα από το `chess.ts`, ώστε να τρέχει ίδιο και στον server και στους browsers.
  */
 import { Position, START_FEN } from './chess.ts';
+import type { OwlEmoteId } from './emotes.ts';
 
 export type Color = 'w' | 'b';
+export interface OnlineChatMsg { by: 'host' | 'guest'; name: string; text: string; at: number }
+export const ONLINE_MAX_CHAT = 300;
+export const ONLINE_CHAT_KEEP = 80;
 export type OnlineEnd = 'checkmate' | 'stalemate' | 'insufficient' | 'repetition' | 'fifty' | 'resign' | 'agreement' | 'flag' | 'abort';
 
 export interface OnlineClock {
@@ -43,6 +47,12 @@ export interface RoomState {
   result: string | null;
   reason: OnlineEnd | null;
   drawOffer: Color | null;
+  /** Αίτημα αναίρεσης κίνησης. */
+  takebackOffer?: Color | null;
+  chat?: OnlineChatMsg[];
+  /** Ταυτότητα κοινής ανάλυσης μετά την παρτίδα. */
+  analysisId?: string | null;
+  emotes?: boolean;
   rematch: { host: boolean; guest: boolean };
 }
 
@@ -52,6 +62,11 @@ export type ClientMsg =
   | { t: 'resign' }
   | { t: 'draw' }
   | { t: 'decline' }
+  | { t: 'takeback' }
+  | { t: 'declineTakeback' }
+  | { t: 'chat'; text: string }
+  | { t: 'share'; analysisId: string }
+  | { t: 'emote'; id: OwlEmoteId }
   | { t: 'abort' }
   | { t: 'flag' }
   | { t: 'rematch' }
@@ -62,6 +77,7 @@ export type ClientMsg =
 export type ServerMsg =
   | { t: 'welcome'; role: 'host' | 'guest' | 'spectator'; token?: string }
   | { t: 'state'; state: RoomState; online: { host: boolean; guest: boolean }; now: number }
+  | { t: 'emote'; by: 'host' | 'guest'; name: string; id: OwlEmoteId; at: number }
   | { t: 'error'; msg: string }
   | { t: 'pong'; now: number };
 
@@ -106,6 +122,10 @@ export function newRoom(o: NewRoom, now: number): RoomState {
       result: null,
       reason: null,
       drawOffer: null,
+      takebackOffer: null,
+      chat: [],
+      analysisId: null,
+      emotes: true,
       rematch: { host: false, guest: false },
     },
     now,
@@ -126,6 +146,8 @@ function startGame(s: RoomState, now: number): RoomState {
     result: null,
     reason: null,
     drawOffer: null,
+    takebackOffer: null,
+    analysisId: null,
     rematch: { host: false, guest: false },
   };
 }
@@ -134,7 +156,7 @@ function startGame(s: RoomState, now: number): RoomState {
 function end(s: RoomState, result: string, reason: OnlineEnd, now: number): RoomState {
   const c = s.clock;
   const clock = c ? { ...c, [c.side]: Math.max(0, timeLeft(c, c.side, now)), since: now, running: false } : null;
-  return { ...s, result, reason, clock, drawOffer: null };
+  return { ...s, result, reason, clock, drawOffer: null, takebackOffer: null };
 }
 
 const winFor = (c: Color) => (c === 'w' ? '1-0' : '0-1');
@@ -194,7 +216,7 @@ export function applyMove(s0: RoomState, by: Color, uci: string, ply: number, no
     // το ρολόι ξεκινά μόλις παίξουν και οι δύο την πρώτη τους κίνηση
     clock = { ...clock, [by]: left, side: opposite(by), since: now, running: moves.length >= 2 };
   }
-  let next: RoomState = { ...s, moves, sans: [...s.sans, san], clk: clock ? [...s.clk, left] : s.clk, fen, clock, drawOffer: null };
+  let next: RoomState = { ...s, moves, sans: [...s.sans, san], clk: clock ? [...s.clk, left] : s.clk, fen, clock, drawOffer: null, takebackOffer: null };
 
   const st = p.status();
   if (st === 'checkmate') next = end(next, winFor(by), 'checkmate', now);
@@ -225,6 +247,53 @@ export function offerDraw(s0: RoomState, by: Color, now: number): Outcome {
 export function declineDraw(s: RoomState, by: Color): Outcome {
   if (s.result || s.drawOffer !== opposite(by)) return fail('none');
   return { ok: true, state: { ...s, drawOffer: null } };
+}
+
+/**
+ * Takeback offer; if the opponent already offered one, counts as acceptance and rewinds
+ * back to the proposer's turn (1 ply if opponent has not replied yet, 2 plies if they have).
+ */
+export function offerTakeback(s0: RoomState, by: Color, now: number): Outcome {
+  const s = checkFlag(s0, now);
+  if (s.result) return fail('over');
+  if (s.takebackOffer === opposite(by)) {
+    const proposer = opposite(by);
+    const cut = turnOf(s.fen) === proposer ? 2 : 1;
+    if (s.moves.length < cut) return fail('early');
+    const keep = s.moves.length - cut;
+    const moves = s.moves.slice(0, keep);
+    const sans = s.sans.slice(0, keep);
+    const clk = s.clk.slice(0, keep);
+    const p = Position.fromFen(START_FEN);
+    for (const uci of moves) {
+      const m = p.parseUci(uci);
+      if (!m) return fail('illegal');
+      p.makeMove(m);
+    }
+    const fen = p.fen();
+    let clock = s.clock;
+    if (clock) {
+      const active = clock.side;
+      const other = opposite(active);
+      clock = {
+        ...clock,
+        [active]: Math.max(0, timeLeft(clock, active, now)),
+        [other]: clock[other],
+        side: turnOf(fen),
+        since: now,
+        running: moves.length >= 2,
+      };
+    }
+    return { ok: true, state: { ...s, moves, sans, clk, fen, clock, drawOffer: null, takebackOffer: null } };
+  }
+  if (by === 'w' ? s.moves.length < 1 : s.moves.length < 2) return fail('early');
+  return { ok: true, state: { ...s, takebackOffer: by } };
+}
+
+/** Declines an opponent's takeback request or cancels your own pending request. */
+export function declineTakeback(s: RoomState, _by: Color): Outcome {
+  if (s.result || !s.takebackOffer) return fail('none');
+  return { ok: true, state: { ...s, takebackOffer: null } };
 }
 
 /** Ρεβάνς: όταν το ζητήσουν και οι δύο, νέα παρτίδα με αλλαγμένα χρώματα. */

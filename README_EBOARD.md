@@ -62,3 +62,27 @@ After `npm run build`, run `node scripts/test-eboard-ui.mjs` for a headless brow
 Native compilation and USB enumeration were checked locally. Real-board USB/Bluetooth, promotion, orientation, LED behavior, disconnect during writes and macOS permission prompts still require hardware acceptance testing in Ruru. CARA's previous hardware verification is not a verification of this new transport.
 
 Protocol and integration design were adapted from the supplied [CARA](https://github.com/pguntermann/CARA) source snapshot, Copyright (C) 2025 Philipp Guntermann, GPL-3.0-or-later, and its referenced [python-mchess](https://github.com/domschl/python-mchess) implementation (GPL-3.0). These notices supplement [CREDITS.md](CREDITS.md); see [LICENSE](LICENSE) for GPL terms. The macOS native transport is newly implemented for Ruru.
+
+## Chessnut Air over Bluetooth LE
+
+The macOS board dialog also offers **Chessnut Air** over Bluetooth LE. The
+shared service uses separate ChessLink and Chessnut Air protocol drivers; the
+existing ChessLink USB and BLE paths remain the default. The Air adapter
+subscribes to position notifications and supports LED setup guidance, move
+handling and physical-position import through the same game controller.
+Positions received from a board describe the pieces only; side to move,
+castling, en passant and move counters remain the game controller's context.
+
+The Air connection is a hardware-test build: the codec, fragmented frames,
+LED mapping, synchronization and UI have been checked with simulated data,
+but they have **not** yet been verified with a physical Chessnut Air or its
+firmware. USB, Chessnut Move, Evo and other Chessnut models are not claimed.
+Disconnect the board from other apps and grant Bluetooth access when asked.
+Only the matching board is discovered; an initial complete position is required
+before the application reports it connected. To avoid stale imports, position
+import waits for a new notification.
+
+The Chessnut codec derives its piece/LED mapping from EasyLinkSwiftSDK, MIT;
+see `src/server/boards/chessnut-license.txt` and `CREDITS.md`. The local SDK
+reference is not required at runtime; the compiled native helper uses
+CoreBluetooth. Existing ChessLink tests remain applicable to the shared service.

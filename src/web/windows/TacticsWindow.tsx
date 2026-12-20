@@ -3,8 +3,8 @@ import '../tactics/tactics.css';
 import '../tactics/improve.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, ChartLine, CircleCheck, CircleX, Flame, Gauge, Library, Puzzle, RotateCcw, SlidersHorizontal, Square, Timer, Zap, RefreshCw, Repeat, ArrowLeft, Download, ListOrdered } from 'lucide-react';
-import { L, fmtNum, language } from '../i18n.ts';
+import { CalendarDays, ChartLine, CircleCheck, CircleX, Flame, Gauge, Library, Puzzle, RotateCcw, SlidersHorizontal, Square, Timer, Zap, RefreshCw, Repeat, ArrowLeft, Download, ListOrdered, Grid3x3 } from 'lucide-react';
+import { LT, L, fmtNum } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
 import { useCommandScope, type Command } from '../commands.ts';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -25,6 +25,7 @@ import { DailyPanel, RatingPanel, ReviewPanel } from '../tactics/Panels.tsx';
 import { useScreenKeys } from '../tactics/common.tsx';
 import { CollectionBrowser, CollectionSide } from '../tactics/Collection.tsx';
 import { StartScreen, levelRating } from '../tactics/StartScreen.tsx';
+import { Coordinates } from '../tactics/Coordinates.tsx';
 
 type TacticsTab = Extract<Tab, { kind: 'tactics' }>;
 
@@ -50,7 +51,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
   const prefs = useMemo(() => readTacticsPrefs(rawPrefs ? { [key]: rawPrefs } : undefined, section), [rawPrefs, key, section]);
   const setPrefs = (p: Partial<TacticsPrefs>) => setTacticsPrefs(p, section);
   const { puzzles, sources, streak, today, ratings, due } = useTactics();
-  const [view, setView] = useState<'train' | 'stats' | 'sources' | 'collection'>('train');
+  const [view, setView] = useState<'train' | 'stats' | 'sources' | 'collection' | 'coords'>('train');
   // μια συλλογή μόνη της: η λίστα των θέσεων (index null) ή λύση με τη σειρά από τη θέση index
   const [col, setCol] = useState<{ key: string; file: string; index: number | null; seq: number } | null>(null);
   const [colPos, setColPos] = useState<{ index: number; total: number }>({ index: 0, total: 0 });
@@ -233,17 +234,24 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
     const g = L('Τακτική', 'Tactics');
     const out: Command[] = ready
       ? [
-          ...modes.map((m) => ({ id: `tx.mode.${m.mode}`, title: L(`Βελτίωση: ${modeLabel(m)}`, `Improve: ${modeLabel(m)}`), extra: [m.mode, modeTitle(m)], group: g, icon: m.icon ?? Puzzle, checked: view === 'train' && !retry && mode === m.mode, run: () => pickMode(m.mode) })),
+          ...modes.map((m) => ({ id: `tx.mode.${m.mode}`, title: LT("Βελτίωση: {mode}", "Improve: {mode}", { mode: modeLabel(m) }), extra: [m.mode, modeTitle(m)], group: g, icon: m.icon ?? Puzzle, checked: view === 'train' && !retry && mode === m.mode, run: () => pickMode(m.mode) })),
           { id: 'tx.stats', title: L('Στατιστικά τακτικής', 'Tactics statistics'), extra: ['Statistics', 'dashboard', 'στατιστικα'], group: g, icon: ChartLine, checked: view === 'stats', run: () => setView((v) => (v === 'stats' ? 'train' : 'stats')) },
           { id: 'tx.setup', title: L('Θέματα και δυσκολία…', 'Themes and difficulty…'), extra: ['Themes', 'difficulty', 'opening', 'source', 'θεματα', 'πηγη'], group: g, icon: SlidersHorizontal, disabled: mode !== 'rated', run: () => setSetupOpen(true) },
         ]
       : [];
+    if (section === 'tactics') {
+      out.push({
+        id: 'tx.coords', title: L('Συντεταγμένες', 'Coordinates'), extra: ['Coordinates', 'squares', 'συντεταγμενες'],
+        group: g, icon: Grid3x3, checked: view === 'coords',
+        run: () => { setView('coords'); setSetupOpen(false); },
+      });
+    }
     out.push({ id: 'tx.sources', title: L('Πηγές puzzles: κύρια συλλογή και συλλογές…', 'Puzzle sources: main collection and collections…'), extra: ['Collections', 'Lucas Chess', 'STS', 'συλλογες', 'εισαγωγη'], group: g, icon: Library, checked: view === 'sources', run: () => setView((v) => (v === 'sources' ? 'train' : 'sources')) });
     return view === 'train' ? [...commandsRef.current(), ...out] : out;
   });
 
   // S: στατιστικά (στην εκπαίδευση το H, N, F, A είναι του λύτη)
-  useScreenKeys(active && ready && section === 'tactics', (e) => {
+  useScreenKeys(active && ready && section === 'tactics' && view !== 'coords', (e) => {
     if (e.key === 's' || e.key === 'S') {
       setView((v) => (v === 'stats' ? 'train' : 'stats'));
       return true;
@@ -262,10 +270,32 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
     void useTactics.getState().checkPuzzles();
     void useTactics.getState().refresh();
   };
+  const coordsBtn = section === 'tactics' ? (
+    <>
+      <span className="imp-vr" aria-hidden />
+      <button type="button" data-guide="nav-coords" aria-pressed={view === 'coords'}
+        title={L('Μάθε τα τετράγωνα της σκακιέρας', 'Learn the board squares')}
+        onClick={(e) => { setView('coords'); setSetupOpen(false); if (e.detail > 0) e.currentTarget.blur(); }}>
+        <Grid3x3 aria-hidden />{L('Συντεταγμένες', 'Coordinates')}
+      </button>
+    </>
+  ) : null;
   if (!ready) {
+    const emptyBar = section === 'tactics' ? (
+      <div className="tx txk imp-bar">
+        <span className="imp-vr" aria-hidden />
+        <div className="imp-modes" role="group" aria-label={L('Τρόπος', 'Mode')}>
+          <button type="button" aria-pressed={view !== 'coords'} onClick={(e) => { setView('train'); setSetupOpen(false); if (e.detail > 0) e.currentTarget.blur(); }}>
+            <Download aria-hidden />{L('Λήψη puzzles', 'Get puzzles')}
+          </button>
+          {coordsBtn}
+        </div>
+      </div>
+    ) : null;
     return (
-      <div className="tx txk">
-        <ImportScreen onReady={onImported} section={section} />
+      <div className={`tx txk${slot !== undefined ? ' tk-slotted' : ''}`}>
+        {emptyBar && (slot === undefined ? <div className="imp-nav imp-sub"><div className="imp-slot">{emptyBar}</div></div> : slot && createPortal(emptyBar, slot))}
+        {view === 'coords' && section === 'tactics' ? <Coordinates active={active} /> : <ImportScreen onReady={onImported} section={section} />}
       </div>
     );
   }
@@ -285,7 +315,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
               {!DIFFICULTY_LEVELS.some((d) => d.key === prefs.filters.difficulty) && <option value={prefs.filters.difficulty}>{prefs.filters.difficulty}</option>}
               {DIFFICULTY_LEVELS.map((d) => (
                 <option key={d.key} value={d.key}>
-                  {d.key === 'standard' ? L(`${d.el} · όπως πριν`, `${d.en} · as before`) : L(`${d.el} · βαθμός ≈${levelRating(rating, d.delta)}`, `${d.en} · rating ≈${levelRating(rating, d.delta)}`)}
+                  {d.key === 'standard' ? LT("{level} · όπως πριν", "{level} · as before", { level: L(d.el, d.en) }) : LT("{level} · βαθμός ≈{rating}", "{level} · rating ≈{rating}", { level: L(d.el, d.en), rating: levelRating(rating, d.delta) })}
                 </option>
               ))}
             </select>
@@ -320,11 +350,13 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
 
   let content: React.ReactNode;
   let curRun: RunMode | null = null;
-  if (view === 'sources') {
+  if (view === 'coords' && section === 'tactics') {
+    content = <Coordinates active={active} />;
+  } else if (view === 'sources') {
     content = <ImportScreen onReady={onImported} section={section} onOpen={openCollection} />;
   } else if (view === 'collection' && col) {
     const src = secSources.find((s) => s.key === col.key);
-    const name = src ? (language() === 'el' ? src.name.el : src.name.en) : col.key;
+    const name = src ? (L(src.name.el, src.name.en)) : col.key;
     content =
       col.index === null || !colFeed ? (
         <CollectionBrowser sources={secSources} current={col.key} file={col.file} onSource={(k) => setCol({ key: k, file: '', index: null, seq: Date.now() })} onFile={(f) => setCol({ ...col, file: f, index: null })} onPick={(i) => setCol({ ...col, index: i, seq: Date.now() })} />
@@ -550,6 +582,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
             {m.mode === 'review' && due > 0 && <span className="imp-badge tnum">{fmtNum(due)}</span>}
           </button>
         ))}
+        {coordsBtn}
       </div>
       <div className="imp-tools">
         {secSources.length > 0 && (

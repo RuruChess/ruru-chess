@@ -10,6 +10,7 @@ import { importAny, rebuildIndex, type ImportProgress } from './db/importer.ts';
 import { APP_DIR, defaultDatabasesDir, ensureDir, migrateAppDir, quickFolders, readPreset, relocateLegacy } from './paths.ts';
 import { safeFileName } from './text.ts';
 import { CbhDatabase } from './formats/cbh.ts';
+import { isAppLang, normalizeLang, type AppLang } from '../core/lang.ts';
 
 export interface DbSource {
   path: string;
@@ -65,7 +66,7 @@ export interface EngineConfig {
 }
 
 export interface Settings {
-  language: 'el' | 'en';
+  language: AppLang;
   databasesDir: string;
   engines: EngineConfig[];
   defaultEngine: string | null;
@@ -78,6 +79,10 @@ export interface Settings {
   watchLive?: boolean;
   /** «Οι παρτίδες μου» αυτόματα από Lichess / Chess.com (null ή χωρίς usernames: κλειστό) */
   myGames?: { lichess?: string; chesscom?: string } | null;
+  /** Η βάση αφαιρέθηκε σκόπιμα· δεν δημιουργείται ξανά στην εκκίνηση. */
+  myGamesDismissed?: boolean;
+  /** Αρχείο που έμεινε στον δίσκο μετά από αφαίρεση από τη λίστα. */
+  myGamesLastFile?: string;
   bookPath?: string;
   [k: string]: unknown;
 }
@@ -86,10 +91,10 @@ const LIB_FILE = path.join(APP_DIR, 'library.json');
 const SETTINGS_FILE = path.join(APP_DIR, 'settings.json');
 
 /** Γλώσσα στην πρώτη εκκίνηση: αυτή του εγκαταστάτη (preset.json), αλλιώς των Windows. */
-function defaultLanguage(): 'el' | 'en' {
+function defaultLanguage(): AppLang {
   const l = readPreset().language;
-  if (l === 'el' || l === 'en') return l;
-  return Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('el') ? 'el' : 'en';
+  if (isAppLang(l)) return l;
+  return normalizeLang(Intl.DateTimeFormat().resolvedOptions().locale, 'en');
 }
 
 function idFor(file: string): string {
@@ -133,8 +138,10 @@ export class Library {
     ensureDir(APP_DIR);
     this.settings = this.loadSettings();
     ensureDir(this.settings.databasesDir);
+    let savedEntries: string | null = null;
     try {
       this.entries = JSON.parse(fs.readFileSync(LIB_FILE, 'utf8')) as DbEntry[];
+      savedEntries = JSON.stringify(this.entries);
     } catch {
       this.entries = [];
     }
@@ -142,7 +149,8 @@ export class Library {
     this.entries = relocateLegacy(this.entries).value;
     this.entries = this.entries.filter((e) => fs.existsSync(e.file));
     this.ensureDefaults();
-    this.save();
+    // Μη γράφεις ξανά τον κατάλογο όταν τα δεδομένα του δεν άλλαξαν.
+    if (savedEntries === null || JSON.stringify(this.entries) !== savedEntries) this.save();
   }
 
   private loadSettings(): Settings {
@@ -161,6 +169,7 @@ export class Library {
     try {
       const saved = relocateLegacy(JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) as Partial<Settings>);
       const settings = { ...defaults, ...saved.value };
+      settings.language = normalizeLang(settings.language, 'en');
       // το θέμα σκακιέρας μετονομάστηκε στην 3.0.0: όποιος το είχε διαλέξει το κρατά
       if (settings.boardTheme === 'chessbase') settings.boardTheme = 'slate';
       if (saved.changed) fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
@@ -174,9 +183,14 @@ export class Library {
   onSettingsChange: ((s: Settings) => void) | null = null;
   /** προσθήκη παρτίδων (PGN) σε βάση, με ενημέρωση των παραθύρων· το ορίζει το api.ts. Πόσες μπήκαν. */
   addPgn: ((id: string, pgn: string) => number) | null = null;
+  /** Σταματά και περιμένει τον συγχρονισμό πριν κλείσει η βάση. */
+  myGamesRemoving = false;
+  stopMyGamesSync: (() => Promise<void>) | null = null;
+  resetMyGamesSync: (() => void) | null = null;
 
   saveSettings(patch: Partial<Settings>): Settings {
     this.settings = { ...this.settings, ...patch };
+    this.settings.language = normalizeLang(this.settings.language, 'en');
     fs.writeFileSync(SETTINGS_FILE, JSON.stringify(this.settings, null, 2));
     this.onSettingsChange?.(this.settings);
     return this.settings;
@@ -187,16 +201,26 @@ export class Library {
   }
 
   private ensureDefaults(): void {
+    if (!this.settings.myGamesDismissed) this.ensureMyGames(false);
+  }
+
+  /** Δημιουργία ή επανασύνδεση χωρίς αντικατάσταση της υπάρχουσας βάσης. */
+  ensureMyGames(persist = true): DbEntry {
+    const existing = this.entries.find((e) => e.kind === 'mygames');
+    if (existing) return existing;
     const dir = this.settings.databasesDir;
-    const want: Array<[DbEntry['kind'], string]> = [['mygames', this.settings.language === 'el' ? 'Οι παρτίδες μου' : 'My Games']];
-    for (const [kind, name] of want) {
-      if (this.entries.some((e) => e.kind === kind)) continue;
-      // παλιό αρχείο .skdb με το ίδιο όνομα: το ίδιο (όχι δεύτερο δίπλα του, με κοινά .pos/.tree)
-      const old = path.join(dir, `${name}.skdb`);
-      const file = fs.existsSync(old) ? old : path.join(dir, name + DB_EXT);
-      new GameDatabase(file, { create: true }).close();
-      this.entries.push({ id: idFor(file), name, file, kind, created: Date.now() });
-    }
+    const name = this.settings.language === 'el' ? 'Οι παρτίδες μου' : 'My Games';
+    const saved = this.settings.myGamesLastFile;
+    const old = path.join(dir, `${name}.skdb`);
+    const file = saved && isDbFile(saved) && fs.existsSync(saved) ? saved : this.settings.myGamesDismissed ? this.uniqueFile(name) : fs.existsSync(old) ? old : path.join(dir, name + DB_EXT);
+    // Μπορεί το αρχείο να έχει ανοιχτεί ξανά χειροκίνητα μετά την αφαίρεση.
+    const same = this.entries.find((e) => path.resolve(e.file).toLowerCase() === path.resolve(file).toLowerCase());
+    if (same) { same.kind = 'mygames'; if (persist) this.save(); return same; }
+    new GameDatabase(file, { create: true }).close();
+    const entry: DbEntry = { id: idFor(file), name, file, kind: 'mygames', created: Date.now() };
+    this.entries.push(entry);
+    if (persist) this.save();
+    return entry;
   }
 
   find(id: string): DbEntry {
@@ -208,6 +232,12 @@ export class Library {
   busy(id: string): Job | undefined {
     for (const j of this.jobs.values()) if (j.dbId === id && j.status === 'running') return j;
     return undefined;
+  }
+
+  /** Inspect an existing handle without opening a database or changing the catalog. */
+  inspectOpen(id: string): { open: boolean; gameCount: number | null } {
+    const h = this.open.get(id);
+    return h ? { open: true, gameCount: h.db.count(false) } : { open: false, gameCount: null };
   }
 
   /** Ανοιχτή σύνδεση στη βάση (με το ευρετήριο θέσεων αν υπάρχει). */
@@ -317,15 +347,18 @@ export class Library {
         } else if (!job || (job.kind !== 'import' && job.kind !== 'convert')) {
           const h = this.open.get(e.id);
           if (h) {
-            games = h.db.count();
+            games = h.db.count(false);
             indexStale = h.db.getMeta('indexStale') === '1';
             format = h.db.format;
           } else {
-            const db = new GameDatabase(e.file);
-            games = db.count();
-            indexStale = db.getMeta('indexStale') === '1';
-            format = db.format;
-            db.close();
+            const db = new GameDatabase(e.file, { reader: true });
+            try {
+              games = db.count();
+              indexStale = db.getMeta('indexStale') === '1';
+              format = db.format;
+            } finally {
+              db.close();
+            }
           }
         }
       } catch {
@@ -374,9 +407,15 @@ export class Library {
     this.closeHandle(id);
     this.entries = this.entries.filter((x) => x.id !== id);
     this.save();
+    // Αν κάποια διαγραφή αποτύχει, ο συγχρονισμός μένει κλειστός και η διαδρομή διατηρείται.
+    if (e.kind === 'mygames') this.saveSettings({ myGames: null, myGamesDismissed: true, myGamesLastFile: e.file });
     if (deleteFiles) {
       const base = baseOf(e.file);
       for (const f of [e.file, e.file + '-wal', e.file + '-shm', base + '.pos', base + '.tree', base + '.speed']) fs.rmSync(f, { force: true });
+      if (e.kind === 'mygames') {
+        this.resetMyGamesSync?.();
+        this.saveSettings({ myGamesLastFile: undefined });
+      }
     }
   }
 
@@ -405,14 +444,15 @@ export class Library {
           'Άνοιξέ το μία φορά με το ChessBase (Αρχείο → Άνοιγμα) για να γίνει βάση .cbh και μετά άνοιξε εδώ το .cbh.',
       );
     }
-    if (!['.pgn', '.cbh', '.cbv', '.si4', '.hce', '.7z', '.zip', '.gz', '.bz2', '.xz'].includes(ext)) {
+    if (!['.pgn', '.cbh', '.cbv', '.si4', '.si5', '.hce', '.7z', '.zip', '.gz', '.bz2', '.xz'].includes(ext)) {
       throw new HttpError(400, `Μη υποστηριζόμενη μορφή: ${ext || 'χωρίς κατάληξη'} (υποστηρίζονται .pgn, .cbh, .cbv, .si4, .hce, .7z, .zip, .kbdb)`);
     }
-    if (ext === '.si4') {
+    if (ext === '.si4' || ext === '.si5') {
       const stem = abs.slice(0, -4);
-      const missing = ['.sn4', '.sg4'].filter((x) => !fs.existsSync(stem + x));
+      const version = ext.slice(-1);
+      const missing = [`.sn${version}`, `.sg${version}`].filter((x) => !fs.existsSync(stem + x));
       if (missing.length) {
-        throw new HttpError(422, `Η βάση Scid «${path.basename(abs)}» είναι ελλιπής: λείπουν τα αρχεία ${missing.join(', ')}. Αντίγραψε και τα τρία αρχεία (.si4, .sn4, .sg4) στον ίδιο φάκελο.`);
+        throw new HttpError(422, `Η βάση Scid «${path.basename(abs)}» είναι ελλιπής: λείπουν τα αρχεία ${missing.join(', ')}. Αντίγραψε και τα τρία αρχεία (.si${version}, .sn${version}, .sg${version}) στον ίδιο φάκελο.`);
       }
     }
     if (ext === '.cbh') {
@@ -461,7 +501,7 @@ export class Library {
     let cleanup: ((status: Job['status']) => void) | undefined;
     // κατεβασμένο αρχείο (π.χ. βάση αναφοράς): σβήνεται όταν η εισαγωγή πετύχει
     if (opts.removeSource) cleanup = (status) => status === 'done' && fs.rmSync(abs, { force: true });
-    const name = path.basename(abs).replace(/\.(pgn|cbh|cbv|si4|hce|7z|zip|gz|bz2|xz)$/i, '').replace(/\.pgn$/i, '');
+    const name = path.basename(abs).replace(/\.(pgn|cbh|cbv|si4|si5|hce|7z|zip|gz|bz2|xz)$/i, '').replace(/\.pgn$/i, '');
     const target = this.uniqueFile(name);
     const entry: DbEntry = {
       id: idFor(target),

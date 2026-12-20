@@ -5,6 +5,7 @@
 // πρώτο: η μετονομασία των φακέλων SkakiBase → Ruru, πριν το paths.ts διαλέξει φακέλους
 import './boot.ts';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -19,8 +20,8 @@ import { registerLc0 } from './lc0.ts';
 import { registerBooks } from './books/import.ts';
 import { registerScanPack } from './books/scanpack.ts';
 import { VERSION, newer, registerAbout } from './about.ts';
-import { registerWatch } from './watch.ts';
-import { registerMyGames } from './mygames.ts';
+import { registerWatch, lichessNdjson, chesscomJson } from './watch.ts';
+import { registerMyGames, fromLichess, fromChesscom } from './mygames.ts';
 import { registerPrep } from './prep.ts';
 import { registerOtb } from './otb.ts';
 import { registerTactics } from './tactics/index.ts';
@@ -39,6 +40,11 @@ const PORT = Number(process.env.KNIGHTBASE_PORT ?? 4747);
 process.on('uncaughtException', (err) => logError(err));
 process.on('unhandledRejection', (err) => logError(err));
 
+if (process.env.RURU_MCP_TEST === '1') {
+  const testHome = fs.realpathSync(os.homedir());
+  const testTmp = fs.realpathSync(os.tmpdir());
+  if (!testHome.startsWith(testTmp + path.sep) || !fs.existsSync(path.join(testHome, '.ruru-mcp-isolated-test'))) throw new Error('MCP test requires a marked isolated temporary home');
+}
 const lib = new Library();
 const analysis = new AnalysisManager(() => lib.settings.engines);
 const router = new Router();
@@ -49,7 +55,34 @@ lib.onJob = (job) => router.broadcast('job', lib.publicJob(job));
 analysis.onUpdate = (session, u) => router.broadcast('analysis', { session, ...u });
 analysis.onJob = (job, updated) => router.broadcast('gameAnalysis', { id: job.id, status: job.status, done: job.done, total: job.total, pass: job.pass, error: job.error, updated });
 
-registerApi(router, lib, analysis);
+const apiRuntime = registerApi(router, lib, analysis);
+const syntheticSyncAt=Date.now();
+const syntheticPgn='[Event "Synthetic sync"]\n[White "Synthetic sync A"]\n[Black "Synthetic sync B"]\n[Result "*"]\n\n1. e4 e5 *';
+const syntheticLichess=async (user:string,since:number,page:(pgn:string[],last:number)=>void,stop:()=>boolean)=>fromLichess(user,since,page,stop,async()=>since<syntheticSyncAt?JSON.stringify({createdAt:syntheticSyncAt,variant:'standard',pgn:syntheticPgn}):'');
+const syntheticChesscom=async (user:string,since:number,page:(pgn:string[],last:number)=>void,stop:()=>boolean)=>fromChesscom(user,since,page,stop,async <T>(url:string)=>{
+ const now=new Date(syntheticSyncAt),month=`${now.getUTCFullYear()}/${String(now.getUTCMonth()+1).padStart(2,'0')}`;
+ return (url.endsWith(month)?{games:[{end_time:Math.floor(syntheticSyncAt/1000),rules:'chess',pgn:syntheticPgn}]}:{games:[]}) as T;
+});
+const publicTestUser=process.env.RURU_MCP_PUBLIC_TEST_USER?.toLowerCase();
+const publicTest=process.env.RURU_MCP_TEST==='1'&&process.env.RURU_MCP_PUBLIC_SYNC==='1';
+const publicProvider=process.env.RURU_MCP_PUBLIC_TEST_PROVIDER??'lichess';
+if(publicTest&&(!publicTestUser||!/^[a-z0-9_-]{2,30}$/.test(publicTestUser)||!['lichess','chesscom'].includes(publicProvider)))throw new Error('Public sync test requires one explicit public account and provider');
+const publicLichess=async (user:string,since:number,page:(pgn:string[],last:number)=>void,stop:()=>boolean)=>{
+ if(publicProvider!=='lichess'||!publicTestUser||user.toLowerCase()!==publicTestUser)throw new Error('Only the configured public test account is allowed');
+ return fromLichess(user,since,page,stop,async rel=>{const u=new URL(rel,'https://lichess.org');u.searchParams.set('max','1');return lichessNdjson(u.pathname+u.search);});
+};
+const publicChesscom=async (user:string,since:number,page:(pgn:string[],last:number)=>void,stop:()=>boolean)=>{
+ if(publicProvider!=='chesscom'||!publicTestUser||user.toLowerCase()!==publicTestUser)throw new Error('Only the configured public test account is allowed');let delivered=false;
+ return fromChesscom(user,since,page,stop,async <T>(rel:string)=>{const data=await chesscomJson<{games?:Array<{end_time?:number;rules?:string;pgn?:string}>;archives?:string[]}>(rel);if(!data)return null;
+  if(Array.isArray(data.games)){const game=delivered?undefined:data.games.filter(g=>g.rules==='chess'&&Number(g.end_time)*1000>since&&typeof g.pgn==='string').sort((a,b)=>Number(a.end_time)-Number(b.end_time))[0];if(game)delivered=true;return {...data,games:game?[game]:[]} as T;}
+  return data as T;});
+};
+const myGamesRuntime = registerMyGames(router, lib, process.env.RURU_MCP_TEST === '1' ? {pollMs:0,fetchLichessPages:publicTest?publicLichess:syntheticLichess,fetchChesscomPages:publicTest?publicChesscom:syntheticChesscom} : {});
+let stopTestMcp: (() => void) | null = null;
+if (process.env.RURU_MCP_TEST === '1') {
+  const { registerTestMcp } = await import('../../mcp/live-server.ts');
+  stopTestMcp = registerTestMcp(router, analysis, () => lib.settings.defaultEngine ?? '', lib, apiRuntime.invalidateViews, myGamesRuntime);
+}
 registerTraining(router, lib);
 registerDownloads(router, lib);
 registerLc0(router, lib, analysis);
@@ -57,7 +90,6 @@ registerBooks(router, lib);
 registerScanPack(router);
 registerAbout(router, () => [...lib.jobs.values()].some((j) => j.status === 'running'));
 registerWatch(router, lib);
-registerMyGames(router, lib);
 registerPrep(router, lib);
 registerOtb(router);
 registerSounds(router);
@@ -213,6 +245,7 @@ function openWindow(url: string): void {
 }
 
 const shutdown = () => {
+  stopTestMcp?.();
   eboard.disconnect();
   analysis.closeAll();
   process.exit(0);

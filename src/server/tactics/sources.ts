@@ -37,6 +37,8 @@ export interface SourceDef {
    */
   solution: 'lines' | 'best' | 'none';
   license: string;
+  /** Προαιρετική μετάφραση εμφάνισης· η αποθηκευμένη άδεια παραμένει ως έχει. */
+  licenseI18n?: { el: string; en: string };
   url: string;
   /** μεγάλη/προαιρετική συλλογή: δεν μπαίνει με το «όλα» της ομάδας */
   optional?: boolean;
@@ -56,6 +58,7 @@ export interface SourceDef {
 const LUCAS_SHA = 'b3ab7678077d6433e45d85f55acac2102e13e82e';
 export const LUCAS_RAW = `https://raw.githubusercontent.com/lukasmonk/lucaschessR2/${LUCAS_SHA}/`;
 const LUCAS_LICENSE = 'GPL-3.0 (Lucas Chess R2· οι συγγραφείς των συλλογών αναφέρονται στο όνομα)';
+const LUCAS_LICENSE_I18N = { el: LUCAS_LICENSE, en: 'GPL-3.0 (Lucas Chess R2; collection authors are credited in the name)' };
 const LUCAS_URL = 'https://github.com/lukasmonk/lucaschessR2';
 
 const auerswald: Array<[string, string[]]> = [
@@ -67,7 +70,7 @@ const auerswald: Array<[string, string[]]> = [
   ['Pawn promotion', ['promotion', 'advancedPawn']],
   ['Pin', ['pin']],
   ['Removal of defence', ['capturingDefender']],
-  // «Räumung» στο γερμανικό πρωτότυπο: άδειασμα τετραγώνου/γραμμής
+  // The original German collection uses the chess term for clearing a square or line.
   ['Removal', ['clearance']],
 ];
 
@@ -154,6 +157,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Συνδυασμοί από παρτίδες δασκάλων, ανά θέμα: έλξη, εκτροπή, παρεμβολή, κάρφωμα, κατάργηση της άμυνας, εκκένωση, προαγωγή και συνδυασμοί για ισοπαλία. Με αστεράκια δυσκολίας.', en: 'Combinations from master games, by theme: decoy, deflection, interference, pin, removing the defender, clearance, promotion and drawing combinations. Rated with difficulty stars.' },
     solution: 'lines',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 3518,
     version: LUCAS_SHA,
@@ -171,6 +175,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Βασικές ασκήσεις τακτικής της σχολής σκακιού UNED, ανά θέμα: διπλή επίθεση, κάρφωμα, αποκάλυψη, ακτίνες Χ, έλξη, εκτροπή, προαγωγή. Καλές για αρχή.', en: 'Basic tactics exercises from the UNED chess school, by theme: double attack, pin, discovered attack, X-ray, decoy, deflection, promotion. Good for a start.' },
     solution: 'lines',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 540,
     version: LUCAS_SHA,
@@ -189,6 +194,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Ματ σε 1 έως 9 κινήσεις από παρτίδες γκρανμέτρ.', en: 'Mates in 1 to 9 moves from grandmaster games.' },
     solution: 'lines',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 13_940,
     version: LUCAS_SHA,
@@ -206,6 +212,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Θέσεις από online παρτίδες όπου μόνο μία κίνηση κερδίζει, σε 5 επίπεδα δυσκολίας.', en: 'Positions from online games where only one move wins, in 5 difficulty levels.' },
     solution: 'lines',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 7740,
     version: LUCAS_SHA,
@@ -223,6 +230,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Θέσεις από online παρτίδες όπου μόνο μία κίνηση σώζει (συχνά διαρκές σαχ ή ακριβής άμυνα).', en: 'Positions from online games where only one move saves the game (often perpetual check or an exact defence).' },
     solution: 'lines',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 792,
     version: LUCAS_SHA,
@@ -244,6 +252,7 @@ export const SOURCES: SourceDef[] = [
     },
     solution: 'lines',
     license: 'CC BY-SA 4.0 (κείμενο από άρθρα της Wikipedia· οι συντάκτες τους)· τα βασικά ματ με βάση το «Chess Fundamentals» (1921, κοινό κτήμα)',
+    licenseI18n: { el: 'CC BY-SA 4.0 (κείμενο από άρθρα της Wikipedia· οι συντάκτες τους)· τα βασικά ματ με βάση το «Chess Fundamentals» (1921, κοινό κτήμα)', en: 'CC BY-SA 4.0 (text from Wikipedia articles; their contributors); basic mates based on Chess Fundamentals (1921, public domain)' },
     url: 'https://en.wikipedia.org/',
     approx: 36,
     data: 'endgame.json',
@@ -261,6 +270,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Φινάλε με βασιλιάδες και πιόνια (από ένα πιόνι εναντίον κανενός ως τέσσερα εναντίον τριών), από πραγματικές παρτίδες. Τα παίζεις ως το τέλος απέναντι στη μηχανή.', en: 'King and pawn endings (from one pawn against none to four against three), from real games. You play them to the end against the engine.' },
     solution: 'none',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 4317,
     version: LUCAS_SHA,
@@ -279,6 +289,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Θέσεις τεχνικής στα φινάλε: πύργοι, αξιωματικοί, ίπποι, βασίλισσες και πιόνια (συλλογή του Michele Tumbarello). Παίζεις τη θέση απέναντι στη μηχανή.', en: 'Endgame technique positions: rooks, bishops, knights, queens and pawns (collected by Michele Tumbarello). You play the position against the engine.' },
     solution: 'none',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 240,
     version: LUCAS_SHA,
@@ -297,6 +308,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Θέσεις μέσου παιχνιδιού: επίθεση στο ροκέ, περίπλοκες θέσεις, βασιλιάς στο κέντρο, πέρασμα σε ευνοϊκό φινάλε (συλλογή του Michele Tumbarello). Παίζεις τη θέση απέναντι στη μηχανή.', en: 'Middlegame positions: attacking the castled king, complicated positions, king in the centre, transition to a favourable endgame (collected by Michele Tumbarello). You play the position against the engine.' },
     solution: 'none',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 103,
     version: LUCAS_SHA,
@@ -315,6 +327,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Διαδρομή τακτικής του Lucas Chess σε 5 επίπεδα: από ματ σε 1 σε online παρτίδες ως δύσκολους συνδυασμούς από παρτίδες δασκάλων.', en: 'Lucas Chess tactics route in 5 levels: from mate in 1 in online games to hard combinations from master games.' },
     solution: 'lines',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 3568,
     version: LUCAS_SHA,
@@ -332,6 +345,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Ματ από online παρτίδες (FICS): επίθεση στον βασιλιά μετά το ροκέ, ματ με ίππο, ματ σε φινάλε με πιόνια και πύργους.', en: 'Mates from online games (FICS): attacks on the castled king, knight mates, mates in pawn and rook endings.' },
     solution: 'lines',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 813,
     version: LUCAS_SHA,
@@ -356,6 +370,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Προβλήματα σύνθεσης «ματ σε 2», ανά ζεύγος κομματιών (π.χ. αξιωματικός και ίππος, βασίλισσα και πύργος).', en: 'Composed “mate in 2” problems, sorted by pair of pieces (e.g. bishop and knight, queen and rook).' },
     solution: 'lines',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 7132,
     version: LUCAS_SHA,
@@ -374,6 +389,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Κλασικές θέσεις φινάλε: διάσημες μελέτες (Lucena, Philidor, Saavedra, Réti, Vančura), τα βασικά ματ (βασίλισσα, πύργος, δύο αξιωματικοί, αξιωματικός και ίππος), ρήξεις πιονιών, φινάλε βαρέων κομματιών και θέσεις των Capablanca και Nunn.', en: 'Classic endgame positions: famous studies (Lucena, Philidor, Saavedra, Réti, Vančura), the basic mates (queen, rook, two bishops, bishop and knight), pawn breakthroughs, major-piece endings and positions by Capablanca and Nunn.' },
     solution: 'none',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 111,
     version: LUCAS_SHA,
@@ -396,6 +412,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Η μεγάλη συλλογή του Eduardo Sadier: προβλήματα σύνθεσης «ματ σε 2» από σκακιστικά περιοδικά και βιβλία, από το 1849 και μετά.', en: 'Eduardo Sadier’s large collection: composed “mate in 2” problems from chess magazines and books, from 1849 on.' },
     solution: 'lines',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 180_805,
     version: LUCAS_SHA,
@@ -415,6 +432,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: '«Ματ σε 1» που προέκυψαν από τα προβλήματα «ματ σε 2» του Sadier.', en: '“Mate in 1” positions derived from Sadier’s “mate in 2” problems.' },
     solution: 'lines',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 175_275,
     version: LUCAS_SHA,
@@ -434,6 +452,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Ματ σε 1 έως 4 κινήσεις σε θέσεις φτιαγμένες από υπολογιστή, όχι από παρτίδες. Στα ματ σε 2–4 μετρά μόνο η πρώτη κίνηση.', en: 'Mates in 1 to 4 moves in computer-made positions, not from games. In mates in 2–4 only the first move counts.' },
     solution: 'best',
     license: LUCAS_LICENSE,
+    licenseI18n: LUCAS_LICENSE_I18N,
     url: LUCAS_URL,
     approx: 32_100,
     version: LUCAS_SHA,
@@ -486,6 +505,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Πολύ δύσκολες θέσεις από παρτίδες κορυφαίων παικτών και μηχανών (τεστ Arasan 2023): βαθιές ιδέες, θυσίες και ήσυχες κινήσεις. Μικτό, για προχωρημένους. Βρες την καλύτερη κίνηση.', en: 'Very hard positions from games of top players and engines (Arasan 2023 test): deep ideas, sacrifices and quiet moves. Mixed, for advanced players. Find the best move.' },
     solution: 'best',
     license: 'Arasan (Jon Dart)· αρχείο από namebrandon/seajay-chess',
+    licenseI18n: { el: 'Arasan (Jon Dart)· αρχείο από namebrandon/seajay-chess', en: 'Arasan (Jon Dart); file from namebrandon/seajay-chess' },
     url: 'https://raw.githubusercontent.com/namebrandon/seajay-chess/1c64dbc4348a0b0073e2b0c9dab4bbe1cb09223d/tests/positions/arasan2023.epd',
     approx: 200,
     version: '1c64dbc4348a0b0073e2b0c9dab4bbe1cb09223d',
@@ -504,6 +524,7 @@ export const SOURCES: SourceDef[] = [
     about: { el: 'Τα δικά σου λάθη από την ανάλυση των παρτίδων σου.', en: 'Your own mistakes from the analysis of your games.' },
     solution: 'lines',
     license: 'Οι δικές σου παρτίδες',
+    licenseI18n: { el: 'Οι δικές σου παρτίδες', en: 'Your own games' },
     url: '',
     approx: 0,
     mode: 'solve',

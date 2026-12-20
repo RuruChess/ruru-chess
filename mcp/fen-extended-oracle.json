@@ -1,0 +1,866 @@
+[
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - - -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - - +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - a3 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - a3 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - a3 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - h6 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - h6 -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w - h6 +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq - -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq - +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq a3 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq a3 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq a3 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq h6 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq h6 -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQkq h6 +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A - -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A - +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A a3 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A a3 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A a3 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A h6 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A h6 -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w A h6 +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA - 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA - -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA - +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA a3 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA a3 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA a3 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA h6 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA h6 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w aA h6 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA - 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA - -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA - +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA a3 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA a3 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA a3 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA h6 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA h6 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w KQA h6 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha - -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha - +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha a3 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha a3 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha a3 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha h6 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha h6 -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 w HAha h6 +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - - -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - - +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - a3 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - a3 -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - a3 +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - h6 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - h6 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b - h6 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq - -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq - +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq a3 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq a3 -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq a3 +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq h6 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq h6 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQkq h6 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A - -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A - +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A a3 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A a3 -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A a3 +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A h6 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A h6 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b A h6 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA - 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA - -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA - +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA a3 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA a3 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA a3 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA h6 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA h6 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b aA h6 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA - 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA - -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA - +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA a3 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA a3 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA a3 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA h6 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA h6 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b KQA h6 +1 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha - 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha - -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha - -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha - +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha - +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha a3 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha a3 0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha a3 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha a3 -0 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha a3 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha a3 +1 1",
+    "valid": true
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha h6 0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha h6 0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha h6 -0 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha h6 -0 1",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha h6 +1 0",
+    "valid": false
+  },
+  {
+    "fen": "8/8/8/8/8/8/8/8 b HAha h6 +1 1",
+    "valid": false
+  }
+]

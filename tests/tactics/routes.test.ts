@@ -33,6 +33,17 @@ afterAll(() => {
 const P = puzzleKey(5);
 const call = (method: string, path: string, body?: unknown) => apiJson(port, method, path, body);
 
+describe('source licence compatibility', () => {
+  it('keeps the existing string and supplies localized display text', async () => {
+    const r = await call('GET', '/api/tactics/sources');
+    expect(r.status).toBe(200);
+    const lucas = r.json.sources.find((source: { key: string }) => source.key === 'lucas-gm-mates');
+    expect(typeof lucas.license).toBe('string');
+    expect(lucas.licenseI18n.el).toBe(lucas.license);
+    expect(lucas.licenseI18n.en).toContain('collection authors');
+  });
+});
+
 describe('άκυρη είσοδος → 4xx', () => {
   const cases: Array<[string, string, unknown]> = [
     ['POST', '/api/tactics/check', null],

@@ -17,7 +17,7 @@ import { Spinner } from '../components/ui/Progress.tsx';
 import { Switch } from '../components/ui/Switch.tsx';
 import { api, type PvLine } from '../api.ts';
 import { GameController, useController } from '../gameModel.ts';
-import { L } from '../i18n.ts';
+import { L, LT, fmtNum } from '../i18n.ts';
 import { playMoveSound, playSound } from '../sounds.ts';
 import { useApp } from '../store.ts';
 import { useBoardSettings, useScreenKeys } from '../tactics/common.tsx';
@@ -34,7 +34,7 @@ import { useEBoard, usePhysicalBoard } from './eboard.ts';
 export const t2 = (p: [string, string]) => L(p[0], p[1]);
 
 /** «1 κίνηση», «3 κινήσεις» (και στα αγγλικά). */
-export const count = (n: number, el: [string, string], en: [string, string]) => L(`${n} ${n === 1 ? el[0] : el[1]}`, `${n} ${n === 1 ? en[0] : en[1]}`);
+export const count = (n: number, el: [string, string], en: [string, string]) => LT(`{count} ${el[n === 1 ? 0 : 1]}`, `{count} ${en[n === 1 ? 0 : 1]}`, { count: fmtNum(n) });
 
 export const eloTag = (b: BotSpec) => (b.id === 'full' ? L('πλήρης δύναμη', 'full strength') : `~${b.elo}`);
 
@@ -157,6 +157,10 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const tip = main.length ? main[main.length - 1] : ctrl.game.root;
   const node = ctrl.node;
   const atTip = node === tip;
+  const forward = () => {
+    const next = main.find((move) => move.parent === ctrl.node);
+    if (next) ctrl.goTo(next);
+  };
   const tipPos = Position.fromFen(tip.fen);
   const turn: 'white' | 'black' = tipPos.turn === 0 ? 'white' : 'black';
   // με φίλο ο χρήστης παίζει και τις δύο πλευρές στην ίδια σκακιέρα
@@ -327,8 +331,8 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
           ply,
           ok,
           text: ok
-            ? L(`Κρατά τον στόχο (${evalLabel(after)}).`, `Keeps the goal (${evalLabel(after)}).`)
-            : L(`Μάλλον χάθηκε ${lost} (${evalLabel(after)}). Πάρε πίσω ή συνέχισε να παλεύεις.`, `Probably ${lost} slipped away (${evalLabel(after)}). Take back or keep fighting.`),
+            ? LT('Κρατά τον στόχο ({value}).', 'Keeps the goal ({value}).', { value: evalLabel(after) })
+            : LT('Μάλλον χάθηκε {goal} ({value}). Πάρε πίσω ή συνέχισε να παλεύεις.', 'Probably {goal} slipped away ({value}). Take back or keep fighting.', { goal: lost, value: evalLabel(after) }),
         });
       })
       .catch(() => {});
@@ -432,7 +436,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
       if (ok) finish('1/2-1/2', 'agreement');
       else {
         if (speech) setSay(L('Όχι, ας παίξουμε κι άλλο!', 'No, let’s play on!'));
-        toast(L(`${oppName}: απέρριψε την ισοπαλία.`, `${oppName} declined the draw.`), 'info');
+        toast(LT('{name}: απέρριψε την ισοπαλία.', '{name} declined the draw.', { name: oppName }), 'info');
       }
     }, 700);
   };
@@ -464,7 +468,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
 
   useScreenKeys(active, (e) => {
     if (e.key === 'ArrowLeft') ctrl.back();
-    else if (e.key === 'ArrowRight') ctrl.forward();
+    else if (e.key === 'ArrowRight') forward();
     else if (e.key === 'Home') ctrl.toStart();
     else if (e.key === 'End') ctrl.goTo(tip);
     else if (e.key === 'f' || e.key === 'F') setOrientation((o) => (o === 'white' ? 'black' : 'white'));
@@ -521,7 +525,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const top: Side = orientation === 'white' ? 'b' : 'w';
   const bottom: Side = top === 'w' ? 'b' : 'w';
   const score = over ? over.result.replace('1/2-1/2', '½–½').replace('-', '–') : '';
-  const goalWord = goal === 'win' ? L('κέρδισε', 'win') : L('κράτα την ισοπαλία', 'hold the draw');
+  const goalWord = goal === 'win' ? L('κέρδισε', 'win the position') : L('κράτα την ισοπαλία', 'hold the draw');
   const overTitle = over
     ? over.success !== null
       ? over.success
@@ -576,7 +580,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
             <ArrowLeft className="ic" aria-hidden />
             {backLabel}
           </button>
-          <span className="faint tnum">{L(`κίνηση ${Math.max(1, Math.ceil(main.length / 2))}`, `move ${Math.max(1, Math.ceil(main.length / 2))}`)}</span>
+          <span className="faint tnum">{LT('κίνηση {count}', 'move {count}', { count: Math.max(1, Math.ceil(main.length / 2)) })}</span>
         </div>
 
         {head}
@@ -598,12 +602,12 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
                 </button>
               </>
             ) : thinking ? (
-              <span>{L(`${oppName}: σκέφτεται…`, `${oppName} is thinking…`)}</span>
+              <span>{LT('{name}: σκέφτεται…', '{name} is thinking…', { name: oppName })}</span>
             ) : friend ? (
               <span className="play-turn">{turn === 'white' ? L('Παίζουν τα λευκά', 'White to move') : L('Παίζουν τα μαύρα', 'Black to move')}</span>
             ) : userTurn ? (
               <span className="play-turn">
-                {atTip ? (goal ? L(`Σειρά σου: ${goalWord}!`, `Your move: ${goalWord}!`) : L('Σειρά σου', 'Your move')) : L('Σειρά σου· γύρνα στην τελευταία θέση (End) για να παίξεις.', 'Your move; go back to the last position (End) to play.')}
+                {atTip ? (goal ? LT('Σειρά σου: {goal}!', 'Your move: {goal}!', { goal: goalWord }) : L('Σειρά σου', 'Your move')) : L('Σειρά σου· γύρνα στην τελευταία θέση (End) για να παίξεις.', 'Your move; go back to the last position (End) to play.')}
               </span>
             ) : (
               <span className="muted">…</span>
@@ -662,7 +666,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
           <button type="button" className="btn btn-ghost btn-sm" title={L('Πίσω (←)', 'Back (←)')} onClick={() => ctrl.back()}>
             <ChevronLeft className="ic" aria-hidden />
           </button>
-          <button type="button" className="btn btn-ghost btn-sm" title={L('Μπροστά (→)', 'Forward (→)')} onClick={() => ctrl.forward()}>
+          <button type="button" className="btn btn-ghost btn-sm" title={L('Μπροστά (→)', 'Forward (→)')} onClick={forward}>
             <ChevronRight className="ic" aria-hidden />
           </button>
           <button type="button" className="btn btn-ghost btn-sm" title={L('Τελευταία θέση (End)', 'Last position (End)')} onClick={() => ctrl.goTo(tip)}>

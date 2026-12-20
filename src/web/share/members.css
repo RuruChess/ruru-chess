@@ -666,3 +666,20 @@ button.sm-chip:hover {
   color: var(--sm-muted);
   line-height: 1.4;
 }
+
+.sv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.sv-grid .sv:only-child, .sv-grid .sv-spotlight { grid-column: 1 / -1; }
+
+.sm-hand-badge, .sv-hand {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border-radius: 12px;
+  background: #fbbf24;
+  color: #24211a;
+  flex: none;
+}
+.sv-hand { position: absolute; top: 6px; left: 6px; }
+.sv-grid .sv { width: 100%; }
+.sv-grid .sv.is-speaking { outline: 2px solid #22c55e; outline-offset: -2px; }

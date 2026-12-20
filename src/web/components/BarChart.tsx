@@ -4,7 +4,7 @@
  * τιμές για όποιον δεν βλέπει το γράφημα. Οριζόντιο για κατηγορίες, κάθετο για τον χρόνο.
  */
 import { useState } from 'react';
-import { L, fmtNum } from '../i18n.ts';
+import { L, LT, fmtNum } from '../i18n.ts';
 
 export interface Bar {
   label: string;
@@ -71,7 +71,7 @@ export function BarChart({ title, bars, orientation = 'horizontal', unit, valueL
             ))}
           </div>
           <div className="vbars-readout faint tnum" aria-live="polite">
-            {hot !== null ? tip(bars[hot]) : L(`Μέγιστο: ${fmt(max)}`, `Peak: ${fmt(max)}`)}
+            {hot !== null ? tip(bars[hot]) : LT('Μέγιστο: {value}', 'Peak: {value}', { value: fmt(max) })}
           </div>
         </div>
       )}

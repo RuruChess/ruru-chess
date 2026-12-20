@@ -7,7 +7,8 @@ import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { ExternalLink, FileSpreadsheet, Search, Target, Upload, X } from 'lucide-react';
 import { normalizeSearchText, type XlsxScoutResult } from '../../core/otb.ts';
 import { api } from '../api.ts';
-import { L } from '../i18n.ts';
+import { L, LT } from '../i18n.ts';
+import { otbError, otbMessage } from './messages.ts';
 import { PREP_TAB, reportError, useApp } from '../store.ts';
 import { requestPrep } from '../prep/request.ts';
 
@@ -58,9 +59,10 @@ export function OtbXlsxScout({
       onResult(res);
       setQuery('');
     } catch (e) {
-      const msg = (e as Error).message || L('Αποτυχία ανάγνωσης .xlsx.', 'Failed to parse .xlsx file.');
+      const translated = otbError(e);
+      const msg = translated.message || L('Αποτυχία ανάγνωσης .xlsx.', 'Failed to parse .xlsx file.');
       setError(msg);
-      reportError(e);
+      reportError(new Error(msg));
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = '';
@@ -87,7 +89,7 @@ export function OtbXlsxScout({
   const handlePrep = (name: string) => {
     requestPrep({ name });
     openTab(PREP_TAB);
-    toast(L(`Άνοιξε η Προετοιμασία για «${name}».`, `Opened Opponent Preparation for “${name}”.`), 'info');
+    toast(LT('Άνοιξε η Προετοιμασία για «{name}».', 'Opened Opponent Preparation for “{name}”.', { name }), 'info');
   };
 
   const titleSummary = useMemo(() => {
@@ -193,7 +195,7 @@ export function OtbXlsxScout({
         <div className="otb-scout-body">
           <div className="otb-scout-file">
             <span>{result.fileName}</span>
-            {result.warnings.length > 0 && <span className="otb-warn-inline">{result.warnings.join(' · ')}</span>}
+            {result.warnings.length > 0 && <span className="otb-warn-inline">{result.warnings.map(otbMessage).join(' · ')}</span>}
           </div>
 
           <div className="otb-scout-stats">
@@ -267,7 +269,7 @@ export function OtbXlsxScout({
                       <button
                         className="otb-prep-btn"
                         onClick={() => handlePrep(p.name)}
-                        title={L(`Προετοιμασία για ${p.name}`, `Prepare against ${p.name}`)}
+                        title={LT('Προετοιμασία για {name}', 'Prepare against {name}', { name: p.name })}
                       >
                         <Target size={13} />
                         {L('Prep', 'Prep')}
@@ -279,9 +281,10 @@ export function OtbXlsxScout({
             </table>
             {filteredPlayers.length > 300 && (
               <div className="otb-scout-more">
-                {L(
-                  `Εμφανίζονται οι πρώτοι 300 από ${filteredPlayers.length}. Χρησιμοποίησε την αναζήτηση για φιλτράρισμα.`,
-                  `Showing first 300 of ${filteredPlayers.length}. Use search to narrow results.`,
+                {LT(
+                  'Εμφανίζονται οι πρώτοι 300 από {count}. Χρησιμοποίησε την αναζήτηση για φιλτράρισμα.',
+                  'Showing first 300 of {count}. Use search to narrow results.',
+                  { count: filteredPlayers.length },
                 )}
               </div>
             )}

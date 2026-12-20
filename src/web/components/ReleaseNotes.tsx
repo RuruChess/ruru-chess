@@ -15,14 +15,14 @@ import {
   type NoteKind,
   type ReleaseNote,
 } from '../../core/releaseNotes.ts';
-import { L, language } from '../i18n.ts';
+import { L } from '../i18n.ts';
 import { OPEN_KEY, useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { openLink, useAppInfo } from './About.tsx';
 import type { GuideState } from './Guide.tsx';
 import './releaseNotes.css';
 
-const t = (x: Localized) => (language() === 'en' ? x.en : x.el);
+const t = (x: Localized) => L(x.el, x.en);
 
 const CATEGORY_ICON: Record<NoteCategory, LucideIcon> = {
   share: Radio,

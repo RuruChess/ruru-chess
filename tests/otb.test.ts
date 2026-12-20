@@ -263,6 +263,9 @@ describe('OTB Tournaments core logic', () => {
     expect(isSafeHttpUrl(buildSuggestTournamentUrl())).toBe(true);
     expect(buildTranslateUrl('https://bonabancochess.com/', 'el')).toContain('translate.google.com/translate');
     expect(buildTranslateUrl('javascript:alert(1)', 'el')).toBeNull();
+    expect(new URL(buildTranslateUrl('https://bonabancochess.com/', 'de')!).searchParams.get('tl')).toBe('de');
+    expect(new URL(buildTranslateUrl('https://bonabancochess.com/', 'zh')!).searchParams.get('tl')).toBe('zh-CN');
+    expect(new URL(buildTournamentTranslateUrl(tournaments[0], 'de')!).searchParams.get('tl')).toBe('de');
     // Prefers HTML official source over raw PDF for Google Translate
     expect(buildTournamentTranslateUrl(tournaments[0], 'el')).toContain('bonabancochess.com');
     expect(buildTournamentTranslateUrl(tournaments[0], 'el')).not.toContain('brochure.pdf');
@@ -309,6 +312,9 @@ describe('OTB Tournaments core logic', () => {
     });
 
     expect(countryDisplayName('GR', 'en')).toBe('Greece');
+    expect(countryDisplayName('GR', 'de')).toBe('Griechenland');
+    expect(countryDisplayName('DE', 'de')).toBe('Deutschland');
+    for (const lang of ['el', 'en', 'de', 'fr', 'es', 'ru', 'uk', 'tr', 'uz', 'zh'] as const) expect(countryDisplayName('GR', lang)).toBeTruthy();
     expect(countryDisplayName('PL', 'en')).toBe('Poland');
     expect(countryDisplayName('GR', 'el')).toMatch(/Ελλάδα/);
     expect(countryDisplayName('PL', 'el')).toMatch(/Πολωνία/);
@@ -789,6 +795,34 @@ describe('OTB Phase D: profile, offers, continents, calendar', () => {
     expect(summarizeCountrySelection([], available)).toEqual({ continents: [], countries: [] });
   });
 
+  it('localizes calendar and offer labels across all supported languages without translating source notes', () => {
+    const expected = [
+      ['el', '9 γύροι', 'Λήξη εγγραφών', 'γυναίκες', 'περιορισμένες θέσεις'],
+      ['en', '9 rounds', 'Registration deadline', 'women', 'limited spots'],
+      ['de', '9 Runden', 'Anmeldeschluss', 'Frauen', 'begrenzte Plätze'],
+      ['fr', 'Rondes : 9', 'Date limite d’inscription', 'femmes', 'places limitées'],
+      ['es', 'Rondas: 9', 'Fecha límite de inscripción', 'mujeres', 'plazas limitadas'],
+      ['ru', 'Туров: 9', 'Окончание регистрации', 'женщины', 'количество мест ограничено'],
+      ['uk', 'Турів: 9', 'Завершення реєстрації', 'жінки', 'кількість місць обмежена'],
+      ['tr', 'Tur sayısı: 9', 'Son kayıt tarihi', 'kadınlar', 'sınırlı kontenjan'],
+      ['uz', 'Turlar soni: 9', 'Ro‘yxatdan o‘tishning oxirgi kuni', 'ayollar', 'o‘rinlar cheklangan'],
+      ['zh', '轮数：9', '报名截止', '女子', '名额有限'],
+    ] as const;
+    const baseRule = { benefit: 'free_entry' as const, title: null, min_elo: 2250, women_only: true, limited: true, note: null };
+    for (const [lang, rounds, deadline, women, limited] of expected) {
+      const ics = buildTournamentIcs(byId('roma'), { lang, now: new Date('2026-12-05T10:15:00Z') })!;
+      const unfolded = ics.replace(/\r\n /g, '');
+      expect(unfolded).toContain(rounds);
+      expect(unfolded).toContain(`SUMMARY:${deadline}: Roma Open`);
+      expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(3);
+      for (const line of ics.split('\r\n')) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
+      const label = offerRulesText([baseRule], lang)!;
+      expect(label).toContain(women);
+      expect(label).toContain(limited);
+      expect(offerRulesText([{ ...baseRule, note: 'first 5 {literal}' }], lang)).toContain('first 5 {literal}');
+    }
+  });
+
   it('flags deadlines within 14 days and builds a valid .ics calendar', () => {
     const roma = byId('roma');
     expect(daysUntil('2026-12-10', '2026-12-05')).toBe(5);
@@ -798,6 +832,11 @@ describe('OTB Phase D: profile, offers, continents, calendar', () => {
     expect(upcomingDeadlines(roma, '2026-11-01')).toEqual({ registrationDays: null, earlyBirdDays: null });
 
     const now = new Date('2026-12-05T10:15:00Z');
+    const deIcs = buildTournamentIcs(roma, { lang: 'de', now })!;
+    expect(deIcs).toContain('LOCATION:Hotel Eurostars\\, Roma\\, Italien');
+    expect(deIcs).toContain('9 Runden');
+    expect(deIcs).toContain('SUMMARY:Anmeldeschluss: Roma Open');
+    expect(new URL(buildTournamentTranslateUrl(roma, 'zh')!).searchParams.get('tl')).toBe('zh-CN');
     const ics = buildTournamentIcs(roma, { lang: 'en', now })!;
     expect(ics.startsWith('BEGIN:VCALENDAR\r\nVERSION:2.0\r\n')).toBe(true);
     expect(ics.endsWith('END:VCALENDAR\r\n')).toBe(true);
@@ -1151,6 +1190,7 @@ describe('OTB offers for me: personal filter, best-offers sort, counts', () => {
     expect(personalOfferCounts(tournaments, filters({ myTitle: 'GM', countries: ['GR'] }), new Set(), today)).toEqual({ freeForMe: 0, freeAccommodationForMe: 0, offersForMe: 0 });
     // χωρίς κανόνες: τα επίπεδα πεδία ως κανόνες ενός όρου, με το ίδιο κείμενο όπως πριν
     expect(offerRulesText(freeAccommodationRequirements(tournaments), 'el')).toBe('GM, IM, WGM · Elo ≥ 2450 · γυναίκες Elo ≥ 2250');
+    expect(offerRulesText(freeAccommodationRequirements(tournaments), 'de')).toBe('GM, IM, WGM · Elo ≥ 2450 · Frauen Elo ≥ 2250');
     expect(offerRulesText(freeAccommodationRequirements(tournaments), 'en')).toBe('GM, IM, WGM · Elo ≥ 2450 · women Elo ≥ 2250');
   });
 });

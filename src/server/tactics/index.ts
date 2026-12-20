@@ -245,6 +245,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
           solution: s.solution,
           name: s.name,
           license: s.license,
+          ...(s.licenseI18n ? { licenseI18n: s.licenseI18n } : {}),
           url: s.url,
           optional: !!s.optional,
           mode: s.mode ?? 'solve',
@@ -279,16 +280,19 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     if (SOURCE_BY_KEY.get(key)?.kind === 'mine') throw new HttpError(400, 'Η πηγή «Τα λάθη μου» γεμίζει μόνη της από την ανάλυση των παρτίδων σου');
     const defs = resolveSources(key, !!b.optional).filter((s) => s.kind !== 'lichess');
     if (!defs.length) throw new HttpError(404, `Άγνωστη πηγή «${key}»`);
-    const title = defs.length === 1 ? `Εισαγωγή: ${defs[0].name.el}` : `Εισαγωγή ${defs.length} συλλογών`;
+    const lang = lib.settings.language;
+    const title = lang === 'el' ? (defs.length === 1 ? `Εισαγωγή: ${defs[0].name.el}` : `Εισαγωγή ${defs.length} συλλογών`)
+      : lang === 'de' ? (defs.length === 1 ? `Import: ${defs[0].name.en}` : `Import von ${defs.length} Sammlungen`)
+      : defs.length === 1 ? `Import: ${defs[0].name.en}` : `Importing ${defs.length} collections`;
     const job = t.jobs.enqueue(key, title, async (ctx) => {
       const reports: Record<string, unknown> = {};
       let imported = 0;
       let rejected = 0;
       for (let i = 0; i < defs.length; i++) {
         if (ctx.signal.aborted) break;
-        ctx.progress({ message: `${defs[i].name.el} (${i + 1}/${defs.length})` });
+        ctx.progress({ message: `${lang === 'el' ? defs[i].name.el : defs[i].name.en} (${i + 1}/${defs.length})` });
         try {
-          const rep = await importCollection(t, defs[i], ctx);
+          const rep = await importCollection(t, defs[i], ctx, lang);
           reports[defs[i].key] = rep;
           imported += rep.imported;
           rejected += Object.values(rep.rejected).reduce((a, x) => a + x, 0);
@@ -298,7 +302,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
           reports[defs[i].key] = { error: (e as Error).message };
         }
       }
-      ctx.progress({ phase: 'finish', message: 'Μετρήσεις θεμάτων' });
+      ctx.progress({ phase: 'finish', message: lang === 'el' ? 'Μετρήσεις θεμάτων' : lang === 'de' ? 'Themen werden gezählt…' : 'Counting themes…' });
       const fin = await finishImports(t);
       return { sources: reports, imported, rejected, finishMs: fin.ms };
     });

@@ -5,11 +5,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Database, Flag, Minus, MoreVertical, Paperclip, Radio, Send, Swords, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { parseFile, parseInvite, SOCIAL_MAX_TEXT, type DmMsg, type Friend, type Invite, type TeamRow } from '../../core/social.ts';
-import { L, fmtBytes, language } from '../i18n.ts';
+import { L, LT, fmtBytes, language } from '../i18n.ts';
 import { ContextMenu, type MenuItem } from '../components/ui.tsx';
 import { EmojiPicker } from '../share/SharePanel.tsx';
 import { acceptInvite, closeChat, declineInvite, dismissFile, fullName, gamesText, importShared, inviteFriend, inviteTeamAnalysis, olderMessages, openReport, openSend, socialSend, teamKey, toggleChat, useSocial } from './social.ts';
 import { Avatar, statusLabel, TeamAvatar } from './FriendsPanel.tsx';
+import { chatDay, chatTime } from './chatDate.ts';
 import '../tactics/tactics.css';
 import '../online/online.css';
 import './social.css';
@@ -28,8 +29,8 @@ export function inviteDetail(inv: Invite, mine = false): string {
   return parts.join(' · ');
 }
 
-const time = (at: number) => new Date(at).toLocaleTimeString(language() === 'el' ? 'el-GR' : 'en-GB', { hour: '2-digit', minute: '2-digit' });
-const day = (at: number) => new Date(at).toLocaleDateString(language() === 'el' ? 'el-GR' : 'en-GB', { day: 'numeric', month: 'short', year: new Date(at).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+const time = (at: number) => chatTime(at, language());
+const day = (at: number) => chatDay(at, language());
 
 /**
  * Ειδοποιήσεις όπως στο LoL, πάνω δεξιά σε όλες τις καρτέλες, με ένα μικρό ✓ (αποδοχή) και ✗ (απόρριψη / όχι
@@ -209,7 +210,7 @@ function FriendChat({ f, min }: { f: Friend; min: boolean }) {
       title={f.name}
       sub={<span className={`fr-status s-${f.p.s}`}>{statusLabel(f.p)}</span>}
       label={`${L('Συνομιλία', 'Chat')}: ${fullName(f)}`}
-      empty={L(`Γράψε κάτι στον/στην ${f.name} 👋`, `Say something to ${f.name} 👋`)}
+      empty={LT('Γράψε κάτι στον/στην {name} 👋', 'Say something to {name} 👋', { name: f.name })}
       onSend={(text) => socialSend({ t: 'send', peer: f.id, text })}
       onRead={() => socialSend({ t: 'read', peer: f.id })}
       onDelete={(mid) => socialSend({ t: 'delmsg', peer: f.id, mid })}
@@ -224,7 +225,7 @@ function FriendChat({ f, min }: { f: Friend; min: boolean }) {
           danger: true,
           disabled: !ok,
           onClick: () => {
-            if (window.confirm(L(`Να σβηστεί όλη η συνομιλία με τον/την ${fullName(f)}; Σβήνεται και για τους δύο, οριστικά.`, `Delete the whole conversation with ${fullName(f)}? It is deleted for both of you, permanently.`)))
+            if (window.confirm(LT('Να σβηστεί όλη η συνομιλία με τον/την {name}; Σβήνεται και για τους δύο, οριστικά.', 'Delete the whole conversation with {name}? It is deleted for both of you, permanently.', { name: fullName(f) })))
               socialSend({ t: 'clear', peer: f.id });
           },
         },
@@ -244,9 +245,9 @@ function TeamChat({ t, min }: { t: TeamRow; min: boolean }) {
       names
       avatar={<TeamAvatar t={t} size={24} />}
       title={t.name}
-      sub={<span className="fr-status">{L(`${t.count} μέλη`, `${t.count} members`)}</span>}
+      sub={<span className="fr-status">{t.count === 1 ? L('1 μέλη', '1 member') : LT('{count} μέλη', '{count} members', { count: t.count })}</span>}
       label={`${L('Συνομιλία', 'Chat')}: ${t.name}`}
-      empty={L(`Γράψε κάτι στην ομάδα «${t.name}» 👋`, `Say something to “${t.name}” 👋`)}
+      empty={LT('Γράψε κάτι στην ομάδα «{name}» 👋', 'Say something to “{name}” 👋', { name: t.name })}
       onSend={(text) => socialSend({ t: 'team_send', team: t.id, text })}
       onRead={() => socialSend({ t: 'team_read', team: t.id })}
       onDelete={(mid) => socialSend({ t: 'team_delmsg', team: t.id, mid })}
@@ -264,7 +265,7 @@ function TeamChat({ t, min }: { t: TeamRow; min: boolean }) {
                 danger: true,
                 disabled: !ok,
                 onClick: () => {
-                  if (window.confirm(L(`Να σβηστεί όλο το chat της ομάδας «${t.name}»; Σβήνεται για όλα τα μέλη, οριστικά.`, `Delete the whole chat of “${t.name}”? It is deleted for all members, permanently.`)))
+                  if (window.confirm(LT('Να σβηστεί όλο το chat της ομάδας «{name}»; Σβήνεται για όλα τα μέλη, οριστικά.', 'Delete the whole chat of “{name}”? It is deleted for all members, permanently.', { name: t.name })))
                     socialSend({ t: 'team_clear', team: t.id });
                 },
               },
@@ -482,7 +483,7 @@ function Bubble({ m, mine, team, onDelete, onReport }: { m: DmMsg; mine: boolean
           <b>{file.name}</b>
           <span className="faint small">
             <br />
-            {gamesText(file.games)} · {fmtBytes(file.size)} · {days > 0 ? L(`λήγει σε ${days} ${days === 1 ? 'μέρα' : 'μέρες'}`, `expires in ${days} ${days === 1 ? 'day' : 'days'}`) : L('έληξε', 'expired')}
+            {gamesText(file.games)} · {fmtBytes(file.size)} · {days > 0 ? (days === 1 ? L('λήγει σε 1 μέρα', 'expires in 1 day') : LT('λήγει σε {days} μέρες', 'expires in {days} days', { days })) : L('έληξε', 'expired')}
           </span>
         </span>
         {days > 0 && !mine && (

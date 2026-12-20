@@ -1,7 +1,7 @@
 /** Κατάσταση εφαρμογής: ανοιχτά παράθυρα (καρτέλες), ρυθμίσεις, βάσεις, μηνύματα. */
 import { create } from 'zustand';
 import { api, onServerEvent, onServerOpen, type DbInfo, type JobInfo, type SearchCriteria, type Settings } from './api.ts';
-import { L, setLanguage } from './i18n.ts';
+import { LT, loadLanguage } from './i18n.ts';
 import { shouldOpenInNewWindow } from './uiPrefs.ts';
 import type { LiveSource } from './watch/useLive.ts';
 
@@ -214,13 +214,13 @@ export const useApp = create<AppState>((set, get) => ({
 
   loadSettings: async () => {
     const s = await api.get<Settings>('/api/settings');
-    setLanguage(s.language);
+    await loadLanguage(s.language);
     set({ settings: s });
   },
 
   saveSettings: async (patch) => {
     const s = await api.put<Settings>('/api/settings', patch);
-    setLanguage(s.language);
+    await loadLanguage(s.language);
     set({ settings: s });
   },
 
@@ -252,6 +252,16 @@ onServerEvent('job', (job: JobInfo) => {
 // εργασία που ξεκίνησε πριν συνδεθεί το SSE (π.χ. εισαγωγή αμέσως μετά τη φόρτωση): το γεγονός της χάθηκε
 onServerOpen(() => void useApp.getState().refreshLibrary().catch(() => {}));
 
+// αφαίρεση βάσης: ο πλήρης κατάλογος ενημερώνει αμέσως και τα άλλα παράθυρα
+onServerEvent('library', (databases: DbInfo[]) => {
+  const { tabs, library, closeTab } = useApp.getState();
+  const remaining = new Set(databases.map((d) => d.id));
+  for (const tab of tabs) {
+    if (tab.kind === 'db' && !remaining.has(tab.dbId) && library.some((d) => d.id === tab.dbId)) closeTab(tab.id);
+  }
+  useApp.setState({ library: databases });
+});
+
 // αλλαγές σε βάση (από οποιοδήποτε παράθυρο): ανανέωση καταλόγου και λιστών
 let dbTimer: ReturnType<typeof setTimeout> | null = null;
 onServerEvent('db', (d: { id: string }) => {
@@ -261,19 +271,23 @@ onServerEvent('db', (d: { id: string }) => {
 });
 
 // ρυθμίσεις: η αποθήκευση και η «Εφαρμογή» από το παράθυρο ρυθμίσεων φτάνουν σε όλα τα παράθυρα
+let settingsSeq = 0;
 onServerEvent('settings', (s: Settings) => {
-  setLanguage(s.language);
-  // Αποφυγή διπλού re-render 500ms μετά από τοπικό setUiLater όταν ο server επιστρέφει ακριβώς το ίδιο settings JSON
-  const cur = useApp.getState().settings;
-  if (cur && JSON.stringify(cur) === JSON.stringify(s)) return;
-  useApp.setState({ settings: s });
+  const seq = ++settingsSeq;
+  void loadLanguage(s.language).then(() => {
+    if (seq !== settingsSeq) return;
+    // Αποφυγή διπλού re-render 500ms μετά από τοπικό setUiLater όταν ο server επιστρέφει ακριβώς το ίδιο settings JSON
+    const cur = useApp.getState().settings;
+    if (cur && JSON.stringify(cur) === JSON.stringify(s)) return;
+    useApp.setState({ settings: s });
+  });
 });
 
 // μηχανή που κατέβηκε (π.χ. το Stockfish στην πρώτη εκκίνηση): μήνυμα μόνο στο κύριο παράθυρο
 onServerEvent('engineDownload', (s: { status: string; name?: string; upToDate?: boolean; error?: string }) => {
   if (OPEN_KEY) return;
-  if (s.status === 'done' && !s.upToDate) useApp.getState().toast(L(`Η μηχανή ${s.name ?? 'Stockfish'} είναι έτοιμη`, `Engine ${s.name ?? 'Stockfish'} is ready`), 'ok');
-  else if (s.status === 'error') useApp.getState().toast(L(`Λήψη Stockfish: ${s.error}`, `Stockfish download: ${s.error}`), 'error');
+  if (s.status === 'done' && !s.upToDate) useApp.getState().toast(LT("Η μηχανή {name} είναι έτοιμη", "Engine {name} is ready", { name: s.name ?? 'Stockfish' }), 'ok');
+  else if (s.status === 'error') useApp.getState().toast(LT("Λήψη Stockfish: {error}", "Stockfish download: {error}", { error: s.error ?? 'Stockfish' }), 'error');
 });
 
 /** Σφάλμα → μήνυμα στον χρήστη. */

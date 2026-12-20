@@ -1,7 +1,7 @@
 /** Στατιστικά της τακτικής (μαθηματικά του PuzzleDashboard του Lichess): βαθμός στον χρόνο, επίδοση ανά θέμα με αδύναμα και δυνατά, χρόνοι λύσης, ρεκόρ των γρήγορων τρόπων και επανάληψη όσων χάθηκαν. */
 import { useEffect, useState } from 'react';
 import { ChartLine, RotateCcw } from 'lucide-react';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, LT, fmtNum } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -76,7 +76,6 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
   const r = d.ratings[series];
   // σε σειρά ημέρας (ο server τα δίνει με τη σειρά των προσπαθειών)
   const points = [...d.ratingHistory].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)).map((h) => ({ day: h.day, value: series === 'standard' ? h.standard : (h.blitz ?? h.standard), n: h.n }));
-  const el = language() === 'el';
   const replayTotal = new Set(d.themes.flatMap((t) => t.replay)).size;
   const runs: Array<[string, string]> = [
     ['storm', L('3 λεπτά', '3 minutes')],
@@ -95,7 +94,7 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
             value={String(DAY_PRESETS.includes(days) ? days : 30)}
             label={L('Διάστημα', 'Period')}
             onChange={(v) => onDays(Number(v))}
-            options={DAY_PRESETS.map((n) => ({ value: String(n), label: L(`${n} μέρες`, `${n} days`) }))}
+            options={DAY_PRESETS.map((n) => ({ value: String(n), label: LT("{count} μέρες", "{count} days", { count: n }) }))}
           />
           <Segmented
             value={series}
@@ -125,10 +124,10 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
         ) : (
           <>
             <div className="tx-tiles">
-              <Tile label={series === 'standard' ? L('Βαθμός', 'Rating') : 'Blitz'} value={fmtRating(r.rating)} sub={r.provisional ? L(`προσωρινός · ±${Math.round(r.deviation)}`, `provisional · ±${Math.round(r.deviation)}`) : `±${Math.round(r.deviation)}`} />
-              <Tile label={L('Puzzles στο διάστημα', 'Puzzles in period')} value={fmtNum(d.global.nb)} sub={L(`${fmtNum(d.totals.puzzles)} συνολικά`, `${fmtNum(d.totals.puzzles)} in total`)} />
-              <Tile label={L('Σωστά με την πρώτη', 'First-try correct')} value={`${d.global.firstWinPercent}%`} sub={L(`${fmtNum(d.global.firstWins)} από ${fmtNum(d.global.nb)}`, `${fmtNum(d.global.firstWins)} of ${fmtNum(d.global.nb)}`)} />
-              <Tile label={L('Επίδοση', 'Performance')} value={d.global.nb ? fmtRating(d.global.performance) : '—'} sub={L(`μέσος βαθμός puzzles ${fmtRating(d.global.puzzleRatingAvg)}`, `average puzzle ${fmtRating(d.global.puzzleRatingAvg)}`)} />
+              <Tile label={series === 'standard' ? L('Βαθμός', 'Rating') : 'Blitz'} value={fmtRating(r.rating)} sub={r.provisional ? LT("προσωρινός · ±{deviation}", "provisional · ±{deviation}", { deviation: Math.round(r.deviation) }) : `±${Math.round(r.deviation)}`} />
+              <Tile label={L('Puzzles στο διάστημα', 'Puzzles in period')} value={fmtNum(d.global.nb)} sub={LT("{count} συνολικά", "{count} in total", { count: fmtNum(d.totals.puzzles) })} />
+              <Tile label={L('Σωστά με την πρώτη', 'First-try correct')} value={`${d.global.firstWinPercent}%`} sub={LT("{first} από {total}", "{first} of {total}", { first: fmtNum(d.global.firstWins), total: fmtNum(d.global.nb) })} />
+              <Tile label={L('Επίδοση', 'Performance')} value={d.global.nb ? fmtRating(d.global.performance) : '—'} sub={LT("μέσος βαθμός puzzles {rating}", "average puzzle {rating}", { rating: fmtRating(d.global.puzzleRatingAvg) })} />
               <Tile label={L('Διάμεσος χρόνος', 'Median time')} value={d.solveTime.median !== null ? `${Math.round(d.solveTime.median / 1000)}″` : '—'} sub={L('στα σωστά', 'on solved ones')} />
               <Tile label={L('Σερί ημερών', 'Day streak')} value={fmtNum(streak)} sub={streak === 1 ? L('μέρα', 'day') : L('μέρες', 'days')} />
             </div>
@@ -141,11 +140,11 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
                   <span className="panel-title" id="tx-th-title">
                     {L('Επίδοση ανά θέμα', 'Performance by theme')}
                   </span>
-                  <span className="faint tx-head-note">{L(`τελευταίες ${d.days} μέρες`, `last ${d.days} days`)}</span>
+                  <span className="faint tx-head-note">{LT("τελευταίες {days} μέρες", "last {days} days", { days: d.days })}</span>
                   {replayTotal > 0 && (
                     <button type="button" className="btn btn-secondary btn-sm tx-head-btn" onClick={() => onReplay('')}>
                       <RotateCcw className="ic" aria-hidden />
-                      {L(`Ξαναδοκίμασε όσα έχασες (${replayTotal})`, `Retry what you missed (${replayTotal})`)}
+                      {LT("Ξαναδοκίμασε όσα έχασες ({count})", "Retry what you missed ({count})", { count: replayTotal })}
                     </button>
                   )}
                 </div>
@@ -186,11 +185,11 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
                             <td className="r">{fmtRating(t.results.performance)}</td>
                             <td className="r">
                               {t.replay.length ? (
-                                <button type="button" className="link-btn" onClick={() => onReplay(t.key)} aria-label={L(`Ξαναδοκίμασε ${t.replay.length} χαμένα: ${themeLabel(t)}`, `Retry ${t.replay.length} missed: ${themeLabel(t)}`)}>
-                                  {L(`Ξαναδοκίμασε ${t.replay.length}`, `Retry ${t.replay.length}`)}
+                                <button type="button" className="link-btn" onClick={() => onReplay(t.key)} aria-label={LT("Ξαναδοκίμασε {count} χαμένα: {theme}", "Retry {count} missed: {theme}", { count: t.replay.length, theme: themeLabel(t) })}>
+                                  {LT("Ξαναδοκίμασε {count}", "Retry {count}", { count: t.replay.length })}
                                 </button>
                               ) : (
-                                <span className="faint">{t.results.fixed ? L(`${t.results.fixed} διορθώθηκαν`, `${t.results.fixed} fixed`) : '—'}</span>
+                                <span className="faint">{t.results.fixed ? LT("{count} διορθώθηκαν", "{count} fixed", { count: t.results.fixed }) : '—'}</span>
                               )}
                             </td>
                           </tr>
@@ -214,7 +213,7 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
                   </div>
                   {[...d.byPhase, ...d.byColor.map((c) => ({ ...c, el: c.key === 'white' ? 'Με τα λευκά' : 'Με τα μαύρα', en: c.key === 'white' ? 'As White' : 'As Black' }))].map((x) => (
                     <div key={x.key} className="th-row">
-                      <span className="ellipsis">{el ? x.el : x.en}</span>
+                      <span className="ellipsis">{x.key === 'white' || x.key === 'black' ? L(x.el, x.en) : themeLabel(x)}</span>
                       <span className="th-bar" aria-hidden>
                         <i style={{ width: `${x.results.firstWinPercent}%` }} />
                       </span>
@@ -231,7 +230,7 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
                       <div key={k} className="tx-record">
                         <span>{name}</span>
                         <b className="tnum">{d.runs[k] ? fmtNum(d.runs[k].best) : '—'}</b>
-                        <span className="faint tnum">{d.runs[k] ? L(`${fmtNum(d.runs[k].runs)} ${d.runs[k].runs === 1 ? 'γύρος' : 'γύροι'}`, `${fmtNum(d.runs[k].runs)} ${d.runs[k].runs === 1 ? 'run' : 'runs'}`) : ''}</span>
+                        <span className="faint tnum">{d.runs[k] ? LT("{count} {runUnit}", "{count} {runUnit}", { count: fmtNum(d.runs[k].runs), runUnit: d.runs[k].runs === 1 ? L('γύρος', 'run') : L('γύροι', 'runs') }) : ''}</span>
                       </div>
                     ))}
                   </div>
@@ -247,7 +246,7 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
                     </div>
                     <div className="tx-strip">
                       {misses.map((m) => (
-                        <button key={m.id} type="button" className="tx-pz is-bad" onClick={() => onRetry([m.puzzle])} title={L(`Ξαναδοκίμασε #${m.puzzle}`, `Retry #${m.puzzle}`)}>
+                        <button key={m.id} type="button" className="tx-pz is-bad" onClick={() => onRetry([m.puzzle])} title={LT("Ξαναδοκίμασε #{id}", "Retry #{id}", { id: m.puzzle })}>
                           <span className="tnum">{fmtRating(m.p_rating)}</span>
                         </button>
                       ))}
@@ -259,7 +258,7 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
                   <BarChart
                     title={L('Χρόνος λύσης (σωστά)', 'Solving time (solved)')}
                     orientation="vertical"
-                    bars={d.solveTime.buckets.map((b) => ({ label: b.to === null ? `${sec(b.from)}+` : `${b.from ? sec(b.from) : '0'}–${sec(b.to)}`, value: b.n, note: L(`${fmtNum(b.n)} puzzles`, `${fmtNum(b.n)} puzzles`) }))}
+                    bars={d.solveTime.buckets.map((b) => ({ label: b.to === null ? `${sec(b.from)}+` : `${b.from ? sec(b.from) : '0'}–${sec(b.to)}`, value: b.n, note: LT('{count} puzzles', '{count} puzzles', { count: fmtNum(b.n) }) }))}
                   />
                 )}
               </div>

@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from 'react';
 import { ChevronRight, Database, FilePlus2, FileText, History, Radio } from 'lucide-react';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { Dialog } from '../components/ui.tsx';
 import { lastShare } from '../share/ShareHost.tsx';
@@ -51,7 +51,7 @@ function InviteAnalysis({ target }: { target: Target }) {
   );
 
   return (
-    <Dialog title={f ? L(`Κοινή ανάλυση με ${f.name}`, `Shared analysis with ${f.name}`) : L(`Κοινή ανάλυση με την ομάδα «${t?.name}»`, `Shared analysis with the team “${t?.name}”`)} onClose={close} width={460}>
+    <Dialog title={f ? LT("Κοινή ανάλυση με {name}", "Shared analysis with {name}", { name: f.name }) : LT("Κοινή ανάλυση με την ομάδα «{name}»", "Shared analysis with the team “{name}”", { name: t?.name ?? '?' })} onClose={close} width={460}>
       <div className="tx gi-body ia-body">
         <div className="gi-who">
           {f ? <Avatar id={f.id} name={f.name} p={f.p} size={36} /> : t ? <TeamAvatar t={t} size={36} /> : null}

@@ -7,8 +7,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppWindow, Check, Cpu, Globe, Info, LayoutGrid, Palette, Plus, RefreshCw, Trash2, Type, Volume2 } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
+import { APP_LANGS, type AppLang } from '../../core/lang.ts';
 import { WINDOW_ID, api, pickFiles, type EngineConfig, type Settings } from '../api.ts';
-import { L } from '../i18n.ts';
+import { L, LT, fmtNum, loadLanguage } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { BOARD_THEMES, Board } from '../components/Board.tsx';
 import { Field } from '../components/ui.tsx';
@@ -174,6 +175,7 @@ export function SettingsWindow() {
       setSaved(pickDraft(s));
       setDraft(pickDraft(s));
       setPreviewed(false);
+      if ('myGames' in changed.patch) void useApp.getState().refreshLibrary().catch(reportError);
       toast(L('Οι ρυθμίσεις αποθηκεύτηκαν', 'Settings saved'), 'ok');
     } catch (e) {
       reportError(e);
@@ -181,9 +183,11 @@ export function SettingsWindow() {
   };
   // η γλώσσα αλλάζει και αποθηκεύεται αμέσως, σε όλα τα παράθυρα (χωρίς «Εφαρμογή»/«Αποθήκευση»,
   // που με το κλείσιμο του παραθύρου θα γύριζαν πίσω)
-  const setLanguage = async (language: 'el' | 'en') => {
+  const setLanguage = async (language: AppLang) => {
     try {
+      await loadLanguage(language);
       const s = await api.put<Settings>('/api/settings', { language });
+      await loadLanguage(s.language);
       setSaved((x) => x && { ...x, language: s.language });
       setDraft((d) => d && { ...d, language: s.language });
     } catch (e) {
@@ -258,9 +262,8 @@ export function SettingsWindow() {
             <p className="settings-sec-desc">{L('Γλώσσα εφαρμογής, θέμα χρωμάτων, απαλό χιόνι και μεγέθυνση διεπαφής.', 'App language, color theme, falling snow, and interface scaling.')}</p>
             <div className="form-grid">
               <Field label={L('Γλώσσα', 'Language')}>
-                <select value={draft.language} onChange={(e) => void setLanguage(e.target.value as 'el' | 'en')}>
-                  <option value="el">Ελληνικά</option>
-                  <option value="en">English</option>
+                <select value={draft.language} onChange={(e) => void setLanguage(e.target.value as AppLang)}>
+                  {APP_LANGS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
                 </select>
               </Field>
               <Field label={L('Μέγεθος περιβάλλοντος (Zoom · Ctrl+/Ctrl-/Ctrl+0)', 'Interface zoom (Ctrl+/Ctrl-/Ctrl+0)')}>
@@ -411,7 +414,7 @@ export function SettingsWindow() {
                 <input type="checkbox" checked={ui.oneClick !== false} onChange={(e) => setUi('oneClick', e.target.checked)} />
                 <span>{L('Κίνηση με ένα κλικ στον προορισμό (όταν πάει εκεί ένα μόνο κομμάτι)', 'One-click move on the target square (when only one piece can go there)')}</span>
               </label>
-              <Field label={L(`Κίνηση κομματιών: ${draft.animationMs ? `${draft.animationMs} ms` : 'χωρίς'}`, `Piece movement: ${draft.animationMs ? `${draft.animationMs} ms` : 'off'}`)}>
+              <Field label={LT('Κίνηση κομματιών: {value}', 'Piece movement: {value}', { value: draft.animationMs ? `${draft.animationMs} ms` : L('χωρίς', 'off') })}>
                 <input type="range" min={0} max={600} step={25} value={draft.animationMs} onChange={(e) => set({ animationMs: Number(e.target.value) })} />
               </Field>
             </div>
@@ -461,7 +464,7 @@ export function SettingsWindow() {
                 <input type="checkbox" checked={snd.on} onChange={(e) => setUi('sound', { ...snd, on: e.target.checked })} />
                 <span>{L('Ήχοι στις κινήσεις (διαφορετικός ήχος όταν τρώγεται κομμάτι)', 'Move sounds (a different sound for captures)')}</span>
               </label>
-              <Field label={L(`Ένταση: ${snd.volume}%`, `Volume: ${snd.volume}%`)}>
+              <Field label={LT('Ένταση: {volume}%', 'Volume: {volume}%', { volume: snd.volume })}>
                 <input type="range" min={0} max={100} step={5} value={snd.volume} disabled={!snd.on} onChange={(e) => setUi('sound', { ...snd, volume: Number(e.target.value) })} onPointerUp={(e) => previewSound({ ...snd, volume: Number(e.currentTarget.value), on: true })} onKeyUp={(e) => previewSound({ ...snd, volume: Number(e.currentTarget.value), on: true })} />
               </Field>
             </div>
@@ -503,7 +506,7 @@ export function SettingsWindow() {
                     .filter((d) => d.games > 0)
                     .map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.name} ({d.games.toLocaleString('el-GR')})
+                        {d.name} ({fmtNum(d.games)})
                       </option>
                     ))}
                 </select>
@@ -607,7 +610,7 @@ export function SettingsWindow() {
                   <span>{L('Έλεγχος για νέα έκδοση στην εκκίνηση (ρωτά μόνο το GitHub)', 'Check for a new version at startup (asks GitHub only)')}</span>
                 </label>
               )}
-              {appInfo?.links.releases && (
+              {appInfo?.links.releases && appInfo.autoUpdateAvailable && (
                 <label className="check wide">
                   <input type="checkbox" disabled={draft.updateCheck === false} checked={draft.updateCheck !== false && draft.autoUpdate !== false} onChange={(e) => set({ autoUpdate: e.target.checked })} />
                   <span>{L('Η νέα έκδοση κατεβαίνει μόνη της (~130 MB)· την εγκαθιστάς με ένα κλικ όποτε θέλεις', 'New versions download by themselves (~130 MB); install with one click whenever you like')}</span>

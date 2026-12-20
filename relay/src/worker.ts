@@ -17,20 +17,26 @@
  * src/core/online.ts και τη στέλνει σε όλους. Τα δωμάτια σβήνουν μόνα τους μία μέρα μετά την τελευταία κίνηση.
  */
 import { DurableObject } from 'cloudflare:workers';
+import { EMOTE_RATE_MS, isOwlEmote } from '../../src/core/emotes.ts';
 import {
   applyMove,
+  ONLINE_MAX_CHAT,
+  ONLINE_CHAT_KEEP,
   checkFlag,
   cleanName,
   colorOf,
   declineDraw,
+  declineTakeback,
   newRoom,
   offerDraw,
+  offerTakeback,
   randomId,
   requestRematch,
   resign,
   type ClientMsg,
   type Color,
   type Outcome,
+  type OnlineChatMsg,
   type RoomState,
   type ServerMsg,
 } from '../../src/core/online.ts';
@@ -98,7 +104,7 @@ const CORS = {
 const ROOM_RE = /^[a-z2-9]{8}$/;
 const TOKEN_RE = /^[a-z2-9]{24}$/;
 const DAY = 24 * 60 * 60 * 1000;
-const MAX_MSG = 512;
+const MAX_MSG = 1024;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS } });
@@ -433,6 +439,7 @@ async function admin(req: Request, env: Env): Promise<Response> {
 export class GameRoom extends DurableObject<Env> {
   private room: RoomState | null = null;
   private tokens: Tokens | null = null;
+  private emoteAt = new Map<string, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -560,6 +567,31 @@ export class GameRoom extends DurableObject<Env> {
       case 'decline':
         out = declineDraw(room, me);
         break;
+      case 'takeback':
+        out = offerTakeback(room, me, now);
+        break;
+      case 'declineTakeback':
+        out = declineTakeback(room, me);
+        break;
+      case 'chat': {
+        const text = typeof m.text === 'string' ? m.text.replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, ONLINE_MAX_CHAT) : '';
+        if (!text) return;
+        const msg: OnlineChatMsg = { by: role, name: room.names[role] || (role === 'host' ? 'Host' : 'Guest'), text, at: now };
+        out = { ok: true, state: { ...room, chat: [...(room.chat ?? []), msg].slice(-ONLINE_CHAT_KEEP) } };
+        break;
+      }
+      case 'share': {
+        if (typeof m.analysisId !== 'string' || !ROOM_RE.test(m.analysisId) || !room.result) return;
+        out = { ok: true, state: { ...room, analysisId: m.analysisId } };
+        break;
+      }
+      case 'emote': {
+        if (!isOwlEmote(m.id) || now - (this.emoteAt.get(role) ?? 0) < EMOTE_RATE_MS) return;
+        this.emoteAt.set(role, now);
+        const event: ServerMsg = { t: 'emote', by: role, name: room.names[role] || (role === 'host' ? 'Host' : 'Guest'), id: m.id, at: now };
+        for (const socket of this.sockets()) this.sendTo(socket, event);
+        return;
+      }
       case 'flag': {
         const s = checkFlag(room, now);
         out = s === room ? { ok: false, error: 'time' } : { ok: true, state: s };
@@ -624,6 +656,7 @@ interface ShareAttach {
   role: 'host' | 'guest';
   cursor?: string[];
   voice?: VoiceState;
+  hand?: number;
 }
 
 const UCI_RE = /^(?:[a-h][1-8][a-h][1-8][qrbn]?|0000)$/;
@@ -634,6 +667,7 @@ export class AnalysisRoom extends DurableObject<Env> {
   private meta: ShareMeta | null = null;
   private pgn = '';
   private chat: ChatMsg[] = [];
+  private emoteAt = new Map<Pid, number>();
   private engine: EngineInfo | null = null;
   private live: ShareLiveInfo | null = null;
   private liveAt = 0;
@@ -734,6 +768,19 @@ export class AnalysisRoom extends DurableObject<Env> {
       if (a?.voice) out[a.pid] = a.voice;
     }
     return out;
+  }
+
+  /** Σειρά συμμετεχόντων με σηκωμένο χέρι. */
+  private hands(except?: WebSocket): Pid[] {
+    const earliest = new Map<Pid, number>();
+    for (const w of this.open()) {
+      if (w === except) continue;
+      const a = w.deserializeAttachment() as ShareAttach | null;
+      if (!a?.hand) continue;
+      const prev = earliest.get(a.pid);
+      if (prev === undefined || a.hand < prev) earliest.set(a.pid, a.hand);
+    }
+    return [...earliest.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0], undefined, { numeric: true })).map(([pid]) => pid);
   }
 
   private socketsOf(pid: Pid, except?: WebSocket): WebSocket[] {
@@ -881,7 +928,7 @@ export class AnalysisRoom extends DurableObject<Env> {
     this.send(server, { t: 'welcome', pid, role, v: 3, ...(fresh ? { token: fresh } : {}) });
     const liveInit = this.currentLive();
     const syncInit = this.currentVideoSync();
-    this.send(server, { t: 'init', pgn: this.pgn, seq: meta.seq, chat: this.chat, presence: this.presence(), cursors, engine: this.engine, voice: this.voices(), host, ...(liveInit ? { live: liveInit } : {}), ...(this.video ? { video: this.video } : {}), ...(syncInit ? { videoSync: syncInit } : {}), ...(meta.rules ? { rules: meta.rules } : {}) });
+    this.send(server, { t: 'init', pgn: this.pgn, seq: meta.seq, chat: this.chat, presence: this.presence(), cursors, engine: this.engine, voice: this.voices(), hands: this.hands(), emotes: true, host, ...(liveInit ? { live: liveInit } : {}), ...(this.video ? { video: this.video } : {}), ...(syncInit ? { videoSync: syncInit } : {}), ...(meta.rules ? { rules: meta.rules } : {}) });
     this.broadcast({ t: 'presence', presence: this.presence() }, server);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -929,6 +976,40 @@ export class AnalysisRoom extends DurableObject<Env> {
         this.broadcast({ t: 'chat', msg });
         return;
       }
+      case 'emote': {
+        if (!isOwlEmote(m.id)) return;
+        const now = Date.now();
+        if (now - (this.emoteAt.get(at.pid) ?? 0) < EMOTE_RATE_MS) return;
+        this.emoteAt.set(at.pid, now);
+        this.broadcast({ t: 'emote', by: at.pid, name: meta.names[at.pid] ?? at.pid, id: m.id, at: now });
+        return;
+      }
+      case 'hand': {
+        if (typeof m.up !== 'boolean') return;
+        const stamp = m.up ? (at.hand ?? Date.now()) : undefined;
+        for (const w of this.socketsOf(at.pid)) {
+          const a = w.deserializeAttachment() as ShareAttach;
+          const next: ShareAttach = { ...a };
+          if (stamp !== undefined) next.hand = a.hand ?? stamp;
+          else delete next.hand;
+          w.serializeAttachment(next);
+        }
+        this.broadcast({ t: 'hands', hands: this.hands() });
+        return;
+      }
+      case 'lowerHand': {
+        if (!isHost) return;
+        const targets = m.pid === '*' ? this.open() : typeof m.pid === 'string' ? this.socketsOf(m.pid) : [];
+        for (const w of targets) {
+          const a = w.deserializeAttachment() as ShareAttach | null;
+          if (!a?.hand) continue;
+          const next: ShareAttach = { ...a };
+          delete next.hand;
+          w.serializeAttachment(next);
+        }
+        this.broadcast({ t: 'hands', hands: this.hands() });
+        return;
+      }
       case 'engine': {
         if (!isHost) return;
         const info = m.info;
@@ -974,7 +1055,8 @@ export class AnalysisRoom extends DurableObject<Env> {
         for (const w of this.socketsOf(m.to)) if ((w.deserializeAttachment() as ShareAttach).voice) this.send(w, out);
         return;
       }
-      case 'lock': {
+      case 'lock':
+      case 'hideMoves': {
         if (!isHost || !meta.rules || typeof m.on !== 'boolean') return;
         meta.rules = applyRule(meta.rules, m, []);
         await this.save({ meta: true });
@@ -1041,6 +1123,7 @@ export class AnalysisRoom extends DurableObject<Env> {
             }
           }
           this.broadcast({ t: 'voice', by: m.pid, state: null });
+          this.broadcast({ t: 'hands', hands: this.hands() });
           this.broadcast({ t: 'presence', presence: this.presence() });
         }
         return;
@@ -1073,6 +1156,7 @@ export class AnalysisRoom extends DurableObject<Env> {
   private async left(ws: WebSocket, clean = false): Promise<void> {
     const at = ws.deserializeAttachment() as ShareAttach | null;
     if (at?.voice) this.broadcast({ t: 'voice', by: at.pid, state: this.voices(ws)[at.pid] ?? null }, ws);
+    if (at?.hand) this.broadcast({ t: 'hands', hands: this.hands(ws) }, ws);
     const meta = this.meta;
     if (clean && meta && at?.pid === this.hostPid() && this.socketsOf(at.pid, ws).length === 0) {
       if (meta.order) meta.order = meta.order.filter((p) => p !== at.pid);

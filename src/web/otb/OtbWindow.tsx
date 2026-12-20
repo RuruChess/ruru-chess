@@ -6,6 +6,7 @@
  * - Ενδεικτική μετατροπή ξένων νομισμάτων σε Ευρώ (≈ €) με εμφάνιση πρωτότυπου ποσού,
  *   καθαρή σκακιστική μορφή ρυθμού χρόνου, κουμπί «Μετάφραση ↗» και τοπικό Chess-Results .xlsx Scout.
  */
+import { intlLocale, type AppLang } from '../../core/lang.ts';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
@@ -103,10 +104,11 @@ import {
   type XlsxScoutResult,
 } from '../../core/otb.ts';
 import { api } from '../api.ts';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, LT, fmtNum, language } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { OtbCountryPicker, continentLabel } from './OtbCountryPicker.tsx';
 import { OtbXlsxScout } from './OtbXlsxScout.tsx';
+import { otbError, otbMessage } from './messages.ts';
 import { loadOtbFavorites, loadOtbProfile, saveOtbFavorites, saveOtbProfile } from './otbStorage.ts';
 import './otb.css';
 
@@ -163,13 +165,14 @@ function fmtFeeSummary(fee: ReturnType<typeof tournamentFeeRangeEur>): string {
 function myFeeView(my: OtbMyFee, p: OtbProfile): { label: string; value: string; title?: string; tone: 'free' | 'mine' | null; discount: string | null } {
   const general = fmtFeeSummary(my.general);
   const discount = my.discounts.length
-    ? L(
-        `Μπορεί να δικαιούσαι έκπτωση (${my.discounts.map(discountLabel).join(', ')}) — το ποσό στην προκήρυξη`,
-        `You may qualify for a discount (${my.discounts.map(discountLabel).join(', ')}) — amount in the brochure`,
+    ? LT(
+        'Μπορεί να δικαιούσαι έκπτωση ({categories}) — το ποσό στην προκήρυξη',
+        'You may qualify for a discount ({categories}) — amount in the brochure',
+        { categories: my.discounts.map(discountLabel).join(', ') },
       )
     : null;
   if (my.kind === 'free' && my.freeReason && my.freeReason !== 'all') {
-    const regular = my.general.min !== null && !my.general.isFree ? L(`κανονικό παράβολο ${general}`, `regular fee ${general}`) : null;
+    const regular = my.general.min !== null && !my.general.isFree ? LT('κανονικό παράβολο {amount}', 'regular fee {amount}', { amount: general }) : null;
     return {
       label: '',
       value: my.freeLimited ? L('Πιθανώς δωρεάν (περιορισμένες θέσεις)', 'Possibly free (limited spots)') : L('Δωρεάν για εσένα', 'Free for you'),
@@ -182,7 +185,7 @@ function myFeeView(my: OtbMyFee, p: OtbProfile): { label: string; value: string;
     return {
       label: L('Για εσένα:', 'For you:'),
       value: fmtEurRange(my.min, my.max, my.approximate),
-      title: L(`Το παράβολο των ομίλων που σου ταιριάζουν · όλοι οι όμιλοι: ${general}`, `Fee of the sections that match you · all sections: ${general}`),
+      title: LT('Το παράβολο των ομίλων που σου ταιριάζουν · όλοι οι όμιλοι: {amount}', 'Fee of the sections that match you · all sections: {amount}', { amount: general }),
       tone: 'mine',
       discount,
     };
@@ -204,7 +207,7 @@ function renderSectionFee(s: OtbSection) {
         className="otb-money-cell"
         title={
           fd.original
-            ? L(`Ενδεικτική μετατροπή από ${fd.original}`, `Approx. conversion from ${fd.original}`)
+            ? LT('Ενδεικτική μετατροπή από {amount}', 'Approx. conversion from {amount}', { amount: fd.original })
             : undefined
         }
       >
@@ -224,7 +227,7 @@ function renderSectionPrize(eur: number | null, rawAmount: number | null, curren
     return (
       <span
         className="otb-money-cell"
-        title={orig ? L(`Ενδεικτική μετατροπή από ${orig}`, `Approx. conversion from ${orig}`) : undefined}
+        title={orig ? LT('Ενδεικτική μετατροπή από {amount}', 'Approx. conversion from {amount}', { amount: orig }) : undefined}
       >
         <span>{fmtEur(eur, Boolean(orig))}</span>
         {orig && <small className="otb-money-orig">{orig}</small>}
@@ -237,7 +240,7 @@ function renderSectionPrize(eur: number | null, rawAmount: number | null, curren
       return (
         <span
           className="otb-money-cell"
-          title={orig ? L(`Ενδεικτική μετατροπή από ${orig}`, `Approx. conversion from ${orig}`) : undefined}
+          title={orig ? LT('Ενδεικτική μετατροπή από {amount}', 'Approx. conversion from {amount}', { amount: orig }) : undefined}
         >
           <span>{fmtEur(conv.eur, conv.approximate)}</span>
           {orig && <small className="otb-money-orig">{orig}</small>}
@@ -256,12 +259,12 @@ function fmtDateRange(start: string | null, end: string | null): string {
     const ym = /^(\d{4})-(\d{2})$/.exec(iso);
     if (ym) {
       const d = new Date(Date.UTC(Number(ym[1]), Number(ym[2]) - 1, 1));
-      return d.toLocaleDateString(L('el-GR', 'en-GB'), { month: 'short', year: 'numeric', timeZone: 'UTC' });
+      return d.toLocaleDateString((language() === 'en' ? 'en-GB' : intlLocale(language())), { month: 'short', year: 'numeric', timeZone: 'UTC' });
     }
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
     if (!m) return iso;
     const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-    return d.toLocaleDateString(L('el-GR', 'en-GB'), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    return d.toLocaleDateString((language() === 'en' ? 'en-GB' : intlLocale(language())), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   };
   if (start && (!end || start === end)) return fmtOne(start);
   if (!start && end) return fmtOne(end);
@@ -269,7 +272,7 @@ function fmtDateRange(start: string | null, end: string | null): string {
   const me = /^(\d{4})-(\d{2})-(\d{2})/.exec(end!);
   if (ms && me && ms[1] === me[1] && ms[2] === me[2]) {
     const d = new Date(Date.UTC(Number(ms[1]), Number(ms[2]) - 1, Number(ms[3])));
-    const monthYear = d.toLocaleDateString(L('el-GR', 'en-GB'), { month: 'short', year: 'numeric', timeZone: 'UTC' });
+    const monthYear = d.toLocaleDateString((language() === 'en' ? 'en-GB' : intlLocale(language())), { month: 'short', year: 'numeric', timeZone: 'UTC' });
     return `${Number(ms[3])}–${Number(me[3])} ${monthYear}`;
   }
   return `${fmtOne(start!)} – ${fmtOne(end!)}`;
@@ -279,7 +282,7 @@ function fmtTimestamp(isoOrMs: string | number | null): string {
   if (!isoOrMs) return '';
   const d = typeof isoOrMs === 'number' ? new Date(isoOrMs) : new Date(isoOrMs);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString(L('el-GR', 'en-GB'), {
+  return d.toLocaleString((language() === 'en' ? 'en-GB' : intlLocale(language())), {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -436,13 +439,13 @@ function freeReasonText(reason: OtbFreeReason, p: OtbProfile): string {
     case 'all':
       return L('Δωρεάν για όλους', 'Free for everyone');
     case 'title':
-      return L(`με τον τίτλο ${p.myTitle}`, `with your ${p.myTitle} title`);
+      return LT('με τον τίτλο {title}', 'with your {title} title', { title: p.myTitle ?? '' });
     case 'titleElo':
-      return L(`με τον τίτλο ${p.myTitle} και Elo ${p.myElo}`, `with your ${p.myTitle} title and ${p.myElo} rating`);
+      return LT('με τον τίτλο {title} και Elo {rating}', 'with your {title} title and {rating} rating', { title: p.myTitle ?? '', rating: p.myElo ?? '' });
     case 'elo':
-      return L(`με Elo ${p.myElo}`, `with your ${p.myElo} rating`);
+      return LT('με Elo {rating}', 'with your {rating} rating', { rating: p.myElo ?? '' });
     case 'womenElo':
-      return L(`ως παίκτρια με Elo ${p.myElo}`, `as a woman player rated ${p.myElo}`);
+      return LT('ως παίκτρια με Elo {rating}', 'as a woman player rated {rating}', { rating: p.myElo ?? '' });
     case 'women':
       return L('ως παίκτρια', 'as a woman player');
   }
@@ -453,7 +456,7 @@ function freeReasonText(reason: OtbFreeReason, p: OtbProfile): string {
  * «first 5 — επιβεβαίωσε…» (όταν η επικεφαλίδα λέει ήδη «περιορισμένες θέσεις»).
  */
 function limitedText(note: string | null, withLabel = true): string {
-  const head = withLabel ? L(`περιορισμένες θέσεις${note ? `: ${note}` : ''}`, `limited spots${note ? `: ${note}` : ''}`) : note;
+  const head = withLabel ? (note ? LT('περιορισμένες θέσεις: {note}', 'limited spots: {note}', { note }) : L('περιορισμένες θέσεις', 'limited spots')) : note;
   return [head, L('επιβεβαίωσε με τον διοργανωτή', 'confirm with the organiser')].filter(Boolean).join(' — ');
 }
 
@@ -465,10 +468,10 @@ function freeMatchTitle(m: OtbFreeMatch, p: OtbProfile, withLabel = true): strin
 function daysLeftText(n: number): string {
   if (n === 0) return L('σήμερα', 'today');
   if (n === 1) return L('αύριο', 'tomorrow');
-  return L(`σε ${n} ημ.`, `in ${n} days`);
+  return LT('σε {count} ημ.', 'in {count} days', { count: n });
 }
 
-function downloadTournamentIcs(t: OtbTournament, lang: 'el' | 'en'): void {
+function downloadTournamentIcs(t: OtbTournament, lang: AppLang): void {
   const ics = buildTournamentIcs(t, { lang });
   if (!ics) return;
   const a = document.createElement('a');
@@ -494,7 +497,7 @@ function parseOptionalAge(raw: string): number | null {
 
 function OtbWindow({ active }: { active: boolean }) {
   const toast = useApp((s) => s.toast);
-  const lang: 'el' | 'en' = language() === 'el' ? 'el' : 'en';
+  const lang = language();
   const localJsonInputRef = useRef<HTMLInputElement>(null);
   const scoutSectionRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -556,7 +559,7 @@ function OtbWindow({ active }: { active: boolean }) {
         if (opts.refresh && !data.error) {
           const upcomingCount = data.tournaments.filter((t) => Boolean(t.dates.start_date) && !isTournamentStarted(t, nowDay)).length;
           toast(
-            L(`Ενημερώθηκε ο κατάλογος (${upcomingCount} επερχόμενα τουρνουά).`, `Catalog refreshed (${upcomingCount} upcoming tournaments).`),
+            LT('Ενημερώθηκε ο κατάλογος ({count} επερχόμενα τουρνουά).', 'Catalog refreshed ({count} upcoming tournaments).', { count: upcomingCount }),
             'ok',
           );
         }
@@ -601,11 +604,11 @@ function OtbWindow({ active }: { active: boolean }) {
       });
       setCatalog(data);
       toast(
-        L(`Φορτώθηκαν ${data.tournaments.length} τουρνουά από ${data.sourceLabel}.`, `Loaded ${data.tournaments.length} tournaments from ${data.sourceLabel}.`),
+        LT('Φορτώθηκαν {count} τουρνουά από {source}.', 'Loaded {count} tournaments from {source}.', { count: data.tournaments.length, source: data.sourceLabel }),
         'ok',
       );
     } catch (e) {
-      reportError(e);
+      reportError(otbError(e));
     } finally {
       setLoading(false);
       if (localJsonInputRef.current) localJsonInputRef.current.value = '';
@@ -646,10 +649,9 @@ function OtbWindow({ active }: { active: boolean }) {
   );
   const stayRequirements = useMemo(() => freeAccommodationRequirements(allTournaments), [allTournaments]);
   const stayTerms = offerRulesText(stayRequirements, lang);
-  const stayDeadHint = L(
-    `Καμία δωρεάν διαμονή για το προφίλ σου με τα τρέχοντα φίλτρα.${stayTerms ? ` Οι προσφορές του καταλόγου ζητούν: ${stayTerms}.` : ''}`,
-    `No free accommodation for your profile with the current filters.${stayTerms ? ` Catalogue offers require: ${stayTerms}.` : ''}`,
-  );
+  const stayDeadHint = stayTerms
+    ? LT('Καμία δωρεάν διαμονή για το προφίλ σου με τα τρέχοντα φίλτρα. Οι προσφορές του καταλόγου ζητούν: {terms}.', 'No free accommodation for your profile with the current filters. Catalogue offers require: {terms}.', { terms: stayTerms })
+    : L('Καμία δωρεάν διαμονή για το προφίλ σου με τα τρέχοντα φίλτρα.', 'No free accommodation for your profile with the current filters.');
   // με ταξινόμηση ή φίλτρο προσφορών η κάρτα δείχνει και το early-bird που απέχει πάνω από 14 ημέρες
   const offersMode = applied.sort === 'bestOffers' || applied.offersForMe;
 
@@ -826,7 +828,7 @@ function OtbWindow({ active }: { active: boolean }) {
   const updatedLabel = fmtTimestamp(catalog?.generatedAt ?? catalog?.fetchedAt ?? null);
 
   return (
-    <div className="otb-root">
+    <div className="otb-root" data-guide="otb">
       {/* Κεφαλίδα: λιτή και ευρύχωρη */}
       <div className="otb-topbar">
         <div className="otb-topbar-left">
@@ -843,7 +845,7 @@ function OtbWindow({ active }: { active: boolean }) {
             <div className="otb-source-meta">
               <span className={`otb-source-tag ${catalog.source}`}>
                 {catalog.source === 'local'
-                  ? L(`Τοπικό: ${catalog.sourceLabel}`, `Local: ${catalog.sourceLabel}`)
+                  ? LT('Τοπικό: {source}', 'Local: {source}', { source: catalog.sourceLabel })
                   : catalog.stale
                     ? L('Offline cache', 'Offline cache')
                     : catalog.source === 'cache'
@@ -856,7 +858,7 @@ function OtbWindow({ active }: { active: boolean }) {
                 </span>
               )}
               {catalog.stale && catalog.error && (
-                <span className="otb-warn-inline" title={catalog.error}>
+                <span className="otb-warn-inline" title={otbMessage(catalog.error)}>
                   {L('Εκτός σύνδεσης — αποθηκευμένα δεδομένα', 'Offline — cached data')}
                 </span>
               )}
@@ -1297,17 +1299,17 @@ function OtbWindow({ active }: { active: boolean }) {
             )}
             {applied.myAge !== null && (
               <button type="button" className="otb-chip" onClick={() => patchBoth({ myAge: null })}>
-                {L(`Ηλικία ${applied.myAge}`, `Age ${applied.myAge}`)} <X size={11} />
+                {LT('Ηλικία {age}', 'Age {age}', { age: applied.myAge })} <X size={11} />
               </button>
             )}
             {applied.maxFeeEur !== null && (
               <button type="button" className="otb-chip" onClick={() => patchBoth({ maxFeeEur: null })}>
-                {L(`Έως €${applied.maxFeeEur}`, `Max €${applied.maxFeeEur}`)} <X size={11} />
+                {LT('Έως €{amount}', 'Max €{amount}', { amount: applied.maxFeeEur })} <X size={11} />
               </button>
             )}
             {applied.minPrizeEur !== null && (
               <button type="button" className="otb-chip" onClick={() => patchBoth({ minPrizeEur: null })}>
-                {L(`Έπαθλα ≥ €${applied.minPrizeEur}`, `Prize ≥ €${applied.minPrizeEur}`)} <X size={11} />
+                {LT('Έπαθλα ≥ €{amount}', 'Prize ≥ €{amount}', { amount: applied.minPrizeEur })} <X size={11} />
               </button>
             )}
             {applied.ageGroup !== 'all' && (
@@ -1348,10 +1350,7 @@ function OtbWindow({ active }: { active: boolean }) {
                 onClick={() => setShowOngoing(true)}
                 title={L('Τουρνουά που έχουν ήδη ξεκινήσει (κλικ για εμφάνιση)', 'Tournaments that have already started (click to show)')}
               >
-                {L(
-                  `+${hiddenOngoingCount} σε εξέλιξη κρυμμένα`,
-                  `+${hiddenOngoingCount} ongoing hidden`,
-                )}
+                {LT('+{count} σε εξέλιξη κρυμμένα', '+{count} ongoing hidden', { count: hiddenOngoingCount })}
               </button>
             )}
             {hiddenClosedCount > 0 && (
@@ -1360,10 +1359,7 @@ function OtbWindow({ active }: { active: boolean }) {
                 className="otb-closed-hint"
                 onClick={() => patchBoth({ openOnly: false })}
               >
-                {L(
-                  `+${hiddenClosedCount} κλειστά/εθνικά κρυμμένα`,
-                  `+${hiddenClosedCount} closed/restricted hidden`,
-                )}
+                {LT('+{count} κλειστά/εθνικά κρυμμένα', '+{count} closed/restricted hidden', { count: hiddenClosedCount })}
               </button>
             )}
           </div>
@@ -1400,9 +1396,10 @@ function OtbWindow({ active }: { active: boolean }) {
           <h3>{L('Δεν φορτώθηκε κατάλογος τουρνουά', 'No tournament catalog loaded')}</h3>
           <p>
             {catalog?.error
-              ? L(
-                  `Δεν ήταν δυνατή η λήψη του απομακρυσμένου καταλόγου (${catalog.error}). Μπορείς να φορτώσεις ένα τοπικό tournaments.json για άμεση δοκιμή.`,
-                  `Could not reach the remote catalog (${catalog.error}). You can load a local tournaments.json file right away.`,
+              ? LT(
+                  'Δεν ήταν δυνατή η λήψη του απομακρυσμένου καταλόγου ({error}). Μπορείς να φορτώσεις ένα τοπικό tournaments.json για άμεση δοκιμή.',
+                  'Could not reach the remote catalog ({error}). You can load a local tournaments.json file right away.',
+                  { error: otbMessage(catalog.error) },
                 )
               : L(
                   'Ο κατάλογος είναι κενός. Δοκίμασε ανανέωση ή φόρτωσε ένα τοπικό αρχείο tournaments.json.',
@@ -1431,9 +1428,10 @@ function OtbWindow({ active }: { active: boolean }) {
                   'No favourites yet. Click ☆ on a tournament to keep it here.',
                 )
               : hiddenClosedCount > 0
-              ? L(
-                  `Υπάρχουν ${hiddenClosedCount} κλειστά/εθνικά τουρνουά κρυμμένα από το «Μόνο Ανοιχτά».`,
-                  `There are ${hiddenClosedCount} closed/restricted events hidden by “Open Only”.`,
+              ? LT(
+                  'Υπάρχουν {count} κλειστά/εθνικά τουρνουά κρυμμένα από το «Μόνο Ανοιχτά».',
+                  'There are {count} closed/restricted events hidden by “Open Only”.',
+                  { count: hiddenClosedCount },
                 )
               : L('Δοκίμασε να χαλαρώσεις κάποιο φίλτρο ή να καθαρίσεις την αναζήτηση.', 'Try relaxing a filter or clearing the search box.')}
           </p>
@@ -1445,10 +1443,7 @@ function OtbWindow({ active }: { active: boolean }) {
                 onClick={() => setShowOngoing(true)}
                 title={L('Τουρνουά που έχουν ήδη ξεκινήσει (κλικ για εμφάνιση)', 'Tournaments that have already started (click to show)')}
               >
-                {L(
-                  `+${hiddenOngoingCount} σε εξέλιξη κρυμμένα`,
-                  `+${hiddenOngoingCount} ongoing hidden`,
-                )}
+                {LT('+{count} σε εξέλιξη κρυμμένα', '+{count} ongoing hidden', { count: hiddenOngoingCount })}
               </button>
             )}
             {hiddenClosedCount > 0 && (
@@ -1681,7 +1676,7 @@ function OtbWindow({ active }: { active: boolean }) {
                             fmtEur(prize.totalEur),
                             prize.firstEur !== null ? `· ${L('1ο', '1st')} ${fmtEur(prize.firstEur)}` : null,
                             prize.isSectionScoped && prize.overallTotalEur !== null && prize.overallTotalEur > prize.totalEur
-                              ? L(`(όλοι οι όμιλοι: ${fmtEur(prize.overallTotalEur)})`, `(all sections: ${fmtEur(prize.overallTotalEur)})`)
+                              ? LT('(όλοι οι όμιλοι: {amount})', '(all sections: {amount})', { amount: fmtEur(prize.overallTotalEur) })
                               : null,
                           ]
                             .filter(Boolean)
@@ -1700,10 +1695,10 @@ function OtbWindow({ active }: { active: boolean }) {
                           className="otb-card-prize"
                           title={[
                             prize.isSectionScoped
-                              ? L(`1ο έπαθλο του ομίλου σου ${fmtEur(prize.firstEur)}`, `1st prize of your section ${fmtEur(prize.firstEur)}`)
-                              : L(`1ο έπαθλο ${fmtEur(prize.firstEur)}`, `1st prize ${fmtEur(prize.firstEur)}`),
+                              ? LT('1ο έπαθλο του ομίλου σου {amount}', '1st prize of your section {amount}', { amount: fmtEur(prize.firstEur) })
+                              : LT('1ο έπαθλο {amount}', '1st prize {amount}', { amount: fmtEur(prize.firstEur) }),
                             prize.isSectionScoped && prize.overallTotalEur !== null
-                              ? L(`(όλοι οι όμιλοι: ${fmtEur(prize.overallTotalEur)})`, `(all sections: ${fmtEur(prize.overallTotalEur)})`)
+                              ? LT('(όλοι οι όμιλοι: {amount})', '(all sections: {amount})', { amount: fmtEur(prize.overallTotalEur) })
                               : null,
                           ]
                             .filter(Boolean)
@@ -1828,9 +1823,9 @@ function OtbWindow({ active }: { active: boolean }) {
                       <strong>{fmtDateRange(selected.dates.start_date, selected.dates.end_date)}</strong>
                       <span>
                         {[
-                          selected.dates.rounds ? L(`${selected.dates.rounds} γύροι`, `${selected.dates.rounds} rounds`) : null,
+                          selected.dates.rounds ? LT('{count} γύροι', '{count} rounds', { count: selected.dates.rounds }) : null,
                           selected.dates.max_rounds_per_day
-                            ? L(`έως ${selected.dates.max_rounds_per_day}/ημέρα`, `max ${selected.dates.max_rounds_per_day}/day`)
+                            ? LT('έως {count}/ημέρα', 'max {count}/day', { count: selected.dates.max_rounds_per_day })
                             : null,
                         ]
                           .filter(Boolean)
@@ -1886,13 +1881,13 @@ function OtbWindow({ active }: { active: boolean }) {
                       <div>
                         <strong>
                           {selected.eligibility.registration_deadline
-                            ? L(`Δηλώσεις έως ${fmtDateRange(selected.eligibility.registration_deadline, null)}`, `Register by ${fmtDateRange(selected.eligibility.registration_deadline, null)}`)
+                            ? LT('Δηλώσεις έως {date}', 'Register by {date}', { date: fmtDateRange(selected.eligibility.registration_deadline, null) })
                             : L('Συμμετοχή', 'Participation')}
                         </strong>
                         <span>
                           {[
                             selected.eligibility.max_participants !== null
-                              ? L(`Όριο: ${selected.eligibility.max_participants}`, `Max: ${selected.eligibility.max_participants}`)
+                              ? LT('Όριο: {count}', 'Max: {count}', { count: selected.eligibility.max_participants })
                               : null,
                             selected.eligibility.on_site_registration_allowed === true
                               ? L('Εγγραφή και επί τόπου', 'On-site registration allowed')
@@ -2041,7 +2036,7 @@ function OtbWindow({ active }: { active: boolean }) {
                       <span className="otb-elo-legend">
                         {[
                           applied.myElo !== null ? `Elo ${applied.myElo}` : null,
-                          applied.myAge !== null ? L(`Ηλικία ${applied.myAge}`, `Age ${applied.myAge}`) : null,
+                          applied.myAge !== null ? LT('Ηλικία {age}', 'Age {age}', { age: applied.myAge }) : null,
                           applied.maxFeeEur !== null ? `≤ €${applied.maxFeeEur}` : null,
                           applied.minPrizeEur !== null ? `≥ €${applied.minPrizeEur}` : null,
                           applied.ageGroup !== 'all' ? ageGroupLabel(applied.ageGroup) : null,
@@ -2162,9 +2157,10 @@ function OtbWindow({ active }: { active: boolean }) {
                           })
                           .join('; ')}
                         {tournamentPrizeEur(selected) !== null &&
-                          L(
-                            `. Το γενικό σύνολο ${fmtEur(tournamentPrizeEur(selected))} αφορά όλους τους ομίλους.`,
-                            `. The overall ${fmtEur(tournamentPrizeEur(selected))} covers all sections.`,
+                          LT(
+                            '. Το γενικό σύνολο {amount} αφορά όλους τους ομίλους.',
+                            '. The overall {amount} covers all sections.',
+                            { amount: fmtEur(tournamentPrizeEur(selected)) },
                           )}
                       </span>
                     </div>

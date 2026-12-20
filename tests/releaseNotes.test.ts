@@ -4,7 +4,7 @@ import { RELEASE_NOTES, findReleaseNote, latestReleaseVersion, notesSince, shoul
 describe('release notes data and auto-show logic', () => {
   it('has complete bilingual (el & en) user-facing notes for 4.1.0, 4.0.0, 3.3.0, 3.2.1, 3.2.0, 3.1.0 and 3.0.0', () => {
     expect(RELEASE_NOTES.length).toBeGreaterThanOrEqual(7);
-    expect(latestReleaseVersion()).toBe('4.1.0');
+    expect(latestReleaseVersion()).toBe('4.2.0');
     const seen = new Set<string>();
     for (const r of RELEASE_NOTES) {
       expect(seen.has(r.version)).toBe(false);
@@ -41,6 +41,14 @@ describe('release notes data and auto-show logic', () => {
     expect(findReleaseNote('3.0.0').version).toBe('3.0.0');
     expect(findReleaseNote('3.1.0-rc1').version).toBe('3.1.0');
     expect(findReleaseNote('9.9.9').version).toBe(latestReleaseVersion());
+  });
+
+  it('offers private 4.2 notes for the installed version', () => {
+    const note = findReleaseNote('4.2.0');
+    expect(note.version).toBe('4.2.0');
+    expect(note.subtitle.en).toContain('package version is 4.2.0');
+    expect(note.devNote?.[0].en).toContain('were not integrated');
+    expect(findReleaseNote('4.1.0').version).toBe('4.1.0');
   });
 
   it('after an update also lists the versions in between (newest first)', () => {

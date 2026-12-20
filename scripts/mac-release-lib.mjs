@@ -134,15 +134,16 @@ export function mainPlistValues(version) {
   const v = String(version).split('-')[0];
   return {
     CFBundleName: APP_NAME,
-    CFBundleDisplayName: APP_NAME,
+    CFBundleDisplayName: String(version).includes('-private') ? `${APP_NAME} Privat` : APP_NAME,
+    ...(String(version).includes('-private') ? { CFBundleGetInfoString: `${APP_NAME} ${version} (privater Build)` } : {}),
     CFBundleIdentifier: BUNDLE_ID,
     CFBundleExecutable: APP_NAME,
     CFBundleIconFile: 'Ruru.icns',
     CFBundleShortVersionString: v,
     CFBundleVersion: v,
     LSMinimumSystemVersion: MIN_MACOS,
-    NSBluetoothAlwaysUsageDescription: 'Connect to a Millennium ChessLink board to play chess.',
-    NSBluetoothPeripheralUsageDescription: 'Connect to a Millennium ChessLink board to play chess.',
+    NSBluetoothAlwaysUsageDescription: 'Connect to a Millennium ChessLink or Chessnut Air board to play chess.',
+    NSBluetoothPeripheralUsageDescription: 'Connect to a Millennium ChessLink or Chessnut Air board to play chess.',
     NSMicrophoneUsageDescription: 'Ruru Chess uses the microphone only for voice chat when you play with a friend. / Το Ruru Chess χρησιμοποιεί το μικρόφωνο μόνο για τη φωνή όταν παίζεις με φίλο.',
     NSCameraUsageDescription: 'Ruru Chess uses the camera only for video when you play with a friend. / Το Ruru Chess χρησιμοποιεί την κάμερα μόνο για την εικόνα όταν παίζεις με φίλο.',
   };

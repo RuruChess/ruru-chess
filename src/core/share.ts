@@ -1,3 +1,4 @@
+import type { OwlEmoteId } from './emotes.ts';
 /**
  * Κοινή ανάλυση live: τα μηνύματα ανάμεσα στους συμμετέχοντες και τον server (relay/, AnalysisRoom) και η
  * διεύθυνση ενός κόμβου του δέντρου ως σειρά κινήσεων UCI από την αρχή (ίδια σε όλους τους browsers).
@@ -59,6 +60,8 @@ export interface ShareRules {
   cams?: Pid[];
   /** κλειδωμένο: δεν μπαίνει νέος καλεσμένος. Κλειδώνει μόνο του σε αποβολή, αλλιώς ο αποβλημένος ξαναμπαίνει με το link */
   locked?: boolean;
+  /** Ο οικοδεσπότης κρύβει την παρτιτούρα από τους καλεσμένους. */
+  hideMoves?: boolean;
 }
 
 /**
@@ -71,6 +74,7 @@ export interface VoiceState {
   deaf: boolean;
   cam?: boolean;
   watch?: Pid;
+  watches?: Pid[];
 }
 
 /** Σήμα WebRTC από άτομο σε άτομο (το relay απλώς το προωθεί). `gen`: αύξων αριθμός προσπάθειας (αποφυγή σύγκρουσης ICE σε retry). */
@@ -82,6 +86,9 @@ export type ShareClientMsg =
   | { t: 'pgn'; pgn: string }
   | { t: 'cursor'; path: string[] }
   | { t: 'chat'; text: string }
+  | { t: 'hand'; up: boolean }
+  | { t: 'emote'; id: OwlEmoteId }
+  | { t: 'lowerHand'; pid: Pid | '*' }
   | { t: 'engine'; info: EngineInfo | null }
   | { t: 'live'; info: ShareLiveInfo | null }
   | { t: 'video'; id: string | null }
@@ -95,6 +102,7 @@ export type ShareClientMsg =
   | { t: 'cam'; pid: Pid; on: boolean }
   | { t: 'kick'; pid: Pid }
   | { t: 'lock'; on: boolean }
+  | { t: 'hideMoves'; on: boolean }
   /** ο οικοδεσπότης παραδίδει τον ρόλο σε άλλον συμμετέχοντα */
   | { t: 'transfer'; pid: Pid }
   /** ο οικοδεσπότης αποχωρεί (μεταφέρει τον ρόλο στον παλαιότερο ενεργό) */
@@ -106,10 +114,12 @@ export type ShareClientMsg =
 export type ShareServerMsg =
   /** `v` 2: το relay ξέρει φωνή, δικαιώματα και αποβολή· 3: και κάμερα */
   | { t: 'welcome'; pid: Pid; role: 'host' | 'guest'; token?: string; v?: number }
-  | { t: 'init'; pgn: string; seq: number; chat: ChatMsg[]; presence: Presence; cursors: Record<Pid, string[]>; engine: EngineInfo | null; live?: ShareLiveInfo | null; video?: string | null; videoSync?: VideoSyncState | null; host?: Pid; rules?: ShareRules; voice?: Record<Pid, VoiceState> }
+  | { t: 'init'; pgn: string; seq: number; chat: ChatMsg[]; presence: Presence; cursors: Record<Pid, string[]>; engine: EngineInfo | null; live?: ShareLiveInfo | null; video?: string | null; videoSync?: VideoSyncState | null; host?: Pid; rules?: ShareRules; voice?: Record<Pid, VoiceState>; hands?: Pid[]; emotes?: boolean }
   | { t: 'pgn'; pgn: string; seq: number; by: Pid }
   | { t: 'cursor'; by: Pid; path: string[] }
   | { t: 'chat'; msg: ChatMsg }
+  | { t: 'hands'; hands: Pid[] }
+  | { t: 'emote'; by: Pid; name: string; id: OwlEmoteId; at: number }
   | { t: 'presence'; presence: Presence }
   | { t: 'engine'; info: EngineInfo | null }
   | { t: 'live'; info: ShareLiveInfo | null }
@@ -150,25 +160,40 @@ export function pickNextHost(online: readonly Pid[], leavingHost: Pid, joinedOrd
 /** Μια ενέργεια του οικοδεσπότη πάνω στους κανόνες (`guests`: όσοι είναι τώρα μέσα, για το «όλοι»). */
 export function applyRule(
   rules: ShareRules,
-  m: { t: 'perm'; pid: Pid | '*'; edit: boolean } | { t: 'silence'; pid: Pid; on: boolean } | { t: 'cam'; pid: Pid; on: boolean } | { t: 'kick'; pid: Pid } | { t: 'lock'; on: boolean },
+  m: { t: 'perm'; pid: Pid | '*'; edit: boolean } | { t: 'silence'; pid: Pid; on: boolean } | { t: 'cam'; pid: Pid; on: boolean } | { t: 'kick'; pid: Pid } | { t: 'lock'; on: boolean } | { t: 'hideMoves'; on: boolean },
   guests: readonly Pid[],
 ): ShareRules {
   const set = (list: Pid[], pids: readonly Pid[], on: boolean) => (on ? [...new Set([...list, ...pids])] : list.filter((p) => !pids.includes(p)));
   if (m.t === 'lock') return { ...rules, locked: m.on };
+  if (m.t === 'hideMoves') return { ...rules, hideMoves: m.on };
   if (m.t === 'perm') return { ...rules, editors: set(rules.editors, m.pid === '*' ? guests : [m.pid], m.edit) };
   if (m.t === 'silence') return { ...rules, silenced: set(rules.silenced, [m.pid], m.on) };
   if (m.t === 'cam') return { ...rules, cams: set(rules.cams ?? [], [m.pid], m.on) };
-  return { editors: set(rules.editors, [m.pid], false), silenced: set(rules.silenced, [m.pid], false), cams: set(rules.cams ?? [], [m.pid], false), locked: true };
+  return { editors: set(rules.editors, [m.pid], false), silenced: set(rules.silenced, [m.pid], false), cams: set(rules.cams ?? [], [m.pid], false), locked: true, ...(rules.hideMoves !== undefined ? { hideMoves: rules.hideMoves } : {}) };
 }
 
 const SID_RE = /^[a-z0-9]{6,24}$/;
 const PID_RE = /^(?:h|g\d{1,6})$/;
+/** Έλεγχος κανόνων που έρχονται από το δίκτυο, με συμβατότητα για παλιά δωμάτια. */
+export function cleanRules(value: unknown): ShareRules | null {
+  if (!value || typeof value !== 'object') return null;
+  const o = value as Record<string, unknown>;
+  const pids = (x: unknown): Pid[] => Array.isArray(x) ? [...new Set(x.filter((p): p is Pid => typeof p === 'string' && PID_RE.test(p)))] : [];
+  return {
+    editors: pids(o.editors),
+    silenced: pids(o.silenced),
+    ...(Array.isArray(o.cams) ? { cams: pids(o.cams) } : {}),
+    ...(o.locked !== undefined ? { locked: Boolean(o.locked) } : {}),
+    ...(o.hideMoves !== undefined ? { hideMoves: Boolean(o.hideMoves) } : {}),
+  };
+}
 /** Καθαρή κατάσταση φωνής από το δίκτυο (ή null). */
 export function cleanVoice(v: unknown): VoiceState | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   if (typeof o.sid !== 'string' || !SID_RE.test(o.sid)) return null;
-  return { sid: o.sid, mic: o.mic === true, deaf: o.deaf === true, cam: o.cam === true, ...(typeof o.watch === 'string' && PID_RE.test(o.watch) ? { watch: o.watch } : {}) };
+  const watches = Array.isArray(o.watches) ? [...new Set(o.watches.filter((p): p is Pid => typeof p === 'string' && PID_RE.test(p)))].slice(0, VOICE_MAX) : undefined;
+  return { sid: o.sid, mic: o.mic === true, deaf: o.deaf === true, cam: o.cam === true, ...(typeof o.watch === 'string' && PID_RE.test(o.watch) ? { watch: o.watch } : {}), ...(watches?.length ? { watches } : {}) };
 }
 
 const LIVE_STATUS = new Set(['connecting', 'live', 'ended', 'error']);
@@ -327,6 +352,23 @@ export function pickCamera(o: { me: Pid | null; pinned: Pid | null; voices: Reco
   const other = o.order.find((p) => p !== o.me && on(p));
   if (other) return other;
   return on(o.me) ? o.me : null;
+}
+
+/** Όλες οι επιτρεπόμενες κάμερες, με πρώτη την καρφιτσωμένη ή του οικοδεσπότη. */
+export function pickCameras(o: { me: Pid | null; pinned: Pid | null; voices: Record<Pid, VoiceState>; rules: ShareRules | null; order: readonly Pid[]; host?: Pid }): Pid[] {
+  const host = o.host ?? 'h';
+  const out: Pid[] = [];
+  const add = (p: Pid | null | undefined) => { if (p && o.voices[p]?.cam && canCam(o.rules, p, host) && !out.includes(p)) out.push(p); };
+  add(o.pinned);
+  if (o.me !== host) add(host);
+  for (const p of o.order) if (p !== o.me) add(p);
+  add(o.me);
+  return out;
+}
+
+/** Συμβατότητα με παλιούς clients που ανακοινώνουν μόνο μία κάμερα. */
+export function isWatching(peer: VoiceState | undefined, target: Pid): boolean {
+  return Boolean(peer && (peer.watches ? peer.watches.includes(target) : peer.watch === target));
 }
 
 /** Όρια: PGN (μεγάλες σχολιασμένες παρτίδες χωράνε άνετα), μήνυμα chat, ιστορικό chat, καλεσμένοι. */

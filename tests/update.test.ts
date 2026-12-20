@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newer, releaseFiles } from '../src/server/about.ts';
+import { newer, releaseFiles, supportsAutomaticInstaller } from '../src/server/about.ts';
 
 const REL = 'https://github.com/RuruChess/ruru-chess/releases/download/';
 const SHA = 'a'.repeat(64);
@@ -17,6 +17,12 @@ const ALL = [
 ].map((n) => asset(n));
 
 describe('ενημέρωση με ένα κουμπί: αρχεία της έκδοσης (Windows)', () => {
+  it('advertises automatic installation only for installed Windows builds', () => {
+    expect(supportsAutomaticInstaller('win32', true)).toBe(true);
+    expect(supportsAutomaticInstaller('win32', false)).toBe(false);
+    expect(supportsAutomaticInstaller('darwin', true)).toBe(false);
+    expect(supportsAutomaticInstaller('linux', true)).toBe(false);
+  });
   it('βρίσκει τον εγκαταστάτη (μέγεθος + SHA-256) και το zip της φορητής', () => {
     const f = releaseFiles([asset('SHA256SUMS.txt'), asset('Ruru-Chess-Setup.exe'), asset('Ruru-Chess-Portable.zip')], REL, '9.9.9', 'win32', 'x64');
     expect(f.setup).toEqual({ url: url('Ruru-Chess-Setup.exe'), bytes: 1000, sha256: SHA });

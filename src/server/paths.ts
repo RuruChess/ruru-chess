@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { AppLang } from '../core/lang.ts';
 import { APP_SUBDIR, OLD_APP_SUBDIR, OLD_NAME, type XdgUserDir, appFolder, documentsDir, xdgUserDir } from './rename.ts';
 
 const home = os.homedir();
@@ -13,7 +14,7 @@ export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 /** Επιλογές του εγκαταστάτη για την πρώτη εκκίνηση: αυτόματες λήψεις και γλώσσα. */
 export interface Preset {
   engine?: string;
-  language?: 'el' | 'en';
+  language?: AppLang;
 }
 
 export function readPreset(): Preset {

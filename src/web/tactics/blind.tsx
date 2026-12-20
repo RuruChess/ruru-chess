@@ -1,6 +1,6 @@
 /** Τυφλή λύση: η θέση ως λίστα κομματιών (χωρίς σκακιέρα), στη σημειογραφία του χρήστη. */
 import { Position, squareName } from '../../core/chess.ts';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { displaySan, type NotationStyle } from '../sanText.ts';
 
@@ -41,13 +41,13 @@ export function BlindPosition({ fen, style: given }: { fen: string; style?: Nota
         <span className="side w" aria-hidden />
         <b>{L('Λευκά', 'White')}</b>
         <span className="blind-p">{w.pieces}</span>
-        {w.pawns && <span className="faint blind-pawns">{L(`πιόνια ${w.pawns}`, `pawns ${w.pawns}`)}</span>}
+        {w.pawns && <span className="faint blind-pawns">{LT("πιόνια {pawns}", "pawns {pawns}", { pawns: w.pawns })}</span>}
       </div>
       <div className="blind-row">
         <span className="side b" aria-hidden />
         <b>{L('Μαύρα', 'Black')}</b>
         <span className="blind-p">{b.pieces}</span>
-        {b.pawns && <span className="faint blind-pawns">{L(`πιόνια ${b.pawns}`, `pawns ${b.pawns}`)}</span>}
+        {b.pawns && <span className="faint blind-pawns">{LT("πιόνια {pawns}", "pawns {pawns}", { pawns: b.pawns })}</span>}
       </div>
       <div className="faint blind-turn">{turn} · {L('γράψε την κίνηση στο πεδίο (π.χ. Ιf3, Nf3, g1f3)', 'type the move in the field (e.g. Nf3, g1f3)')}</div>
     </div>

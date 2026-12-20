@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { CalendarDays, Check, Flame, Play, Puzzle, Repeat, SlidersHorizontal, Target, X } from 'lucide-react';
-import { L, fmtNum } from '../i18n.ts';
+import { LT, L, fmtNum } from '../i18n.ts';
 import { Keys } from '../components/ui/Kbd.tsx';
 import { DIFFICULTY_LEVELS, DIFFICULTY_SCALE, type TacticsMode } from './prefs.ts';
 import { useTactics } from './store.ts';
@@ -59,7 +59,7 @@ export function StartScreen({ mode, title, about, active, difficulty, rating, on
             <div className="kb-card-body">
               <div className="tk-lvh">
                 <span>{L('Επίπεδο δυσκολίας', 'Difficulty level')}</span>
-                <span className="tnum">{L(`ο βαθμός σου: ${Math.round(rating)}`, `your rating: ${Math.round(rating)}`)}</span>
+                <span className="tnum">{LT("ο βαθμός σου: {rating}", "your rating: {rating}", { rating: Math.round(rating) })}</span>
               </div>
               <div className="tk-levels" data-guide="levels" role="radiogroup" aria-label={L('Επίπεδο δυσκολίας', 'Difficulty level')}>
                 {DIFFICULTY_LEVELS.map((d) => {
@@ -77,7 +77,7 @@ export function StartScreen({ mode, title, about, active, difficulty, rating, on
                       )}
                       <b>{L(d.el, d.en)}</b>
                       {/* ο βαθμός (δυσκολία) των γρίφων, χωρίς διαχωριστικό χιλιάδων: δεν είναι πλήθος */}
-                      <span className="tnum">{step < 0 ? L('απλά τακτικά, γύρω από τον βαθμό σου', 'plain tactics around your rating') : L(`βαθμός γρίφων ≈ ${levelRating(rating, d.delta)}`, `puzzle rating ≈ ${levelRating(rating, d.delta)}`)}</span>
+                      <span className="tnum">{step < 0 ? L('απλά τακτικά, γύρω από τον βαθμό σου', 'plain tactics around your rating') : LT("βαθμός γρίφων ≈ {rating}", "puzzle rating ≈ {rating}", { rating: levelRating(rating, d.delta) })}</span>
                     </button>
                   );
                 })}
@@ -95,7 +95,7 @@ export function StartScreen({ mode, title, about, active, difficulty, rating, on
                     {difficulty === 'standard'
                       ? L('Θέματα, άνοιγμα, χρώμα (στο «Στάνταρ» δεν ισχύουν)', 'Themes, opening, colour (not used in “Standard”)')
                       : filters > 0
-                        ? L(`Θέματα και φίλτρα (${filters} ενεργά)`, `Themes and filters (${filters} on)`)
+                        ? LT("Θέματα και φίλτρα ({count} ενεργά)", "Themes and filters ({count} on)", { count: filters })
                         : L('Θέματα, άνοιγμα, χρώμα (όλα)', 'Themes, opening, colour (all)')}
                   </button>
                 </div>
@@ -104,7 +104,7 @@ export function StartScreen({ mode, title, about, active, difficulty, rating, on
           )}
           {mode === 'review' && (
             <div className="kb-card-body">
-              <p className="tk-due tnum">{due > 0 ? L(`Περιμένουν ${fmtNum(due)} για επανάληψη.`, `${fmtNum(due)} waiting for review.`) : L('Τίποτα για επανάληψη αυτή τη στιγμή.', 'Nothing to review right now.')}</p>
+              <p className="tk-due tnum">{due > 0 ? LT("Περιμένουν {count} για επανάληψη.", "{count} waiting for review.", { count: fmtNum(due) }) : L('Τίποτα για επανάληψη αυτή τη στιγμή.', 'Nothing to review right now.')}</p>
             </div>
           )}
 

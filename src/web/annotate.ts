@@ -13,6 +13,8 @@ export type { GameEval };
 export interface AnnotateOptions {
   /** [%eval] σε κάθε κίνηση */
   evals: boolean;
+  /** Σύμβολα κινήσεων στην παρτιτούρα. */
+  symbols: boolean;
   /** βαριάντα με την καλύτερη συνέχεια στα ?? */
   variations: boolean;
 }
@@ -44,6 +46,7 @@ export function addBestLine(ctrl: GameController, parent: GameNode, uci: string[
 
 /** Εφαρμόζει την ανάλυση στην κύρια γραμμή. */
 export function annotateGame(ctrl: GameController, evals: Array<GameEval | null>, review: GameReview, opts: AnnotateOptions): void {
+  if (!opts.evals && !opts.symbols && !opts.variations) return;
   const main: GameNode[] = [ctrl.game.root, ...ctrl.game.mainline()];
   ctrl.edit(() => {
     for (const m of review.moves) {
@@ -52,10 +55,28 @@ export function annotateGame(ctrl: GameController, evals: Array<GameEval | null>
       const e = evals[m.ply];
       // όχι στις θέσεις θεωρίας (δεν αναλύθηκαν) και στο ματ / πατ του τέλους
       if (opts.evals && e && !e.src?.match(/^(book|mate|stalemate)$/)) node.evalText = evalText(e);
-      if (!m.nag) continue;
-      node.nags = node.nags.filter((g) => g < 1 || g > 6);
-      node.nags.unshift(m.nag);
+      if (opts.symbols && m.cls !== null) {
+        node.nags = node.nags.filter((g) => g < 1 || g > 7);
+        if (m.nag) node.nags.unshift(m.nag);
+      }
       if (opts.variations && m.nag === 4 && m.best) addBestLine(ctrl, main[m.ply - 1], m.best.uci, evals[m.ply - 1]);
     }
   });
+}
+
+/** Υπάρχουν σύμβολα ή αξιολογήσεις στην κύρια γραμμή; */
+export function hasGameAnalysis(ctrl: GameController): boolean {
+  return ctrl.game.mainline().some((n) => Boolean(n.evalText) || n.nags.some((g) => g >= 1 && g <= 7));
+}
+
+/** Αφαιρεί σύμβολα 1–7 και αξιολογήσεις μόνο από την κύρια γραμμή, σε μία αναστρέψιμη αλλαγή. */
+export function clearGameAnalysis(ctrl: GameController): boolean {
+  if (ctrl.locked || !hasGameAnalysis(ctrl)) return false;
+  ctrl.edit(() => {
+    for (const node of ctrl.game.mainline()) {
+      if (node.evalText) node.evalText = '';
+      if (node.nags.some((g) => g >= 1 && g <= 7)) node.nags = node.nags.filter((g) => g < 1 || g > 7);
+    }
+  });
+  return true;
 }

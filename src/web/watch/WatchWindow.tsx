@@ -1,3 +1,4 @@
+import { intlLocale } from '../../core/lang.ts';
 /**
  * Καρτέλα «Watch Live»: παρτίδες σε εξέλιξη από το Lichess (μόνο σκακιέρα: κινήσεις, ρολόγια, αποτέλεσμα).
  * - «GMs και μεγάλα τουρνουά»: τα επίσημα broadcasts του Lichess και οι παρτίδες κάθε γύρου.
@@ -9,7 +10,7 @@ import { Calendar, ChevronDown, ChevronRight, Eye, LogIn, LogOut, Radio, Refresh
 import { makeMoveCode, parseSquare, START_FEN } from '../../core/chess.ts';
 import { Board } from '../components/Board.tsx';
 import { useBoardSettings } from '../tactics/common.tsx';
-import { L } from '../i18n.ts';
+import { LT, language, L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import type { LiveSource } from './useLive.ts';
 import { liveError } from './useLive.ts';
@@ -310,10 +311,7 @@ export function WatchWindow({ active }: { active: boolean }) {
                     </div>
                     <p className="watch-note">
                       {acct.expires
-                        ? L(
-                            `Η σύνδεση μένει σε αυτόν τον υπολογιστή έως ${new Date(acct.expires).toLocaleDateString('el-GR')}: δεν χρειάζεται ξανά έγκριση μέχρι τότε.`,
-                            `The connection stays on this computer until ${new Date(acct.expires).toLocaleDateString('en-GB')}: no need to authorize again until then.`,
-                          )
+                        ? LT("Η σύνδεση μένει σε αυτόν τον υπολογιστή έως {date}: δεν χρειάζεται ξανά έγκριση μέχρι τότε.", "The connection stays on this computer until {date}: no need to authorize again until then.", { date: new Date(acct.expires).toLocaleDateString(language() === 'en' ? 'en-GB' : intlLocale(language())) })
                         : L('Η σύνδεση μένει σε αυτόν τον υπολογιστή μέχρι να πατήσεις «Αποσύνδεση».', 'The connection stays on this computer until you press “Disconnect”.')}
                     </p>
                   </>
@@ -357,7 +355,7 @@ export function WatchWindow({ active }: { active: boolean }) {
                       </button>
                       {acct.connected && acct.username && acct.username !== '?' && myAcc?.lichess?.toLowerCase() !== acct.username.toLowerCase() && (
                         <button type="button" className="kb-btn ghost sm" disabled={social !== 'open'} onClick={() => setAccounts({ ...myAcc, lichess: acct.username! })}>
-                          {L(`Lichess: ${acct.username}`, `Lichess: ${acct.username}`)}
+                          {LT("Lichess: {name}", "Lichess: {name}", { name: acct.username })}
                         </button>
                       )}
                     </div>

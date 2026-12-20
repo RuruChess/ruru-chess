@@ -5,7 +5,7 @@
 import { useState, type ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, Eye, KeyRound, MessageSquare, MoreVertical, Radio, Swords, UserPlus, Users, X } from 'lucide-react';
 import { cleanSiteUser, parseInvite, parseNameTag, recoveryCode, type Accounts, type Friend, type Presence, type TeamRole, type TeamRow } from '../../core/social.ts';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { ContextMenu, Dialog, type MenuItem } from '../components/ui.tsx';
@@ -66,10 +66,10 @@ export const roleLabel = (r: TeamRole) => (r === 'owner' ? L('Ιδιοκτήτη
 export function leaveTeam(t: TeamRow): void {
   const msg =
     t.role === 'owner' && t.count > 1
-      ? L(`Να φύγεις από την ομάδα «${t.name}»; Ιδιοκτήτης θα γίνει ένας διαχειριστής (ή το πιο παλιό μέλος).`, `Leave “${t.name}”? An admin (or the longest-standing member) becomes the owner.`)
+      ? LT("Να φύγεις από την ομάδα «{name}»; Ιδιοκτήτης θα γίνει ένας διαχειριστής (ή το πιο παλιό μέλος).", "Leave “{name}”? An admin (or the longest-standing member) becomes the owner.", { name: t.name })
       : t.count <= 1
-        ? L(`Να φύγεις από την ομάδα «${t.name}»; Είσαι το τελευταίο μέλος, οπότε η ομάδα και το chat της θα σβηστούν.`, `Leave “${t.name}”? You are the last member, so the team and its chat will be deleted.`)
-        : L(`Να φύγεις από την ομάδα «${t.name}»;`, `Leave “${t.name}”?`);
+        ? LT("Να φύγεις από την ομάδα «{name}»; Είσαι το τελευταίο μέλος, οπότε η ομάδα και το chat της θα σβηστούν.", "Leave “{name}”? You are the last member, so the team and its chat will be deleted.", { name: t.name })
+        : LT("Να φύγεις από την ομάδα «{name}»;", "Leave “{name}”?", { name: t.name });
   if (window.confirm(msg)) socialSend({ t: 'team_leave', team: t.id });
 }
 
@@ -274,7 +274,7 @@ function FriendList({ acc }: { acc: SocialAccount }) {
               {
                 label: L('Αφαίρεση από τους φίλους', 'Remove friend'),
                 danger: true,
-                onClick: () => window.confirm(L(`Να αφαιρεθεί ο/η ${fullName(f)} από τους φίλους σου;`, `Remove ${fullName(f)} from your friends?`)) && socialSend({ t: 'remove', id: f.id }),
+                onClick: () => window.confirm(LT("Να αφαιρεθεί ο/η {name} από τους φίλους σου;", "Remove {name} from your friends?", { name: fullName(f) })) && socialSend({ t: 'remove', id: f.id }),
               },
               reportItem(f),
               { label: L('Μπλοκ', 'Block'), danger: true, onClick: () => confirmBlock(f) },
@@ -283,7 +283,7 @@ function FriendList({ acc }: { acc: SocialAccount }) {
   };
 
   const confirmBlock = (f: Friend) => {
-    if (window.confirm(L(`Μπλοκ στον/στην ${fullName(f)}; Δεν θα είστε πια φίλοι και δεν θα μπορεί να σου στείλει αίτημα ή μήνυμα.`, `Block ${fullName(f)}? You will no longer be friends and they cannot send you requests or messages.`)))
+    if (window.confirm(LT("Μπλοκ στον/στην {name}; Δεν θα είστε πια φίλοι και δεν θα μπορεί να σου στείλει αίτημα ή μήνυμα.", "Block {name}? You will no longer be friends and they cannot send you requests or messages.", { name: fullName(f) })))
       socialSend({ t: 'block', id: f.id });
   };
 
@@ -331,7 +331,7 @@ function FriendList({ acc }: { acc: SocialAccount }) {
       <span className="fr-who">
         <span className="fr-name">{t.name}</span>
         <span className="fr-status">
-          {L(`${t.count} ${t.count === 1 ? 'μέλος' : 'μέλη'}`, `${t.count} ${t.count === 1 ? 'member' : 'members'}`)}
+          {LT("{count} {memberUnit}", "{count} {memberUnit}", { count: t.count, memberUnit: t.count === 1 ? L('μέλος', 'member') : L('μέλη', 'members') })}
           {t.role !== 'member' ? ` · ${roleLabel(t.role)}` : ''}
         </span>
       </span>
@@ -355,7 +355,7 @@ function FriendList({ acc }: { acc: SocialAccount }) {
       <TeamAvatar t={t} />
       <span className="fr-who">
         <span className="fr-name">{t.name}</span>
-        <span className="fr-status">{t.by ? L(`Πρόσκληση σε ομάδα από ${t.by}`, `Team invitation from ${t.by}`) : L('Πρόσκληση σε ομάδα', 'Team invitation')}</span>
+        <span className="fr-status">{t.by ? LT("Πρόσκληση σε ομάδα από {name}", "Team invitation from {name}", { name: t.by }) : L('Πρόσκληση σε ομάδα', 'Team invitation')}</span>
       </span>
       <button type="button" className="icon-btn fr-yes" title={L('Αποδοχή', 'Accept')} aria-label={L('Αποδοχή', 'Accept')} disabled={!ok} onClick={() => socialSend({ t: 'team_accept', team: t.id })}>
         <Check size={16} />
@@ -581,10 +581,7 @@ function FriendList({ acc }: { acc: SocialAccount }) {
         {group('off', L('Εκτός σύνδεσης', 'Offline'), offline.map(row))}
         {ok && !friends.length && (
           <p className="faint small fr-empty">
-            {L(
-              `Δεν έχεις φίλους ακόμη. Γράψε πάνω το Όνομα#TAG ενός φίλου σου, και στείλε του το δικό σου: ${acc.name}#${acc.tag}.`,
-              `No friends yet. Type a friend’s Name#TAG above, and send them yours: ${acc.name}#${acc.tag}.`,
-            )}
+            {LT("Δεν έχεις φίλους ακόμη. Γράψε πάνω το Όνομα#TAG ενός φίλου σου, και στείλε του το δικό σου: {name}#{tag}.", "No friends yet. Type a friend’s Name#TAG above, and send them yours: {name}#{tag}.", { name: acc.name, tag: acc.tag })}
           </p>
         )}
       </div>
@@ -609,7 +606,7 @@ export function AccountsDialog({ onClose }: { onClose: () => void }) {
     for (const [k, v, site] of [['lichess', li, 'Lichess'], ['chesscom', cc, 'Chess.com']] as const) {
       if (!v.trim()) continue;
       const u = cleanSiteUser(v);
-      if (!u) return setError(L(`Το username στο ${site} θέλει λατινικά γράμματα, ψηφία, _ ή - (2–25).`, `The ${site} username needs Latin letters, digits, _ or - (2–25).`));
+      if (!u) return setError(LT("Το username στο {site} θέλει λατινικά γράμματα, ψηφία, _ ή - (2–25).", "The {site} username needs Latin letters, digits, _ or - (2–25).", { site }));
       acc[k] = u;
     }
     if (!setAccounts(acc.lichess || acc.chesscom ? acc : null)) return setError(L('Δεν υπάρχει σύνδεση με τον server των Φίλων.', 'Not connected to the Friends server.'));
@@ -729,10 +726,7 @@ function CodeDialog({ acc, onClose }: { acc: SocialAccount; onClose: () => void 
       }
     >
       <p className="small">
-        {L(
-          `Το όνομά σου είναι ${acc.name}#${acc.tag}. Με αυτόν τον κωδικό μπαίνεις στον λογαριασμό σου από άλλον υπολογιστή (ή αν ξαναστήσεις τον δικό σου). Κράτησέ τον κάπου ασφαλή και μην τον δίνεις σε κανέναν.`,
-          `Your name is ${acc.name}#${acc.tag}. With this code you can use your account on another computer (or after reinstalling this one). Keep it somewhere safe and do not give it to anyone.`,
-        )}
+        {LT("Το όνομά σου είναι {name}#{tag}. Με αυτόν τον κωδικό μπαίνεις στον λογαριασμό σου από άλλον υπολογιστή (ή αν ξαναστήσεις τον δικό σου). Κράτησέ τον κάπου ασφαλή και μην τον δίνεις σε κανέναν.", "Your name is {name}#{tag}. With this code you can use your account on another computer (or after reinstalling this one). Keep it somewhere safe and do not give it to anyone.", { name: acc.name, tag: acc.tag })}
       </p>
       <div className="fr-code">
         <code className="tnum">{code}</code>

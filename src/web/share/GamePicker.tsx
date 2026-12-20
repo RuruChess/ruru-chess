@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronLeft, ChevronRight, Database, FileText, FileUp, Folder, HardDrive, Search, Star } from 'lucide-react';
 import { parseGames, writeGame } from '../../core/pgn.ts';
 import { api, type DbInfo, type GameRow, type JobInfo } from '../api.ts';
-import { L, fmtBytes, fmtDate, fmtNum, resultText } from '../i18n.ts';
+import { LT, L, fmtBytes, fmtDate, fmtNum, resultText } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 
 const LIST = 150;
@@ -108,7 +108,7 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
       const o = r.opened[0];
       if (!o) return;
       if (o.job) {
-        toast(L(`Εισαγωγή «${o.entry.name}»… θα εμφανιστεί μόλις τελειώσει.`, `Importing “${o.entry.name}”… it will appear when done.`), 'info');
+        toast(LT("Εισαγωγή «{name}»… θα εμφανιστεί μόλις τελειώσει.", "Importing “{name}”… it will appear when done.", { name: o.entry.name }), 'info');
         setWaiting(o.entry.id);
       } else {
         setDbId(o.entry.id);
@@ -162,7 +162,7 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
   };
 
   const current = library.find((d) => d.id === dbId);
-  const fileIcon = (n: string) => (/\.(7z|zip)$/i.test(n) ? <Archive size={14} /> : /\.(cbh|cbv|cbz|si4|kbdb|skdb)$/i.test(n) ? <Database size={14} /> : <FileText size={14} />);
+  const fileIcon = (n: string) => (/\.(7z|zip)$/i.test(n) ? <Archive size={14} /> : /\.(cbh|cbv|cbz|si4|si5|kbdb|skdb)$/i.test(n) ? <Database size={14} /> : <FileText size={14} />);
 
   return (
     <div className="gx">
@@ -248,7 +248,7 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
         )}
       </div>
       {count > LIST && (
-        <div className="gp-more">{L(`Οι ${LIST} πιο πρόσφατες από ${fmtNum(count)}· γράψε όνομα για να βρεις άλλη.`, `The ${LIST} most recent of ${fmtNum(count)}; type a name to find another.`)}</div>
+        <div className="gp-more">{LT("Οι {limit} πιο πρόσφατες από {count}· γράψε όνομα για να βρεις άλλη.", "The {limit} most recent of {count}; type a name to find another.", { limit: LIST, count: fmtNum(count) })}</div>
       )}
       </div>
     </div>
@@ -312,7 +312,7 @@ export function FilePicker({ onPick }: { onPick: (pgn: string) => void }) {
       {games && (
         <>
           <div className="gp-more">
-            {name}: {L(`${fmtNum(list.length)} παρτίδες· διάλεξε μία`, `${fmtNum(list.length)} games; pick one`)}
+            {name}: {LT("{count} παρτίδες· διάλεξε μία", "{count} games; pick one", { count: fmtNum(list.length) })}
           </div>
           <div className="gp-list" role="listbox">
             {list.map((g, i) => (

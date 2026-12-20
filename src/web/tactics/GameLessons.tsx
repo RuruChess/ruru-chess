@@ -12,7 +12,7 @@ import { Notation, displaySan, type NotationStyle } from '../components/Notation
 import { PgnLine, VariationChooser, pgnStep, variationRoot } from '../components/PgnLine.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { GameController, useController } from '../gameModel.ts';
-import { L, fmtNum } from '../i18n.ts';
+import { LT, L, fmtNum } from '../i18n.ts';
 import { playMoveSound } from '../sounds.ts';
 import { reportError, useApp } from '../store.ts';
 import { useBoardSettings, useScreenKeys } from './common.tsx';
@@ -143,7 +143,7 @@ export function GameLessons({ active }: { active: boolean }) {
                       <span className="kb-bar ok">
                         <i style={{ width: `${Math.round((100 * doneIn(items)) / items.length)}%` }} />
                       </span>
-                      {L(`${fmtNum(doneIn(items))} από ${fmtNum(items.length)}`, `${fmtNum(doneIn(items))} of ${fmtNum(items.length)}`)}
+                      {LT("{done} από {total}", "{done} of {total}", { done: fmtNum(doneIn(items)), total: fmtNum(items.length) })}
                     </div>
                   </div>
                   <ol className="sl-cards">
@@ -172,8 +172,8 @@ export function GameLessons({ active }: { active: boolean }) {
                             <span className="sl-theme">{tr(g.theme)}</span>
                             <span className="sl-meta">
                               {`${tr(g.opening)} · ${g.result.replace('1/2-1/2', '½-½')} · `}
-                              {L(`${fmtNum(g.questions)} ερωτήσεις`, `${fmtNum(g.questions)} questions`)}
-                              {answered > 0 && !p?.done ? L(` · απάντησες ${answered}`, ` · answered ${answered}`) : ''}
+                              {LT("{count} ερωτήσεις", "{count} questions", { count: fmtNum(g.questions) })}
+                              {answered > 0 && !p?.done ? LT(" · απάντησες {count}", " · answered {count}", { count: answered }) : ''}
                             </span>
                             <div className="sl-foot">
                               <button
@@ -211,10 +211,7 @@ export function GameLessons({ active }: { active: boolean }) {
           </>
         )}
         <p className="sl-credit">
-          {L(
-            `Σχόλια από βιβλία σε κοινό κτήμα: ${books.map(([k, items]) => `${items[0].source.author}, «${k}» (${items[0].source.year})`).join('· ')}. Μετάφραση και σύγχρονη σημειογραφία από το Ruru.`,
-            `Notes from public-domain books: ${books.map(([k, items]) => `${items[0].source.author}, ${k} (${items[0].source.year})`).join('; ')}. Modern notation and translations by Ruru.`,
-          )}
+          {LT("Σχόλια από βιβλία σε κοινό κτήμα: {books}. Μετάφραση και σύγχρονη σημειογραφία από το Ruru.", "Notes from public-domain books: {books}. Modern notation and translations by Ruru.", { books: L(books.map(([k, items]) => `${items[0].source.author}, «${k}» (${items[0].source.year})`).join('· '), books.map(([k, items]) => `${items[0].source.author}, ${k} (${items[0].source.year})`).join('; ')) })}
         </p>
       </div>
     </div>
@@ -403,16 +400,16 @@ function GameLessonView({
   const feedback = (() => {
     if (!answered || ans === undefined) return null;
     const played = label(node);
-    if (ans === '') return { tone: 'info', text: L(`Στην παρτίδα παίχτηκε ${played}. Δες τι γράφει ο ${annot}.`, `${played} was played in the game. See what ${annot} writes.`) };
+    if (ans === '') return { tone: 'info', text: LT("Στην παρτίδα παίχτηκε {played}. Δες τι γράφει ο {annotator}.", "{played} was played in the game. See what {annotator} writes.", { played, annotator: annot }) };
     const yours = mv(node.parent!.fen, ans);
     if (ans === node.san)
       return answered.criticised
-        ? { tone: 'info', text: L(`Το ίδιο έπαιξε και ο ${playerOf(node)}. Ο ${annot} όμως έχει άλλη γνώμη: διάβασε το σχόλιο.`, `${playerOf(node)} played the same. ${annot}, however, thinks otherwise: read the note.`) }
-        : { tone: 'ok', text: L(`Όπως στην παρτίδα! Ο ${playerOf(node)} έπαιξε κι αυτός ${played}.`, `As in the game! ${playerOf(node)} also played ${played}.`) };
-    if (answered.best.includes(ans)) return { tone: 'ok', text: L(`Το ${yours} είναι η κίνηση που προτείνει ο ${annot}! Στην παρτίδα παίχτηκε ${played}.`, `${yours} is the move ${annot} recommends! ${played} was played in the game.`) };
+        ? { tone: 'info', text: LT("Το ίδιο έπαιξε και ο {player}. Ο {annotator} όμως έχει άλλη γνώμη: διάβασε το σχόλιο.", "{player} played the same. {annotator}, however, thinks otherwise: read the note.", { player: playerOf(node), annotator: annot }) }
+        : { tone: 'ok', text: LT("Όπως στην παρτίδα! Ο {player} έπαιξε κι αυτός {played}.", "As in the game! {player} also played {played}.", { player: playerOf(node), played }) };
+    if (answered.best.includes(ans)) return { tone: 'ok', text: LT("Το {move} είναι η κίνηση που προτείνει ο {annotator}! Στην παρτίδα παίχτηκε {played}.", "{move} is the move {annotator} recommends! {played} was played in the game.", { move: yours, annotator: annot, played }) };
     if (node.parent!.children.some((c) => c.san === ans))
-      return { tone: 'info', text: L(`Ο ${annot} εξετάζει και το ${yours} στα σχόλιά του: δες τη βαριάντα. Στην παρτίδα παίχτηκε ${played}.`, `${annot} also looks at ${yours} in his notes: see the variation. ${played} was played in the game.`) };
-    return { tone: 'info', text: L(`Η κίνησή σου: ${yours}. Στην παρτίδα παίχτηκε ${played}· δες τι γράφει ο ${annot}.`, `Your move: ${yours}. ${played} was played in the game; see what ${annot} writes.`) };
+      return { tone: 'info', text: LT("Ο {annotator} εξετάζει και το {move} στα σχόλιά του: δες τη βαριάντα. Στην παρτίδα παίχτηκε {played}.", "{annotator} also looks at {move} in his notes: see the variation. {played} was played in the game.", { annotator: annot, move: yours, played }) };
+    return { tone: 'info', text: LT("Η κίνησή σου: {move}. Στην παρτίδα παίχτηκε {played}· δες τι γράφει ο {annotator}.", "Your move: {move}. {played} was played in the game; see what {annotator} writes.", { move: yours, played, annotator: annot }) };
   })();
 
   const inVariation = !node.isMainline();
@@ -469,7 +466,7 @@ function GameLessonView({
               <ChevronLeft aria-hidden />
               {L('Όλα τα μαθήματα', 'All lessons')}
             </button>
-            <span>{L(`κίνηση ${Math.ceil(revealed / 2)} από ${Math.ceil(main.length / 2)}`, `move ${Math.ceil(revealed / 2)} of ${Math.ceil(main.length / 2)}`)}</span>
+            <span>{LT("κίνηση {index} από {total}", "move {index} of {total}", { index: Math.ceil(revealed / 2), total: Math.ceil(main.length / 2) })}</span>
           </div>
 
           <div className="sl-body">
@@ -479,7 +476,7 @@ function GameLessonView({
             </div>
 
             {!atEnd && lesson.questions.length > 0 && (
-              <div className="sl-qdots" title={L(`Απάντησες ${answeredN} από ${lesson.questions.length} ερωτήσεις`, `You answered ${answeredN} of ${lesson.questions.length} questions`)}>
+              <div className="sl-qdots" title={LT("Απάντησες {done} από {total} ερωτήσεις", "You answered {done} of {total} questions", { done: answeredN, total: lesson.questions.length })}>
                 {lesson.questions.map((q) => (
                   <i key={q.ply} className={answers[q.ply] !== undefined ? 'done' : q === curQ ? 'cur' : ''} aria-hidden />
                 ))}
@@ -502,7 +499,7 @@ function GameLessonView({
               <div className="sl-q" role="status">
                 <div className="sl-qh">
                   <HelpCircle aria-hidden />
-                  {L(`Ερώτηση ${qIndex(askingNow)} από ${lesson.questions.length}`, `Question ${qIndex(askingNow)} of ${lesson.questions.length}`)}
+                  {LT("Ερώτηση {index} από {total}", "Question {index} of {total}", { index: qIndex(askingNow), total: lesson.questions.length })}
                 </div>
                 <p className="sl-ask">{tr(askingNow.ask)}</p>
                 <p className="sl-hint">
@@ -517,7 +514,7 @@ function GameLessonView({
               </div>
             )}
 
-            {pending && <p className="sl-pending">{L(`Η κίνησή σου: ${mv(node.fen, pending.san)}. Τι παίχτηκε στην παρτίδα;…`, `Your move: ${mv(node.fen, pending.san)}. What was played in the game?…`)}</p>}
+            {pending && <p className="sl-pending">{LT("Η κίνησή σου: {move}. Τι παίχτηκε στην παρτίδα;…", "Your move: {move}. What was played in the game?…", { move: mv(node.fen, pending.san) })}</p>}
 
             {!pending && feedback && <div className={`sl-fb is-${feedback.tone}`}>{feedback.text}</div>}
 
@@ -539,11 +536,8 @@ function GameLessonView({
                   <div className="sl-vars">
                     <div className="sl-vars-h">
                       {inVariation
-                        ? L(`Οι βαριάντες του ${annot} σε αυτό το σημείο (← → κίνηση-κίνηση, ↓ άλλη βαριάντα, ↑ πίσω):`, `${annot}’s variations at this point (← → move by move, ↓ another variation, ↑ back):`)
-                        : L(
-                            `Οι βαριάντες του ${annot}: πάτα μια κίνηση για να τη δεις στη σκακιέρα. Με τα βελάκια: ← και μετά → για τις υποψήφιες κινήσεις, ή ↓ κατευθείαν στη βαριάντα.`,
-                            `${annot}’s variations: click a move to see it on the board. With the arrow keys: ← and then → for the candidate moves, or ↓ straight into the variation.`,
-                          )}
+                        ? LT("Οι βαριάντες του {author} σε αυτό το σημείο (← → κίνηση-κίνηση, ↓ άλλη βαριάντα, ↑ πίσω):", "{author}’s variations at this point (← → move by move, ↓ another variation, ↑ back):", { author: annot })
+                        : LT("Οι βαριάντες του {author}: πάτα μια κίνηση για να τη δεις στη σκακιέρα. Με τα βελάκια: ← και μετά → για τις υποψήφιες κινήσεις, ή ↓ κατευθείαν στη βαριάντα.", "{author}’s variations: click a move to see it on the board. With the arrow keys: ← and then → for the candidate moves, or ↓ straight into the variation.", { author: annot })}
                     </div>
                     {alts.map((a) => (
                       <div key={a.id} className="sl-var">
@@ -590,10 +584,7 @@ function GameLessonView({
             </div>
 
             <p className="sl-lcredit">
-              {L(
-                `Σχόλια: ${lesson.source.author}, «${lesson.source.book}» (${lesson.source.year}), παρτίδα ${lesson.source.game}. Κοινό κτήμα· μετάφραση${lesson.source.lang === 'de' ? ' από τα γερμανικά' : ''} και σύγχρονη σημειογραφία από το Ruru.`,
-                `Notes: ${lesson.source.author}, ${lesson.source.book} (${lesson.source.year}), game ${lesson.source.game}. Public domain; ${lesson.source.lang === 'de' ? 'translated from the German, with ' : ''}modern notation by Ruru.`,
-              )}
+              {LT("Σχόλια: {author}, «{book}» ({year}), παρτίδα {game}. Κοινό κτήμα· μετάφραση{translation} και σύγχρονη σημειογραφία από το Ruru.", "Notes: {author}, {book} ({year}), game {game}. Public domain; {translation}modern notation by Ruru.", { author: lesson.source.author, book: lesson.source.book, year: lesson.source.year, game: lesson.source.game, translation: lesson.source.lang === 'de' ? L(' από τα γερμανικά', 'translated from the German, with ') : '' })}
             </p>
           </div>
 

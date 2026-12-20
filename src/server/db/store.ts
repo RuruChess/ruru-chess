@@ -9,6 +9,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { RESULT_TEXT, formatPgnDate, nameWords, parseElo, parsePgnDate, parseResult, searchKey } from '../text.ts';
 import { packJson, unpackJson } from './pack.ts';
 import { SPEED_ALL, eventNameSpeed, eventSpeed, nameDecides } from './speed.ts';
@@ -55,6 +56,7 @@ export const INDEXES = `
 CREATE INDEX IF NOT EXISTS players_key ON players(key);
 CREATE INDEX IF NOT EXISTS events_key ON events(key);
 CREATE INDEX IF NOT EXISTS sites_key ON sites(key);
+CREATE INDEX IF NOT EXISTS annotators_key ON annotators(key);
 CREATE INDEX IF NOT EXISTS games_white ON games(white);
 CREATE INDEX IF NOT EXISTS games_black ON games(black);
 CREATE INDEX IF NOT EXISTS games_event ON games(event);
@@ -155,7 +157,9 @@ export interface SearchCriteria {
   speeds?: number;
 }
 
-type DictName = 'players' | 'events' | 'sites' | 'annotators';
+export type DictName = 'players' | 'events' | 'sites' | 'annotators';
+
+const DICT_COL: Record<Exclude<DictName, 'players'>, 'event' | 'site' | 'annotator'> = { events: 'event', sites: 'site', annotators: 'annotator' };
 
 /** Έκδοση του αρχείου ρυθμών (<βάση>.speed): αλλάζει όταν αλλάζουν οι κανόνες του speed.ts. */
 const SPEED_FILE_VERSION = 1;
@@ -370,11 +374,13 @@ export class GameDatabase {
   growing: { count: number; maxId: number } | null = null;
 
   /** `format`: μόνο για νέο αρχείο (π.χ. 1 στα τεστ, για βάση όπως της 2.2.0). */
-  constructor(file: string, opts: { create?: boolean; reader?: boolean; format?: number } = {}) {
+  constructor(file: string, opts: { create?: boolean; reader?: boolean; immutable?: boolean; format?: number } = {}) {
     if (!opts.create && !fs.existsSync(file)) throw new Error(`Δεν βρέθηκε η βάση ${file}`);
     this.file = file;
     this.reader = Boolean(opts.reader);
-    this.db = new DatabaseSync(file);
+    if (opts.immutable && !this.reader) throw new Error('Immutable access requires a reader');
+    const source=opts.immutable ? `${pathToFileURL(file).href}?immutable=1` : file;
+    this.db = new DatabaseSync(source, { readOnly: this.reader });
     // αναμονή αντί για «database is locked» όταν ανοίγουν πολλές συνδέσεις μαζί (workers)
     this.db.exec('PRAGMA busy_timeout=10000;');
     // πριν από το σχήμα: σε βάση νεότερης μορφής δεν πρέπει να φτιαχτούν ούτε πίνακες
@@ -425,6 +431,19 @@ export class GameDatabase {
   }
 
   /** Τιμή της στήλης `tags`/`tagdata` → ετικέτες (σφάλμα αν είναι χαλασμένες). */
+  /**
+   * Returns URLs of online games stored in this database: all Site names (Lichess) and each game's Link tag
+   * (Chess.com). Used during full-history import to skip duplicates without parsing move data.
+   */
+  gameUrls(): Set<string> {
+    const out = new Set((this.db.prepare('SELECT DISTINCT sites.name FROM sites JOIN games ON games.site = sites.id').all() as Array<{ name: string }>).map((r) => r.name));
+    for (const r of this.db.prepare(`SELECT ${this.tagCol} AS tags FROM games WHERE ${this.tagCol} IS NOT NULL`).iterate() as Iterable<{ tags: unknown }>) {
+      const link = this.unpackTags(r.tags)?.Link;
+      if (link) out.add(link);
+    }
+    return out;
+  }
+
   private unpackTags(raw: unknown): Record<string, string> | null {
     if (raw == null) return null;
     return this.tagDict ? this.tagDict.decode(raw as Uint8Array) : unpackJson<Record<string, string>>(raw);
@@ -469,14 +488,15 @@ export class GameDatabase {
     this.speedCache = null;
   }
 
-  /** Πλήθος παρτίδων (με κρυφή μνήμη: σε βάσεις εκατομμυρίων το count(*) κοστίζει). */
-  count(): number {
+  /** Πλήθος παρτίδων (με κρυφή μνήμη: σε βάσεις εκατομμυρίων το count(*) κοστίζει).
+   * `persist=false`: η επισκόπηση δεν αποθηκεύει νέο μετρητή στη βάση. */
+  count(persist = true): number {
     if (this.growing) return this.growing.count + Math.max(0, this.maxId() - this.growing.maxId);
     if (this.cachedCount !== null) return this.cachedCount;
     const meta = this.getMeta('count');
     if (meta !== null && !this.bulk) return (this.cachedCount = Number(meta));
     const c = (this.prep('SELECT count(*) AS c FROM games').get() as { c: number }).c;
-    if (!this.bulk && !this.reader) this.setMeta('count', String(c));
+    if (persist && !this.bulk && !this.reader) this.setMeta('count', String(c));
     return (this.cachedCount = c);
   }
 
@@ -682,11 +702,12 @@ export class GameDatabase {
     return gid;
   }
 
-  replaceGame(id: number, g: NewGame): void {
+  replaceGame(id: number, g: NewGame, check?: () => boolean): void {
     this.invalidateCounts();
     const cols = this.headerColumns(g.headers, g.plies, g.flags, g.fen);
-    this.db.exec('BEGIN');
+    this.db.exec(check ? 'BEGIN IMMEDIATE' : 'BEGIN');
     try {
+      if (check && !check()) throw new Error('Database game changed since opening');
       this.prep(`UPDATE games SET white=?, black=?, welo=?, belo=?, event=?, site=?, date=?, round=?, result=?, eco=?, plies=?, annotator=?, flags=?, fen=?, ${this.tagCol}=? WHERE id=?`).run(...cols, id);
       this.prep('UPDATE moves SET data=?, comments=? WHERE id=?').run(tokensToBlob(g.tokens), g.comments ? packJson(g.comments) : null, id);
       this.db.exec('COMMIT');
@@ -1223,19 +1244,224 @@ export class GameDatabase {
     }
   }
 
+  /**
+   * Lists dictionary names (excluding id 0) for autocomplete (`recent`) or the Name Editor (`withCounts`).
+   * Matches prefix, multi-word in any order ("Magnus Carlsen" -> "Carlsen, Magnus"), Greek without accents,
+   * and word/substring fallback when prefix matches are fewer than `limit`.
+   */
+  listNames(
+    kind: DictName,
+    query = '',
+    limit = 50,
+    opts: { withCounts?: boolean; recent?: boolean } = {},
+  ): Array<{ id: number; name: string; games?: number }> {
+    const cap = Math.max(1, Math.min(300, Math.floor(limit) || 50));
+    const fetchLim = opts.withCounts ? Math.min(500, cap * 2) : cap;
+    const trimmed = query.trim();
+    const raw = trimmed === '?' || trimmed === '-' ? '' : trimmed;
+    const qKey = searchKey(raw);
+    let rows: Array<{ id: number; name: string; key?: string }> = [];
+
+    if (raw) {
+      const byId = new Map<number, { id: number; name: string; key: string }>();
+      const addRows = (list: Array<{ id: number; name: string; key: string }>) => {
+        for (const r of list) {
+          if (r.id > 0 && !byId.has(r.id)) byId.set(r.id, r);
+        }
+      };
+      if (qKey) {
+        if (qKey.includes('*')) {
+          const ids = (this.dictMatch(kind, raw) ?? []).filter((id) => id > 0).slice(0, fetchLim * 2);
+          if (ids.length) {
+            addRows(
+              this.db.prepare(`SELECT id, name, key FROM ${kind} WHERE id IN (${ids.join(',')}) ORDER BY key LIMIT ?`).all(fetchLim) as Array<{
+                id: number;
+                name: string;
+                key: string;
+              }>,
+            );
+          }
+        } else {
+          // 1) Fast indexed prefix match
+          addRows(
+            this.prep(`SELECT id, name, key FROM ${kind} WHERE id > 0 AND key >= ? AND key < ? ORDER BY key LIMIT ?`).all(qKey, qKey + '\uffff', fetchLim) as Array<{
+              id: number;
+              name: string;
+              key: string;
+            }>,
+          );
+          // 2) Multi-word without comma: any word order via dictMatch ("Magnus Carlsen" -> "Carlsen, Magnus")
+          const words = nameWords(qKey);
+          if (!qKey.includes(',') && words.length >= 2) {
+            const ids = (this.dictMatch(kind, raw) ?? []).filter((id) => id > 0 && !byId.has(id)).slice(0, fetchLim * 2);
+            if (ids.length) {
+              addRows(
+                this.db.prepare(`SELECT id, name, key FROM ${kind} WHERE id IN (${ids.join(',')}) ORDER BY key LIMIT ?`).all(fetchLim) as Array<{
+                  id: number;
+                  name: string;
+                  key: string;
+                }>,
+              );
+            }
+          }
+          // 3) Single-word / substring fallback (e.g. "Magnus" -> "Carlsen, Magnus", "Open" -> "Athens Open")
+          if (byId.size < fetchLim && qKey.length >= 2 && words.length < 2) {
+            const safeLike = qKey.replace(/[\\%_]/g, '\\$&');
+            addRows(
+              this.prep(`SELECT id, name, key FROM ${kind} WHERE id > 0 AND key LIKE ? ESCAPE '\\' ORDER BY key LIMIT ?`).all(`%${safeLike}%`, fetchLim) as Array<{
+                id: number;
+                name: string;
+                key: string;
+              }>,
+            );
+          }
+        }
+      } else {
+        const safeLike = raw.replace(/[\\%_]/g, '\\$&');
+        addRows(
+          this.prep(`SELECT id, name, key FROM ${kind} WHERE id > 0 AND name LIKE ? ESCAPE '\\' ORDER BY key LIMIT ?`).all(`%${safeLike}%`, fetchLim) as Array<{
+            id: number;
+            name: string;
+            key: string;
+          }>,
+        );
+      }
+
+      const rankOf = (r: { name: string; key: string }): number => {
+        if (r.name === raw) return 0;
+        if (qKey && r.key === qKey) return 1;
+        if (qKey && r.key.startsWith(qKey)) return 2;
+        return 3;
+      };
+      rows = [...byId.values()]
+        .sort((a, b) => rankOf(a) - rankOf(b) || (a.key < b.key ? -1 : a.key > b.key ? 1 : a.id - b.id))
+        .slice(0, fetchLim);
+    } else if (opts.recent) {
+      const seen = new Set<number>();
+      const order: number[] = [];
+      if (kind === 'players') {
+        for (const r of this.prep('SELECT white, black FROM games ORDER BY id DESC LIMIT 2000').iterate() as Iterable<{ white: number; black: number }>) {
+          if (r.white > 0 && !seen.has(r.white)) {
+            seen.add(r.white);
+            order.push(r.white);
+            if (order.length >= fetchLim) break;
+          }
+          if (r.black > 0 && !seen.has(r.black)) {
+            seen.add(r.black);
+            order.push(r.black);
+            if (order.length >= fetchLim) break;
+          }
+        }
+      } else {
+        const col = DICT_COL[kind];
+        for (const r of this.prep(`SELECT ${col} AS val FROM games ORDER BY id DESC LIMIT 2000`).iterate() as Iterable<{ val: number }>) {
+          if (r.val > 0 && !seen.has(r.val)) {
+            seen.add(r.val);
+            order.push(r.val);
+            if (order.length >= fetchLim) break;
+          }
+        }
+      }
+      if (order.length) {
+        const map = new Map<number, { id: number; name: string }>();
+        for (const r of this.db.prepare(`SELECT id, name FROM ${kind} WHERE id IN (${order.join(',')})`).all() as Array<{ id: number; name: string }>) {
+          map.set(r.id, r);
+        }
+        for (const id of order) {
+          const item = map.get(id);
+          if (item) rows.push(item);
+        }
+      }
+      if (rows.length < fetchLim) {
+        for (const r of this.prep(`SELECT id, name FROM ${kind} WHERE id > 0 ORDER BY key LIMIT ?`).all(fetchLim) as Array<{ id: number; name: string }>) {
+          if (!seen.has(r.id)) {
+            seen.add(r.id);
+            rows.push(r);
+            if (rows.length >= fetchLim) break;
+          }
+        }
+      }
+    } else {
+      rows = this.prep(`SELECT id, name FROM ${kind} WHERE id > 0 ORDER BY key LIMIT ?`).all(fetchLim) as Array<{ id: number; name: string }>;
+    }
+
+    if (!opts.withCounts) {
+      return rows.slice(0, cap).map(({ id, name }) => ({ id, name }));
+    }
+    if (!rows.length) return [];
+
+    const counts = new Map<number, number>();
+    if (kind === 'players') {
+      const cnt = this.prep('SELECT count(*) AS n FROM games WHERE white = ?1 OR black = ?1');
+      for (const r of rows) counts.set(r.id, (cnt.get(r.id) as { n: number }).n);
+    } else if (kind === 'events') {
+      const cnt = this.prep('SELECT count(*) AS n FROM games WHERE event = ?');
+      for (const r of rows) counts.set(r.id, (cnt.get(r.id) as { n: number }).n);
+    } else {
+      const col = DICT_COL[kind];
+      const ids = rows.map((r) => r.id);
+      for (const r of this.db.prepare(`SELECT ${col} AS id, count(*) AS n FROM games WHERE ${col} IN (${ids.join(',')}) GROUP BY ${col}`).all() as Array<{ id: number; n: number }>) {
+        counts.set(r.id, r.n);
+      }
+    }
+
+    const out: Array<{ id: number; name: string; games: number }> = [];
+    for (const r of rows) {
+      const n = counts.get(r.id) ?? 0;
+      if (n > 0) out.push({ id: r.id, name: r.name, games: n });
+      if (out.length >= cap) break;
+    }
+    return out;
+  }
+
+  /**
+   * Renames or merges an entry in `players`, `events`, `sites`, or `annotators`.
+   * Simple rename is O(1) (updates dictionary row only); if `to` already exists, merges games into it
+   * and deletes the old dictionary row.
+   */
+  renameName(kind: DictName, from: string, to: string): { games: number; merged: boolean; from: string; to: string } {
+    const toTrim = to.trim();
+    if (!toTrim || toTrim === '?' || toTrim === '-') throw new Error('Μη έγκυρο όνομα');
+    const fromRow = this.prep(`SELECT id FROM ${kind} WHERE name = ? AND id > 0`).get(from) as { id: number } | undefined;
+    if (!fromRow || from === toTrim) return { games: 0, merged: false, from, to: toTrim };
+    const toRow = this.prep(`SELECT id FROM ${kind} WHERE name = ? AND id > 0`).get(toTrim) as { id: number } | undefined;
+    const merged = Boolean(toRow && toRow.id !== fromRow.id);
+    const games =
+      kind === 'players'
+        ? (this.prep('SELECT count(*) AS n FROM games WHERE white = ? OR black = ?').get(fromRow.id, fromRow.id) as { n: number }).n
+        : (this.prep(`SELECT count(*) AS n FROM games WHERE ${DICT_COL[kind]} = ?`).get(fromRow.id) as { n: number }).n;
+
+    this.tx(() => {
+      if (!merged) {
+        this.prep(`UPDATE ${kind} SET name = ?, key = ? WHERE id = ?`).run(toTrim, searchKey(toTrim), fromRow.id);
+      } else {
+        const targetId = toRow!.id;
+        if (kind === 'players') {
+          this.prep('UPDATE games SET white = ? WHERE white = ?').run(targetId, fromRow.id);
+          this.prep('UPDATE games SET black = ? WHERE black = ?').run(targetId, fromRow.id);
+        } else {
+          const col = DICT_COL[kind];
+          this.prep(`UPDATE games SET ${col} = ? WHERE ${col} = ?`).run(targetId, fromRow.id);
+        }
+        this.prep(`DELETE FROM ${kind} WHERE id = ?`).run(fromRow.id);
+      }
+    });
+
+    if (merged) {
+      this.dicts[kind].delete(from);
+    } else {
+      this.dicts[kind].delete(from);
+      if (this.dictLoaded) this.dicts[kind].set(toTrim, fromRow.id);
+    }
+    this.invalidateCounts();
+    return { games, merged, from, to: toTrim };
+  }
+
+
   /** Μετονομασία παίκτη σε όλες τις παρτίδες (συγχώνευση αν το νέο όνομα υπάρχει ήδη). */
   renamePlayer(from: string, to: string): number {
-    const id = this.playerIdByName(from);
-    if (id === null || from === to.trim()) return 0;
-    const toId = this.dictId('players', to);
-    if (!toId) return 0;
-    let n = 0;
-    this.tx(() => {
-      n = Number(this.prep('UPDATE games SET white = ? WHERE white = ?').run(toId, id).changes) + Number(this.prep('UPDATE games SET black = ? WHERE black = ?').run(toId, id).changes);
-      this.prep('DELETE FROM players WHERE id = ?').run(id);
-    });
-    this.dicts.players.delete(from);
-    return n;
+    if (!to.trim() || ['?', '-'].includes(to.trim())) return 0;
+    return this.renameName('players', from, to).games;
   }
 
   /** Συμπλήρωση Elo (μία συναλλαγή). */
@@ -1286,6 +1512,16 @@ export class GameDatabase {
          GROUP BY g.event, g.site, g.date / 10000 ORDER BY year DESC, e.key LIMIT ?`,
       )
       .all(limit) as Array<{ event: string; site: string; year: number; games: number; eventId: number; siteId: number }>;
+  }
+
+  /** Ακριβές τουρνουά όταν η περιορισμένη λίστα δεν περιλαμβάνει την επιλεγμένη γραμμή. */
+  tournamentExact(event: string, site: string, year: number): { event: string; site: string; year: number; games: number; eventId: number; siteId: number } | null {
+    return (this.db.prepare(
+      `SELECT e.name AS event, s.name AS site, g.date / 10000 AS year, count(*) AS games, g.event AS eventId, g.site AS siteId
+       FROM games g JOIN events e ON e.id = g.event JOIN sites s ON s.id = g.site
+       WHERE e.name = ? AND s.name = ? AND g.date / 10000 = ?
+       GROUP BY g.event, g.site, g.date / 10000`,
+    ).get(event, site, year) as { event: string; site: string; year: number; games: number; eventId: number; siteId: number } | undefined) ?? null;
   }
 
   tournamentGames(eventId: number, siteId: number, year: number): Int32Array {

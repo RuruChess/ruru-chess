@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { LogOut, Power } from 'lucide-react';
 import type { PvLine } from '../api.ts';
 import type { GameController } from '../gameModel.ts';
-import { L } from '../i18n.ts';
+import { L, LT } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { Dialog } from '../components/ui.tsx';
 import { playServer, serverBusy, serverDown } from '../online/server.ts';
@@ -76,6 +76,7 @@ export function ShareHost({
   tabId,
   live,
   onLive,
+  onHideMoves,
   video,
   leaveSignal,
   onRoom,
@@ -90,6 +91,7 @@ export function ShareHost({
   tabId?: string;
   live?: LiveState | null;
   onLive?: (info: ShareLiveInfo | null) => void;
+  onHideMoves?: (hide: boolean) => void;
   video?: ShareVideoControl;
   /** αύξων αριθμός όταν ο χρήστης πατάει «Έξοδος» από τη μπάρα του ShareWindow */
   leaveSignal?: number;
@@ -171,6 +173,7 @@ export function ShareHost({
       tabId={tabId}
       live={live}
       onLive={onLive}
+      onHideMoves={onHideMoves}
       video={video}
       leaveSignal={leaveSignal}
       onStop={onStop}
@@ -188,6 +191,7 @@ function ShareLive({
   tabId,
   live,
   onLive,
+  onHideMoves,
   video,
   leaveSignal,
   onStop,
@@ -201,12 +205,15 @@ function ShareLive({
   tabId?: string;
   live?: LiveState | null;
   onLive?: (info: ShareLiveInfo | null) => void;
+  onHideMoves?: (hide: boolean) => void;
   video?: ShareVideoControl;
   leaveSignal?: number;
   onStop: () => void;
   onEnded?: () => void;
 }) {
   const conn = useShare(ctrl, room.server, room.id, room.token || null, { name: room.name });
+  const hidden = Boolean(conn.rules?.hideMoves && conn.role !== 'host');
+  useEffect(() => { onHideMoves?.(hidden); return () => onHideMoves?.(false); }, [hidden, onHideMoves]);
   const [chatOpen, setChatOpen] = useState(true);
   const [leaveDialog, setLeaveDialog] = useState(false);
   const toast = useApp((s) => s.toast);
@@ -217,7 +224,7 @@ function ShareLive({
     const online = conn.presence.online;
     if (!conn.pid || !online.includes(conn.pid)) return;
     if (seen.current) {
-      for (const p of online) if (!seen.current.has(p)) toast(L(`Ο/Η ${conn.presence.names[p] ?? p} μπήκε στην κοινή ανάλυση.`, `${conn.presence.names[p] ?? p} joined the shared analysis.`), 'ok');
+      for (const p of online) if (!seen.current.has(p)) toast(LT('Ο/Η {name} μπήκε στην κοινή ανάλυση.', '{name} joined the shared analysis.', { name: conn.presence.names[p] ?? p }), 'ok');
     }
     seen.current = new Set([...(seen.current ?? []), ...online]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -231,7 +238,7 @@ function ShareLive({
       if (conn.host === conn.pid) toast(L('Έγινες host της κοινής ανάλυσης.', 'You are now the host of the shared analysis.'), 'ok');
       else {
         const who = conn.presence.names[conn.host] ?? conn.host;
-        toast(L(`Ο/Η ${who} είναι πλέον host της κοινής ανάλυσης.`, `${who} is now the host of the shared analysis.`), 'info');
+        toast(LT('Ο/Η {name} είναι πλέον host της κοινής ανάλυσης.', '{name} is now the host of the shared analysis.', { name: who }), 'info');
       }
     }
     prevHost.current = conn.host;

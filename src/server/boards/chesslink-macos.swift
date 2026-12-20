@@ -24,8 +24,15 @@ final class Transport: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     var generation = 0
     var diagnosticScan = false
     var scanDevices = Set<UUID>()
-    let notifyID = CBUUID(string: "49535343-1E4D-4BD9-BA61-23C647249616")
-    let writeID = CBUUID(string: "49535343-8841-43F4-A8D4-ECBE34729BB3")
+    var boardKind = "chesslink"
+    var notifyID = CBUUID(string: "49535343-1E4D-4BD9-BA61-23C647249616")
+    var writeID = CBUUID(string: "49535343-8841-43F4-A8D4-ECBE34729BB3")
+
+    func configureBoard(_ kind: String) {
+        boardKind = kind
+        notifyID = CBUUID(string: kind == "chessnut-air" ? "1B7E8262-2877-41C3-B46E-CF057C562023" : "49535343-1E4D-4BD9-BA61-23C647249616")
+        writeID = CBUUID(string: kind == "chessnut-air" ? "1B7E8272-2877-41C3-B46E-CF057C562023" : "49535343-8841-43F4-A8D4-ECBE34729BB3")
+    }
 
     func error(_ message: String) {
         report(["type": "error", "message": message])
@@ -103,7 +110,9 @@ final class Transport: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     func centralManager(_ central: CBCentralManager, didDiscover p: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard scanning, peripheral == nil else { return }
         let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? p.name ?? ""
-        guard name.uppercased().contains("MILLENNIUM CHESS") else { return }
+        let upper = name.uppercased()
+        let compact = upper.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "-", with: "")
+        guard boardKind == "chessnut-air" ? compact.hasPrefix("CHESSNUTAIR") : upper.contains("MILLENNIUM CHESS") else { return }
         if diagnosticScan { scanDevices.insert(p.identifier); return }
         peripheral = p; p.delegate = self; central.stopScan(); central.connect(p)
     }
@@ -134,7 +143,7 @@ final class Transport: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
     func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
         guard p === peripheral, c.uuid == notifyID else { return }
         if let error = error { self.error(error.localizedDescription); disconnect(); return }
-        if c.isNotifying { scanning = false; report(["type": "connected", "transport": "bluetooth", "name": p.name ?? "ChessLink"]) }
+        if c.isNotifying { scanning = false; report(["type": "connected", "transport": "bluetooth", "name": p.name ?? (boardKind == "chessnut-air" ? "Chessnut Air" : "ChessLink")]) }
     }
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         guard p === peripheral, c.uuid == notifyID else { return }
@@ -154,20 +163,28 @@ final class Transport: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
             pump(); return
         }
         guard let p = peripheral, let c = writer, notify?.isNotifying == true else { queue.removeAll(); return }
+        guard c.properties.contains(.write) || c.properties.contains(.writeWithoutResponse) else { error("Board characteristic is not writable"); disconnect(); return }
+        let writeType: CBCharacteristicWriteType = boardKind == "chessnut-air" && c.properties.contains(.writeWithoutResponse) ? .withoutResponse : (c.properties.contains(.write) ? .withResponse : .withoutResponse)
+        if writeType == .withoutResponse && !p.canSendWriteWithoutResponse { return }
         writing = true
-        let capacity = max(1, min(20, p.maximumWriteValueLength(for: .withResponse)))
+        let capacity = max(1, min(20, p.maximumWriteValueLength(for: writeType)))
         let chunk = queue[0].prefix(capacity)
         queue[0].removeFirst(chunk.count)
         if queue[0].isEmpty { queue.removeFirst() }
-        p.writeValue(Data(chunk), for: c, type: .withResponse)
+        p.writeValue(Data(chunk), for: c, type: writeType)
+        if writeType == .withoutResponse { scheduleNextWrite() }
     }
-    func peripheral(_ p: CBPeripheral, didWriteValueFor c: CBCharacteristic, error: Error?) {
-        guard p === peripheral else { return }
-        if let error = error { self.error(error.localizedDescription); disconnect(); return }
+    func peripheralIsReady(toSendWriteWithoutResponse p: CBPeripheral) { if p === peripheral { pump() } }
+    func scheduleNextWrite() {
         let token = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self = self, self.generation == token else { return }; self.writing = false; self.pump()
         }
+    }
+    func peripheral(_ p: CBPeripheral, didWriteValueFor c: CBCharacteristic, error: Error?) {
+        guard p === peripheral else { return }
+        if let error = error { self.error(error.localizedDescription); disconnect(); return }
+        scheduleNextWrite()
     }
     func command(_ message: [String: Any]) {
         switch message["op"] as? String {
@@ -191,8 +208,14 @@ final class Transport: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate 
             }
             ports.sort { a, b in preferred.contains(a) == preferred.contains(b) ? a < b : preferred.contains(a) }
             report(["type": "ports", "ports": ports, "ftdiCandidates": preferred.count])
-        case "scan": scanOnly()
+        case "scan":
+            let kind = message["board"] as? String ?? "chesslink"
+            guard kind == "chesslink" || kind == "chessnut-air" else { error("Unsupported board"); return }
+            configureBoard(kind); scanOnly()
         case "connect":
+            let kind = message["board"] as? String ?? "chesslink"
+            guard kind == "chesslink" || kind == "chessnut-air" else { error("Unsupported board"); return }
+            configureBoard(kind)
             if message["transport"] as? String == "usb" { serial(message["port"] as? String ?? "") }
             else { bluetooth() }
         case "write":

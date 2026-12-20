@@ -4,7 +4,7 @@
  */
 import { useState } from 'react';
 import { Swords } from 'lucide-react';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { Dialog } from '../components/ui.tsx';
@@ -46,7 +46,7 @@ function InviteGame({ peer }: { peer: string }) {
 
   return (
     <Dialog
-      title={L(`Παρτίδα με ${f.name}`, `Game with ${f.name}`)}
+      title={LT("Παρτίδα με {name}", "Game with {name}", { name: f.name })}
       onClose={close}
       width={420}
       footer={

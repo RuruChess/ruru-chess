@@ -7,7 +7,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Game } from '../../core/game.ts';
 import { parseGames, writeGame } from '../../core/pgn.ts';
-import { canEdit, nodeAt, pathOf, samePath, SHARE_ENDED, SHARE_KICKED, SHARE_LOCKED, type ChatMsg, type EngineInfo, type Pid, type Presence, type RtcSignal, type ShareClientMsg, type ShareLiveInfo, type ShareRules, type ShareServerMsg, type VideoSyncState, type VoiceState } from '../../core/share.ts';
+import { canEdit, cleanRules, nodeAt, pathOf, samePath, SHARE_ENDED, SHARE_KICKED, SHARE_LOCKED, type ChatMsg, type EngineInfo, type Pid, type Presence, type RtcSignal, type ShareClientMsg, type ShareLiveInfo, type ShareRules, type ShareServerMsg, type VideoSyncState, type VoiceState } from '../../core/share.ts';
+import { isOwlEmote, type OwlEmoteId } from '../../core/emotes.ts';
 import type { GameController } from '../gameModel.ts';
 import { socketUrl } from '../online/useRoom.ts';
 import { useVoice, type VoiceConn } from './useVoice.ts';
@@ -37,6 +38,11 @@ export interface ShareConn {
   /** ποιοι είναι μέσα στη φωνή */
   voices: Record<Pid, VoiceState>;
   voice: VoiceConn;
+  hands: Pid[] | null;
+  emotes: boolean;
+  lastEmote: { seq: number; id: OwlEmoteId; name: string; by: Pid } | null;
+  toggleHand: () => void;
+  lowerHand: (pid: Pid | '*') => void;
 }
 
 /** Το PGN όπως το γράφουμε εμείς (μία γραμμή): ίδια μορφή παντού, ώστε να συγκρίνεται. */
@@ -60,6 +66,10 @@ export function useShare(ctrl: GameController, server: string, id: string, token
   const [v, setV] = useState(0);
   const [rules, setRules] = useState<ShareRules | null>(null);
   const [voices, setVoices] = useState<Record<Pid, VoiceState>>({});
+  const [hands, setHands] = useState<Pid[] | null>(null);
+  const [emotes, setEmotes] = useState(false);
+  const [lastEmote, setLastEmote] = useState<ShareConn['lastEmote']>(null);
+  const emoteSeq = useRef(0);
   const [blockedAt, setBlockedAt] = useState(0);
   /** τα σήματα WebRTC πάνε κατευθείαν στη φωνή (όχι μέσα από το React) */
   const rtcRef = useRef<((by: Pid, data: RtcSignal) => void) | null>(null);
@@ -166,8 +176,10 @@ export function useShare(ctrl: GameController, server: string, id: string, token
             setLive(m.live ? { ...m.live, at: Date.now() } : null);
             setVideo(m.video ?? null);
             setVideoSync(m.videoSync ? { ...m.videoSync, at: Date.now() } : null);
-            setRules(m.rules ?? null);
+            setRules(cleanRules(m.rules));
             setVoices(m.voice ?? {});
+            setHands(Array.isArray(m.hands) ? m.hands : null);
+            setEmotes(m.emotes === true || (m.emotes === undefined && Array.isArray(m.hands)));
             // μπαίνουμε στη θέση όπου βρίσκεται ήδη ο άλλος
             const other = leader(m.cursors);
             if (other && followRef.current) goPath(other);
@@ -183,6 +195,12 @@ export function useShare(ctrl: GameController, server: string, id: string, token
             break;
           case 'chat':
             setChat((c) => [...c, m.msg].slice(-200));
+            break;
+          case 'hands':
+            setHands(m.hands);
+            break;
+          case 'emote':
+            if (isOwlEmote(m.id)) setLastEmote({ seq: ++emoteSeq.current, id: m.id, name: String(m.name ?? ''), by: m.by });
             break;
           case 'presence':
             setPresence(m.presence);
@@ -205,7 +223,7 @@ export function useShare(ctrl: GameController, server: string, id: string, token
             setHost(m.pid);
             break;
           case 'rules':
-            setRules(m.rules);
+            setRules(cleanRules(m.rules));
             break;
           case 'voice':
             setVoices((all) => {
@@ -224,6 +242,9 @@ export function useShare(ctrl: GameController, server: string, id: string, token
         clearInterval(ping);
         if (wsRef.current === ws) wsRef.current = null;
         if (!alive) return;
+        setHands(null);
+        setEmotes(false);
+        setLastEmote(null);
         if (ev.code === 4404) return setStatus('gone');
         if (ev.code === 4429) return setStatus('full');
         if (ev.code === SHARE_KICKED) return setStatus('kicked');
@@ -326,7 +347,9 @@ export function useShare(ctrl: GameController, server: string, id: string, token
     }
   };
 
-  const voice = useVoice({ id, pid, host, v, status, voices, rules, send, rtcRef, fetchIceServers });
+  const voice = useVoice({ id, pid, host, v, status, voices, rules, send, rtcRef, fetchIceServers, multiCam: hands !== null });
 
-  return { status, pid, host, role, presence, chat, engine, live, video, videoSync, cursors, follow, setFollow, send, v, rules, canEdit: editable, blockedAt, voices, voice };
+  const toggleHand = () => { if (status === 'open' && hands && pid) send({ t: 'hand', up: !hands.includes(pid) }); };
+  const lowerHand = (target: Pid | '*') => { if (status === 'open' && role === 'host') send({ t: 'lowerHand', pid: target }); };
+  return { status, pid, host, role, presence, chat, engine, live, video, videoSync, cursors, follow, setFollow, send, v, rules, canEdit: editable, blockedAt, voices, voice, hands, emotes, lastEmote, toggleHand, lowerHand };
 }

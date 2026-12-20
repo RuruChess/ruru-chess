@@ -11,9 +11,10 @@ import type { Game, GameNode } from '../core/game.ts';
 import { normalizeIndexMaxPly } from '../core/indexDepth.ts';
 import { MAX_MERGE, mergeGames } from '../core/merge.ts';
 import { parseGames, writeGame } from '../core/pgn.ts';
+import { myGamesOf } from './mygames.ts';
 import { checkPgnFile, pgnForSending } from '../core/pgnFile.ts';
 import { FILE_MAX_GAMES } from '../core/social.ts';
-import { GF_DELETED, type GameDatabase, type GameRow, type SearchCriteria } from './db/store.ts';
+import { GF_DELETED, GameDatabase, type DictName, type GameRow, type SearchCriteria } from './db/store.ts';
 import { HANDLED, type Req, type Router } from './http.ts';
 import { HttpError, Library, type EngineConfig } from './library.ts';
 import { AnalysisManager, addEngine, probeEngine, validHistory } from './analysis.ts';
@@ -34,6 +35,7 @@ import { fileDialog, listFolder, revealCommand } from './fileDialog.ts';
 import { spawnDetached } from './desktop.ts';
 import { VERSION } from './about.ts';
 import { browserStatus, markAsked, maximizeOnOpen } from './browser.ts';
+import { lichessStudyPath, lichessStudyPgn } from './watch.ts';
 
 const OPENINGS_TSV = new URL('../data/openings.tsv', import.meta.url);
 
@@ -60,9 +62,9 @@ let qWorker: Worker | null = null;
 let qSeq = 1;
 const qPending = new Map<number, { resolve: (ids: Int32Array) => void; reject: (e: Error) => void; progress?: (done: number, total: number) => void }>();
 
-function queryInWorker(gdb: GameDatabase, filter: SearchCriteria | null, baseIds: Int32Array | null, sort: { col: string; desc: boolean } | null, signal?: AbortSignal): Promise<Int32Array> {
+function queryInWorker(gdb: GameDatabase, filter: SearchCriteria | null, baseIds: Int32Array | null, sort: { col: string; desc: boolean } | null, signal?: AbortSignal, readOnly = false): Promise<Int32Array> {
   // βάση που εισάγεται: ο worker ανοίγει σύνδεση μόνο για ανάγνωση (αλλιώς θα περίμενε ή θα καθυστερούσε την εισαγωγή)
-  return workerRequest({ file: gdb.file, filter, baseIds, sort, growing: gdb.growing }, signal);
+  return workerRequest({ file: gdb.file, filter, baseIds, sort, growing: gdb.growing, readOnly }, signal);
 }
 
 /**
@@ -70,7 +72,7 @@ function queryInWorker(gdb: GameDatabase, filter: SearchCriteria | null, baseIds
  * σταματά αλλιώς) και ό,τι περίμενε απορρίπτεται· το επόμενο αίτημα ξεκινά νέο worker.
  */
 function workerRequest(
-  msg: { file: string; op?: 'doubles'; filter?: SearchCriteria | null; baseIds?: Int32Array | null; sort?: { col: string; desc: boolean } | null; growing?: GameDatabase['growing'] },
+  msg: { file: string; op?: 'doubles'; filter?: SearchCriteria | null; baseIds?: Int32Array | null; sort?: { col: string; desc: boolean } | null; growing?: GameDatabase['growing']; readOnly?: boolean },
   signal?: AbortSignal,
   onProgress?: (done: number, total: number) => void,
 ): Promise<Int32Array> {
@@ -210,7 +212,7 @@ export function registerWindowHost(r: Router, onConnect?: (caps: HostCap[]) => v
   });
 }
 
-export function registerApi(r: Router, lib: Library, analysis: AnalysisManager): void {
+export function registerApi(r: Router, lib: Library, analysis: AnalysisManager): { invalidateViews: (dbId: string) => void } {
   const views = new Map<string, CachedView>();
 
   const db = (req: Req): GameDatabase => lib.handle(req.params.id).db;
@@ -243,82 +245,85 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     return { ids, total: ids.length, limited: false };
   }
 
-  async function computeView(req: Req, spec: ViewSpec, scan: (label: string) => ScanOptions = () => ({})): Promise<CachedView> {
-    const gdb = rdb(req);
-    let base: Int32Array | null = null;
-    let posTotal: number | undefined;
-    let limited = false;
-    // υλικό, ελιγμοί και δομή πιονιών δεν είναι κριτήρια SQL: σάρωση κινήσεων με workers πάνω στις υποψήφιες
-    const { material, materialAnyColor, maneuver, maneuverSide, pawns, pawnsMode, ...filter } = spec.filter ?? {};
-    const scans: ScanSpec[] = [];
-    if (material) {
-      const m = parseMaterial(material);
-      if (!m) throw new HttpError(400, 'Άκυρο υλικό — π.χ. KRP-KR ή R*-R*');
-      scans.push({ kind: 'material', material: m, anyColor: Boolean(materialAnyColor) });
-    }
-    if (maneuver) {
-      const m = parseManeuver(maneuver, maneuverSide === 0 || maneuverSide === 1 ? maneuverSide : -1);
-      if (!m) throw new HttpError(400, 'Άκυρος ελιγμός — π.χ. «Nd2 Nf1 Ng3»');
-      scans.push({ kind: 'maneuver', maneuver: m });
-    }
-    if (pawns) {
-      const p = parsePawns(pawns, (pawnsMode ?? 'exact') as PawnMode);
-      if (!p) throw new HttpError(400, 'Άκυρη δομή πιονιών — χρειάζεται FEN');
-      scans.push({ kind: 'pawns', pawns: p });
-    }
-    const mat = scans.length > 0;
-    // θέλουν το ευρετήριο θέσεων ή σάρωση όλων των κινήσεων: μετά την εισαγωγή
-    if ((spec.fen || mat) && gdb.growing) throw new HttpError(409, 'Η αναζήτηση θέσης, υλικού, ελιγμού ή δομής πιονιών γίνεται μόλις τελειώσει η εισαγωγή της βάσης.');
-    let hasFilter = Object.values(filter).some((v) => v !== undefined && v !== '' && v !== false && !(Array.isArray(v) && !v.length));
-    // βασική λίστα χωρίς φίλτρο: αν τα id είναι συνεχόμενα, δεν χρειάζεται καμία ανάγνωση
-    if (!spec.fen && !hasFilter && !mat && (!spec.sort || spec.sort.col === 'id')) {
-      const n = gdb.count();
-      const lo = gdb.minId();
-      if (!n || gdb.maxId() - lo + 1 === n) return { spec, ids: new RangeIds(lo, n, Boolean(spec.sort?.desc)), at: Date.now() };
-    }
-    if (spec.fen) {
-      const p = await positionIds(req, spec.fen, scan('Θέση'));
-      base = p.ids;
-      posTotal = p.total;
-      limited = p.limited;
-      if (limited && spec.deep) {
-        base = await scanGames(gdb.file, { kind: 'position', fen: spec.fen }, { minId: gdb.minId(), maxId: gdb.maxId() }, scan('Θέση'));
-        posTotal = base.length;
-        limited = false;
+  async function computeView(req: Req, spec: ViewSpec, scan: (label: string) => ScanOptions = () => ({}), preview = false): Promise<CachedView> {
+    const gdb = preview ? new GameDatabase(lib.find(req.params.id).file, { reader: true }) : rdb(req);
+    try {
+      if (preview && lib.importing(req.params.id)) gdb.growing = rdb(req).growing;
+      let base: Int32Array | null = null;
+      let posTotal: number | undefined;
+      let limited = false;
+      // υλικό, ελιγμοί και δομή πιονιών δεν είναι κριτήρια SQL: σάρωση κινήσεων με workers πάνω στις υποψήφιες
+      const { material, materialAnyColor, maneuver, maneuverSide, pawns, pawnsMode, ...filter } = spec.filter ?? {};
+      const scans: ScanSpec[] = [];
+      if (material) {
+        const m = parseMaterial(material);
+        if (!m) throw new HttpError(400, 'Άκυρο υλικό — π.χ. KRP-KR ή R*-R*');
+        scans.push({ kind: 'material', material: m, anyColor: Boolean(materialAnyColor) });
       }
-    }
-    if (mat) {
-      let cand = base;
-      if (hasFilter && gdb.count() <= 200_000) {
-        cand = gdb.search(filter);
-        if (base) {
-          const allowed = new Set(base);
-          cand = cand.filter((x) => allowed.has(x));
+      if (maneuver) {
+        const m = parseManeuver(maneuver, maneuverSide === 0 || maneuverSide === 1 ? maneuverSide : -1);
+        if (!m) throw new HttpError(400, 'Άκυρος ελιγμός — π.χ. «Nd2 Nf1 Ng3»');
+        scans.push({ kind: 'maneuver', maneuver: m });
+      }
+      if (pawns) {
+        const p = parsePawns(pawns, (pawnsMode ?? 'exact') as PawnMode);
+        if (!p) throw new HttpError(400, 'Άκυρη δομή πιονιών — χρειάζεται FEN');
+        scans.push({ kind: 'pawns', pawns: p });
+      }
+      const mat = scans.length > 0;
+      // θέλουν το ευρετήριο θέσεων ή σάρωση όλων των κινήσεων: μετά την εισαγωγή
+      if ((spec.fen || mat) && gdb.growing) throw new HttpError(409, 'Η αναζήτηση θέσης, υλικού, ελιγμού ή δομής πιονιών γίνεται μόλις τελειώσει η εισαγωγή της βάσης.');
+      let hasFilter = Object.values(filter).some((v) => v !== undefined && v !== '' && v !== false && !(Array.isArray(v) && !v.length));
+      // βασική λίστα χωρίς φίλτρο: αν τα id είναι συνεχόμενα, δεν χρειάζεται καμία ανάγνωση
+      if (!spec.fen && !hasFilter && !mat && (!spec.sort || spec.sort.col === 'id')) {
+        const n = gdb.count();
+        const lo = gdb.minId();
+        if (!n || gdb.maxId() - lo + 1 === n) return { spec, ids: new RangeIds(lo, n, Boolean(spec.sort?.desc)), at: Date.now() };
+      }
+      if (spec.fen) {
+        const p = await positionIds(req, spec.fen, scan('Θέση'));
+        base = p.ids;
+        posTotal = p.total;
+        limited = p.limited;
+        if (limited && spec.deep) {
+          base = await scanGames(gdb.file, { kind: 'position', fen: spec.fen }, { minId: gdb.minId(), maxId: gdb.maxId() }, scan('Θέση'));
+          posTotal = base.length;
+          limited = false;
         }
-      } else if (hasFilter) cand = await queryInWorker(gdb, filter, base, null, scan('Φίλτρο').signal);
-      let found = cand;
-      for (const sc of scans) found = await scanGames(gdb.file, sc, found ?? { minId: gdb.minId(), maxId: gdb.maxId() }, scan(sc.kind === 'material' ? 'Υλικό' : sc.kind === 'pawns' ? 'Δομή πιονιών' : 'Ελιγμός'));
-      base = found;
-      hasFilter = false;
-    }
-    // μικρές λίστες εδώ, μεγάλες σε worker (ο server μένει διαθέσιμος)· κατά την εισαγωγή όλες σε worker,
-    // γιατί χωρίς τα ευρετήρια της βάσης σαρώνουν όλο τον πίνακα και το κύριο νήμα γράφει τις παρτίδες
-    const small = !gdb.growing && (gdb.count() <= 200_000 || (base !== null && base.length <= 50_000 && !hasFilter));
-    let ids: Int32Array;
-    if (small) {
-      if (hasFilter) {
-        ids = gdb.search(filter);
-        if (base) {
-          const allowed = new Set(base);
-          ids = ids.filter((x) => allowed.has(x));
-        }
-      } else ids = base ?? gdb.allIds();
-      if (spec.sort && spec.sort.col !== 'id') ids = gdb.sortIds(ids, spec.sort.col, spec.sort.desc);
-      else if (spec.sort?.desc) ids = ids.slice().reverse();
-    } else {
-      ids = await queryInWorker(gdb, hasFilter ? filter : null, base, spec.sort ?? null, scan('Ταξινόμηση').signal);
-    }
-    return { spec, ids: new ArrayIds(ids), at: Date.now(), posTotal, limited };
+      }
+      if (mat) {
+        let cand = base;
+        if (hasFilter && gdb.count() <= 200_000) {
+          cand = gdb.search(filter);
+          if (base) {
+            const allowed = new Set(base);
+            cand = cand.filter((x) => allowed.has(x));
+          }
+        } else if (hasFilter) cand = await queryInWorker(gdb, filter, base, null, scan('Φίλτρο').signal);
+        let found = cand;
+        for (const sc of scans) found = await scanGames(gdb.file, sc, found ?? { minId: gdb.minId(), maxId: gdb.maxId() }, scan(sc.kind === 'material' ? 'Υλικό' : sc.kind === 'pawns' ? 'Δομή πιονιών' : 'Ελιγμός'));
+        base = found;
+        hasFilter = false;
+      }
+      // μικρές λίστες εδώ, μεγάλες σε worker (ο server μένει διαθέσιμος)· κατά την εισαγωγή όλες σε worker,
+      // γιατί χωρίς τα ευρετήρια της βάσης σαρώνουν όλο τον πίνακα και το κύριο νήμα γράφει τις παρτίδες
+      const small = !gdb.growing && (gdb.count() <= 200_000 || (base !== null && base.length <= 50_000 && !hasFilter));
+      let ids: Int32Array;
+      if (small) {
+        if (hasFilter) {
+          ids = gdb.search(filter);
+          if (base) {
+            const allowed = new Set(base);
+            ids = ids.filter((x) => allowed.has(x));
+          }
+        } else ids = base ?? gdb.allIds();
+        if (spec.sort && spec.sort.col !== 'id') ids = gdb.sortIds(ids, spec.sort.col, spec.sort.desc);
+        else if (spec.sort?.desc) ids = ids.slice().reverse();
+      } else {
+        ids = await queryInWorker(gdb, hasFilter ? filter : null, base, spec.sort ?? null, scan('Ταξινόμηση').signal, preview);
+      }
+      return { spec, ids: new ArrayIds(ids), at: Date.now(), posTotal, limited };
+    } finally { if (preview) gdb.close(); }
   }
 
   function viewKey(dbId: string, spec: ViewSpec): string {
@@ -364,11 +369,21 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   r.post('/api/library/new', (req) => ({ entry: lib.create(String(req.body?.name ?? 'Νέα βάση'), req.body?.file ? String(req.body.file) : undefined) }));
   r.post('/api/library/:id/rename', (req) => ({ entry: lib.rename(req.params.id, String(req.body?.name ?? '')) }));
   r.post('/api/library/:id/remove', async (req) => {
-    releaseQueryDb(lib.find(req.params.id).file);
-    await new Promise((res) => setTimeout(res, 50));
-    lib.remove(req.params.id, Boolean(req.body?.deleteFiles));
-    invalidateViews(req.params.id);
-    return { ok: true };
+    const entry = lib.find(req.params.id);
+    const isMyGames = entry.kind === 'mygames';
+    if (isMyGames && lib.myGamesRemoving) throw new HttpError(409, 'Η βάση αφαιρείται ήδη.');
+    if (isMyGames) lib.myGamesRemoving = true;
+    try {
+      releaseQueryDb(entry.file);
+      await new Promise((res) => setTimeout(res, 50));
+      if (isMyGames) await lib.stopMyGamesSync?.();
+      lib.remove(req.params.id, Boolean(req.body?.deleteFiles));
+      invalidateViews(req.params.id);
+      r.broadcast('library', lib.list());
+      return { ok: true };
+    } finally {
+      if (isMyGames) lib.myGamesRemoving = false;
+    }
   });
   r.post('/api/library/:id/import', (req) => {
     const job = lib.importInto(req.params.id, String(req.body?.path));
@@ -424,8 +439,9 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   const scansRunning = new Map<string, AbortController>();
 
   r.post('/api/db/:id/view', async (req) => {
-    const { scanId, ...spec } = (req.body ?? {}) as ViewSpec & { scanId?: string };
-    const key = viewKey(req.params.id, spec);
+    const { scanId, preview, ...spec } = (req.body ?? {}) as ViewSpec & { scanId?: string; preview?: boolean };
+    if (preview && (spec.fen || spec.filter || spec.deep)) throw new HttpError(400, 'Preview supports sorting only');
+    const key = viewKey(req.params.id, spec) + (preview ? ':preview' : '');
     // βάση που εισάγεται: η λίστα ξαναφτιάχνεται όταν έχουν μπει νέες παρτίδες
     const gen = lib.importing(req.params.id) ? rdb(req).count() : undefined;
     let v = views.get(key);
@@ -438,7 +454,7 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
         v = await computeView(req, spec, (label) => ({
           signal: ac.signal,
           onProgress: id ? (done, total) => r.broadcast('scan', { id, label, done, total }) : undefined,
-        }));
+        }), preview === true);
       } catch (e) {
         if (ac.signal.aborted) throw new HttpError(499, 'Η αναζήτηση ακυρώθηκε');
         throw e;
@@ -456,12 +472,21 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     return { ok: true };
   });
 
+  function previewRead<T>(req: Req, fn: (db: GameDatabase) => T): T {
+    if (req.query.get('preview') !== '1') return fn(rdb(req));
+    const db = new GameDatabase(lib.find(req.params.id).file, { reader: true });
+    try {
+      if (lib.importing(req.params.id)) db.growing = rdb(req).growing;
+      return fn(db);
+    } finally { db.close(); }
+  }
+
   r.get('/api/db/:id/rows', (req) => {
     const v = getView(req, req.query.get('key') ?? '');
     const offset = Math.max(0, num(req.query.get('offset')));
     const limit = Math.min(500, Math.max(1, num(req.query.get('limit'), 100)));
     const slice = v.ids.slice(offset, offset + limit);
-    return { count: v.ids.length, offset, rows: rdb(req).rows(slice) };
+    return { count: v.ids.length, offset, rows: previewRead(req, (db) => db.rows(slice)) };
   });
 
   /** Θέση μιας παρτίδας στη λίστα (για «επόμενη / προηγούμενη παρτίδα»). */
@@ -473,11 +498,38 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   });
 
   r.get('/api/db/:id/game/:gid', (req) => {
-    const g = rdb(req).getGame(num(req.params.gid));
+    const g = previewRead(req, (db) => db.getGame(num(req.params.gid)));
     if (!g) throw new HttpError(404, 'Δεν βρέθηκε η παρτίδα');
     const game = decodeGame(g.tokens, g.comments, g.fen ?? START_FEN);
     game.headers = { ...game.headers, ...g.headers };
     return { id: g.row.id, row: g.row, pgn: writeGame(game, { maxLine: 0 }) };
+  });
+
+  if (process.env.RURU_MCP_TEST === '1') r.get('/api/mcp-test/db/:id/game/:gid', async (req) => {
+    const testHome=fs.realpathSync(os.homedir()),file=fs.realpathSync(lib.find(req.params.id).file);
+    if(!file.startsWith(testHome+path.sep))throw new HttpError(403,'Test read outside isolated home forbidden');
+    const {openReadSnapshot}=await import('../../mcp/read-snapshot.ts');const snapshot=openReadSnapshot(file);
+    try{const g=snapshot.db.getGame(num(req.params.gid));if(!g)throw new HttpError(404,'Game not found');const game=decodeGame(g.tokens,g.comments,g.fen??START_FEN);game.headers={...game.headers,...g.headers};const result={id:g.row.id,row:g.row,pgn:writeGame(game,{maxLine:0})};snapshot.verify();return result;}finally{snapshot.close();}
+  });
+
+  if (process.env.RURU_MCP_TEST === '1') r.post('/api/mcp-test/db/:id/game/:gid', (req) => {
+    if (typeof req.body?.expected !== 'string' || typeof req.body?.pgn !== 'string') throw new HttpError(400, 'Invalid test save');
+    const testHome = fs.realpathSync(os.homedir());
+    const dbFile = fs.realpathSync(lib.find(req.params.id).file);
+    if (!dbFile.startsWith(testHome + path.sep)) throw new HttpError(403, 'Test save outside isolated home forbidden');
+    const id = num(req.params.gid), gdb = db(req);
+    const [replacement] = gameFromPgn(req.body.pgn);
+    const currentPgn = () => {
+      const stored = gdb.getGame(id);
+      if (!stored) throw new HttpError(404, 'Game no longer exists');
+      const game = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
+      game.headers = { ...game.headers, ...stored.headers };
+      return writeGame(game, { maxLine: 0 });
+    };
+    gdb.replaceGame(id, replacement, () => currentPgn() === req.body.expected);
+    lib.markChanged(req.params.id);
+    invalidateViews(req.params.id);
+    return { pgn: currentPgn() };
   });
 
   r.put('/api/db/:id/game/:gid', (req) => {
@@ -506,6 +558,17 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   };
   // και για το «Οι παρτίδες μου» (mygames.ts)
   lib.addPgn = (id, pgn) => insertPgn(id, pgn).length;
+
+  if (process.env.RURU_MCP_TEST === '1') r.post('/api/mcp-test/db/:id/save-copy', (req) => {
+    const testHome = fs.realpathSync(os.homedir());
+    const dbFile = fs.realpathSync(lib.find(req.params.id).file);
+    if (!dbFile.startsWith(testHome + path.sep)) throw new HttpError(403, 'Test save outside isolated home forbidden');
+    if (typeof req.body?.pgn !== 'string') throw new HttpError(400, 'Invalid test save');
+    const parsed = parseGames(req.body.pgn);
+    if (parsed.length !== 1 || parsed[0].error) throw new HttpError(400, 'Invalid game');
+    const [id] = insertPgn(req.params.id, req.body.pgn);
+    return { id };
+  });
 
   r.post('/api/db/:id/games', (req) => ({ ids: insertPgn(req.params.id, String(req.body?.pgn ?? '')) }));
 
@@ -645,6 +708,22 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${name}.pgn`);
     fs.writeFileSync(file, data);
+    const { entry, job } = lib.openFile(file, { removeSource: true });
+    return { entry, job: job ? lib.publicJob(job) : null };
+  });
+
+  // Μελέτη Lichess → νέα βάση: όλα τα κεφάλαια ή ένα συγκεκριμένο κεφάλαιο.
+  r.post('/api/library/lichess-study', async (req) => {
+    const studyPath = lichessStudyPath(String(req.body?.url ?? ''));
+    if (!studyPath) throw new HttpError(400, 'notstudy');
+    const pgn = await lichessStudyPgn(studyPath);
+    if (!pgn.trim()) throw new HttpError(404, 'notfound');
+    const rawName = /^\[(?:StudyName|BroadcastName) "(.*)"\]$/m.exec(pgn)?.[1] ?? '';
+    const name = rawName.replace(/[\u0000-\u001f<>:"/\\|?*]/g, '').replace(/\.pgn$/i, '').trim().slice(0, 60) || 'Lichess study';
+    const dir = path.join(os.tmpdir(), 'knightbase-received', crypto.randomUUID().slice(0, 8));
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${name}.pgn`);
+    fs.writeFileSync(file, Buffer.from(pgn, 'utf8'));
     const { entry, job } = lib.openFile(file, { removeSource: true });
     return { entry, job: job ? lib.publicJob(job) : null };
   });
@@ -868,6 +947,45 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   // Κατάλογοι
   r.get('/api/db/:id/players', (req) => db(req).players(req.query.get('prefix') ?? '', num(req.query.get('limit'), 200)));
   r.get('/api/db/:id/tournaments', (req) => db(req).tournaments(req.query.get('prefix') ?? '', num(req.query.get('limit'), 300)));
+  r.get('/api/db/:id/tournament', (req) => {
+    const event = req.query.get('event');
+    const site = req.query.get('site');
+    const year = req.query.get('year');
+    if (event === null || site === null || year === null || !/^\d{1,4}$/.test(year)) throw new HttpError(400, 'Μη έγκυρο τουρνουά');
+    return { tournament: db(req).tournamentExact(event, site, Number(year)) };
+  });
+
+  const DICT_KINDS = new Set<DictName>(['players', 'events', 'sites', 'annotators']);
+  const parseDictKind = (raw: unknown): DictName => {
+    const k = String(raw ?? '') as DictName;
+    if (!DICT_KINDS.has(k)) throw new HttpError(400, 'Μη έγκυρη κατηγορία ονομάτων');
+    return k;
+  };
+
+  r.get('/api/db/:id/names', (req) => {
+    const kind = parseDictKind(req.query.get('kind'));
+    const q = req.query.get('q') ?? '';
+    const limit = Math.max(1, Math.min(300, num(req.query.get('limit'), 50)));
+    const withCounts = req.query.get('counts') === '1';
+    const recent = req.query.get('recent') === '1';
+    return rdb(req).listNames(kind, q, limit, { withCounts, recent });
+  });
+
+  r.post('/api/db/:id/names/rename', (req) => {
+    const kind = parseDictKind(req.body?.kind);
+    const from = String(req.body?.from ?? '');
+    const to = String(req.body?.to ?? '');
+    const toTrim = to.trim();
+    if (!from.trim() || !toTrim || toTrim === '?' || toTrim === '-') {
+      throw new HttpError(400, 'Μη έγκυρο όνομα');
+    }
+    const res = db(req).renameName(kind, from, to);
+    if (res.games > 0 || res.merged || res.from !== res.to) {
+      lib.markChanged(req.params.id);
+      invalidateViews(req.params.id);
+    }
+    return { ok: true, ...res };
+  });
 
   r.get('/api/db/:id/player', (req) => {
     const gdb = db(req);
@@ -1390,7 +1508,10 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
     const depth = req.body?.depth ? Math.max(1, Math.min(60, Math.round(num(req.body.depth, 10)))) : 0;
     const limits = nodes ? { nodes } : depth ? { depth } : { movetime: Math.max(50, num(req.body?.movetime, 1000)) };
     const multipv = Math.max(1, Math.min(5, Math.round(num(req.body?.multipv, 1))));
-    const u = await analysis.evaluate(engineId, String(req.body?.fen), limits, extra, play, multipv, validHistory(req.body?.startFen, req.body?.moves, String(req.body?.fen)));
+    const scope = process.env.RURU_MCP_TEST === '1' && typeof req.body?.mcpScope === 'string' && /^[0-9a-f-]{36}$/.test(req.body.mcpScope) ? req.body.mcpScope : undefined;
+    if(req.body?.mcpTablebases&&!scope)throw new HttpError(403,'Tablebases require an isolated game');
+    if(scope){if(req.body?.mcpTablebases){const {isolatedTablebaseDir}=await import('../../mcp/tablebase.ts');extra.SyzygyPath=isolatedTablebaseDir(lib);}else extra.SyzygyPath='';}
+    const u = await analysis.evaluate(engineId, String(req.body?.fen), limits, extra, play, multipv, validHistory(req.body?.startFen, req.body?.moves, String(req.body?.fen)), undefined, scope);
     return { bestmove: u.bestmove, line: u.lines[0] ?? null, ...(multipv > 1 ? { lines: u.lines } : {}) };
   });
   /**
@@ -1434,6 +1555,15 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   });
 
   // -------------------------------------------------------------------------
+  if (process.env.RURU_MCP_TEST === '1') r.get('/api/mcp-test/book', (req) => {
+    const configured = lib.settings.bookPath;
+    if (!configured) return { moves: [] };
+    const testHome = fs.realpathSync(os.homedir()), file = fs.realpathSync(configured);
+    if (!file.startsWith(testHome + path.sep)) throw new HttpError(403, 'Opening book outside isolated home');
+    const stat=fs.statSync(file);if(!stat.isFile()||stat.size>64*1024*1024||stat.size%16)throw new HttpError(400, 'Invalid isolated opening book');
+    return { moves: bookMoves(file, req.query.get('fen') ?? START_FEN) };
+  });
+
   // Online (Lichess): βιβλίο ανοιγμάτων, cloud αξιολόγηση, tablebases
 
   const onlineCache = new Map<string, unknown>();
@@ -1503,7 +1633,18 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   };
   r.put('/api/settings', (req) => {
     preview = null;
-    return lib.saveSettings(settingsPatch(req.body));
+    const patch = settingsPatch(req.body);
+    let createdMyGames = false;
+    if ('myGames' in patch && myGamesOf(patch.myGames)) {
+      const existed = lib.entries.some((e) => e.kind === 'mygames');
+      if (!existed && lib.settings.myGamesDismissed && lib.settings.myGamesLastFile && !fs.existsSync(lib.settings.myGamesLastFile)) lib.resetMyGamesSync?.();
+      lib.ensureMyGames();
+      createdMyGames = !existed;
+      patch.myGamesDismissed = false;
+    }
+    const saved = lib.saveSettings(patch);
+    if (createdMyGames) r.broadcast('library', lib.list());
+    return saved;
   });
   // ένα κλειδί του ui (π.χ. διάταξη σκακιέρας): συγχώνευση με τις αποθηκευμένες, όχι αντικατάσταση
   r.put('/api/settings/ui', (req) => lib.saveSettings({ ui: { ...((lib.settings.ui as Record<string, unknown>) ?? {}), ...((req.body ?? {}) as Record<string, unknown>) } }));
@@ -1551,4 +1692,5 @@ export function registerApi(r: Router, lib: Library, analysis: AnalysisManager):
   });
 
   void RESULT_TEXT;
+  return { invalidateViews };
 }

@@ -1,7 +1,7 @@
 /** Μια συλλογή μόνη της: οι θέσεις της με τη σειρά, ανά ενότητα (αρχείο ή θέμα), με την κατάστασή τους· κλικ σε μια θέση τη λύνεις. */
 import { useEffect, useState } from 'react';
 import { Check, Play, X } from 'lucide-react';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, LT, fmtNum, language } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { Tag } from '../components/ui/Chip.tsx';
@@ -59,18 +59,18 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
             <select id="tx-colv-src" className="select select-sm" value={current} onChange={(e) => onSource(e.target.value)}>
               {sources.map((s) => (
                 <option key={s.key} value={s.key}>
-                  {el ? s.name.el : s.name.en} ({fmtNum(s.count)})
+                  {L(s.name.el, s.name.en)} ({fmtNum(s.count)})
                 </option>
               ))}
             </select>
           </div>
           {info && (
             <>
-              <p className="tx-colv-about">{el ? info.about.el : info.about.en}</p>
+              <p className="tx-colv-about">{L(info.about.el, info.about.en)}</p>
               <div className="tx-colv-meta">
                 <Tag tone={info.solution === 'lines' ? 'ok' : info.solution === 'best' ? 'accent' : 'warn'}>{solutionText(info.solution)}</Tag>
                 <span className="faint tnum">
-                  {L(`${fmtNum(all)} θέσεις · λυμένες ${fmtNum(info.progress.solved)} · με λάθος ${fmtNum(info.progress.tried - info.progress.solved)}`, `${fmtNum(all)} positions · solved ${fmtNum(info.progress.solved)} · missed ${fmtNum(info.progress.tried - info.progress.solved)}`)}
+                  {LT('{total} θέσεις · λυμένες {solved} · με λάθος {missed}', '{total} positions · solved {solved} · missed {missed}', { total: fmtNum(all), solved: fmtNum(info.progress.solved), missed: fmtNum(info.progress.tried - info.progress.solved) })}
                 </span>
               </div>
               {info.parts.length > 1 && (
@@ -90,7 +90,7 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
                   <Play className="ic" aria-hidden />
                   {L('Λύσε με τη σειρά', 'Solve in order')}
                 </button>
-                <span className="faint">{L(`από τη θέση ${fmtNum(firstOpen + 1)}${file ? ` της ενότητας «${file}»` : ''}`, `from position ${fmtNum(firstOpen + 1)}${file ? ` of “${file}”` : ''}`)}</span>
+                <span className="faint">{file ? LT('από τη θέση {index} της ενότητας «{file}»', 'from position {index} of “{file}”', { index: fmtNum(firstOpen + 1), file }) : LT('από τη θέση {index}', 'from position {index}', { index: fmtNum(firstOpen + 1) })}</span>
               </div>
             </>
           )}
@@ -102,7 +102,7 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
               <span className="tx-colv-st" title={statusName(it.status)} aria-label={statusName(it.status)}>
                 {it.status === 'win' ? <Check className="ic ic-sm" aria-hidden /> : it.status === 'loss' ? <X className="ic ic-sm" aria-hidden /> : '·'}
               </span>
-              <span className="ellipsis">{(language() === 'en' && it.titleEn) || it.title || L(`Θέση ${it.seq}`, `Position ${it.seq}`)}</span>
+              <span className="ellipsis">{(language() !== 'el' && it.titleEn) || it.title || LT('Θέση {index}', 'Position {index}', { index: it.seq })}</span>
               <span className="faint tnum">{it.rating}</span>
             </button>
           ))}
@@ -113,7 +113,7 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
           )}
           {info && items.length < info.total && !loading && (
             <button type="button" className="btn btn-ghost btn-sm tx-colv-more" onClick={more}>
-              {L(`Περισσότερες (${fmtNum(info.total - items.length)} ακόμη)`, `More (${fmtNum(info.total - items.length)} left)`)}
+              {LT('Περισσότερες ({count} ακόμη)', 'More ({count} left)', { count: fmtNum(info.total - items.length) })}
             </button>
           )}
         </div>
@@ -128,7 +128,7 @@ export function CollectionSide({ name, file, index, total, solution, onList }: {
     <div className="panel tx-stats">
       <div className="section-label">{name}</div>
       <p className="tnum">
-        {L(`Θέση ${fmtNum(index + 1)} από ${fmtNum(total)}`, `Position ${fmtNum(index + 1)} of ${fmtNum(total)}`)}
+        {LT('Θέση {index} από {total}', 'Position {index} of {total}', { index: fmtNum(index + 1), total: fmtNum(total) })}
         {file ? <span className="faint">{` · ${file}`}</span> : null}
       </p>
       <p className="faint tx-note">{solutionText(solution)}</p>

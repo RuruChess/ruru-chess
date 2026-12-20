@@ -5,7 +5,7 @@
 import { Suspense, lazy, memo, useEffect, useRef, useState } from 'react';
 import { BookOpen, Bot, Database, LayoutGrid, Settings as SettingsIcon, X, Swords, FilePlus2, GraduationCap, TrendingUp, Users, Radio, Eye, Target, Trophy, Sparkles, Snowflake } from 'lucide-react';
 import { START_FEN } from '../core/chess.ts';
-import { L, language } from './i18n.ts';
+import { L, LT, language } from './i18n.ts';
 import { FIXED_TABS, NOTES_TAB, OPEN_KEY, newTabId, reportError, useApp, type Tab } from './store.ts';
 import { api, onServerEvent } from './api.ts';
 import { isDarkUiTheme, isPatternTheme, snowOf, themeOf } from './themes.ts';
@@ -200,7 +200,7 @@ export function App() {
       useApp
         .getState()
         .toast(
-          e.added === 1 ? L('Προστέθηκε 1 νέα παρτίδα στη βάση «Οι παρτίδες μου».', '1 new game added to “My games”.') : L(`Προστέθηκαν ${e.added} νέες παρτίδες στη βάση «Οι παρτίδες μου».`, `${e.added} new games added to “My games”.`),
+          e.added === 1 ? L('Προστέθηκε 1 νέα παρτίδα στη βάση «Οι παρτίδες μου».', '1 new game added to “My games”.') : LT("Προστέθηκαν {count} νέες παρτίδες στη βάση «Οι παρτίδες μου».", "{count} new games added to “My games”.", { count: e.added }),
           'ok',
         );
     });
@@ -351,11 +351,11 @@ export function App() {
                   close(t.id);
                 }
               }}
-              title={t.title}
+              title={fixedTitle(t)}
             >
               <TabIcon tab={t} />
               <span className="tab-title">{fixedTitle(t)}</span>
-              {t.kind === 'watch' && bigEvents && <span className="tab-dot" title={L(`Live τώρα: ${bigEvents}`, `Live now: ${bigEvents}`)} aria-label={L(`Live τώρα: ${bigEvents}`, `Live now: ${bigEvents}`)} />}
+              {t.kind === 'watch' && bigEvents && <span className="tab-dot" title={LT('Live τώρα: {events}', 'Live now: {events}', { events: bigEvents })} aria-label={LT('Live τώρα: {events}', 'Live now: {events}', { events: bigEvents })} />}
               {t.kind === 'notes' && unseenNotes && <span className="tab-dot" title={L('Νέα έκδοση — δες τι άλλαξε', 'New version — see what changed')} aria-label={L('Νέα έκδοση', 'New version')} />}
               {t.kind !== 'library' && (!(FIXED_TABS.includes(t.id) && !OPEN_KEY) || hiddenTabs.has(t.id)) && (
                 <button

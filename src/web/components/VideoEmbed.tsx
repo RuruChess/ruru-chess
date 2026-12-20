@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, ExternalLink, Link2, Minus, Play, RefreshCw, Tv, User, Users, X } from 'lucide-react';
 import { parseVideoUrl, videoInfo, videoSyncTime, type VideoSyncState } from '../../core/share.ts';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 
 export type VideoScope = 'room' | 'local';
 
@@ -222,14 +222,14 @@ export function VideoEmbed({
       <div className="yt-box yt-consent">
         <div className="yt-bar">
           <Tv size={14} className="yt-ic" aria-hidden />
-          <span className="yt-title">{L(`Βίντεο ${info.label} στο δωμάτιο`, `${info.label} video in the room`)}</span>
+          <span className="yt-title">{LT("Βίντεο {provider} στο δωμάτιο", "{provider} video in the room", { provider: info.label })}</span>
         </div>
         <div className="yt-consent-act">
           <button type="button" className="sa-btn yt-play" onClick={() => setConsentedId(videoId)}>
             <Play size={13} aria-hidden />
             {L('Προβολή', 'Watch')}
           </button>
-          <a className="sa-btn" href={info.watchUrl} target="_blank" rel="noreferrer" title={L(`Άνοιγμα στο ${info.label}`, `Open on ${info.label}`)}>
+          <a className="sa-btn" href={info.watchUrl} target="_blank" rel="noreferrer" title={LT("Άνοιγμα στο {provider}", "Open on {provider}", { provider: info.label })}>
             <ExternalLink size={13} aria-hidden />
             {info.label}
           </a>
@@ -283,7 +283,7 @@ export function VideoEmbed({
           </button>
         )}
         {info && (
-          <a className="sa-icon-btn" href={info.watchUrl} target="_blank" rel="noreferrer" title={L(`Άνοιγμα στο ${info.label}`, `Open on ${info.label}`)} aria-label={L(`Άνοιγμα στο ${info.label}`, `Open on ${info.label}`)}>
+          <a className="sa-icon-btn" href={info.watchUrl} target="_blank" rel="noreferrer" title={LT("Άνοιγμα στο {provider}", "Open on {provider}", { provider: info.label })} aria-label={LT("Άνοιγμα στο {provider}", "Open on {provider}", { provider: info.label })}>
             <ExternalLink size={14} />
           </a>
         )}

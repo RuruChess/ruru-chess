@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { checkAnswer } from '../../core/puzzle.ts';
 import { playMoveSound, playSound, type MoveSound } from '../sounds.ts';
-import { L } from '../i18n.ts';
+import { L, LT } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { tacticsApi, type AttemptResult, type EngineLine, type Hint, type Puzzle, type Refutation } from './api.ts';
 import { fenAt, firstSolverPly, moveCode, playUci } from './logic.ts';
@@ -377,8 +377,8 @@ export function usePuzzleSession(opts: SessionOptions): Session {
             };
             const text =
               status === 'ongoing'
-                ? L(`Το ${mine.san} χαλάει τη θέση: ${evalLabel(pr.base)} → ${evalLabel(v)}. Δοκίμασε άλλη κίνηση.`, `${mine.san} spoils the position: ${evalLabel(pr.base)} → ${evalLabel(v)}. Try another move.`)
-                : L(`Το ${mine.san} δίνει ισοπαλία, ενώ η θέση κερδίζεται. Δοκίμασε άλλη κίνηση.`, `${mine.san} gives away a draw in a winning position. Try another move.`);
+                ? LT('Το {move} χαλάει τη θέση: {before} → {after}. Δοκίμασε άλλη κίνηση.', '{move} spoils the position: {before} → {after}. Try another move.', { move: mine.san, before: evalLabel(pr.base), after: evalLabel(v) })
+                : LT('Το {move} δίνει ισοπαλία, ενώ η θέση κερδίζεται. Δοκίμασε άλλη κίνηση.', '{move} gives away a draw in a winning position. Try another move.', { move: mine.san });
             const back: SessionState = { ...y, fen: x.fen, last: x.last, phase: 'play', mistakes: y.mistakes + 1, firstWrong: y.firstWrong ?? uci, wrong, flash: true, misses: [...y.misses, { ply: x.ply, san: mine.san }], practice: { ...pr, thinking: false, note: { ok: false, text }, refutation } };
             ref.current = back;
             setS(back);
@@ -396,17 +396,17 @@ export function usePuzzleSession(opts: SessionOptions): Session {
                 : status !== 'ongoing'
                   ? L('Η παρτίδα τελείωσε ισόπαλη: ο στόχος κρατήθηκε.', 'The game ended in a draw: the goal was kept.')
                   : pr.goal === 'win'
-                    ? L(`Κράτησες τη νίκη για ${done} κινήσεις (${evalLabel(v)}).`, `You kept the win for ${done} moves (${evalLabel(v)}).`)
+                    ? LT('Κράτησες τη νίκη για {count} κινήσεις ({evaluation}).', 'You kept the win for {count} moves ({evaluation}).', { count: done, evaluation: evalLabel(v) })
                     : pr.goal === 'draw'
-                      ? L(`Κράτησες την ισοπαλία για ${done} κινήσεις (${evalLabel(v)}).`, `You held the draw for ${done} moves (${evalLabel(v)}).`)
-                      : L(`Αμύνθηκες σωστά για ${done} κινήσεις (${evalLabel(v)}).`, `You defended well for ${done} moves (${evalLabel(v)}).`);
+                      ? LT('Κράτησες την ισοπαλία για {count} κινήσεις ({evaluation}).', 'You held the draw for {count} moves ({evaluation}).', { count: done, evaluation: evalLabel(v) })
+                      : LT('Αμύνθηκες σωστά για {count} κινήσεις ({evaluation}).', 'You defended well for {count} moves ({evaluation}).', { count: done, evaluation: evalLabel(v) });
             const fin = finish({ ...y, fen: mine.fen, last: mine.move, played, sans, ply: x.ply + 1, good: true, practice: { ...pr, done, base: v, thinking: false, note: { ok: true, text }, refutation: null } });
             ref.current = fin;
             setS(fin);
             later(120, () => sound(o.sounds, 'success'));
             return;
           }
-          const goodText = pr.goal === 'win' ? L(`Καλά: η θέση μένει κερδισμένη (${evalLabel(v)}).`, `Good: the position stays winning (${evalLabel(v)}).`) : pr.goal === 'draw' ? L(`Καλά: η θέση κρατιέται (${evalLabel(v)}).`, `Good: the position holds (${evalLabel(v)}).`) : L(`Καλά: η καλύτερη άμυνα (${evalLabel(v)}).`, `Good: the best defence (${evalLabel(v)}).`);
+          const goodText = pr.goal === 'win' ? LT('Καλά: η θέση μένει κερδισμένη ({evaluation}).', 'Good: the position stays winning ({evaluation}).', { evaluation: evalLabel(v) }) : pr.goal === 'draw' ? LT('Καλά: η θέση κρατιέται ({evaluation}).', 'Good: the position holds ({evaluation}).', { evaluation: evalLabel(v) }) : LT('Καλά: η καλύτερη άμυνα ({evaluation}).', 'Good: the best defence ({evaluation}).', { evaluation: evalLabel(v) });
           const waiting: SessionState = { ...y, fen: mine.fen, last: mine.move, played, sans, ply: x.ply + 1, good: true, practice: { ...pr, done, base: v, thinking: false, note: { ok: true, text: goodText }, refutation: null } };
           ref.current = waiting;
           setS(waiting);

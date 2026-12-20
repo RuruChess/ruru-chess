@@ -14,7 +14,7 @@ import { Notation, displaySan, type NotationStyle } from '../components/Notation
 import { PgnLine, VariationChooser, pgnStep, variationRoot } from '../components/PgnLine.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { GameController, useController } from '../gameModel.ts';
-import { L, fmtNum } from '../i18n.ts';
+import { L, LT, fmtNum } from '../i18n.ts';
 import { openLink } from '../components/About.tsx';
 import { playMoveSound } from '../sounds.ts';
 import { reportError, useApp } from '../store.ts';
@@ -83,23 +83,20 @@ export function EndgameCourse({ active }: { active: boolean }) {
         <header className="bots-head">
           <h1>{L('Μαθήματα φινάλε', 'Endgame lessons')}</h1>
           <p className="muted">
-            {L(
-              `${items.length} μαθήματα με τη σειρά, από τα βασικά ματ (δύο πύργοι, βασίλισσα, πύργος, δύο αξιωματικοί) ως τα φινάλε πύργων και τις μελέτες. Κάθε μάθημα ανοίγει σαν σχολιασμένη παρτίδα: βλέπεις κίνηση-κίνηση πώς γίνεται το ματ ή πώς παίζεται το φινάλε, με εξήγηση σε κάθε κίνηση και τις βαριάντες.`,
-              `${items.length} lessons in order, from the basic mates (two rooks, queen, rook, two bishops) to rook endings and studies. Each lesson opens like an annotated game: you see move by move how the mate is done or how the ending is played, with an explanation for every move and the variations.`,
-            )}
+            {LT("{count} μαθήματα με τη σειρά, από τα βασικά ματ (δύο πύργοι, βασίλισσα, πύργος, δύο αξιωματικοί) ως τα φινάλε πύργων και τις μελέτες. Κάθε μάθημα ανοίγει σαν σχολιασμένη παρτίδα: βλέπεις κίνηση-κίνηση πώς γίνεται το ματ ή πώς παίζεται το φινάλε, με εξήγηση σε κάθε κίνηση και τις βαριάντες.", "{count} lessons in order, from the basic mates (two rooks, queen, rook, two bishops) to rook endings and studies. Each lesson opens like an annotated game: you see move by move how the mate is done or how the ending is played, with an explanation for every move and the variations.", { count: items.length })}
           </p>
           <div className="eg-course-actions">
             <button type="button" className="btn btn-primary" onClick={() => setAt(next ? items.indexOf(next) : 0)}>
               <Play className="ic" aria-hidden />
               {next && done > 0
-                ? L(`Συνέχισε: ${items.indexOf(next) + 1}. ${tr(next.title)}`, `Continue: ${items.indexOf(next) + 1}. ${tr(next.title)}`)
+                ? LT('Συνέχισε: {index}. {title}', 'Continue: {index}. {title}', { index: items.indexOf(next) + 1, title: tr(next.title) })
                 : next
                   ? L('Ξεκίνα από το πρώτο μάθημα', 'Start with the first lesson')
                   : L('Ξανά από την αρχή', 'Again from the start')}
             </button>
             <span className="bots-progress tnum">
               <CircleCheck className="ic ic-sm" aria-hidden />
-              {L(`Είδες ${done} από ${items.length}`, `Seen ${done} of ${items.length}`)}
+              {LT('Είδες {done} από {total}', 'Seen {done} of {total}', { done, total: items.length })}
             </span>
           </div>
         </header>
@@ -107,7 +104,7 @@ export function EndgameCourse({ active }: { active: boolean }) {
         {levels.map((lv, k) => (
           <section key={`${k}-${lv.name}`} className="eg-group">
             <h2 className="gl-book-h">
-              {L(`Επίπεδο ${k + 1}`, `Level ${k + 1}`)} · {lv.name}
+              {LT('Επίπεδο {level}', 'Level {level}', { level: k + 1 })} · {lv.name}
               <span className="faint tnum eg-course-count">
                 {lv.items.filter(({ x }) => isSeen(x)).length}/{lv.items.length}
               </span>
@@ -130,7 +127,7 @@ export function EndgameCourse({ active }: { active: boolean }) {
                           {L('το είδες', 'seen')}
                         </>
                       ) : (
-                        L(`${fmtNum(Math.ceil(mainLength(x) / 2))} κινήσεις`, `${fmtNum(Math.ceil(mainLength(x) / 2))} moves`)
+                        LT('{count} κινήσεις', '{count} moves', { count: fmtNum(Math.ceil(mainLength(x) / 2)) })
                       )}
                     </span>
                   </span>
@@ -294,7 +291,7 @@ function EndgameLessonView({ lesson, index, total, active, onBack, onNext, onPre
               <ArrowLeft className="ic" aria-hidden />
               {L('Όλα τα μαθήματα', 'All lessons')}
             </button>
-            <span className="faint tnum">{L(`Μάθημα ${index + 1} από ${total} · ${tr(lesson.part)}`, `Lesson ${index + 1} of ${total} · ${tr(lesson.part)}`)}</span>
+            <span className="faint tnum">{LT('Μάθημα {index} από {total} · {part}', 'Lesson {index} of {total} · {part}', { index: index + 1, total, part: tr(lesson.part) })}</span>
           </div>
           {/* το κείμενο κυλά μέσα στο πλαίσιο· τα κουμπιά μένουν κάτω, στην ίδια θέση σε κάθε κίνηση */}
           <div className="gl-scroll">
@@ -385,7 +382,7 @@ function EndgameLessonView({ lesson, index, total, active, onBack, onNext, onPre
                   .
                 </>
               ) : src ? (
-                L(`Με βάση το «${src.book}» του ${src.author} (${src.year}, κοινό κτήμα), σε δική μας μετάφραση και προσαρμογή.`, `Based on “${src.book}” by ${src.author} (${src.year}, public domain), adapted.`)
+                LT('Με βάση το «{book}» του {author} ({year}, κοινό κτήμα), σε δική μας μετάφραση και προσαρμογή.', 'Based on “{book}” by {author} ({year}, public domain), adapted.', { book: src.book, author: src.author, year: src.year })
               ) : (
                 L('Μάθημα του Ruru.', 'A Ruru lesson.')
               )}

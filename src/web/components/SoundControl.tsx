@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Play, Volume1, Volume2, VolumeX } from 'lucide-react';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { SOUND_THEMES, playMoveSound, soundConfig, type SoundConfig, type SoundTheme } from '../sounds.ts';
@@ -53,7 +53,7 @@ export function SoundButton() {
       <button
         className="icon-btn"
         aria-expanded={open}
-        title={c.on ? L(`Ήχος: ${soundThemeName(c.theme)}, ${c.volume}%`, `Sound: ${soundThemeName(c.theme)}, ${c.volume}%`) : L('Ήχος: κλειστός', 'Sound: off')}
+        title={c.on ? LT("Ήχος: {theme}, {volume}%", "Sound: {theme}, {volume}%", { theme: soundThemeName(c.theme), volume: c.volume }) : L('Ήχος: κλειστός', 'Sound: off')}
         onClick={() => setOpen((o) => !o)}
       >
         <Icon size={17} />

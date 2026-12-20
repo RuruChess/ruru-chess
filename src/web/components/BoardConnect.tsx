@@ -28,7 +28,8 @@ function BoardConnectDialog({ onClose, context }: { onClose: () => void; context
   useDialogStack(root, onClose);
   useEffect(() => { root.current?.querySelector<HTMLButtonElement>('button')?.focus(); }, []);
   const board = useEBoard();
-  const [transport, setTransport] = useState<'usb' | 'bluetooth'>('usb');
+  const [boardType,setBoardType]=useState<'chesslink'|'chessnut-air'>(board?.boardType??'chesslink');
+  const [transport, setTransport] = useState<'usb' | 'bluetooth'>(board?.boardType==='chessnut-air'?'bluetooth':'usb');
   const [port, setPort] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -58,7 +59,7 @@ function BoardConnectDialog({ onClose, context }: { onClose: () => void; context
   };
   const scan = async () => {
     setBusy(true); setScanning(true); setError('');
-    try { setReport(JSON.stringify(await api.post('/api/board/diagnostics/scan'), null, 2)); }
+    try { setReport(JSON.stringify(await api.post('/api/board/diagnostics/scan',{boardType}), null, 2)); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); setScanning(false); }
   };
@@ -74,16 +75,22 @@ function BoardConnectDialog({ onClose, context }: { onClose: () => void; context
   const connecting = board?.phase === 'connecting';
   return <div ref={root} onKeyDown={(e) => trapTab(e, root.current)}><Dialog title={L('Σύνδεση σκακιέρας', 'Connect board')} onClose={onClose} width={490}
     footer={<button onClick={onClose}>{L('Κλείσιμο', 'Close')}</button>}>
-    <p><strong>Millennium Exclusive / ChessLink</strong></p>
+    <p><strong>{connected || connecting ? (board?.boardType==='chessnut-air'?'Chessnut Air':'Millennium Exclusive / ChessLink') : L('Ηλεκτρονική σκακιέρα', 'Electronic board')}</strong></p>
     <p className="muted small">{L('Η σύνδεση ισχύει για όλα τα bots, τη Leela, τη Maia και τις δικές σου ρυθμίσεις. Μία ενεργή παρτίδα χρησιμοποιεί τη σκακιέρα κάθε φορά.',
       'The connection is shared by all bots, Leela, Maia and custom settings. One active game uses the board at a time.')}</p>
     <p className="muted small">{L('Σύνδεσε και στήσε τη σκακιέρα πριν αρχίσεις μια παρτίδα με ρολόι.', 'Connect and set up the board before starting a timed game.')}</p>
     <p role="status" aria-live="polite">{connected ? `${L('Συνδέθηκε', 'Connected')}: ${board.name}` : connecting ? L('Σύνδεση…', 'Connecting…') : L('Δεν έχει συνδεθεί', 'Disconnected')}</p>
-    {!board?.available && <p className="muted">{L('Απαιτείται η έκδοση macOS με τον εγγενή βοηθό ChessLink.', 'Requires the macOS build with the native ChessLink helper.')}</p>}
+    {!board?.available && <p className="muted">{L('Απαιτείται η έκδοση macOS με τον εγγενή βοηθό σκακιέρας.', 'Requires the macOS build with the native board helper.')}</p>}
     {!connected && !connecting && <>
+      <label className="field"><span className="field-label">{L('Σκακιέρα', 'Board')}</span>
+        <select className="select" aria-label={L('Σκακιέρα', 'Board')} value={boardType} onChange={(e)=>{const next=e.target.value as 'chesslink'|'chessnut-air';setBoardType(next);if(next==='chessnut-air')setTransport('bluetooth');}} disabled={busy}>
+          <option value="chesslink">Millennium ChessLink</option><option value="chessnut-air">Chessnut Air</option>
+        </select>
+      </label>
+      {boardType==='chessnut-air' && <p className="muted small">{L('Η σύνδεση Chessnut Air δεν έχει ακόμη επαληθευτεί με φυσική σκακιέρα.', 'Chessnut Air has not yet been verified with a physical board.')}</p>}
       <label className="field"><span className="field-label">{L('Σύνδεση', 'Connection')}</span>
-        <select className="select" value={transport} onChange={(e) => setTransport(e.target.value as 'usb' | 'bluetooth')} disabled={busy}>
-          <option value="usb">USB</option><option value="bluetooth">Bluetooth LE</option>
+        <select className="select" aria-label={L('Σύνδεση', 'Connection')} value={transport} onChange={(e) => setTransport(e.target.value as 'usb' | 'bluetooth')} disabled={busy}>
+          <option value="usb" disabled={boardType==='chessnut-air'}>USB</option><option value="bluetooth">Bluetooth LE</option>
         </select>
       </label>
       {transport === 'usb' ? <label className="field"><span className="field-label">{L('Θύρα USB', 'USB port')}</span>
@@ -91,11 +98,13 @@ function BoardConnectDialog({ onClose, context }: { onClose: () => void; context
           {!board?.ports.length && <option value="">{L('Δεν βρέθηκε θύρα USB', 'No USB port found')}</option>}
           {board?.ports.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
-      </label> : <p className="muted small">{L('Άναψε το ChessLink και αποσύνδεσέ το από άλλες εφαρμογές. Επίτρεψε την πρόσβαση Bluetooth όταν ζητηθεί από το macOS.',
+      </label> : <p className="muted small">{boardType==='chessnut-air'
+        ? L('Άναψε το Chessnut Air και αποσύνδεσέ το από άλλες εφαρμογές. Επίτρεψε την πρόσβαση Bluetooth όταν ζητηθεί.', 'Turn on Chessnut Air and disconnect it from other apps. Allow Bluetooth access when macOS asks.')
+        : L('Άναψε το ChessLink και αποσύνδεσέ το από άλλες εφαρμογές. Επίτρεψε την πρόσβαση Bluetooth όταν ζητηθεί από το macOS.',
         'Turn on ChessLink and disconnect it from other apps. Allow Bluetooth access when macOS asks.')}</p>}
       <div className="toolbar">
         {transport === 'usb' && <button disabled={busy || !board?.available} onClick={() => void action('ports')}>{L('Ανανέωση', 'Refresh ports')}</button>}
-        <button className="primary" disabled={busy || !board?.available || (transport === 'usb' && !selectedPort)} onClick={() => void action('connect', { transport, port: selectedPort })}>{L('Σύνδεση', 'Connect')}</button>
+        <button className="primary" disabled={busy || !board?.available || (transport === 'usb' && !selectedPort)} onClick={() => void action('connect', { transport, port: selectedPort,boardType })}>{L('Σύνδεση', 'Connect')}</button>
       </div>
     </>}
     {(connected || connecting) && <div className="toolbar">
@@ -121,7 +130,7 @@ function BoardConnectDialog({ onClose, context }: { onClose: () => void; context
     <button disabled={busy} onClick={() => void diagnostics()}>{L('Αντιγραφή διαγνωστικής αναφοράς', 'Copy diagnostic report')}</button>
     {!connected && !connecting && <button disabled={busy || !board?.available} onClick={() => void scan()}>{L('Διαγνωστική αναζήτηση Bluetooth', 'Scan Bluetooth for diagnostics')}</button>}
     {scanning && <button onClick={() => void boardAction('disconnect')}>{L('Ακύρωση αναζήτησης', 'Cancel diagnostic scan')}</button>}
-    {board?.firmware && <p className="muted small">ChessLink firmware: {board.firmware}</p>}
+    {board?.firmware && <p className="muted small">{board.boardType==='chessnut-air'?'Chessnut Air':'ChessLink'} firmware: {board.firmware}</p>}
     {report && <textarea aria-label="Diagnostic report" readOnly value={report} rows={8} style={{ width: '100%' }} />}
     {board?.guidance && <p role="status">{board.guidance}</p>}
     {connected && <p className="muted small">{board.owner ? L('Η σκακιέρα χρησιμοποιείται από μια παρτίδα.', 'The board is attached to an active game.') : L('Άνοιξε μια παρτίδα bot για να χρησιμοποιήσεις τη σκακιέρα.', 'Start or open a bot game to use the board.')}</p>}

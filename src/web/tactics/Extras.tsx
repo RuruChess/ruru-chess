@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { BookOpen, GitBranch } from 'lucide-react';
 import type { GameNode } from '../../core/game.ts';
 import { PgnLine } from '../components/PgnLine.tsx';
-import { L } from '../i18n.ts';
+import { L, LT } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { openLink } from '../components/About.tsx';
@@ -131,9 +131,14 @@ function LessonSource({ lesson, playable }: { lesson: LessonInfo; playable: Reac
       )}
       {lesson.book && (
         <div className="faint tx-src-credit">
-          {L(
-            `Με βάση το «${lesson.book}» του ${lesson.author} (${lesson.year}, κοινό κτήμα), σε δική μας μετάφραση και προσαρμογή.`,
-            `Based on “${lesson.book}” by ${lesson.author} (${lesson.year}, public domain), adapted.`,
+          {lesson.originalAnnotations ? LT(
+            'Θέση: {author}, «{book}» ({year}), σελ. {page}, διάγραμμα {diagram}. Εξηγήσεις: Ruru.',
+            'Position: {author}, “{book}” ({year}), p. {page}, diagram {diagram}. Explanations: Ruru.',
+            { author: lesson.author, book: lesson.book, year: lesson.year, page: lesson.page, diagram: lesson.diagram },
+          ) : LT(
+            'Με βάση το «{book}» του {author} ({year}, κοινό κτήμα), σε δική μας μετάφραση και προσαρμογή.',
+            'Based on “{book}” by {author} ({year}, public domain), adapted.',
+            { book: lesson.book, author: lesson.author, year: lesson.year },
           )}
         </div>
       )}
@@ -246,7 +251,7 @@ export function Variations({ fen, solverWhite, onPreview }: { fen: string; solve
           )}
           {st.engine && st.lines.length > 0 && (
             <div className="faint tx-nav-hint">
-              {L(`Βάθος ${st.lines[0].depth}, αξιολόγηση από τη δική σου σκοπιά. Κλικ σε μια κίνηση για να τη δεις στη σκακιέρα.`, `Depth ${st.lines[0].depth}, evaluation from your side. Click a move to see it on the board.`)}
+              {LT('Βάθος {depth}, αξιολόγηση από τη δική σου σκοπιά. Κλικ σε μια κίνηση για να τη δεις στη σκακιέρα.', 'Depth {depth}, evaluation from your side. Click a move to see it on the board.', { depth: st.lines[0].depth })}
             </div>
           )}
         </>

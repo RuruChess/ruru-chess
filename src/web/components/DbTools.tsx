@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, FolderOpen } from 'lucide-react';
 import { INDEX_DEPTH_PRESETS, INDEX_MAX_PLY_WHOLE, autoMaxPly, estimateIndexBytes } from '../../core/indexDepth.ts';
 import { api, pickFiles, type DbInfo, type JobInfo } from '../api.ts';
-import { L, fmtBytes, fmtDate, fmtNum } from '../i18n.ts';
+import { L, LT, fmtBytes, fmtDate, fmtNum } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { Dialog, Field, Progress } from './ui.tsx';
 import { openLink } from './About.tsx';
@@ -65,13 +65,13 @@ export function ReindexDialog({ db, initialMaxPly, onClose }: { db: DbInfo; init
     const base =
       p >= INDEX_MAX_PLY_WHOLE
         ? L('Ολόκληρη παρτίδα', 'Whole game')
-        : L(`${Math.round(p / 2)} κινήσεις (${p} ημικινήσεις)`, `${Math.round(p / 2)} moves (${p} plies)`);
+        : LT('{moves} κινήσεις ({plies} ημικινήσεις)', '{moves} moves ({plies} plies)', { moves: Math.round(p / 2), plies: p });
     return p === recommended ? `${base} (${L('προτεινόμενο', 'recommended')})` : base;
   };
 
   return (
     <Dialog
-      title={L(`Ευρετήριο θέσεων (${db.name})`, `Position index (${db.name})`)}
+      title={LT('Ευρετήριο θέσεων ({name})', 'Position index ({name})', { name: db.name })}
       onClose={onClose}
       footer={
         <>
@@ -91,9 +91,10 @@ export function ReindexDialog({ db, initialMaxPly, onClose }: { db: DbInfo; init
       {curIndex !== undefined && (
         <p className="muted small">
           {curIndex
-            ? L(
-                `Τρέχον ευρετήριο: ${fmtNum(curIndex.entries)} θέσεις · βάθος ${curIndex.maxPly >= INDEX_MAX_PLY_WHOLE ? 'ολόκληρη παρτίδα' : `${curIndex.maxPly} ημικινήσεις`}.`,
-                `Current index: ${fmtNum(curIndex.entries)} positions · depth ${curIndex.maxPly >= INDEX_MAX_PLY_WHOLE ? 'whole game' : `${curIndex.maxPly} plies`}.`,
+            ? LT(
+                'Τρέχον ευρετήριο: {positions} θέσεις · βάθος {depth}.',
+                'Current index: {positions} positions · depth {depth}.',
+                { positions: fmtNum(curIndex.entries), depth: curIndex.maxPly >= INDEX_MAX_PLY_WHOLE ? L('ολόκληρη παρτίδα', 'whole game') : LT('{plies} ημικινήσεις', '{plies} plies', { plies: curIndex.maxPly }) },
               )
             : L('Τρέχον ευρετήριο: δεν έχει δημιουργηθεί ακόμη.', 'Current index: not built yet.')}
         </p>
@@ -109,9 +110,10 @@ export function ReindexDialog({ db, initialMaxPly, onClose }: { db: DbInfo; init
       </Field>
       {db.games > 0 && (
         <p className="muted small">
-          {L(
-            `Εκτιμώμενο μέγεθος στον δίσκο (${fmtNum(db.games)} παρτίδες): ~${fmtBytes(estBytes)}`,
-            `Estimated disk size (${fmtNum(db.games)} games): ~${fmtBytes(estBytes)}`,
+          {LT(
+            'Εκτιμώμενο μέγεθος στον δίσκο ({games} παρτίδες): ~{size}',
+            'Estimated disk size ({games} games): ~{size}',
+            { games: fmtNum(db.games), size: fmtBytes(estBytes) },
           )}
         </p>
       )}
@@ -196,7 +198,7 @@ export function BookDialog({ db, onClose }: { db: DbInfo; onClose: () => void })
       </Field>
       {res && (
         <p>
-          {L(`Γράφτηκαν ${fmtNum(res.entries)} κινήσεις σε ${fmtNum(res.positions)} θέσεις:`, `Wrote ${fmtNum(res.entries)} moves in ${fmtNum(res.positions)} positions:`)} <code className="fen-small">{res.path}</code>
+          {LT("Γράφτηκαν {moves} κινήσεις σε {positions} θέσεις:", "Wrote {moves} moves in {positions} positions:", { moves: fmtNum(res.entries), positions: fmtNum(res.positions) })} <code className="fen-small">{res.path}</code>
         </p>
       )}
     </Dialog>
@@ -213,12 +215,12 @@ export function UnannotateDialog({ db, onClose }: { db: DbInfo; onClose: () => v
 
   useEffect(() => {
     if (!job || job.status === 'running') return;
-    if (job.status === 'done') toast(L(`Ο σχολιασμός αφαιρέθηκε από ${fmtNum(job.progress.totalBytes)} παρτίδες`, `Annotations removed from ${fmtNum(job.progress.totalBytes)} games`), 'ok');
+    if (job.status === 'done') toast(LT("Ο σχολιασμός αφαιρέθηκε από {count} παρτίδες", "Annotations removed from {count} games", { count: fmtNum(job.progress.totalBytes) }), 'ok');
     onClose();
   }, [job, toast, onClose]);
 
   const start = async () => {
-    if (!window.confirm(L(`Οριστική αφαίρεση από όλες τις παρτίδες της «${db.name}» — δεν αναιρείται. Συνέχεια;`, `Permanently remove from every game of “${db.name}” — this cannot be undone. Continue?`))) return;
+    if (!window.confirm(LT("Οριστική αφαίρεση από όλες τις παρτίδες της «{name}» — δεν αναιρείται. Συνέχεια;", "Permanently remove from every game of “{name}” — this cannot be undone. Continue?", { name: db.name }))) return;
     try {
       setJobId((await api.post<{ id: string }>(`/api/db/${db.id}/unannotate`, o)).id);
     } catch (e) {
@@ -234,7 +236,7 @@ export function UnannotateDialog({ db, onClose }: { db: DbInfo; onClose: () => v
   ];
   return (
     <Dialog
-      title={L(`Αφαίρεση σχολιασμού — ${db.name}`, `Remove annotations — ${db.name}`)}
+      title={LT("Αφαίρεση σχολιασμού — {name}", "Remove annotations — {name}", { name: db.name })}
       onClose={onClose}
       footer={
         <>
@@ -300,7 +302,7 @@ export function ReferenceDownload() {
   const own = library.filter((d) => d.games > 0 && d.busy?.kind !== 'import').sort((a, b) => b.games - a.games);
   const setRef = (id: string, name: string) => {
     setUiLater({ referenceDb: id });
-    toast(L(`Η «${name}» είναι τώρα η βάση αναφοράς.`, `“${name}” is now the reference database.`), 'ok');
+    toast(LT("Η «{name}» είναι τώρα η βάση αναφοράς.", "“{name}” is now the reference database.", { name }), 'ok');
   };
   const openOwn = async () => {
     const paths = await pickFiles('open');
@@ -313,8 +315,8 @@ export function ReferenceDownload() {
       setUiLater({ referenceDb: o.entry.id });
       toast(
         o.job
-          ? L(`Εισαγωγή «${o.entry.name}»… μόλις τελειώσει, είναι η βάση αναφοράς.`, `Importing “${o.entry.name}”… it becomes the reference database when done.`)
-          : L(`Η «${o.entry.name}» είναι τώρα η βάση αναφοράς.`, `“${o.entry.name}” is now the reference database.`),
+          ? LT("Εισαγωγή «{name}»… μόλις τελειώσει, είναι η βάση αναφοράς.", "Importing “{name}”… it becomes the reference database when done.", { name: o.entry.name })
+          : LT("Η «{name}» είναι τώρα η βάση αναφοράς.", "“{name}” is now the reference database.", { name: o.entry.name }),
         o.job ? 'info' : 'ok',
       );
     } catch (e) {
@@ -374,7 +376,7 @@ export function ReferenceDownload() {
       </div>
       <div className="ref-own">
         <b>{L('Ή δική σου βάση', 'Or your own database')}</b>
-        <div className="muted small">{L('Οποιαδήποτε βάση με πολλές παρτίδες, π.χ. η GreekBase (PGN, ChessBase .cbh/.cbv, Scid .si4).', 'Any database with many games, e.g. GreekBase (PGN, ChessBase .cbh/.cbv, Scid .si4).')}</div>
+        <div className="muted small">{L('Οποιαδήποτε βάση με πολλές παρτίδες, π.χ. η GreekBase (PGN, ChessBase .cbh/.cbv, Scid .si4/.si5).', 'Any database with many games, e.g. GreekBase (PGN, ChessBase .cbh/.cbv, Scid .si4/.si5).')}</div>
         <div className="ref-own-row">
           <select
             value={own.some((d) => d.id === refId) ? refId : ''}
@@ -463,10 +465,7 @@ export function ImproveDialog({ db, onClose }: { db: DbInfo; onClose: () => void
   const apply = async () => {
     if (!preview || !planId) return;
     const keep = preview.renames.filter((r) => !rejected.has(r.from));
-    const what = L(
-      `Αλλαγές στη «${db.name}»: ${fmtNum(keep.length)} μετονομασίες, Elo και FIDE ID όπου βρεθούν. Δεν αναιρούνται αυτόματα. Συνέχεια;`,
-      `Changes to “${db.name}”: ${fmtNum(keep.length)} renames, Elo and FIDE IDs where found. They cannot be undone automatically. Continue?`,
-    );
+    const what = LT("Αλλαγές στη «{name}»: {count} μετονομασίες, Elo και FIDE ID όπου βρεθούν. Δεν αναιρούνται αυτόματα. Συνέχεια;", "Changes to “{name}”: {count} renames, Elo and FIDE IDs where found. They cannot be undone automatically. Continue?", { name: db.name, count: fmtNum(keep.length) });
     if (!window.confirm(what)) return;
     try {
       setJobId((await api.post<{ id: string }>(`/api/improve/${planId}/apply`, { renames: keep.map((r) => r.from) })).id);
@@ -494,7 +493,7 @@ export function ImproveDialog({ db, onClose }: { db: DbInfo; onClose: () => void
 
   return (
     <Dialog
-      title={L(`Βελτίωση βάσης — ${db.name}`, `Improve database — ${db.name}`)}
+      title={LT("Βελτίωση βάσης — {name}", "Improve database — {name}", { name: db.name })}
       onClose={busy ? () => {} : onClose}
       width={step === 'preview' ? 820 : 560}
       footer={
@@ -592,17 +591,14 @@ export function ImproveDialog({ db, onClose }: { db: DbInfo; onClose: () => void
           )}
           {preview.ambiguous > 0 && (
             <p className="muted small">
-              {L(`${fmtNum(preview.ambiguous)} ελλιπή ονόματα ταιριάζουν σε περισσότερους από έναν παίκτες και μένουν ως έχουν.`, `${fmtNum(preview.ambiguous)} incomplete names match more than one player and are left as they are.`)}
+              {LT("{count} ελλιπή ονόματα ταιριάζουν σε περισσότερους από έναν παίκτες και μένουν ως έχουν.", "{count} incomplete names match more than one player and are left as they are.", { count: fmtNum(preview.ambiguous) })}
             </p>
           )}
 
           <h3 className="sub">Elo</h3>
           <p className="small">
             {o.elo
-              ? L(
-                  `${fmtNum(preview.elo.sides)} συμπληρώσεις σε ${fmtNum(preview.elo.games)} παρτίδες (από την αναφορά: ${fmtNum(preview.elo.fromRef)}).`,
-                  `${fmtNum(preview.elo.sides)} fills in ${fmtNum(preview.elo.games)} games (from the reference: ${fmtNum(preview.elo.fromRef)}).`,
-                )
+              ? LT("{entries} συμπληρώσεις σε {games} παρτίδες (από την αναφορά: {reference}).", "{entries} fills in {games} games (from the reference: {reference}).", { entries: fmtNum(preview.elo.sides), games: fmtNum(preview.elo.games), reference: fmtNum(preview.elo.fromRef) })
               : L('Δεν ζητήθηκε.', 'Not requested.')}
           </p>
           {preview.elo.sample.length > 0 && (
@@ -618,7 +614,7 @@ export function ImproveDialog({ db, onClose }: { db: DbInfo; onClose: () => void
           <h3 className="sub">FIDE ID</h3>
           <p className="small">
             {o.fide
-              ? L(`${fmtNum(preview.fide.players)} παίκτες, ${fmtNum(preview.fide.games)} παρτίδες.`, `${fmtNum(preview.fide.players)} players, ${fmtNum(preview.fide.games)} games.`)
+              ? LT("{players} παίκτες, {games} παρτίδες.", "{players} players, {games} games.", { players: fmtNum(preview.fide.players), games: fmtNum(preview.fide.games) })
               : L('Δεν ζητήθηκε.', 'Not requested.')}
           </p>
           {preview.fide.sample.length > 0 && (

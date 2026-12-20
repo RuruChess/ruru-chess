@@ -47,7 +47,7 @@ function subscribe(query = '') {
   const res = { writeHead: () => {}, write: (s: string) => out.push(s), end: () => {}, on: (ev: string, fn: () => void) => ev === 'close' && closers.push(fn) };
   routes.get('/api/watch/live')!({ query: new URLSearchParams(`game=${GAME}${query}`), params: {}, res });
   const events = () => out.filter((s) => s.startsWith('event:')).map((s) => s.split('\n')[0].slice(7));
-  return { events, close: () => closers.forEach((f) => f()) };
+  return { events, output: () => out.join(''), close: () => closers.forEach((f) => f()) };
 }
 
 beforeEach(() => {
@@ -61,6 +61,22 @@ afterEach(() => {
 });
 
 describe('Watch Live: ροή που δεν παγώνει σιωπηλά', () => {
+  it('uses the PGN-compatible accept header for broadcast streams and preserves permission errors', async () => {
+    const fetch = vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
+      if (url.includes('/api/broadcast/')) return Response.json({ games: [] });
+      if (url.includes('/api/stream/broadcast/')) return new Response('', { status: init?.headers?.Accept === '*/*' ? 403 : 406 });
+      return new Response('', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const sub = subscribe('&round=abcd1234');
+    await vi.advanceTimersByTimeAsync(100);
+    const stream = fetch.mock.calls.find(([url]) => url.includes('/api/stream/broadcast/'));
+    expect(stream?.[1]?.headers?.Accept).toBe('*/*');
+    expect(sub.events()).toContain('fail');
+    expect(sub.output()).toContain('"code":"auth"');
+    sub.close();
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
   it('readText: χωρίς δεδομένα για `idleMs` τελειώνει (σύνδεση που πάγωσε)', async () => {
     vi.useRealTimers();
     const body = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode('πρώτο')) });

@@ -6,13 +6,13 @@
  * τον ήχο όποιου έχει σιγηθεί δεν τον παίζει κανείς, όποιο πρόγραμμα κι αν τρέχει εκείνος.
  *
  * Κάμερα: κάθε σύνδεση έχει από την αρχή και κανάλι βίντεο (πάλι `replaceTrack`, χωρίς νέα διαπραγμάτευση). Φαίνεται
- * μία κάμερα τη φορά, και ο καθένας λέει ποιου την κάμερα βλέπει (`watch`): η κάμερα στέλνει βίντεο μόνο σε όσους
- * τη βλέπουν, ελαφρύ (360p, 20 fps, ~300 kbps). Βίντεο όποιου δεν έχει άδεια από τον οικοδεσπότη δεν δείχνει κανείς.
+ * μία κάμερα τη φορά σε παλιά relay (`watch`), ή πολλές μαζί σε νεότερα (`watches`): η κάμερα στέλνει βίντεο μόνο σε όσους
+ * τη βλέπουν, ελαφρύ (ως 360p, προσαρμοσμένο στο πλήθος θεατών). Βίντεο χωρίς άδεια οικοδεσπότη δεν δείχνει κανείς.
  */
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { randomId } from '../../core/online.ts';
 import { VOICE } from '../../core/features.ts';
-import { VOICE_MAX, canCam, pickCamera, type Pid, type RtcSignal, type ShareClientMsg, type ShareRules, type VoiceState } from '../../core/share.ts';
+import { VOICE_MAX, canCam, pickCamera, pickCameras, isWatching, type Pid, type RtcSignal, type ShareClientMsg, type ShareRules, type VoiceState } from '../../core/share.ts';
 import { L } from '../i18n.ts';
 
 export type LinkState = 'connecting' | 'connected' | 'failed';
@@ -50,6 +50,7 @@ export interface VoiceConn {
   toggleCam: () => void;
   /** ποιου η κάμερα φαίνεται στο παράθυρο (null: καμία ανοιχτή) */
   shown: Pid | null;
+  shownList: Pid[];
   pinned: Pid | null;
   pin: (pid: Pid | null) => void;
   /** το παράθυρο της κάμερας είναι μαζεμένο (δεν έρχεται βίντεο) */
@@ -86,6 +87,7 @@ const iceKey = (p: Pid, remoteSid: string, gen: number) => `${p}:${remoteSid}:${
 const CAM_H = 360;
 const CAM_FPS = 20;
 const CAM_BITRATE = 300_000;
+
 const CAM_VIDEO: MediaTrackConstraints = { width: { ideal: 640 }, height: { ideal: CAM_H }, frameRate: { ideal: CAM_FPS, max: CAM_FPS }, facingMode: 'user' };
 const CAM_MIN_KEY = 'kb.cam.min';
 
@@ -93,14 +95,16 @@ const CAM_MIN_KEY = 'kb.cam.min';
 const trOf = (pc: RTCPeerConnection, kind: 'audio' | 'video') => pc.getTransceivers().find((t) => t.receiver.track.kind === kind);
 
 /** Ελαφρύ βίντεο: όριο bitrate και fps, και μικρότερη εικόνα αν η κάμερα δίνει μεγαλύτερη από 360p. */
-async function limitVideo(s: RTCRtpSender, t: MediaStreamTrack): Promise<void> {
+async function limitVideo(s: RTCRtpSender, t: MediaStreamTrack, viewers: number): Promise<void> {
   const p = s.getParameters();
   const e = p.encodings?.[0];
   if (!e) return;
   const scale = Math.max(1, (t.getSettings().height ?? CAM_H) / CAM_H);
-  if (e.maxBitrate === CAM_BITRATE && e.maxFramerate === CAM_FPS && e.scaleResolutionDownBy === scale) return;
-  e.maxBitrate = CAM_BITRATE;
-  e.maxFramerate = CAM_FPS;
+  const bitrate = viewers <= 1 ? 300_000 : viewers <= 3 ? 220_000 : 160_000;
+  const fps = viewers <= 1 ? 20 : viewers <= 3 ? 18 : 15;
+  if (e.maxBitrate === bitrate && e.maxFramerate === fps && e.scaleResolutionDownBy === scale) return;
+  e.maxBitrate = bitrate;
+  e.maxFramerate = fps;
   e.scaleResolutionDownBy = scale;
   await s.setParameters(p).catch(() => {});
 }
@@ -138,6 +142,7 @@ export function useVoice(o: {
   send: (m: ShareClientMsg) => void;
   rtcRef: MutableRefObject<((by: Pid, data: RtcSignal) => void) | null>;
   fetchIceServers?: () => Promise<RTCIceServer[] | null>;
+  multiCam?: boolean;
 }): VoiceConn {
   const { id, pid, host, v, status, voices, rules } = o;
   const supported = VOICE && v >= 2 && typeof RTCPeerConnection !== 'undefined';
@@ -170,8 +175,11 @@ export function useVoice(o: {
   // ποια κάμερα φαίνεται, και ποιου την κάμερα ζητάμε (όχι τη δική μας, όχι όταν το παράθυρο είναι μαζεμένο)
   const mine = pid && voices[pid] ? { ...voices, [pid]: { ...voices[pid], cam } } : voices;
   const order = Object.keys(voices).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const shown = camSupported && joined ? pickCamera({ me: pid, pinned, voices: mine, rules, order, host }) : null;
-  const watch = shown && shown !== pid && !collapsed ? shown : undefined;
+  const candidates = camSupported && joined ? pickCameras({ me: pid, pinned, voices: mine, rules, order, host }) : [];
+  const shownList = o.multiCam ? candidates : candidates.length ? [pickCamera({ me: pid, pinned, voices: mine, rules, order, host })!] : [];
+  const shown = shownList[0] ?? null;
+  const watches = collapsed ? [] : shownList.filter((p) => p !== pid);
+  const watchKey = watches.join(',');
 
   const peers = useRef(new Map<Pid, Peer>());
   /** πρόωρα ICE candidates (πριν φτιαχτεί το peer από το offer ή πριν από το remoteDescription) */
@@ -248,9 +256,9 @@ export function useVoice(o: {
     const l = live.current;
     const tr = trOf(peer.pc, 'video');
     if (!tr) return;
-    const t = camTrack.current && l.pid && l.voices[peer.pid]?.watch === l.pid ? camTrack.current : null;
+    const t = camTrack.current && l.pid && isWatching(l.voices[peer.pid], l.pid) ? camTrack.current : null;
     if (tr.sender.track !== t) void tr.sender.replaceTrack(t).catch(() => {});
-    if (t) void limitVideo(tr.sender, t);
+    if (t && l.pid) void limitVideo(tr.sender, t, Object.entries(l.voices).filter(([p, v]) => p !== l.pid && isWatching(v, l.pid!)).length);
   };
 
   const closeAll = () => {
@@ -535,9 +543,9 @@ export function useVoice(o: {
     if (!supported || status !== 'open') return;
     if (!joined && !announced.current) return;
     announced.current = joined;
-    o.send({ t: 'voice', state: joined ? { sid: sid.current, mic, deaf, cam, ...(watch ? { watch } : {}) } : null });
+    o.send({ t: 'voice', state: joined ? { sid: sid.current, mic, deaf, cam, ...(watches[0] ? { watch: watches[0] } : {}), ...(o.multiCam && watches.length ? { watches } : {}) } : null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supported, status, joined, mic, deaf, cam, watch]);
+  }, [supported, status, joined, mic, deaf, cam, watchKey, o.multiCam]);
 
   // συνδέσεις με όσους είναι στη φωνή: νέα όταν κάποιος μπαίνει (ή ξαναμπαίνει), κλείσιμο όταν φεύγει
   useEffect(() => {
@@ -679,6 +687,7 @@ export function useVoice(o: {
       if (camAllowed) void startCam();
     },
     shown,
+    shownList,
     pinned,
     pin: setPinned,
     collapsed,

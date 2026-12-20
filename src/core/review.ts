@@ -369,7 +369,7 @@ function plural(n: number, one: string, many: string): string {
 }
 
 /** Τα σύμβολα των NAG της ανάλυσης. */
-export const NAG_TEXT: Record<number, string> = { 1: '!', 2: '?', 3: '!!', 4: '??', 6: '?!' };
+export const NAG_TEXT: Record<number, string> = { 1: '!', 2: '?', 3: '!!', 4: '??', 6: '?!', 7: '□' };
 
 // ---------------------------------------------------------------------------
 // ταξινόμηση
@@ -467,8 +467,8 @@ export function reviewGame(inp: ReviewInput): GameReview {
           reason = povA >= 0.5 ? { el: `Θυσία (−${sac}) που κερδίζει`, en: `A sacrifice (−${sac}) that wins` } : { el: `Θυσία (−${sac}) που κρατάει τη θέση`, en: `A sacrifice (−${sac}) that holds` };
         } else if (isBest && sec && gap >= 0.2 && legal > 2 && !recapture && povB > -0.5 && povB < 0.9) {
           cls = 'great';
-          nag = 1;
-          reason = povA >= 0.5 ? { el: 'Η μόνη κίνηση που κερδίζει', en: 'The only winning move' } : { el: 'Μοναδική κίνηση που κρατάει τη θέση', en: 'The only move that holds' };
+          nag = 7;
+          reason = povA >= 0.5 ? { el: 'Η μόνη κίνηση που κερδίζει', en: 'The only winning move' } : povA >= 0.25 ? { el: 'Η μόνη κίνηση που κρατάει το πλεονέκτημα', en: 'The only move that keeps the advantage' } : { el: 'Μοναδική κίνηση που κρατάει τη θέση', en: 'The only move that holds' };
         } else cls = isBest ? 'best' : 'good';
       } else {
         nag = moveNag(wcLoss, cpLoss, i);
@@ -481,7 +481,6 @@ export function reviewGame(inp: ReviewInput): GameReview {
         }
       }
     }
-    if (!reason && included && i === book + 1 && book > 0 && inp.opening) reason = { el: `Τέλος θεωρίας (${inp.opening.name})`, en: `End of theory (${inp.opening.name})` };
     const prev = moves.at(-1);
     const fen = pos.fen();
     const side = white ? 0 : 1;

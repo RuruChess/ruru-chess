@@ -244,8 +244,8 @@ export interface Lesson {
   summary: { el: string; en: string };
   /** κινήσεις σε PGN με {σχόλια} και (υποβαριάντες) */
   solution: { el: string; en: string };
-  /** άρθρο της Wikipedia (με την έκδοσή του) ή βιβλίο κοινού κτήματος· χωρίς πηγή: μάθημα του Ruru */
-  source?: { article: string; oldid: number; url: string } | { book: string; author: string; year: number; chapter?: string };
+  /** Position reference; annotations identifies original Ruru prose for modern books. */
+  source?: { article: string; oldid: number; url: string } | { book: string; author: string; year: number; chapter?: string; page?: number; diagram?: number; annotations?: 'Ruru' };
 }
 
 const LESSONS_DIR = new URL('../../data/lessons/', import.meta.url);
@@ -308,7 +308,7 @@ function readBundled(def: SourceDef): RawPuzzle[] {
       fen: x.fen,
       line: m.uci,
       pre: x.pre,
-      themes: ['endgame', ...(x.themes ?? [])],
+      themes: [...(def.section === 'endgame' ? ['endgame'] : []), ...(x.themes ?? [])],
       rating: x.rating,
       meta: {
         lesson: true,
@@ -322,7 +322,7 @@ function readBundled(def: SourceDef): RawPuzzle[] {
         solution: x.solution.el,
         solutionEn: x.solution.en,
         ...(x.source && 'article' in x.source ? { article: x.source.article, oldid: x.source.oldid, url: x.source.url } : {}),
-        ...(x.source && 'book' in x.source ? { book: x.source.book, author: x.source.author, year: x.source.year } : {}),
+        ...(x.source && 'book' in x.source ? { book: x.source.book, author: x.source.author, year: x.source.year, chapter: x.source.chapter, page: x.source.page, diagram: x.source.diagram, annotations: x.source.annotations } : {}),
       },
       invalid: m.error ?? undefined,
     };
@@ -449,7 +449,7 @@ export async function storeCollection(t: Tactics, def: SourceDef, items: RawPuzz
     let k = 0;
     for (const it of items) {
       if ((++k & 4095) === 0) {
-        if (ctx?.signal.aborted) throw new Error('Ακυρώθηκε');
+        if (ctx?.signal.aborted) throw new Error('Cancelled');
         ctx?.progress({ phase: 'import', done: k, total: items.length });
         await new Promise((r) => setImmediate(r));
       }
@@ -508,12 +508,15 @@ export async function storeCollection(t: Tactics, def: SourceDef, items: RawPuzz
 }
 
 /** Λήψη, ανάγνωση και εγγραφή μιας συλλογής (όχι Lichess). */
-export async function importCollection(t: Tactics, def: SourceDef, ctx: JobContext): Promise<CollectionReport> {
+export async function importCollection(t: Tactics, def: SourceDef, ctx: JobContext, lang = 'en'): Promise<CollectionReport> {
   if (def.kind === 'bundled') return importBundled(t, def, ctx);
   const t0 = Date.now();
   const items = def.kind === 'lucas' ? await readLucas(def, ctx) : def.kind === 'epd' ? await readEpd(def, ctx) : [];
-  if (ctx.signal.aborted) throw new Error('Ακυρώθηκε');
-  ctx.progress({ phase: 'import', message: `${def.name.el}: επικύρωση ${items.length} θέσεων` });
+  if (ctx.signal.aborted) throw new Error('Cancelled');
+  const message = lang === 'el' ? `${def.name.el}: επικύρωση ${items.length} θέσεων`
+    : lang === 'de' ? `${def.name.en} – Stellungen werden geprüft (${items.length.toLocaleString('de-DE')})`
+    : `${def.name.en}: validating ${items.length} positions`;
+  ctx.progress({ phase: 'import', message });
   const rep = await storeCollection(t, def, items, ctx);
   const total = Date.now() - t0;
   saveSource(t.puzzles, def, { version: def.version ?? new Date().toISOString().slice(0, 10), info: { report: { ...rep, samples: undefined, ms: total } } });

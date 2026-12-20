@@ -1,7 +1,7 @@
 /** Μέθοδος Woodpecker (Smith & Tikkanen): ένα σταθερό σετ puzzles λύνεται ξανά και ξανά σε κύκλους, κάθε κύκλος στον μισό χρόνο του προηγούμενου. Δημιουργία σετ, πρόοδος του κύκλου, νέος κύκλος. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bird, Plus } from 'lucide-react';
-import { L, fmtNum, language } from '../i18n.ts';
+import { LT, L, fmtNum, language } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { Board } from '../components/Board.tsx';
 import { Progress, Spinner } from '../components/ui/Progress.tsx';
@@ -59,7 +59,7 @@ function CreateForm({ onCreated, onCancel, themes }: { onCreated: (s: Woodpecker
           <span className="dash">–</span>
           <input id="wp-max" className="input input-sm tnum" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value)} aria-label={L('Έως', 'To')} />
         </div>
-        <span className="hint">{L(`Ο βαθμός σου είναι ${fmtNum(rating)}· προτείνεται λίγο πιο κάτω, για να λύνονται γρήγορα.`, `Your rating is ${fmtNum(rating)}; slightly below is suggested, so they are solved quickly.`)}</span>
+        <span className="hint">{LT("Ο βαθμός σου είναι {rating}· προτείνεται λίγο πιο κάτω, για να λύνονται γρήγορα.", "Your rating is {rating}; slightly below is suggested, so they are solved quickly.", { rating: fmtNum(rating) })}</span>
       </div>
       <div className="tx-setup-row">
         <label className="label" htmlFor="wp-days">
@@ -68,7 +68,7 @@ function CreateForm({ onCreated, onCancel, themes }: { onCreated: (s: Woodpecker
         <input id="wp-days" className="input input-sm tnum tx-days" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />
       </div>
       {themes.length > 0 && (
-        <Checkbox checked={useThemes} onChange={setUseThemes} label={L(`Μόνο τα θέματα του φίλτρου (${themes.length})`, `Only the filter's themes (${themes.length})`)} />
+        <Checkbox checked={useThemes} onChange={setUseThemes} label={LT("Μόνο τα θέματα του φίλτρου ({count})", "Only the filter's themes ({count})", { count: themes.length })} />
       )}
       <div className="tx-actions tx-actions-done">
         <button type="submit" className="btn btn-primary" disabled={!valid || busy}>
@@ -112,7 +112,7 @@ function CyclePanel({ set, sets, onPick, onNew }: { set: WoodpeckerSet; sets: Wo
       )}
       {c && cur && (
         <>
-          <Progress value={cur.total ? cur.solved / cur.total : 0} label={L(`Κύκλος ${c.n}: ${fmtNum(cur.solved)} / ${fmtNum(cur.total)}`, `Cycle ${c.n}: ${fmtNum(cur.solved)} / ${fmtNum(cur.total)}`)} />
+          <Progress value={cur.total ? cur.solved / cur.total : 0} label={LT("Κύκλος {cycle}: {done} / {total}", "Cycle {cycle}: {done} / {total}", { cycle: c.n, done: fmtNum(cur.solved), total: fmtNum(cur.total) })} />
           <div className="st-grid">
             <div>
               <div className="st-n tnum">{c.accuracy !== null ? `${Math.round(c.accuracy * 100)}%` : '—'}</div>
@@ -124,7 +124,7 @@ function CyclePanel({ set, sets, onPick, onNew }: { set: WoodpeckerSet; sets: Wo
             </div>
             <div>
               <div className="st-n tnum">{left === null ? '—' : left >= 0 ? fmtNum(left) : '0'}</div>
-              <div className="faint st-l">{L(`μέρες ως τον στόχο (${c.target_days})`, `days to target (${c.target_days})`)}</div>
+              <div className="faint st-l">{LT("μέρες ως τον στόχο ({days})", "days to target ({days})", { days: c.target_days })}</div>
             </div>
           </div>
         </>
@@ -241,8 +241,8 @@ export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, them
     const rest = rec.restUntil && rec.restUntil > Date.now();
     return neutral(
       <>
-        <EmptyState icon={Bird} title={rec.complete ? L('Το σετ ολοκληρώθηκε!', 'The set is complete!') : L(`Ο κύκλος ${last?.n ?? ''} τελείωσε`, `Cycle ${last?.n ?? ''} is finished`)}>
-          {last && L(`${fmtNum(last.solved)} puzzles σε ${fmtNum(last.days)} ${last.days === 1 ? 'μέρα' : 'μέρες'}, ${Math.round((last.accuracy ?? 0) * 100)}% σωστά${last.onTime ? ', μέσα στον στόχο' : ''}.`, `${fmtNum(last.solved)} puzzles in ${fmtNum(last.days)} days, ${Math.round((last.accuracy ?? 0) * 100)}% correct${last.onTime ? ', within target' : ''}.`)}{' '}
+        <EmptyState icon={Bird} title={rec.complete ? L('Το σετ ολοκληρώθηκε!', 'The set is complete!') : LT("Ο κύκλος {number} τελείωσε", "Cycle {number} is finished", { number: last?.n ?? '' })}>
+          {last && LT(last.days === 1 ? "{count} puzzles σε {days} μέρα, {accuracy}% σωστά{target}." : "{count} puzzles σε {days} μέρες, {accuracy}% σωστά{target}.", "{count} puzzles in {days} days, {accuracy}% correct{target}.", { count: fmtNum(last.solved), days: fmtNum(last.days), accuracy: Math.round((last.accuracy ?? 0) * 100), target: last.onTime ? L(', μέσα στον στόχο', ', within target') : '' })}{' '}
           {rec.complete
             ? L('Επτά κύκλοι ή ένα σετ σε μία μέρα: τα μοτίβα είναι δικά σου. Φτιάξε νέο σετ.', 'Seven cycles or a set in one day: the patterns are yours. Make a new set.')
             : rest
@@ -252,7 +252,7 @@ export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, them
         <div className="tx-actions tx-actions-done">
           {!rec.complete && (
             <button type="button" className="btn btn-primary" disabled={busy} onClick={newCycle}>
-              {L(`Νέος κύκλος (στόχος ${rec.nextTargetDays} ${rec.nextTargetDays === 1 ? 'μέρα' : 'μέρες'})`, `New cycle (target ${rec.nextTargetDays} days)`)}
+              {LT(rec.nextTargetDays === 1 ? "Νέος κύκλος (στόχος {days} μέρα)" : "Νέος κύκλος (στόχος {days} μέρες)", "New cycle (target {days} days)", { days: rec.nextTargetDays })}
             </button>
           )}
           <button type="button" className="btn btn-secondary" onClick={() => setCreating(true)}>

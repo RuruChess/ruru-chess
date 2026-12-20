@@ -7,6 +7,7 @@ import { BLACK_BIT, F_C960, F_CASTLE, KING, PAWN, Position, QUEEN, ROOK, BISHOP,
 import type { Shape } from '../../core/game.ts';
 import { oneClickFroms, premoveTargets, type Premove } from './quickMove.ts';
 import { useApp } from '../store.ts';
+import { L } from '../i18n.ts';
 import { boardFrameOf, type BoardFrame } from '../themes.ts';
 import { EvergreenFrame } from './EvergreenFrame.tsx';
 
@@ -105,7 +106,7 @@ export interface BoardProps {
   hintArrows?: Shape[];
   theme?: string;
   pieceSet?: string;
-  coordinates?: boolean;
+  coordinates?: boolean | 'files' | 'ranks';
   onMove?: (from: number, to: number, promo: number) => void;
   onShape?: (shape: Shape) => void;
   onClearShapes?: () => void;
@@ -737,12 +738,12 @@ export const Board = memo(function Board(props: BoardProps) {
       for (let i = 0; i < 8; i++) {
         const file = flipped ? 7 - i : i;
         const rank = flipped ? i : 7 - i;
-        out.push(
+        if (coordinates !== 'ranks') out.push(
           <text key={`f${i}`} x={i + 0.94} y={7.95} fontSize={0.2} textAnchor="end" fill={i % 2 === 0 ? cLight : cDark} style={{ pointerEvents: 'none', fontWeight: 600 }}>
             {'abcdefgh'[file]}
           </text>,
         );
-        out.push(
+        if (coordinates !== 'files') out.push(
           <text key={`r${i}`} x={0.05} y={i + 0.22} fontSize={0.2} fill={i % 2 === 0 ? cDark : cLight} style={{ pointerEvents: 'none', fontWeight: 600 }}>
             {rank + 1}
           </text>,
@@ -796,7 +797,7 @@ export const Board = memo(function Board(props: BoardProps) {
       onPointerLeave={() => syncCursor(-1)}
       onContextMenu={(e) => e.preventDefault()}
       role="img"
-      aria-label={`Σκακιέρα: ${fen}`}
+      aria-label={`${L('Σκακιέρα', 'Board')}: ${fen}`}
     >
       <defs>
         <radialGradient id={`${uid}-check`}>

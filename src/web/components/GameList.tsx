@@ -54,9 +54,10 @@ interface Props {
   onStep?: (dir: -1 | 1) => void;
   /** αλλαγή δεδομένων χωρίς αλλαγή κλειδιού */
   refreshToken?: number | string;
+  previewOnly?: boolean;
 }
 
-export function GameList({ dbId, viewKey, count, sort, onSort, selected, onSelect, onOpen, onContext, onDeleteKey, onStep, refreshToken }: Props) {
+export function GameList({ dbId, viewKey, count, sort, onSort, selected, onSelect, onOpen, onContext, onDeleteKey, onStep, refreshToken, previewOnly = false }: Props) {
   const parentRef = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState<Map<number, GameRow[]>>(new Map());
   const loading = useRef(new Set<number>());
@@ -82,11 +83,11 @@ export function GameList({ dbId, viewKey, count, sort, onSort, selected, onSelec
       if (!viewKey || loading.current.has(p)) return;
       loading.current.add(p);
       api
-        .get<{ rows: GameRow[] }>(`/api/db/${dbId}/rows?key=${encodeURIComponent(viewKey)}&offset=${p * PAGE}&limit=${PAGE}`)
+        .get<{ rows: GameRow[] }>(`/api/db/${dbId}/rows?key=${encodeURIComponent(viewKey)}&offset=${p * PAGE}&limit=${PAGE}${previewOnly ? '&preview=1' : ''}`)
         .then((r) => setPages((m) => new Map(m).set(p, r.rows)))
         .catch(() => loading.current.delete(p));
     },
-    [dbId, viewKey],
+    [dbId, viewKey, previewOnly],
   );
 
   useEffect(() => {

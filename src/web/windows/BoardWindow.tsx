@@ -5,8 +5,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FlipVertical2, FilePlus2, Save, Grid3x3, Pencil, ClipboardPaste,
-  Cpu, GraduationCap, Bot, Undo2, Redo2, MoreHorizontal, SkipBack, SkipForward, LayoutPanelLeft, Radio,
-  ChevronDown, Database, Highlighter, List, MoveUpRight, Plus, Tv, FileText, RefreshCw, ScanSearch, Target, Timer,
+  Cpu, GraduationCap, Bot, Undo2, Redo2, MoreHorizontal, SkipBack, SkipForward, LayoutPanelLeft, PanelBottom, Radio,
+  ChevronDown, ChevronUp, Database, Highlighter, List, MoveUpRight, Plus, Tv, FileText, RefreshCw, ScanSearch, Target, Timer,
 } from 'lucide-react';
 import { ShareHost, type ShareStart } from '../share/ShareHost.tsx';
 import { VideoEmbed } from '../components/VideoEmbed.tsx';
@@ -23,7 +23,10 @@ import { writeGame } from '../../core/pgn.ts';
 import { rememberStudy, type StudyRecord } from '../study.ts';
 import { MENU_NAGS, NAG_GROUPS, NAG_NAMES, isNagTextPrefix, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../../core/nag.ts';
 import { api, type PvLine } from '../api.ts';
-import { L, language } from '../i18n.ts';
+import { useMcpTest } from '../mcpTest.ts';
+import { likelyEngineLoss } from '../../../mcp/outcome-policy.ts';
+import { L, LT } from '../i18n.ts';
+import { reviewReason } from '../reviewReason.ts';
 import { controllerFor, dropController, GameController, useController, useMoveSounds } from '../gameModel.ts';
 import { newTabId, reportError, useApp, type Tab } from '../store.ts';
 import { Board } from '../components/Board.tsx';
@@ -79,7 +82,7 @@ type Practice = {
 };
 
 /** Ρολόι στο παιχνίδι με μηχανή (ms): ο χρόνος της πλευράς που παίζει στο `node` τρέχει από το `since`. */
-type Clock = { w: number; b: number; inc: number; since: number; node: GameNode };
+type Clock = { w: number; b: number; inc: number; wInc?: number; bInc?: number; since: number; node: GameNode };
 
 const turnOf = (n: GameNode): 'w' | 'b' => (n.fen.split(' ')[1] === 'b' ? 'b' : 'w');
 
@@ -176,6 +179,7 @@ export function BoardWindow({
   const [pdfOpen, setPdfOpen] = useState(Boolean(tab.pdf));
   /** ζωντανή παρτίδα από τον οικοδεσπότη (όταν μπήκαμε ως καλεσμένος σε κοινή ανάλυση πάνω σε Watch Live) */
   const [remoteLive, setRemoteLive] = useState<ShareLiveInfo | null>(null);
+  const [shareHideMoves, setShareHideMoves] = useState(false);
   const liveState: LiveState | null =
     live.state ??
     (remoteLive
@@ -226,6 +230,8 @@ export function BoardWindow({
   const rv = fa.result && fa.result.key === currentKey ? fa.result : null;
   const graphOn = ui.evalGraph !== false;
   const toggleGraph = () => void useApp.getState().saveUi({ evalGraph: !graphOn }).catch(reportError);
+  const headerOn = ui.gameHeader !== false;
+  const toggleHeader = () => void useApp.getState().saveUi({ gameHeader: !headerOn }).catch(reportError);
   /** βάση της «Αναφοράς»: αυτή που διάλεξε ο χρήστης εδώ, αλλιώς η βάση αναφοράς των ρυθμίσεων */
   const refDb = treeDb ?? ((ui.referenceDb as string | undefined) || null);
   // Μηχανή / Αναφορά / Σύμβολα: διακόπτες, ανοίγουν και μαζί (η μηχανή πάντα πρώτη)
@@ -238,7 +244,7 @@ export function BoardWindow({
   };
   // ---------------------------------------------------------------------
   // διάταξη («Προβολή») και μεγέθη με σύρσιμο των διαχωριστικών
-  type Layout = { mode: 'full' | 'columns' | 'moves' | 'board'; leftW?: number; bottomH?: number; sideW?: number; shareW?: number; pdfW?: number };
+  type Layout = { mode: 'full' | 'columns' | 'below' | 'moves' | 'board'; leftW?: number; bottomH?: number; sideW?: number; shareW?: number; pdfW?: number; boardH?: number };
   const [layout, setLayout] = useState<Layout>(() => ({ mode: 'full', ...((ui.boardLayout as Layout | undefined) ?? {}) }));
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -253,20 +259,30 @@ export function BoardWindow({
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
   // live: χώρος για τις μπάρες παικτών πάνω και κάτω από τη σκακιέρα
   const maxBoard = Math.max(280, win.h - 110 - (liveState ? 76 : 0));
+  const pdfStack = pdfOpen && layout.mode === 'below' && !share;
+  const belowMoves = layout.mode === 'below' && !pdfStack;
+  const maxBoardBelow = Math.max(240, win.h - 300 - (liveState ? 76 : 0));
   // κοινή ανάλυση ή βίντεο σε φαρδύ παράθυρο: το πάνελ (link, μέλη, chat ή YouTube) σε τρίτη στήλη δεξιά (CSS: .bw-right.share-col)·
   // το πλάτος σύρεται (μεγαλύτερο βίντεο/chat/κάμερα, μικραίνει η σκακιέρα) και μένει στο boardLayout
   const shareMax = Math.max(300, win.w - 720); // σκακιέρα ≥ 280, κινήσεις ≥ 440
-  const shareW = (share || videoOpen) && layout.mode !== 'board' && win.w >= 1200 ? clamp(layout.shareW ?? (win.w >= 1600 ? 440 : 380), 300, shareMax) : 0;
+  const shareW = !pdfStack && (share || videoOpen) && layout.mode !== 'board' && win.w >= 1200 ? clamp(layout.shareW ?? (win.w >= 1600 ? 440 : 380), 300, shareMax) : 0;
   // με το PDF: η δεξιά στήλη κρατά χώρο για όλα τα κουμπιά της γραμμής εργαλείων (μόνο εικονίδια, ~490 px)
   const rightMin = shareW ? 440 + shareW : pdfOpen ? 520 : 330; // κινήσεις (+ πάνελ)
   // το PDF στα αριστερά (κάτω από 900 px όλα πάνε το ένα κάτω από το άλλο: CSS)· η σκακιέρα κρατά τουλάχιστον 280
-  const pdfW = pdfOpen && win.w > 900 ? clamp(layout.pdfW ?? Math.round(win.w * 0.3), 300, Math.max(300, win.w - (layout.mode === 'board' ? 24 : rightMin) - 286)) : 0;
+  const pdfMax = pdfStack ? Math.max(300, win.w - 380) : Math.max(300, win.w - (layout.mode === 'board' ? 24 : rightMin) - 286);
+  const pdfW = pdfOpen && win.w > 900 ? clamp(layout.pdfW ?? Math.round(win.w * (pdfStack ? 0.52 : 0.3)), 300, pdfMax) : 0;
   const pdfSpace = pdfW ? pdfW + 6 : 0;
-  const leftWidth =
-    layout.mode === 'board'
-      ? Math.min(win.w - 24 - pdfSpace, maxBoard)
-      : clamp(layout.leftW ?? Math.min(win.h - 170, win.w * 0.56, win.w - rightMin - pdfSpace), 280, Math.min(maxBoard, win.w - rightMin - pdfSpace));
-  const bottomHeight = clamp(layout.bottomH ?? Math.round((win.h - 200) * 0.32), 110, Math.max(110, win.h - 300));
+  const stackW = Math.max(360, win.w - pdfSpace);
+  const stackBoardMax = Math.max(220, Math.min(stackW - 24, Math.max(240, win.h - (headerOn ? 300 : 235))));
+  const stackBoardW = clamp(layout.boardH ?? Math.min(stackW - 28, Math.round((win.h - (headerOn ? 210 : 145)) * (headerOn ? 0.54 : 0.62))), 220, stackBoardMax);
+  const leftMin = belowMoves ? 240 : 280;
+  const leftMax = Math.max(leftMin, Math.min(belowMoves ? maxBoardBelow : maxBoard, win.w - rightMin - pdfSpace));
+  const leftDefault = belowMoves ? Math.min(maxBoardBelow, win.w * 0.5, win.w - rightMin - pdfSpace) : Math.min(win.h - 170, win.w * 0.56, win.w - rightMin - pdfSpace);
+  const leftWidth = layout.mode === 'board' ? Math.min(win.w - 24 - pdfSpace, maxBoard) : clamp(layout.leftW ?? leftDefault, leftMin, leftMax);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const restCount = Number(panes.tree) + Number(panes.review) + Number(panes.symbols);
+  const bottomRatio = pdfStack ? 0.22 : restCount > 1 ? 0.46 : 0.32;
+  const bottomHeight = clamp(layout.bottomH ?? Math.round((win.h - 200) * bottomRatio), 110, Math.max(110, win.h - 300));
   const extraW = shareW + pdfSpace;
   const twoCols = layout.mode === 'columns' && win.w - leftWidth - extraW >= 620;
   const sideWidth = clamp(layout.sideW ?? Math.max(380, win.w - leftWidth - extraW - 390), 240, Math.max(240, win.w - leftWidth - 260 - extraW));
@@ -276,23 +292,26 @@ export function BoardWindow({
     setLayout(l);
     saveLayout(l);
   };
-  const drag = (kind: 'left' | 'bottom' | 'side' | 'share' | 'pdf') => (e: React.PointerEvent) => {
+  const drag = (kind: 'left' | 'bottom' | 'side' | 'share' | 'pdf' | 'boardH') => (e: React.PointerEvent) => {
     e.preventDefault();
-    const start = kind === 'bottom' ? e.clientY : e.clientX;
-    const orig = kind === 'left' ? leftWidth : kind === 'bottom' ? bottomHeight : kind === 'share' ? shareW : kind === 'pdf' ? pdfW : sideWidth;
+    const isY = kind === 'bottom' || kind === 'boardH';
+    const start = isY ? e.clientY : e.clientX;
+    const orig = kind === 'left' ? leftWidth : kind === 'bottom' ? Math.round(panelRef.current?.getBoundingClientRect().height ?? bottomHeight) : kind === 'boardH' ? stackBoardW : kind === 'share' ? shareW : kind === 'pdf' ? pdfW : sideWidth;
     const el = e.currentTarget as HTMLElement;
     el.classList.add('active');
     const move = (ev: PointerEvent) => {
-      const d = (kind === 'bottom' ? ev.clientY : ev.clientX) - start;
+      const d = (isY ? ev.clientY : ev.clientX) - start;
       setLayout((l) =>
         kind === 'left'
           ? { ...l, leftW: orig + d }
           : kind === 'bottom'
             ? { ...l, bottomH: orig + d }
-            : kind === 'share'
+            : kind === 'boardH'
+              ? { ...l, boardH: clamp(orig + d, 220, stackBoardMax) }
+              : kind === 'share'
               ? { ...l, shareW: clamp(orig - d, 300, shareMax) }
               : kind === 'pdf'
-                ? { ...l, pdfW: Math.max(300, orig + d) }
+                ? { ...l, pdfW: clamp(orig + d, 300, pdfMax) }
                 : { ...l, sideW: orig - d },
       );
     };
@@ -327,6 +346,7 @@ export function BoardWindow({
       items: [
         item('full', L('Κινήσεις και καρτέλες σε μία στήλη', 'Moves and panels in one column')),
         item('columns', L('Κινήσεις και καρτέλες σε δύο στήλες', 'Moves and panels in two columns')),
+        item('below', L('Κινήσεις κάτω από τη σκακιέρα', 'Moves below the board')),
         item('moves', L('Σκακιέρα και κινήσεις', 'Board and moves')),
         item('board', L('Μόνο σκακιέρα', 'Board only')),
         { separator: true, label: '' },
@@ -398,6 +418,11 @@ export function BoardWindow({
           label: L('Βέλη ανάλυσης', 'Analysis arrows'),
           checked: reviewArrowsOn,
           onClick: toggleReviewArrows,
+        },
+        {
+          label: L('Κεφαλίδα παρτίδας (παίκτες & άνοιγμα)', 'Game header (players & opening)'),
+          checked: headerOn,
+          onClick: toggleHeader,
         },
         {
           label: L('Γράφημα αξιολόγησης', 'Evaluation graph'),
@@ -474,7 +499,7 @@ export function BoardWindow({
     if (w || b) return `${w || '?'} – ${b || '?'}`;
     // χωρίς παίκτες: το γεγονός (π.χ. «Τακτική #005gP»), αλλιώς «Νέα παρτίδα»
     if (h.Event && h.Event !== '?') return h.Event;
-    return gameNo ? L(`Νέα παρτίδα ${gameNo}`, `New game ${gameNo}`) : L('Νέα παρτίδα', 'New game');
+    return gameNo ? LT('Νέα παρτίδα {number}', 'New game {number}', { number: gameNo }) : L('Νέα παρτίδα', 'New game');
   }, [h.White, h.Black, h.Event, gameNo]);
   useEffect(() => {
     updateTab(tab.id, { title: (ctrl.dirty ? '• ' : '') + title, source, targetDb } as Partial<GameTab>);
@@ -541,10 +566,10 @@ export function BoardWindow({
         const known = node.children.find((c) => c.move === m);
         if (known) {
           ctrl.goTo(known);
-          setTraining({ tries: 0, message: known === expected ? L('Σωστά!', 'Correct!') : L(`Βαριάντα της ανάλυσης: ${known.san}`, `A line of the analysis: ${known.san}`) });
+          setTraining({ tries: 0, message: known === expected ? L('Σωστά!', 'Correct!') : LT('Βαριάντα της ανάλυσης: {move}', 'A line of the analysis: {move}', { move: known.san }) });
         } else if (training.tries + 1 >= 3) {
           ctrl.goTo(expected);
-          setTraining({ tries: 0, message: L(`Η κίνηση ήταν ${expected.san}`, `The move was ${expected.san}`) });
+          setTraining({ tries: 0, message: LT('Η κίνηση ήταν {move}', 'The move was {move}', { move: expected.san }) });
         } else setTraining((t) => t && { ...t, tries: t.tries + 1, message: L('Όχι αυτή — δοκίμασε ξανά ή πάτα →', 'Not that one — try again or press →') });
         return;
       }
@@ -558,7 +583,7 @@ export function BoardWindow({
   const physicalBlocked = ctrl.locked || Boolean(liveState) || Boolean(training) || Boolean(dialog);
   const boardOwner = usePhysicalBoard({
     active: active && loaded && !physicalBlocked, fen, contextKey: String(ctrl.version),
-    canMove: !physicalBlocked && (!play || (!play.thinking && (pos.turn === 0 ? 'white' : 'black') === play.color)),
+    canMove: !physicalBlocked && (!play || (!play.thinking && !play.engineBoth && (play.manualBoth || (pos.turn === 0 ? 'white' : 'black') === play.color))),
     takebackFen: '', takebackFens: !physicalBlocked && !play ? physicalAncestors : [],
     onMove: (uci) => {
       const move = pos.parseUci(uci);
@@ -595,7 +620,7 @@ export function BoardWindow({
     before.unmakeMove();
     const sign = before.turn === 0 ? 1 : -1;
     const score = (l: { cp: number | null; mate: number | null } | null) => (l?.mate != null ? (l.mate > 0 ? 10000 - l.mate : -10000 - l.mate) : (l?.cp ?? 0));
-    setTraining((t) => t && { ...t, message: L(`${userSan}: η μηχανή ελέγχει…`, `${userSan}: engine is checking…`) });
+    setTraining((t) => t && { ...t, message: LT('{move}: η μηχανή ελέγχει…', '{move}: engine is checking…', { move: userSan }) });
     try {
       const best = await api.post<{ bestmove?: string; line: { cp: number | null; mate: number | null } | null }>('/api/engine/move', { fen: fenBefore, movetime: 1500 });
       const after = await api.post<{ line: { cp: number | null; mate: number | null } | null }>('/api/engine/move', { fen: fenAfter, movetime: 1000 });
@@ -605,9 +630,9 @@ export function BoardWindow({
       ctrl.play(move);
       setTraining((t) => {
         if (!t) return t;
-        if (userUci === best.bestmove || loss <= 30) return { tries: 0, message: L(`${userSan} — εξαιρετικά!`, `${userSan} — excellent!`) };
-        if (loss <= 100) return { tries: 0, message: L(`${userSan} — καλή, αλλά καλύτερη είναι ${bestSan}`, `${userSan} — good, but ${bestSan} is better`) };
-        return { tries: 0, message: L(`${userSan} — όχι· η καλύτερη ήταν ${bestSan}`, `${userSan} — no; the best was ${bestSan}`) };
+        if (userUci === best.bestmove || loss <= 30) return { tries: 0, message: LT('{move} — εξαιρετικά!', '{move} — excellent!', { move: userSan }) };
+        if (loss <= 100) return { tries: 0, message: LT('{move} — καλή, αλλά καλύτερη είναι {best}', '{move} — good, but {best} is better', { move: userSan, best: bestSan }) };
+        return { tries: 0, message: LT('{move} — όχι· η καλύτερη ήταν {best}', '{move} — no; the best was {best}', { move: userSan, best: bestSan }) };
       });
     } catch (e) {
       reportError(e);
@@ -665,7 +690,7 @@ export function BoardWindow({
       score,
       state: 'ask',
       view: null,
-      msg: L(`${i + 1}/${items.length} · Στην παρτίδα: ${moveText(m, style)} — βρες καλύτερη κίνηση`, `${i + 1}/${items.length} · In the game: ${moveText(m, style)} — find a better move`),
+      msg: LT('{index}/{total} · Στην παρτίδα: {move} — βρες καλύτερη κίνηση', '{index}/{total} · In the game: {move} — find a better move', { index: i + 1, total: items.length, move: moveText(m, style) }),
     });
     ctrl.goTo(n);
   };
@@ -683,7 +708,7 @@ export function BoardWindow({
   const nextPractice = () => {
     if (!practice) return;
     if (practice.i + 1 < practice.items.length) return goPractice(practice.items, practice.i + 1, practice.score);
-    toast(L(`Εξάσκηση: ${practice.score} / ${practice.items.length} με την πρώτη προσπάθεια`, `Practice: ${practice.score} / ${practice.items.length} on the first try`), 'ok');
+    toast(LT('Εξάσκηση: {score} / {total} με την πρώτη προσπάθεια', 'Practice: {score} / {total} on the first try', { score: practice.score, total: practice.items.length }), 'ok');
     setPractice(null);
   };
   const showSolution = () => {
@@ -693,8 +718,8 @@ export function BoardWindow({
     if (!bm) return;
     const san = displaySan(p.san(bm), style);
     p.makeMove(bm);
-    const why = practiceMove.reason ? ` · ${language() === 'el' ? practiceMove.reason.el : practiceMove.reason.en}` : '';
-    setPractice({ ...practice, state: 'shown', view: { fen: p.fen(), move: bm }, msg: L(`Η καλύτερη ήταν ${san}${why}`, `The best was ${san}${why}`) });
+    const why = practiceMove.reason ? ` · ${reviewReason(practiceMove.reason)}` : '';
+    setPractice({ ...practice, state: 'shown', view: { fen: p.fen(), move: bm }, msg: LT('Η καλύτερη ήταν {move}{reason}', 'The best was {move}{reason}', { move: san, reason: why }) });
   };
   /** Σωστή: η 1η γραμμή της μηχανής, ή η 2η αν χάνει λιγότερο από 0,1 σε πιθανότητα νίκης (όχι ανακρίβεια). */
   const checkPractice = (m: number) => {
@@ -716,7 +741,7 @@ export function BoardWindow({
         state: 'ok',
         score: practice.score + (practice.tries === 0 ? 1 : 0),
         view: { fen: p.fen(), move: m },
-        msg: okBest ? L(`${san} — σωστά, η καλύτερη κίνηση!`, `${san} — correct, the best move!`) : L(`${san} — σωστά, κι αυτή κρατά τη θέση (η καλύτερη: ${bestSan})`, `${san} — correct, this one holds too (the best: ${bestSan})`),
+        msg: okBest ? LT('{move} — σωστά, η καλύτερη κίνηση!', '{move} — correct, the best move!', { move: san }) : LT('{move} — σωστά, κι αυτή κρατά τη θέση (η καλύτερη: {best})', '{move} — correct, this one holds too (the best: {best})', { move: san, best: bestSan }),
       });
       return;
     }
@@ -727,7 +752,7 @@ export function BoardWindow({
       if (bm) {
         const bestSan = displaySan(b.san(bm), style);
         b.makeMove(bm);
-        setPractice({ ...practice, tries, state: 'shown', view: { fen: b.fen(), move: bm }, msg: L(`${san} — όχι. Η καλύτερη ήταν ${bestSan}`, `${san} — no. The best was ${bestSan}`) });
+        setPractice({ ...practice, tries, state: 'shown', view: { fen: b.fen(), move: bm }, msg: LT('{move} — όχι. Η καλύτερη ήταν {best}', '{move} — no. The best was {best}', { move: san, best: bestSan }) });
         return;
       }
     }
@@ -737,30 +762,47 @@ export function BoardWindow({
       state: 'bad',
       msg:
         u === practiceMove.uci
-          ? L(`${san} παίχτηκε στην παρτίδα — βρες καλύτερη (${3 - tries} ακόμη)`, `${san} was played in the game — find a better one (${3 - tries} left)`)
-          : L(`${san} — όχι αυτή, δοκίμασε ξανά (${3 - tries} ακόμη)`, `${san} — not that one, try again (${3 - tries} left)`),
+          ? LT('{move} παίχτηκε στην παρτίδα — βρες καλύτερη ({count} ακόμη)', '{move} was played in the game — find a better one ({count} left)', { move: san, count: 3 - tries })
+          : LT('{move} — όχι αυτή, δοκίμασε ξανά ({count} ακόμη)', '{move} — not that one, try again ({count} left)', { move: san, count: 3 - tries }),
     });
   };
 
   // μηχανή αντίπαλος
   useEffect(() => {
-    if (!play || play.thinking) return;
-    const engineTurn = (pos.turn === 0 ? 'white' : 'black') !== play.color;
+    if (!play || play.thinking || play.manualBoth) return;
+    const side=pos.turn===0?'white':'black';
+    const engineTurn = Boolean(play.engineBoth) || side !== play.color;
     if (!engineTurn || pos.status() !== 'ongoing') return;
     setPlay({ ...play, thinking: true });
     // με ρολόι: απλή διαχείριση χρόνου από το υπόλοιπο της μηχανής
     const c = clockRef.current;
     const left = c ? c[pos.turn === 0 ? 'w' : 'b'] : 0;
-    const movetime = c ? Math.round(Math.max(100, Math.min(left * 0.3, left / 25 + c.inc * 0.8))) : play.movetime;
-    api
-      .post<{ bestmove?: string }>('/api/engine/move', { fen, movetime, skill: play.level })
+    const increment=c?(side==='white'?(c.wInc??c.inc):(c.bInc??c.inc)):0;
+    const movetime = c ? Math.round(Math.max(100, Math.min(left * 0.3, left / 25 + increment * 0.8))) : play.movetime;
+    const chosen=play.engineSides?.[side],nonce=play.sessionNonce;
+    const chooseMove = async (): Promise<{bestmove?:string;line?:PvLine|null}> => {
+      if(chosen?.useBook && nonce){
+        const book=await api.get<{moves:Array<{uci:string;weight:number}>}>(`/api/mcp-test/book?fen=${encodeURIComponent(fen)}`);
+        if(!playRef.current||playRef.current.sessionNonce!==nonce||ctrl.node.fen!==fen)return {};
+        const legal=book.moves.filter(x=>x.weight>0 && Position.fromFen(fen).parseUci(x.uci));
+        if(legal.length){const total=legal.reduce((sum,x)=>sum+x.weight,0);let pick=Math.random()*total;for(const x of legal){pick-=x.weight;if(pick<0)return {bestmove:x.uci};}return {bestmove:legal[legal.length-1].uci};}
+      }
+      const line=nonce?ctrl.game.pathTo(ctrl.node):[];
+      const history=nonce && line.every(n=>n.parent && !(n.move & F_NULL))?{startFen:ctrl.game.startFen,moves:line.map(n=>Position.fromFen(n.parent!.fen).moveToUci(n.move))}:{};
+      return api.post<{bestmove?:string;line?:PvLine|null}>('/api/engine/move', { fen, movetime:nonce?Math.min(movetime,play.movetime):movetime, skill: chosen?.level??play.level, engineId: chosen?.engineId??play.engineId, elo: chosen?.elo??play.elo,mcpScope:play.mcpScope,mcpTablebases:chosen?.useTablebases,...history });
+    };
+    void chooseMove()
       .then((r) => {
+        const current=playRef.current;if(!current||current.sessionNonce!==nonce||ctrl.node.fen!==fen)return;
+        if(nonce&&!current.engineBoth&&chosen?.resigns&&chosen.useTablebases&&likelyEngineLoss(r.line,side)){
+          ctrl.setHeaders({...ctrl.game.headers,Result:side==='white'?'0-1':'1-0'});playRef.current=null;setPlay(null);return;
+        }
         const m = r.bestmove ? Position.fromFen(fen).parseUci(r.bestmove) : 0;
-        // όχι αν το παιχνίδι τελείωσε στο μεταξύ (π.χ. έπεσε η σημαία)
-        if (m && ctrl.node.fen === fen && playRef.current) ctrl.play(m, { replaceMainline: true });
+        // Do not apply a late result after pause, stop, or a new game.
+        if (m && ctrl.node.fen === fen && playRef.current && playRef.current.sessionNonce===nonce) ctrl.play(m, { replaceMainline: true });
       })
-      .catch(reportError)
-      .finally(() => setPlay((p) => p && { ...p, thinking: false }));
+      .catch((e)=>{if(playRef.current?.sessionNonce===nonce)reportError(e);})
+      .finally(() => setPlay((p) => p && p.sessionNonce===nonce ? { ...p, thinking: false } : p));
   }, [play, pos, fen, ctrl]);
 
   // ρολόι: σε κάθε κίνηση σταματά ο χρόνος αυτού που έπαιξε (+ προσαύξηση) και γράφεται [%clk]
@@ -771,7 +813,7 @@ export function BoardWindow({
     while (p && p !== clock.node) p = p.parent;
     if (!p) return;
     const side = turnOf(clock.node);
-    const left = clock[side] - (Date.now() - clock.since) + clock.inc;
+    const left = clock[side] - (Date.now() - clock.since) + (side==='w'?(clock.wInc??clock.inc):(clock.bInc??clock.inc));
     node.clock = fmtClock(left, true);
     setClock({ ...clock, [side]: left, since: Date.now(), node });
   }, [node, play, clock]);
@@ -841,7 +883,7 @@ export function BoardWindow({
         setSource({ dbId: db, gameId: r.ids[0] });
       }
       ctrl.markSaved();
-      toast(L(`Αποθηκεύτηκε στη βάση «${dbName(db)}»`, `Saved to “${dbName(db)}”`), 'ok');
+      toast(LT('Αποθηκεύτηκε στη βάση «{database}»', 'Saved to “{database}”', { database: dbName(db) }), 'ok');
       void useApp.getState().refreshLibrary();
       if (thenClose) closeNow();
     } catch (e) {
@@ -874,7 +916,7 @@ export function BoardWindow({
       if (source?.dbId === dbId) await api.put(`/api/db/${dbId}/game/${source.gameId}`, { pgn });
       else await api.post(`/api/db/${dbId}/games`, { pgn });
       ctrl.markSaved();
-      toast(L(`Αποθηκεύτηκε στη βάση «${dbName(dbId)}»`, `Saved to “${dbName(dbId)}”`), 'ok');
+      toast(LT('Αποθηκεύτηκε στη βάση «{database}»', 'Saved to “{database}”', { database: dbName(dbId) }), 'ok');
       void useApp.getState().refreshLibrary();
       newGame();
       setTargetDb(dbId);
@@ -921,7 +963,7 @@ export function BoardWindow({
   const copyText = async (text: string, what: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast(L(`Αντιγράφηκε: ${what}`, `Copied: ${what}`), 'ok');
+      toast(LT('Αντιγράφηκε: {what}', 'Copied: {what}', { what }), 'ok');
     } catch (e) {
       reportError(e);
     }
@@ -989,6 +1031,12 @@ export function BoardWindow({
   // δεξί κλικ σε κίνηση: σύμβολα, σχόλια, βαριάντες
   const moveMenu = (n: GameNode, x: number, y: number) => {
     const deletes: MenuItem[] = [
+      {
+        label: L('Σχόλιο κίνησης', 'Move comment'),
+        disabled: ctrl.locked || (!n.preComment && !n.comment),
+        danger: true,
+        onClick: () => ctrl.edit(() => { n.preComment = ''; n.comment = ''; }),
+      },
       { label: L('Βαριάντα', 'Variation'), onClick: () => ctrl.deleteVariation(n), danger: true, disabled: n.isMainline() },
       { label: L('Επόμενες κινήσεις', 'Remaining moves'), onClick: () => ctrl.deleteRemaining(n), danger: true, disabled: !n.children.length, shortcut: 'Del' },
       { label: L('Προηγούμενες κινήσεις', 'Previous moves'), onClick: () => ctrl.deletePrevious(n), danger: true, disabled: n.isRoot },
@@ -1078,7 +1126,12 @@ export function BoardWindow({
   // συνέχειες· ↑ ↓ για επιλογή, Enter / → για συνέχεια, Esc / ← για ακύρωση
 
   const [varPick, setVarPick] = useState<{ node: GameNode; index: number } | null>(null);
+  useMcpTest(ctrl, tab.id, active, loaded, source, { dialog: Boolean(dialog || varPick || ruru), playing: Boolean(play || tab.mode === 'play'), training: Boolean(training || practice || shareHideMoves), live: Boolean(tab.live || live.state || remoteLive), shared: Boolean(share), analysis: Boolean(fa.job), playColor:play?.engineBoth?'none':play?.manualBoth?'both':play?.color??null, thinking:Boolean(play?.thinking) }, setSource, {
+    start: (cfg, resume) => {const old=clockRef.current;setClock(resume&&old?{...old,since:Date.now()}:cfg.clock?{w:cfg.clock.whiteBase*1000,b:cfg.clock.blackBase*1000,inc:cfg.clock.inc*1000,wInc:cfg.clock.whiteInc*1000,bInc:cfg.clock.blackInc*1000,since:Date.now(),node:ctrl.node}:null);setPlay({color:cfg.manual==='both'||cfg.manual==='none'?'white':cfg.manual,manualBoth:cfg.manual==='both',engineBoth:cfg.manual==='none',engineSides:{white:cfg.whiteEngine,black:cfg.blackEngine},sessionNonce:crypto.randomUUID(),mcpScope:cfg.scope,level:cfg.level,movetime:cfg.movetime,clock:cfg.clock,engineId:cfg.engineId||undefined,elo:cfg.elo,thinking:false});},
+    stop: () => {const c=clockRef.current;if(c){const side=turnOf(c.node);setClock({...c,[side]:Math.max(0,remaining(c,side)),since:Date.now()});}playRef.current=null;setPlay(null);},
+  });
   const goForward = () => {
+    if (shareHideMoves) return;
     if (ui.variationDialog !== false && ctrl.node.children.length > 1) setVarPick({ node: ctrl.node, index: 0 });
     else ctrl.forward();
   };
@@ -1088,8 +1141,8 @@ export function BoardWindow({
     if (c) ctrl.goTo(c);
   };
   useEffect(() => {
-    if (varPick && varPick.node !== node) setVarPick(null);
-  }, [node, varPick]);
+    if (varPick && (varPick.node !== node || shareHideMoves)) setVarPick(null);
+  }, [node, varPick, shareHideMoves]);
   const moveLabel = (n: GameNode, first: boolean) => {
     const { startFullmove: sf, startTurn: st } = ctrl.game;
     const num = n.whiteMoved(st) ? `${n.moveNumber(sf, st)}.` : first ? `${n.moveNumber(sf, st)}...` : '';
@@ -1131,7 +1184,7 @@ export function BoardWindow({
     }
     const ctrlKey = e.ctrlKey || e.metaKey;
     // εκπαίδευση: τα βελάκια κινούνται κανονικά στις φανερές κινήσεις, μόνο το «τέλος» (End) δεν επιτρέπεται
-    if (training && e.key === 'End') {
+    if ((training && e.key === 'End') || (shareHideMoves && ['ArrowRight', 'ArrowDown', 'End'].includes(e.key))) {
       e.preventDefault();
       return;
     }
@@ -1328,7 +1381,7 @@ export function BoardWindow({
           : 'black'
         : 'none'
       : play
-        ? play.color
+        ? (play.engineBoth ? 'none' : play.manualBoth ? 'both' : play.color)
         : training
           ? pos.turn === 0
             ? 'white'
@@ -1342,7 +1395,9 @@ export function BoardWindow({
   const noMoves = !ctrl.game.root.children.length && !ctrl.game.root.comment && !tab.live && !play && !training && !share;
   const notation = (
     <div className="notation-wrap" ref={notationRef}>
-      {noMoves ? (
+      {shareHideMoves ? (
+        <div className="sa-hidden-moves" role="status">{L('Ο οικοδεσπότης έχει κρύψει την παρτιτούρα (μόνο σκακιέρα).', 'The host has hidden the notation (board only).')}</div>
+      ) : noMoves ? (
         <div className="bw-empty">
           <div className="bw-empty-ic">
             <List size={24} />
@@ -1410,6 +1465,13 @@ export function BoardWindow({
           <Timer size={16} />
         </button>
       )}
+      {layout.mode !== 'board' && (
+        <button type="button" className="bw-tb ic" aria-pressed={layout.mode === 'below'}
+          title={L('Κινήσεις κάτω από τη σκακιέρα', 'Moves below the board')}
+          onClick={() => setMode(layout.mode === 'below' ? 'full' : 'below')}>
+          <PanelBottom size={16} />
+        </button>
+      )}
       <button className="bw-tb" title={L('Προβολή: ποια παράθυρα φαίνονται', 'View: which panels are shown')} onClick={viewMenu}>
         <LayoutPanelLeft size={16} />
         <span>{L('Προβολή', 'View')}</span>
@@ -1467,9 +1529,11 @@ export function BoardWindow({
         ))}
     </div>
   );
-  const restOpen = panes.tree || panes.review || panes.symbols;
+  const restOpen = restCount > 0;
   /** μονή στήλη, μόνο η ανάλυση στην όψη «Προπονητής»: το panel παίρνει το ύψος του κουτιού της Ruru, η παρτιτούρα τα υπόλοιπα */
-  const compactReview = panes.review && !panes.tree && !panes.symbols && Boolean(rv) && rvView === 'coach';
+  const soloReview = panes.review && restCount === 1;
+  const compactReview = soloReview && Boolean(rv) && rvView === 'coach';
+  const fitReview = soloReview && layout.bottomH === undefined;
   const restBody = (
     <>
       {panes.tree && (
@@ -1528,43 +1592,26 @@ export function BoardWindow({
     },
   });
 
-  return (
-    <div className={`board-window layout-${layout.mode}`}>
-      {pdfOpen && (
-        <>
-          <div className="bw-pdf" style={{ width: pdfW || undefined }}>
-            <PdfPanel
-              onClose={() => setPdfOpen(false)}
-              onPosition={(f, edit) => {
-                // διάγραμμα του βιβλίου: στήνεται, ή ανοίγει το «Στήσε θέση» (όταν ζητήθηκε ή όταν η θέση δεν στέκει)
-                if (edit || setupProblem(f)) setDialog({ kind: 'setup', fen: f, pdf: true });
-                else newGame(Position.fromFen(f).fen(), true);
-              }}
-              onGame={(pgn) => {
-                // «Εισαγωγή σελίδων»: όπως η επικόλληση PGN
-                if (!confirmDiscard()) return false;
-                const err = ctrl.loadPgn(pgn);
-                setSource(undefined);
-                if (err) toast(err, 'error');
-                return !err;
-              }}
-              boardFen={() => ctrl.node.fen}
-              study={{
-                board: source && { dbId: source.dbId, gameId: source.gameId },
-                canSave: Boolean(source) || !ctrl.game.isStandardStart || ctrl.game.root.children.length > 0,
-                save: studySave,
-                open: studyOpen,
-              }}
-            />
-          </div>
-          <div className="splitter vertical" onPointerDown={drag('pdf')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />
-        </>
-      )}
-      <div className="bw-left" style={{ width: leftWidth }}>
+  const wheelAcc = useRef(0);
+  const onBoardWheel = (e: React.WheelEvent) => {
+    // Μην αποκαλύπτεις κινήσεις σε εξάσκηση ή αλλάζεις θέση σε ενεργή παρτίδα.
+    if (!e.deltaY || e.ctrlKey || practice || training || play || varPick) return;
+    const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 800 : 1);
+    if (wheelAcc.current && Math.sign(wheelAcc.current) !== Math.sign(delta)) wheelAcc.current = 0;
+    wheelAcc.current += delta;
+    if (Math.abs(wheelAcc.current) < 40) return;
+    const forward = wheelAcc.current > 0;
+    wheelAcc.current = 0;
+    if (forward) { if (!shareHideMoves) ctrl.forward(); }
+    else ctrl.back();
+  };
+
+  const boardSection = (
+    <>
         {liveState && liveBar(orientation === 'white' ? 'black' : 'white')}
         <div className="bw-board-row">
           {showEvalBar && <EvalBar cp={shownEval?.cp ?? 0} mate={shownEval?.mate ?? null} flipped={orientation === 'black'} />}
-          <div className="bw-board" data-board={tab.id}>
+          <div className="bw-board" data-board={tab.id} onWheel={onBoardWheel}>
             <Board
               fen={practice?.view?.fen ?? fen}
               orientation={orientation}
@@ -1583,7 +1630,7 @@ export function BoardWindow({
               animationMs={settings?.animationMs ?? 250}
               oneClick={ui.oneClick !== false}
             />
-            {ruru && rv && <RuruCard review={rv.review} names={{ white: h.White && h.White !== '?' ? h.White : '', black: h.Black && h.Black !== '?' ? h.Black : '' }} onClose={() => setRuru(false)} />}
+            {ruru && rv && <RuruCard review={rv.review} names={{ white: h.White && h.White !== '?' ? h.White : '', black: h.Black && h.Black !== '?' ? h.Black : '' }} onClose={() => setRuru(false)} onDetails={() => { holdView.current = false; setRuru(false); setPanes((p) => (p.review ? p : { ...p, review: true })); setRvView('coach'); }} />}
             {varPick && (
               <div className="var-chooser" role="listbox" aria-label={L('Επιλογή βαριάντας', 'Choose a variation')}>
                 <div className="var-title">{L('Βαριάντες', 'Variations')}</div>
@@ -1605,10 +1652,10 @@ export function BoardWindow({
           <button className="icon-btn" title={L('Πίσω (←)', 'Back (←)')} onClick={() => ctrl.back()}>
             <ChevronLeft size={18} />
           </button>
-          <button className="icon-btn" title={L('Μπροστά (→)', 'Forward (→)')} onClick={goForward}>
+          <button className="icon-btn" title={L('Μπροστά (→)', 'Forward (→)')} onClick={goForward} disabled={shareHideMoves}>
             <ChevronRight size={18} />
           </button>
-          <button className="icon-btn" title={L('Τέλος (End)', 'End (End)')} onClick={() => ctrl.toEnd()} disabled={Boolean(training)}>
+          <button className="icon-btn" title={L('Τέλος (End)', 'End (End)')} onClick={() => ctrl.toEnd()} disabled={Boolean(training || shareHideMoves)}>
             <ChevronLast size={18} />
           </button>
           <span className="sep" />
@@ -1679,7 +1726,7 @@ export function BoardWindow({
           const jump = live.state ? live.toLive : ctrl.node !== mainEnd ? () => ctrl.goTo(mainEnd) : null;
           const jumpLabel =
             live.state && live.newMoves > 0 && live.latestMove
-              ? L(`Νέα κίνηση: ${live.latestMove} · Στο live`, `New move: ${live.latestMove} · Back to live`)
+              ? LT('Νέα κίνηση: {move} · Στο live', 'New move: {move} · Back to live', { move: live.latestMove })
               : L('Στο live', 'Back to live');
           return (
             <div className={`mode-banner live s-${liveState.status}`}>
@@ -1723,9 +1770,47 @@ export function BoardWindow({
             </div>
           );
         })()}
-      </div>
+    </>
+  );
 
-      {layout.mode !== 'board' && <div className="splitter vertical" onPointerDown={drag('left')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />}
+  return (
+    <div className={`board-window layout-${layout.mode}${pdfStack ? ' pdf-stack' : ''}`}>
+      {pdfOpen && (
+        <>
+          <div className="bw-pdf" style={{ width: pdfW || undefined }}>
+            <PdfPanel
+              onClose={() => setPdfOpen(false)}
+              onPosition={(f, edit) => {
+                // διάγραμμα του βιβλίου: στήνεται, ή ανοίγει το «Στήσε θέση» (όταν ζητήθηκε ή όταν η θέση δεν στέκει)
+                if (edit || setupProblem(f)) setDialog({ kind: 'setup', fen: f, pdf: true });
+                else newGame(Position.fromFen(f).fen(), true);
+              }}
+              onGame={(pgn) => {
+                // «Εισαγωγή σελίδων»: όπως η επικόλληση PGN
+                if (!confirmDiscard()) return false;
+                const err = ctrl.loadPgn(pgn);
+                setSource(undefined);
+                if (err) toast(err, 'error');
+                return !err;
+              }}
+              boardFen={() => ctrl.node.fen}
+              study={{
+                board: source && { dbId: source.dbId, gameId: source.gameId },
+                canSave: Boolean(source) || !ctrl.game.isStandardStart || ctrl.game.root.children.length > 0,
+                save: studySave,
+                open: studyOpen,
+              }}
+            />
+          </div>
+          <div className="splitter vertical" onPointerDown={drag('pdf')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />
+        </>
+      )}
+      {!pdfStack && <div className="bw-left" style={{ width: leftWidth }}>
+        {boardSection}
+        {belowMoves && <div className="bw-below-notes"><div className="bw-below-head"><List size={13} />{L('Κινήσεις', 'Moves')}</div>{notation}</div>}
+      </div>}
+
+      {!pdfStack && layout.mode !== 'board' && <div className="splitter vertical" onPointerDown={drag('left')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />}
       {layout.mode === 'board' && (
         <button className="view-float" onClick={viewMenu}>
           <LayoutPanelLeft size={15} /> {L('Προβολή', 'View')}
@@ -1733,12 +1818,13 @@ export function BoardWindow({
       )}
 
       <div
-        className={`bw-right${shareW ? ' share-col' : ''}${noMoves ? ' is-empty' : ''}`}
+        className={`bw-right${pdfStack ? ' bw-pdf-stack' : ''}${shareW ? ' share-col' : ''}${noMoves ? ' is-empty' : ''}`}
         style={layout.mode === 'board' ? { display: 'none' } : shareW ? ({ '--share-w': `${shareW}px` } as React.CSSProperties) : undefined}
       >
         <div className="bw-tools-wrap">
           <div className="bw-tools" role="toolbar" data-guide="board-tools">
             <BoardConnect context={{ owner: boardOwner, fen, key: String(ctrl.version), blocked: physicalBlocked || Boolean(play) }} />
+            {!headerOn && <button className="bw-tb ic" title={L('Εμφάνιση κεφαλίδας', 'Show header')} aria-label={L('Εμφάνιση κεφαλίδας', 'Show header')} onClick={toggleHeader}><ChevronDown size={16} /></button>}
             <button className="bw-tb" title={L('Νέα παρτίδα', 'New game')} onClick={() => newGame()}>
               <FilePlus2 size={16} />
               <span>{L('Νέα', 'New')}</span>
@@ -1828,6 +1914,7 @@ export function BoardWindow({
             tabId={tab.id}
             live={live.state}
             onLive={setRemoteLive}
+            onHideMoves={setShareHideMoves}
             video={{
               open: videoOpen,
               localId: videoId,
@@ -1868,7 +1955,7 @@ export function BoardWindow({
           )
         )}
 
-        <div className="game-head">
+        {headerOn && <div className="game-head">
           <div className="gh-main">
             <div className="players">
               {playerLine('white')}
@@ -1887,10 +1974,14 @@ export function BoardWindow({
               </div>
             )}
           </div>
-        </div>
+          <button type="button" className="icon-btn gh-hide" title={L('Απόκρυψη κεφαλίδας (μεγαλύτερη σκακιέρα)', 'Hide header (larger board)')} aria-label={L('Απόκρυψη κεφαλίδας', 'Hide header')} onClick={toggleHeader}><ChevronUp size={15} /></button>
+        </div>}
 
-        <div className={`bw-panes ${twoCols ? 'columns' : layout.mode === 'columns' ? 'full' : layout.mode}`}>
-          {twoCols ? (
+        {pdfStack && <><div className="bw-stack-board"><div className="bw-stack-board-inner" style={{ width: stackBoardW }}>{boardSection}</div></div><div className="splitter horizontal" onPointerDown={drag('boardH')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} /></>}
+        <div className={`bw-panes ${pdfStack ? 'full pdf-stack' : belowMoves ? 'below' : twoCols ? 'columns' : layout.mode === 'columns' ? 'full' : layout.mode}`}>
+          {belowMoves ? (
+            <>{panelTabs}{engineBody}{restOpen ? <div className="bw-panel">{restBody}</div> : !panes.engine && <p className="muted small pad">{L('Άνοιξε «Μηχανή», «Αναφορά», «Πλήρης ανάλυση» ή «Σύμβολα» (και μαζί).', 'Open “Engine”, “Reference”, “Full analysis” or “Symbols” (also together).')}</p>}</>
+          ) : twoCols ? (
             <>
               <div className="bw-notes">
                 <div className="bw-colh">
@@ -1912,7 +2003,7 @@ export function BoardWindow({
               {layout.mode !== 'moves' && engineBody}
               {layout.mode !== 'moves' && restOpen && (
                 <>
-                  <div className={`bw-panel${compactReview ? ' compact' : ''}`} style={compactReview ? { maxHeight: bottomHeight } : { height: bottomHeight }}>
+                  <div ref={panelRef} className={`bw-panel${compactReview ? ' compact' : fitReview ? ' auto-fit' : ''}`} style={fitReview ? undefined : { height: bottomHeight }}>
                     {restBody}
                   </div>
                   <div className="splitter horizontal" onPointerDown={drag('bottom')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />
@@ -1929,6 +2020,7 @@ export function BoardWindow({
       {dialog?.kind === 'header' && (
         <HeaderDialog
           ctrl={ctrl}
+          dbId={source?.dbId ?? targetDb}
           onClose={() => {
             closeAfterSave.current = false;
             setDialog(null);

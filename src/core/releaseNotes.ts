@@ -39,6 +39,188 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+{
+  "version": "4.2.0",
+  "date": {
+    "el": "Δεκέμβριος 2026",
+    "en": "December 2026"
+  },
+  "headline": {
+    "el": "Ruru Chess 4.2: ιδιωτική ενσωμάτωση (προεπισκόπηση)",
+    "en": "Ruru Chess 4.2: private integration preview"
+  },
+  "subtitle": {
+    "el": "Προεπισκόπηση του ιδιωτικού κώδικα· η έκδοση του πακέτου είναι 4.2.0.",
+    "en": "Preview of the private source integration; the package version is 4.2.0."
+  },
+  "devNote": [
+    {
+      "el": "Οι ιδιωτικές συλλογές μαθημάτων και τα ελληνικά κείμενα διατηρούνται. Οι αλλαγές 4.2 σε OCR, ανάλυση βιβλίων, Header Snip και μοντέλο διάταξης σελίδας δεν έχουν ενσωματωθεί. Αυτή είναι ιδιωτική έκδοση.",
+      "en": "Private lesson collections and Greek text are preserved. The 4.2 OCR, book-parser, Header Snip and page-layout model changes were not integrated. This is a private build."
+    }
+  ],
+  "highlights": [
+    {
+      "icon": "db",
+      "title": {
+        "el": "Βάσεις και συγχρονισμός",
+        "en": "Databases and sync"
+      },
+      "desc": {
+        "el": "Scid 5, μελέτες Lichess, ιστορικό και επεξεργασία ονομάτων.",
+        "en": "Scid 5, Lichess studies, game history and name editing."
+      }
+    },
+    {
+      "icon": "training",
+      "title": {
+        "el": "Προπόνηση και Coach",
+        "en": "Training and Coach"
+      },
+      "desc": {
+        "el": "Προπονητής ανοιγμάτων και συντεταγμένων, με βελτιώσεις Coach.",
+        "en": "Opening and coordinate trainers with Coach improvements."
+      }
+    },
+    {
+      "icon": "share",
+      "title": {
+        "el": "Παιχνίδι και κοινή ανάλυση",
+        "en": "Play and shared analysis"
+      },
+      "desc": {
+        "el": "Επιστροφή κίνησης, συνομιλία, σήκωμα χεριού και πολλαπλές κάμερες.",
+        "en": "Takebacks, chat, raised hands and multiple cameras."
+      }
+    },
+    {
+      "icon": "app",
+      "title": {
+        "el": "Γλώσσες και διάταξη",
+        "en": "Languages and layout"
+      },
+      "desc": {
+        "el": "Δέκα γλώσσες και επιλογές εμφάνισης παρτιτούρας.",
+        "en": "Ten selectable languages and notation layout options."
+      }
+    }
+  ],
+  "sections": [
+    {
+      "category": "db",
+      "title": {
+        "el": "Βάσεις και συγχρονισμός",
+        "en": "Databases and sync"
+      },
+      "items": [
+        {
+          "kind": "improved",
+          "title": {
+            "el": "Scid 5 και μελέτες Lichess",
+            "en": "Scid 5 and Lichess studies"
+          },
+          "desc": {
+            "el": "Εισαγωγή Scid 5 και μελετών Lichess με σχόλια και βαριάντες. Έχουν χρησιμοποιηθεί δοκιμαστικά δεδομένα· πραγματικές βάσεις Scid 5 και online μελέτες χρειάζονται έλεγχο.",
+            "en": "Import Scid 5 and Lichess studies with comments and variations. Synthetic data was tested; real Scid 5 databases and online studies still need verification."
+          }
+        },
+        {
+          "kind": "improved",
+          "title": {
+            "el": "Ιστορικό και επεξεργασία ονομάτων",
+            "en": "Game history and name editing"
+          },
+          "desc": {
+            "el": "Εισαγωγή ιστορικού με εύρος ημερομηνιών, διακοπή και επανασύνδεση, καθώς και μαζική μετονομασία ονομάτων. Οι online λογαριασμοί δεν έχουν δοκιμαστεί ζωντανά.",
+            "en": "Import game history by date range with stop and reattachment, and rename or merge database names. Live online accounts have not been tested."
+          }
+        }
+      ]
+    },
+    {
+      "category": "training",
+      "title": {
+        "el": "Ανάλυση και προπόνηση",
+        "en": "Analysis and training"
+      },
+      "items": [
+        {
+          "kind": "improved",
+          "title": {
+            "el": "Coach και πλήρης ανάλυση",
+            "en": "Coach and full analysis"
+          },
+          "desc": {
+            "el": "Βελτιώσεις Coach, σύμβολα και αναίρεση καθαρισμού ανάλυσης. Ο έλεγχος του δημιουργού σε 314 παρτίδες δεν έχει αναπαραχθεί πλήρως.",
+            "en": "Coach improvements, move symbols and undoable analysis cleanup. The author’s 314-game audit has not been fully reproduced."
+          }
+        },
+        {
+          "kind": "improved",
+          "title": {
+            "el": "Ανοίγματα και συντεταγμένες",
+            "en": "Openings and coordinates"
+          },
+          "desc": {
+            "el": "Προπόνηση ρεπερτορίου με βαριάντες και επανάληψη, μαζί με ξεχωριστή άσκηση συντεταγμένων.",
+            "en": "Practise an opening repertoire with variations and review, alongside a separate coordinate trainer."
+          }
+        }
+      ]
+    },
+    {
+      "category": "share",
+      "title": {
+        "el": "Παιχνίδι και κοινή ανάλυση",
+        "en": "Play and shared analysis"
+      },
+      "items": [
+        {
+          "kind": "improved",
+          "title": {
+            "el": "Παιχνίδι με φίλο",
+            "en": "Play a friend"
+          },
+          "desc": {
+            "el": "Επιστροφή κίνησης, συνομιλία, προκίνηση, αντιδράσεις και αποθήκευση ή μετάβαση σε κοινή ανάλυση. Οι δοκιμές έγιναν με τοπικό relay.",
+            "en": "Takebacks, chat, premoves, reactions and saving or moving to shared analysis. Tests used a local relay."
+          }
+        },
+        {
+          "kind": "improved",
+          "title": {
+            "el": "Κοινή ανάλυση και κάμερες",
+            "en": "Shared analysis and cameras"
+          },
+          "desc": {
+            "el": "Πολλαπλές κάμερες, σήκωμα χεριού και απόκρυψη παρτιτούρας. Η απόκρυψη δεν κρατά το PGN μυστικό. Οι νέες λειτουργίες απαιτούν συμβατό relay· πραγματικές κάμερες και μικρόφωνα δεν έχουν δοκιμαστεί.",
+            "en": "Multiple cameras, raised hands and hidden notation. Hiding notation does not keep the PGN secret. New capabilities require a compatible relay; physical cameras and microphones have not been tested."
+          }
+        }
+      ]
+    },
+    {
+      "category": "app",
+      "title": {
+        "el": "Διάταξη και γλώσσες",
+        "en": "Layout and languages"
+      },
+      "items": [
+        {
+          "kind": "improved",
+          "title": {
+            "el": "Γλώσσες και εμφάνιση σκακιέρας",
+            "en": "Languages and board layout"
+          },
+          "desc": {
+            "el": "Δέκα γλώσσες, παρτιτούρα κάτω από τη σκακιέρα και πλοήγηση με τον τροχό. Κάποια δυναμικά κείμενα εξακολουθούν να εμφανίζονται στα αγγλικά.",
+            "en": "Ten selectable languages, moves below the board and mouse-wheel navigation. Some dynamic text still falls back to English."
+          }
+        }
+      ]
+    }
+  ]
+},
   {
   "version": "4.1.0",
   "date": {
@@ -1261,6 +1443,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       },
     ],
   },
+
 ];
 
 /** Η νεότερη έκδοση που έχει καταχωρηθεί στις σημειώσεις εκδόσεων. */
@@ -1281,7 +1464,7 @@ function newerVersion(a: string, b: string): boolean {
 export function notesSince(current: string, seen?: string | null): ReleaseNote[] {
   const cur = current.split('-')[0];
   const series = cur.split('.').slice(0, 2).join('.') + '.';
-  return RELEASE_NOTES.filter((r) => newerVersion(cur, r.version) && (seen ? newerVersion(r.version, seen.split('-')[0]) : r.version.startsWith(series)));
+  return RELEASE_NOTES.filter((r) => !r.version.endsWith('-private-preview') && newerVersion(cur, r.version) && (seen ? newerVersion(r.version, seen.split('-')[0]) : r.version.startsWith(series)));
 }
 
 /** Βρίσκει την εγγραφή για συγκεκριμένη έκδοση (ή επιστρέφει τη νεότερη). */

@@ -70,6 +70,7 @@ export interface UpdateInfo {
 
 /** Εγκατεστημένη (ο απεγκαταστάτης δίπλα στο Ruru.exe, στον ίδιο φάκελο με τα src/ και electron/) ή φορητή. */
 const INSTALLED = fs.existsSync(path.join(APP_ROOT, 'unins000.exe'));
+export const supportsAutomaticInstaller = (platform: NodeJS.Platform, installed: boolean): boolean => platform === 'win32' && installed;
 const SETUP_NAME = 'Ruru-Chess-Setup.exe';
 /** Για δοκιμές: άλλη διεύθυνση στη θέση του `releases/latest` (τότε δεκτά και αρχεία από άλλη διεύθυνση). */
 const UPDATE_API = process.env.KNIGHTBASE_UPDATE_API;
@@ -269,7 +270,7 @@ export function registerAbout(r: Router, busy: () => boolean = () => false): voi
     return download();
   });
   // root / started: για το scripts/open-dev.mjs (τρέχει ο κώδικας αυτού του φακέλου, ξεκίνησε μετά την τελευταία αλλαγή;)
-  r.get('/api/version', () => ({ name: 'KnightBase', version: VERSION, node: process.versions.node, pid: process.pid, root: APP_ROOT, started: STARTED, links: LINKS }));
+  r.get('/api/version', () => ({ name: 'KnightBase', version: VERSION, node: process.versions.node, pid: process.pid, root: APP_ROOT, started: STARTED, links: LINKS, autoUpdateAvailable: supportsAutomaticInstaller(process.platform, INSTALLED) }));
   r.get('/api/update', (req) => checkUpdate(req.query.get('force') === '1'));
   r.post('/api/open-link', (req) => {
     openLink(String(req.body?.url ?? ''));

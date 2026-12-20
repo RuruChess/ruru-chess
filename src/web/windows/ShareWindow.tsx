@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ClipboardPaste, Database, Eye, FilePlus2, History, Link2, LogOut, Radio, Users, X, type LucideIcon } from 'lucide-react';
 import { START_FEN, Position } from '../../core/chess.ts';
 import { parseGames } from '../../core/pgn.ts';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import type { LiveSource } from '../watch/useLive.ts';
 import { setUiLater } from '../tactics/store.ts';
@@ -144,7 +144,7 @@ export function ShareWindow({ active }: { active: boolean }) {
     ? [
         ...pending.teams.map((id) => {
           const t = teams.find((x) => x.id === id);
-          return t ? L(`όλη την ομάδα «${t.name}»`, `the whole team “${t.name}”`) : '';
+          return t ? LT("όλη την ομάδα «{name}»", "the whole team “{name}”", { name: t.name }) : '';
         }),
         ...pending.peers.map((id) => friends.find((f) => f.id === id)?.name ?? ''),
       ]

@@ -4,13 +4,15 @@
  * κινήσεις μας. Χωρίς βοήθειες μηχανής: είναι παρτίδα ανάμεσα σε ανθρώπους.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Flag, FlipVertical2, Handshake, RotateCcw, Wifi, WifiOff, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Flag, FlipVertical2, Handshake, Radio, RotateCcw, Undo2, Wifi, WifiOff, X } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
-import { colorOf, opposite, roomPgn, timeLeft, turnOf, type Color, type OnlineEnd } from '../../core/online.ts';
+import { ONLINE_MAX_CHAT, colorOf, opposite, roomPgn, timeLeft, turnOf, type Color, type OnlineEnd } from '../../core/online.ts';
 import { Board } from '../components/Board.tsx';
+import { OwlEmoteBubble, OwlEmoteDock } from '../components/OwlEmotes.tsx';
+import { EmojiPicker } from '../share/SharePanel.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
 import type { Premove } from '../components/quickMove.ts';
-import { L } from '../i18n.ts';
+import { L, LT } from '../i18n.ts';
 import { playMoveSound, playSound } from '../sounds.ts';
 import type { RoomConn } from './useRoom.ts';
 
@@ -36,6 +38,7 @@ export interface OnlineGameProps {
   head?: ReactNode;
   /** κουμπιά στο τέλος της παρτίδας (ανάλυση, κατέβασμα PGN…) */
   endActions?: (pgn: string) => ReactNode;
+  onJoinAnalysis?: (analysisId: string, pgn: string) => void;
 }
 
 const FIG: Record<string, string> = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘' };
@@ -58,7 +61,7 @@ function materialDiff(fen: string): number {
   return d;
 }
 
-const moveCount = (n: number) => (n === 1 ? L('1 κίνηση', '1 move') : L(`${n} κινήσεις`, `${n} moves`));
+const moveCount = (n: number) => (n === 1 ? L('1 κίνηση', '1 move') : LT('{count} κινήσεις', '{count} moves', { count: n }));
 
 export function endText(r: OnlineEnd, loser: string): string {
   switch (r) {
@@ -73,11 +76,11 @@ export function endText(r: OnlineEnd, loser: string): string {
     case 'fifty':
       return L('Κανόνας των 50 κινήσεων', 'Fifty-move rule');
     case 'resign':
-      return L(`Εγκατέλειψε: ${loser}`, `${loser} resigned`);
+      return LT('Εγκατέλειψε: {name}', '{name} resigned', { name: loser });
     case 'agreement':
       return L('Ισοπαλία με συμφωνία', 'Draw by agreement');
     case 'flag':
-      return L(`Τελείωσε ο χρόνος: ${loser}`, `${loser} ran out of time`);
+      return LT('Τελείωσε ο χρόνος: {name}', '{name} ran out of time', { name: loser });
     case 'abort':
       return L('Η παρτίδα ακυρώθηκε πριν παίξουν και οι δύο', 'The game was aborted before both sides moved');
   }
@@ -98,7 +101,7 @@ function replay(moves: string[]): { fens: string[]; codes: number[] } {
   return { fens, codes };
 }
 
-export function OnlineGame({ conn, look, active, event, head, endActions }: OnlineGameProps) {
+export function OnlineGame({ conn, look, active, event, head, endActions, onJoinAnalysis }: OnlineGameProps) {
   const s = conn.state;
   const role = conn.role;
   const me: Color | null = s && (role === 'host' || role === 'guest') ? colorOf(s, role) : null;
@@ -108,6 +111,11 @@ export function OnlineGame({ conn, look, active, event, head, endActions }: Onli
   const [pending, setPending] = useState<{ uci: string; ply: number; game: number } | null>(null);
   // προ-κίνηση όσο παίζει ο αντίπαλος (μόνο για εμάς, δεν τη βλέπει)
   const [premove, setPremove] = useState<Premove | null>(null);
+  const [chatText, setChatText] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatListRef = useRef<HTMLDivElement>(null);
+  const premoveBase = useRef<{ game: number; n: number } | null>(null);
   const shown = s ? (pending && pending.game === s.game && pending.ply === s.moves.length && !s.result ? [...s.moves, pending.uci] : s.moves) : [];
   const key = `${s?.game ?? 0}:${shown.join(' ')}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,7 +143,7 @@ export function OnlineGame({ conn, look, active, event, head, endActions }: Onli
   // καθάρισμα της κίνησης σε αναμονή όταν τη δει ο server (ή την απορρίψει)
   useEffect(() => {
     if (!pending || !s) return;
-    if (s.game !== pending.game || s.moves.length > pending.ply || s.result) setPending(null);
+    if (s.game !== pending.game || s.moves.length !== pending.ply || s.result) setPending(null);
   }, [s, pending]);
   useEffect(() => {
     if (conn.error) {
@@ -158,6 +166,11 @@ export function OnlineGame({ conn, look, active, event, head, endActions }: Onli
   useEffect(() => {
     if (!premove) return;
     if (!s || s.result || me === null || !atTip) {
+      setPremove(null);
+      return;
+    }
+    const base = premoveBase.current;
+    if (base && (s.game !== base.game || s.moves.length < base.n)) {
       setPremove(null);
       return;
     }
@@ -225,14 +238,20 @@ export function OnlineGame({ conn, look, active, event, head, endActions }: Onli
       else if (e.key === 'Home') setView(0);
       else if (e.key === 'End') setView(null);
       else if (e.key === 'f' || e.key === 'F') setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+      else if (e.key === 'Escape' && premove) { premoveBase.current = null; setPremove(null); }
       else return;
       e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, tipPly]);
+  }, [active, tipPly, premove]);
 
   const listRef = useRef<HTMLDivElement>(null);
+  const lastChat = s?.chat?.at(-1);
+  useEffect(() => {
+    const el = chatListRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [s?.chat?.length, lastChat?.at, lastChat?.by, lastChat?.text]);
   useEffect(() => {
     listRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   }, [ply]);
@@ -299,9 +318,9 @@ export function OnlineGame({ conn, look, active, event, head, endActions }: Onli
   else if (!connected) status = <span>{L('Σύνδεση…', 'Connecting…')}</span>;
   else if (!s.guestJoined) status = <span className="play-turn">{L('Περιμένουμε τον φίλο σου να ανοίξει το link…', 'Waiting for your friend to open the link…')}</span>;
   else if (me === null) status = <span>{turn === 'w' ? L('Θεατής · παίζουν τα λευκά', 'Spectating · White to move') : L('Θεατής · παίζουν τα μαύρα', 'Spectating · Black to move')}</span>;
-  else if (opp && !conn.online[opp]) status = <span className="ol-warn">{L(`${nameOf(opposite(me))}: αποσυνδέθηκε· περιμένουμε να επιστρέψει…`, `${nameOf(opposite(me))} disconnected; waiting for them to return…`)}</span>;
+  else if (opp && !conn.online[opp]) status = <span className="ol-warn">{LT('{name}: αποσυνδέθηκε· περιμένουμε να επιστρέψει…', '{name} disconnected; waiting for them to return…', { name: nameOf(opposite(me)) })}</span>;
   else if (myTurn) status = <span className="play-turn">{atTip ? L('Σειρά σου', 'Your move') : L('Σειρά σου· γύρνα στην τελευταία θέση (End) για να παίξεις.', 'Your move; go to the last position (End) to play.')}</span>;
-  else status = <span className="muted">{L(`Σειρά του αντιπάλου: ${nameOf(opposite(me))}`, `${nameOf(opposite(me))} to move`)}</span>;
+  else status = <span className="muted">{LT('Σειρά του αντιπάλου: {name}', '{name} to move', { name: nameOf(opposite(me)) })}</span>;
 
   // τέλος
   const score = s.result ? (s.result === '*' ? '–' : s.result.replace('1/2-1/2', '½–½').replace('-', '–')) : '';
@@ -311,7 +330,7 @@ export function OnlineGame({ conn, look, active, event, head, endActions }: Onli
     const winner: Color | null = s.result === '1-0' ? 'w' : s.result === '0-1' ? 'b' : null;
     if (s.result === '*') overTitle = L('Ακυρώθηκε', 'Aborted');
     else if (!winner) overTitle = L('Ισοπαλία', 'Draw');
-    else if (me === null) overTitle = L(`Νίκη: ${nameOf(winner)}`, `${nameOf(winner)} won`);
+    else if (me === null) overTitle = LT('Νίκη: {name}', '{name} won', { name: nameOf(winner) });
     else if (winner === me) {
       overTitle = L('Κέρδισες!', 'You won!');
       overClass = 'is-win';
@@ -341,11 +360,20 @@ export function OnlineGame({ conn, look, active, event, head, endActions }: Onli
   };
   const drawOffered = s.drawOffer !== null && s.drawOffer === (me ? opposite(me) : null);
   const iOffered = me !== null && s.drawOffer === me;
+  // Ένα παλαιότερο relay δεν ανακοινώνει υποστήριξη αναίρεσης.
+  const supportsTakeback = s.takebackOffer !== undefined;
+  const takebackOffered = Boolean(s.takebackOffer) && s.takebackOffer === (me ? opposite(me) : null);
+  const iAskedTakeback = me !== null && s.takebackOffer === me;
+  const canTakeback = me !== null && (me === 'w' ? s.moves.length >= 1 : s.moves.length >= 2);
+  const supportsEmotes = s.emotes === true || (s.emotes === undefined && s.analysisId !== undefined);
+  const topEmote = conn.lastEmote?.by === roleOf(top) ? conn.lastEmote : null;
+  const bottomEmote = conn.lastEmote?.by === roleOf(bottom) ? conn.lastEmote : null;
 
   return (
     <div className="tx-main bots-main ol-main">
       <section className="tx-board bots-board" aria-label={L('Σκακιέρα', 'Board')}>
         {bar(top)}
+        <OwlEmoteBubble emote={topEmote} side="top" sound={Boolean(look.sounds)} />
         <div className="bots-boardwrap">
           <div className="bots-boardbox">
             <Board
@@ -357,21 +385,64 @@ export function OnlineGame({ conn, look, active, event, head, endActions }: Onli
               onShape={drawn.onShape}
               premovable={connected && !over && atTip && me && s.guestJoined ? (me === 'w' ? 'white' : 'black') : undefined}
               premove={atTip ? premove : null}
-              onPremove={setPremove}
+              onPremove={(pm) => {
+                premoveBase.current = pm && s ? { game: s.game, n: s.moves.length } : null;
+                setPremove(pm);
+              }}
               theme={look.theme}
               pieceSet={look.pieceSet}
               coordinates={look.coordinates ?? true}
               animationMs={look.animationMs ?? 200}
-              oneClick={look.oneClick ?? true}
+              oneClick={false}
               onMove={onMove}
             />
           </div>
         </div>
+        <OwlEmoteBubble emote={bottomEmote} side="bottom" sound={Boolean(look.sounds)} />
         {bar(bottom)}
+        {premove && atTip && !over && (
+          <div className="ol-premove" role="status">
+            <span>{L('Premove · δεξί κλικ ή Esc για ακύρωση', 'Premove · right-click or Esc to cancel')}</span>
+            <button type="button" className="ol-premove-x" onClick={() => { premoveBase.current = null; setPremove(null); }} title={L('Ακύρωση premove', 'Cancel premove')} aria-label={L('Ακύρωση premove', 'Cancel premove')}>
+              <X size={13} aria-hidden />
+            </button>
+          </div>
+        )}
+        {supportsEmotes && me !== null && <OwlEmoteDock onSend={(id) => conn.send({ t: 'emote', id })} disabled={!connected} align="right" />}
       </section>
 
       <aside className="tx-side bots-side">
         {head}
+
+        {s.chat !== undefined && (
+          <div className="ol-chat">
+            <div className="faint small">{L('Συνομιλία', 'Chat')}</div>
+            <div className="ol-chat-list" ref={chatListRef} aria-live="polite">
+              {s.chat.map((message, i) => <div key={i}><b>{message.name}:</b> {message.text}</div>)}
+            </div>
+            {me !== null && emojiOpen && <EmojiPicker onPick={(emoji) => {
+              const input = chatInputRef.current;
+              const start = input?.selectionStart ?? chatText.length;
+              const end = input?.selectionEnd ?? start;
+              // Μην κόβεις στη μέση ένα πολυμονάδικο emoji ή το υπάρχον κείμενο.
+              if (chatText.length - (end - start) + emoji.length > ONLINE_MAX_CHAT) return;
+              setChatText(chatText.slice(0, start) + emoji + chatText.slice(end));
+              requestAnimationFrame(() => { input?.focus(); input?.setSelectionRange(start + emoji.length, start + emoji.length); });
+            }} />}
+            {me !== null && <form className="ol-chat-form" onSubmit={(e) => {
+              e.preventDefault();
+              const text = chatText.trim();
+              if (!text || !connected) return;
+              conn.send({ t: 'chat', text });
+              setChatText('');
+              setEmojiOpen(false);
+            }}>
+              <button type="button" className={`sa-icon-btn sa-emoji-btn${emojiOpen ? ' on' : ''}`} title="Emoji" aria-label="Emoji" aria-pressed={emojiOpen} onClick={() => setEmojiOpen((open) => !open)}>😊</button>
+              <input ref={chatInputRef} aria-label={L('Μήνυμα', 'Message')} placeholder={L('Μήνυμα…', 'Message…')} value={chatText} maxLength={ONLINE_MAX_CHAT} onChange={(e) => setChatText(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') setEmojiOpen(false); }} />
+              <button type="submit" disabled={!connected || !chatText.trim()}>{L('Αποστολή', 'Send')}</button>
+            </form>}
+          </div>
+        )}
 
         {!over && (
           <div className={`play-status${conn.status === 'retrying' || conn.status === 'gone' ? ' is-error' : ''}`} role="status" aria-live="polite">
@@ -383,13 +454,29 @@ export function OnlineGame({ conn, look, active, event, head, endActions }: Onli
         {!over && drawOffered && (
           <div className="ol-offer" role="alert">
             <Handshake className="ic" aria-hidden />
-            <span>{L(`${nameOf(opposite(me!))} προτείνει ισοπαλία.`, `${nameOf(opposite(me!))} offers a draw.`)}</span>
+            <span>{LT('{name} προτείνει ισοπαλία.', '{name} offers a draw.', { name: nameOf(opposite(me!)) })}</span>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => conn.send({ t: 'draw' })}>
               {L('Αποδοχή', 'Accept')}
             </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => conn.send({ t: 'decline' })}>
               {L('Όχι', 'Decline')}
             </button>
+          </div>
+        )}
+
+        {!over && takebackOffered && (
+          <div className="ol-offer" role="alert">
+            <Undo2 className="ic" aria-hidden />
+            <span>{LT('Ο/Η {name} ζητά να πάρει πίσω την κίνηση.', '{name} requests a takeback.', { name: nameOf(opposite(me!)) })}</span>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => conn.send({ t: 'takeback' })}>{L('Αποδοχή', 'Accept')}</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => conn.send({ t: 'declineTakeback' })}>{L('Όχι', 'Decline')}</button>
+          </div>
+        )}
+
+        {s.analysisId && onJoinAnalysis && (
+          <div className="ol-offer" role="status"><Radio className="ic" aria-hidden />
+            <span>{L('Κοινή ανάλυση έτοιμη', 'Shared analysis ready')}</span>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => onJoinAnalysis(s.analysisId!, roomPgn(s, event))}>{L('Μπες μαζί', 'Join together')}</button>
           </div>
         )}
 
@@ -451,6 +538,12 @@ export function OnlineGame({ conn, look, active, event, head, endActions }: Onli
 
         {!over && me !== null && s.guestJoined && (
           <div className="play-actions">
+            {supportsTakeback && <button type="button" className="btn btn-secondary btn-sm"
+              disabled={!connected || takebackOffered || (!iAskedTakeback && !canTakeback)}
+              onClick={() => conn.send(iAskedTakeback ? { t: 'declineTakeback' } : { t: 'takeback' })}
+              title={iAskedTakeback ? L('Ακύρωση αιτήματος επιστροφής κίνησης', 'Cancel takeback request') : L('Αίτημα επιστροφής κίνησης', 'Request a takeback')}>
+              <Undo2 className="ic ic-sm" aria-hidden /> {iAskedTakeback ? L('Αναμονή…', 'Waiting…') : L('Πίσω κίνηση', 'Takeback')}
+            </button>}
             <button type="button" className="btn btn-secondary btn-sm" disabled={!connected || iOffered || drawOffered || s.moves.length < 2} onClick={() => conn.send({ t: 'draw' })} title={L('Πρόταση ισοπαλίας', 'Offer a draw')}>
               <Handshake className="ic ic-sm" aria-hidden />
               {iOffered ? L('Προτάθηκε ισοπαλία', 'Draw offered') : L('Ισοπαλία;', 'Offer draw')}

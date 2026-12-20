@@ -9,7 +9,7 @@ import { Tag } from '../components/ui/Chip.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { Switch } from '../components/ui/Switch.tsx';
 import { api } from '../api.ts';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { ENGINE_BOTS, LEELA_BOT, addOutcome, maiaBot, type BotRecord, type BotSpec } from '../play/bots.ts';
@@ -168,7 +168,7 @@ function Lobby({ onStart, active }: { onStart: (s: PlaySettings) => void; active
             </p>
             <div className="bots-progress tnum">
               <Trophy className="ic ic-sm" aria-hidden />
-              {L(`Νίκησες ${beaten} από ${ENGINE_BOTS.length} αντιπάλους`, `You have beaten ${beaten} of ${ENGINE_BOTS.length} opponents`)}
+              {LT("Νίκησες {count} από {total} αντιπάλους", "You have beaten {count} of {total} opponents", { count: beaten, total: ENGINE_BOTS.length })}
             </div>
           </div>
         </header>
@@ -341,7 +341,7 @@ function Lobby({ onStart, active }: { onStart: (s: PlaySettings) => void; active
         ) : (
           <button type="button" className="btn btn-primary bots-start" onClick={() => start()}>
             <Swords className="ic" aria-hidden />
-            {L(`Παίξε με: ${t2(chosen.name)}`, `Play ${t2(chosen.name)}`)}
+            {LT("Παίξε με: {name}", "Play {name}", { name: t2(chosen.name) })}
           </button>
         )}
         {rec(chosen) && <div className="faint small tnum">{recText(rec(chosen)!)}</div>}
@@ -403,7 +403,7 @@ function BotGame({ s, active, onLobby, onStart }: { s: PlaySettings; active: boo
           {r.outcome === 'win' && nextBot && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => onStart({ ...s, bot: nextBot, engineId: '' })}>
               <ArrowRight className="ic ic-sm" aria-hidden />
-              {L(`Επόμενος: ${t2(nextBot.name)}`, `Next: ${t2(nextBot.name)}`)}
+              {LT("Επόμενος: {name}", "Next: {name}", { name: t2(nextBot.name) })}
             </button>
           )}
         </>

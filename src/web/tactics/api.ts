@@ -245,6 +245,7 @@ export interface TacticsJob {
   imported: number;
   rejected: number;
   filtered: number;
+  report?: { sources?: Record<string, { error?: string }> };
   started: number;
   finished?: number;
   error?: string;
@@ -274,6 +275,7 @@ export interface SourceInfo {
   solution: 'lines' | 'best' | 'none';
   name: { el: string; en: string };
   license: string;
+  licenseI18n?: { el: string; en: string };
   url: string;
   /** μεγάλη συλλογή: δεν μπαίνει με το «όλες οι συλλογές» */
   optional: boolean;

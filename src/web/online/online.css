@@ -44,6 +44,37 @@
   padding: var(--pad);
 }
 
+.tx .ol-premove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  border: 1px solid rgba(214, 80, 20, 0.45);
+  border-radius: var(--r-pill);
+  background: rgba(214, 80, 20, 0.12);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: var(--fw-medium);
+  justify-self: center;
+}
+.tx .ol-premove-x {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.tx .ol-premove-x:hover {
+  background: rgba(214, 80, 20, 0.2);
+  color: var(--text);
+}
+
 /* ---- κοινή ανάλυση (πάνελ στο παράθυρο της παρτίδας και στη σελίδα /a/<id>) ---- */
 .sa-panel {
   display: grid;
@@ -393,4 +424,22 @@
 }
 .ol-legal ul {
   padding-left: 20px;
+}
+
+.ol-chat { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.ol-chat-list { max-height: 120px; overflow-y: auto; overflow-wrap: anywhere; }
+.ol-chat-form { display: flex; gap: 6px; }
+.ol-chat-form input { flex: 1; min-width: 0; }
+
+.sa-hidden-moves {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 140px;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
 }

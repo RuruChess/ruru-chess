@@ -436,6 +436,24 @@
 .tx .prep-board {
   min-width: 0;
 }
+.tx .prep-board-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.tx .prep-board-bar .prep-board-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line);
+  flex: none;
+}
 .tx .prep-board-note {
   margin-top: 4px;
 }
@@ -468,6 +486,9 @@
   color: var(--text);
   font-weight: var(--fw-semibold);
   background: var(--accent-soft);
+}
+.tx .prep-crumb.is-future {
+  opacity: 0.55;
 }
 .tx .prep-opening {
   font-size: 13px;

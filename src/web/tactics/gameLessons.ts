@@ -49,7 +49,7 @@ export const gamesApi = {
 };
 
 /** Κείμενο στη γλώσσα του χρήστη. */
-export const tr = (t: Text2): string => (language() === 'en' ? t.en : t.el);
+export const tr = (t: Text2): string => (language() === 'el' ? t.el : t.en);
 
 type ProgressMap = Record<string, GameProgress>;
 // σταθερό αντικείμενο: ο selector πρέπει να επιστρέφει το ίδιο όταν δεν υπάρχει πρόοδος
@@ -68,6 +68,8 @@ export function saveGameProgress(id: string, p: GameProgress): void {
 const BOOK_TITLES: Record<string, Text2> = {
   'Chess Fundamentals': { el: 'Οι βάσεις του σκακιού', en: '' },
   'My Chess Career': { el: 'Η σκακιστική μου καριέρα', en: '' },
+  'My System': { el: 'Το σύστημά μου', en: '' },
+  'Nimzowitsch: Move by Move': { el: 'Nimzowitsch: κίνηση προς κίνηση', en: '' },
   'Der Schachwettkampf Lasker–Tarrasch': { el: 'Ο αγώνας Lasker–Tarrasch για το παγκόσμιο πρωτάθλημα', en: 'The Lasker–Tarrasch world championship match' },
   'Das Champion-Turnier zu Ostende im Jahre 1907': { el: 'Το τουρνουά πρωταθλητών της Οστάνδης, 1907', en: 'The Ostend championship tournament, 1907' },
 };

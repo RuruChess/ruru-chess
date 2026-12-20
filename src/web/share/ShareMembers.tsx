@@ -1,13 +1,13 @@
 /**
  * Κοινή ανάλυση: ποιοι είναι μέσα και η φωνή. Σε κάθε άτομο: ποιος μιλά, μικρόφωνο, κάμερα, δική σου σίγαση και
  * ένταση· ο οικοδεσπότης δίνει ή παίρνει την άδεια αλλαγών και κάμερας, σιγεί κάποιον για όλους ή τον βγάζει. Πάνω,
- * ένα παράθυρο με μία κάμερα (κλικ σε όνομα με ανοιχτή κάμερα: καρφίτσωμα)· κάτω, τα κουμπιά της φωνής: μικρόφωνο,
+ * ένα παράθυρο με μία κάμερα ή πλέγμα καμερών (κλικ σε ανοιχτή κάμερα: καρφίτσωμα)· κάτω, τα κουμπιά της φωνής: μικρόφωνο,
  * deafen, κάμερα, έξοδος. Ίδιο στο Ruru και στη σελίδα του φίλου.
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronDown, Crown, Eye, HeadphoneOff, Headphones, LoaderCircle, Mic, MicOff, Minus, MoreVertical, Pencil, PhoneOff, Pin, PinOff, TriangleAlert, Tv, UserX, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
+import { ChevronDown, Crown, Eye, Hand, HeadphoneOff, Headphones, LoaderCircle, Mic, MicOff, Minus, MoreVertical, Pencil, PhoneOff, Pin, PinOff, TriangleAlert, Tv, UserX, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { canCam, canEdit, type Pid } from '../../core/share.ts';
-import { L } from '../i18n.ts';
+import { L, LT } from '../i18n.ts';
 import { VideoEmbed, type VideoScope } from '../components/VideoEmbed.tsx';
 import type { ShareConn } from './useShare.ts';
 import './members.css';
@@ -238,6 +238,7 @@ function Member({ conn, pid }: { conn: ShareConn; pid: Pid }) {
   const camOn = voice.camSupported && voice.joined && !!vs?.cam && canCam(rules, pid, hostPid);
   const pinned = voice.pinned === pid;
   const camOk = !!rules?.cams?.includes(pid);
+  const handIndex = conn.hands?.indexOf(pid) ?? -1;
   const who = (
     <>
       <span className={`sm-avatar${speaking ? ' speaking' : ''}`} style={{ '--hue': hueOf(pid) } as CSSProperties} aria-hidden>
@@ -245,6 +246,9 @@ function Member({ conn, pid }: { conn: ShareConn; pid: Pid }) {
       </span>
       <span className="sm-name">
         <span className="sm-name-text">{name}</span>
+        {handIndex >= 0 && <span className="sm-hand-badge" title={L('Σήκωσε χέρι', 'Hand raised')}>
+          <Hand size={13} aria-hidden />#{handIndex + 1}
+        </span>}
         {pid === hostPid && <Crown size={13} className="sm-crown" aria-label={L('Host', 'Host')} />}
         {me && <span className="faint"> ({L('εσύ', 'you')})</span>}
       </span>
@@ -272,7 +276,7 @@ function Member({ conn, pid }: { conn: ShareConn; pid: Pid }) {
           type="button"
           className="sm-who cam"
           aria-pressed={pinned}
-          title={pinned ? L(`${name}: ξεκαρφίτσωμα από το παράθυρο της κάμερας`, `${name}: unpin from the camera window`) : L(`${name}: δείξε την κάμερά του/της στο παράθυρο`, `${name}: show their camera in the window`)}
+          title={pinned ? LT('{name}: ξεκαρφίτσωμα από το παράθυρο της κάμερας', '{name}: unpin from the camera window', { name }) : LT('{name}: δείξε την κάμερά του/της στο παράθυρο', '{name}: show their camera in the window', { name })}
           onClick={() => voice.pin(pinned ? null : pid)}
         >
           {who}
@@ -412,7 +416,7 @@ function MemberMenu({ conn, pid, name, onClose }: { conn: ShareConn; pid: Pid; n
             role="menuitem"
             onClick={() => {
               onClose();
-              if (window.confirm(L(`Να γίνει host ο/η ${name}; Θα παραμείνεις στην ανάλυση ως συμμετέχων.`, `Make ${name} the host? You will stay in the analysis as a participant.`))) {
+              if (window.confirm(LT('Να γίνει host ο/η {name}; Θα παραμείνεις στην ανάλυση ως συμμετέχων.', 'Make {name} the host? You will stay in the analysis as a participant.', { name }))) {
                 conn.send({ t: 'transfer', pid });
               }
             }}
@@ -426,7 +430,7 @@ function MemberMenu({ conn, pid, name, onClose }: { conn: ShareConn; pid: Pid; n
             className="danger"
             onClick={() => {
               onClose();
-              if (window.confirm(L(`Να βγει ο/η ${name} από την κοινή ανάλυση; Το δωμάτιο κλειδώνει: κανείς νέος δεν μπαίνει ώσπου να το ξεκλειδώσεις.`, `Remove ${name} from the shared analysis? The room locks: nobody new can join until you unlock it.`))) conn.send({ t: 'kick', pid });
+              if (window.confirm(LT('Να βγει ο/η {name} από την κοινή ανάλυση; Το δωμάτιο κλειδώνει: κανείς νέος δεν μπαίνει ώσπου να το ξεκλειδώσεις.', 'Remove {name} from the shared analysis? The room locks: nobody new can join until you unlock it.', { name }))) conn.send({ t: 'kick', pid });
             }}
           >
             <UserX size={15} />
@@ -514,50 +518,39 @@ function VoiceBar({ conn }: { conn: ShareConn }) {
   );
 }
 
-/** Το ένα παράθυρο της κάμερας (16:9): όποιον καρφίτσωσες, αλλιώς ο host· μαζεύεται σε μια λωρίδα. */
-function ShareVideo({ conn }: { conn: ShareConn }) {
+/** Οι κάμερες (16:9): πλέγμα ή η καρφιτσωμένη σε μεγαλύτερο πλαίσιο· μαζεύονται σε μία λωρίδα. */
+function CameraTile({ conn, pid }: { conn: ShareConn; pid: Pid }) {
   const { voice } = conn;
-  const p = voice.shown;
   const ref = useRef<HTMLVideoElement>(null);
-  const stream = p && !voice.collapsed ? voice.streamOf(p) : null;
-  useEffect(() => {
-    const el = ref.current;
-    if (el && el.srcObject !== stream) el.srcObject = stream;
-  });
-  if (!p) return null;
-  const name = conn.presence.names[p] ?? p;
-  const me = p === conn.pid;
+  const stream = !voice.collapsed ? voice.streamOf(pid) : null;
+  useEffect(() => { if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream; });
+  const name = conn.presence.names[pid] ?? pid;
+  const me = pid === conn.pid;
   const label = me ? `${name} (${L('εσύ', 'you')})` : name;
-  if (voice.collapsed)
-    return (
-      <button type="button" className="sv-bar" title={L('Εμφάνιση της κάμερας', 'Show the camera')} onClick={() => voice.setCollapsed(false)}>
-        <Video size={14} />
-        <span className="sv-bar-name">{label}</span>
-        <ChevronDown size={14} />
-      </button>
-    );
+  const pinned = voice.pinned === pid;
   return (
-    <div className="sv">
-      <span className="sv-ph" style={{ '--hue': hueOf(p) } as CSSProperties} aria-hidden>
-        {initial(name)}
-      </span>
-      <video ref={ref} className={me ? 'mirror' : ''} autoPlay playsInline muted aria-label={L(`Κάμερα: ${label}`, `Camera: ${label}`)} />
-      <span className="sv-name">
-        {voice.pinned === p && <Pin size={11} />}
-        {label}
-      </span>
+    <div className={`sv${voice.speaking[pid] && (me || (!voice.muted[pid] && !voice.deaf)) ? ' is-speaking' : ''}${pinned && voice.shownList.length > 1 ? ' sv-spotlight' : ''}`}>
+      <span className="sv-ph" style={{ '--hue': hueOf(pid) } as CSSProperties} aria-hidden>{initial(name)}</span>
+      <video ref={ref} className={me ? 'mirror' : ''} autoPlay playsInline muted aria-label={LT('Κάμερα: {name}', 'Camera: {name}', { name: label })} />
+      {conn.hands?.includes(pid) && <span className="sv-hand" role="img" aria-label={L('Σήκωσε χέρι', 'Hand raised')}><Hand size={14} /></span>}
+      <span className="sv-name">{pinned && <Pin size={11} />}{label}</span>
       <span className="sv-tools">
-        {voice.pinned === p && (
-          <button type="button" title={L('Ξεκαρφίτσωμα (ξανά ο οικοδεσπότης)', 'Unpin (back to the host)')} onClick={() => voice.pin(null)}>
-            <PinOff size={14} />
-          </button>
-        )}
-        <button type="button" title={L('Μάζεμα: μόνο σκάκι (δεν έρχεται βίντεο)', 'Collapse: chess only (no video comes in)')} onClick={() => voice.setCollapsed(true)}>
-          <Minus size={14} />
-        </button>
+        <button type="button" title={pinned ? L('Ξεκαρφίτσωμα', 'Unpin') : L('Καρφίτσωμα', 'Pin')} aria-label={pinned ? LT('Ξεκαρφίτσωμα: {name}', 'Unpin: {name}', { name }) : LT('Καρφίτσωμα: {name}', 'Pin: {name}', { name })} onClick={() => voice.pin(pinned ? null : pid)}>{pinned ? <PinOff size={14} /> : <Pin size={14} />}</button>
+        <button type="button" title={L('Μάζεμα: μόνο σκάκι (δεν έρχεται βίντεο)', 'Collapse: chess only (no video comes in)')} aria-label={L('Μάζεμα καμερών', 'Collapse cameras')} onClick={() => voice.setCollapsed(true)}><Minus size={14} /></button>
       </span>
     </div>
   );
+}
+
+function ShareVideo({ conn }: { conn: ShareConn }) {
+  const { voice } = conn;
+  if (!voice.shownList.length) return null;
+  if (voice.collapsed) return (
+    <button type="button" className="sv-bar" aria-label={L('Εμφάνιση καμερών', 'Show cameras')} title={L('Εμφάνιση της κάμερας', 'Show the camera')} onClick={() => voice.setCollapsed(false)}>
+      <Video size={14} /><span className="sv-bar-name">{L('Κάμερες', 'Cameras')} ({voice.shownList.length})</span><ChevronDown size={14} />
+    </button>
+  );
+  return <div className="sv-grid">{voice.shownList.map((pid) => <CameraTile key={pid} conn={conn} pid={pid} />)}</div>;
 }
 
 /** Για όποιον μόνο βλέπει: τι ισχύει, και μικρό «τίναγμα» όταν προσπαθεί να αλλάξει κάτι. */

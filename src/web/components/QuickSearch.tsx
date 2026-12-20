@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, LayoutGrid, SlidersHorizontal, Target, X } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
 import { api, type SearchCriteria } from '../api.ts';
-import { L, fmtNum } from '../i18n.ts';
+import { LT, L, fmtNum } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { SetupDialog } from './GameDialogs.tsx';
@@ -64,10 +64,7 @@ export function QuickSearch() {
   const importing = library.find((d) => d.busy?.kind === 'import' && d.busy.status === 'running');
   const pct = importing?.busy?.progress.totalBytes ? Math.min(99, Math.floor((importing.busy.progress.bytes / importing.busy.progress.totalBytes) * 100)) : null;
   const importNote = importing
-    ? L(
-        `Η «${importing.name}» εισάγεται ακόμη${pct !== null ? ` (${pct}%)` : ''}· η αναζήτηση σε αυτήν θα δουλέψει μόλις τελειώσει.`,
-        `“${importing.name}” is still importing${pct !== null ? ` (${pct}%)` : ''}; searching it will work once it finishes.`,
-      )
+    ? LT("Η «{name}» εισάγεται ακόμη{progress}· η αναζήτηση σε αυτήν θα δουλέψει μόλις τελειώσει.", "“{name}” is still importing{progress}; searching it will work once it finishes.", { name: importing.name, progress: pct !== null ? ` (${pct}%)` : '' })
     : '';
 
   const [q, setQ] = useState('');
@@ -144,7 +141,7 @@ export function QuickSearch() {
   const wide = open || Boolean(q);
   return (
     <div className={`quick-search${wide ? ' on' : ''}`} ref={box} data-guide="quick-search">
-      <div className="qs-field" title={wide ? undefined : db ? L(`Αναζήτηση παρτίδων (παίκτης ή FEN) στη «${db.name}»`, `Search games (player or FEN) in “${db.name}”`) : undefined}>
+      <div className="qs-field" title={wide ? undefined : db ? LT("Αναζήτηση παρτίδων (παίκτης ή FEN) στη «{name}»", "Search games (player or FEN) in “{name}”", { name: db.name }) : undefined}>
         <Search size={16} className="qs-ic" aria-hidden />
         <input
           value={q}
@@ -245,7 +242,7 @@ export function QuickSearch() {
                 </span>
                 <span className="qs-aux">{db?.name} · Enter</span>
               </button>
-              {err && <div className="qs-note error-text">{L(`Η βάση δεν απάντησε: ${err}`, `The database did not answer: ${err}`)}</div>}
+              {err && <div className="qs-note error-text">{LT("Η βάση δεν απάντησε: {error}", "The database did not answer: {error}", { error: err })}</div>}
               {importNote && <div className="qs-note">{importNote}</div>}
               {!err && !rows.length && text.length >= 2 && <div className="qs-note">{L('Κανένας παίκτης με αυτό το επώνυμο στη βάση· δοκίμασε «Επώνυμο, Όνομα» ή άλλη βάση.', 'No player with this surname in the database; try “Surname, Name” or another database.')}</div>}
             </>

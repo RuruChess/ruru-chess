@@ -129,6 +129,35 @@ export interface Lc0State {
 /** Οι μηχανές του Lc0 στις ρυθμίσεις. */
 export const lc0Engines = (engines: EngineConfig[]) => engines.filter((e) => e.leela || e.human);
 
+/** Χρήση αρχείων της εγκατάστασης, ακόμη και από μηχανή που πρόσθεσε ο χρήστης. */
+function referencesRuruMacLc0(engine: EngineConfig, root: string): boolean {
+  const inside = (file: unknown) => {
+    if (typeof file !== 'string' || !path.isAbsolute(file)) return false;
+    const contained = (parent: string, child: string) => {
+      const relative = path.relative(parent, child);
+      return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+    };
+    if (contained(path.resolve(root), path.resolve(file))) return true;
+    try { return contained(fs.realpathSync(root), fs.realpathSync(file)); } catch { return false; }
+  };
+  const weights = typeof engine.options?.WeightsFile === 'string' ? engine.options.WeightsFile : '';
+  return inside(engine.path) || inside(weights) || Boolean(engine.args?.some((arg, index, args) =>
+    (arg.startsWith('--weights=') && inside(arg.slice('--weights='.length))) || (arg === '--weights' && inside(args[index + 1]))));
+}
+
+/** Μόνο οι καταχωρίσεις Leela/Maia που χρησιμοποιούν αρχεία της εγκατάστασης του Ruru. */
+export function isRuruMacLc0Config(engine: EngineConfig, root: string): boolean {
+  const managed = (engine.id === 'leela' && engine.leela === true) ||
+    (engine.human && MAIA_LEVELS.some((elo) => engine.id === `maia-${elo}` && engine.human?.elo === elo));
+  return Boolean(managed) && referencesRuruMacLc0(engine, root);
+}
+
+export function mergeLc0Configs(existing: EngineConfig[], incoming: EngineConfig[], defaultEngine: string | null, platform: NodeJS.Platform, root: string): { engines: EngineConfig[]; defaultEngine: string | null } {
+  const keep = existing.filter((e) => platform === 'darwin' ? !isRuruMacLc0Config(e, root) : !e.leela && !e.human);
+  const engines = [...keep, ...incoming.filter((e) => !keep.some((old) => old.id === e.id))];
+  return { engines, defaultEngine: defaultEngine && engines.some((e) => e.id === defaultEngine) ? defaultEngine : (engines[0]?.id ?? null) };
+}
+
 /** Η μηχανή Maia με Elo πιο κοντά στο ζητούμενο. */
 export function nearestMaia(engines: EngineConfig[], elo: number): EngineConfig | null {
   let best: EngineConfig | null = null;
@@ -274,15 +303,13 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
         await checkLc0(p.exe, lc0Rel(p.exe, path.join(p.maia, 'maia-1500.pb.gz')));
         // 5. οι μηχανές στις ρυθμίσεις (η προεπιλογή ανάλυσης δεν αλλάζει)
         st.step = 'register';
-        const keep = lib.settings.engines.filter((e) => platform === 'darwin' ? !path.resolve(e.path).startsWith(path.resolve(p.root) + path.sep) : !e.leela && !e.human);
         const contempt = Object.fromEntries(Object.entries(LEELA_PLAY_OPTIONS).filter(([k]) => names.has(k)));
         const leela: EngineConfig = { id: 'leela', name: `Leela (${LEELA_NET.name})`, path: p.exe, args: [`--weights=${netRel}`, ...(platform === 'darwin' ? ['--backend=blas'] : [])], options: { WeightsFile: netRel, Threads: leelaThreads(), ...contempt }, leela: true };
         const maias: EngineConfig[] = MAIA_LEVELS.map((elo) => {
           const rel = lc0Rel(p.exe, path.join(p.maia, `maia-${elo}.pb.gz`));
           return { id: `maia-${elo}`, name: `Maia ${elo}`, path: p.exe, args: [`--weights=${rel}`, ...(platform === 'darwin' ? ['--backend=blas'] : [])], options: { WeightsFile: rel, Threads: 1 }, human: { elo } };
         });
-        const def = lib.settings.defaultEngine;
-        lib.saveSettings({ engines: [...keep, ...[leela, ...maias].filter((e) => !keep.some((old) => old.id === e.id))], defaultEngine: def && keep.some((e) => e.id === def) ? def : (keep[0]?.id ?? 'leela') });
+        lib.saveSettings(mergeLc0Configs(lib.settings.engines, [leela, ...maias], lib.settings.defaultEngine, platform, p.root));
         st.status = 'done';
         st.got = st.total;
       } catch (e) {
@@ -300,12 +327,13 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
 
   const uninstall = () => {
     if (busy()) throw new HttpError(409, 'Η λήψη του Lc0 τρέχει ακόμη');
-    const engines = lib.settings.engines.filter((e) => platform === 'darwin' ? !path.resolve(e.path).startsWith(path.resolve(paths().root) + path.sep) : !e.leela && !e.human);
+    const engines = lib.settings.engines.filter((e) => platform === 'darwin' ? !isRuruMacLc0Config(e, paths().root) : !e.leela && !e.human);
     const def = lib.settings.defaultEngine;
     lib.saveSettings({ engines, defaultEngine: def && engines.some((e) => e.id === def) ? def : (engines[0]?.id ?? null) });
     const { root } = paths();
     // μόνο ο δικός μας φάκελος (…\engines\Lc0: δίκτυο, Maia, και στα Windows το Lc0)· ποτέ το lc0 του συστήματος
-    if (path.basename(root) === (platform === 'darwin' ? 'Ruru-Lc0-macOS' : 'Lc0') && path.basename(path.dirname(root)) === 'engines') fs.rmSync(root, { recursive: true, force: true });
+    if (path.basename(root) === (platform === 'darwin' ? 'Ruru-Lc0-macOS' : 'Lc0') && path.basename(path.dirname(root)) === 'engines' &&
+      (platform !== 'darwin' || !engines.some((engine) => referencesRuruMacLc0(engine, root)))) fs.rmSync(root, { recursive: true, force: true });
     state = null;
     return status();
   };

@@ -20,7 +20,7 @@ import {
 } from '../../core/prep.ts';
 import { cleanSiteUser } from '../../core/social.ts';
 import { api } from '../api.ts';
-import { L, fmtDate, fmtNum } from '../i18n.ts';
+import { L, LT, fmtDate, fmtNum } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { useSocial } from '../social/social.ts';
 import { colorName, errText, speedName } from './text.ts';
@@ -295,7 +295,7 @@ function SiteField({ label, value, onChange, warn }: { label: string; value: str
   const invalid = value.trim().length > 1 && !cleanSiteUser(value);
   const note = invalid ? L('Γράψε μόνο το username ή το link του προφίλ.', 'Type just the username or the profile link.') : warn;
   return (
-    <Row id={id} label={label} hint="username" note={note && <p className="prep-note is-bad">{note}</p>}>
+    <Row id={id} label={label} hint={L('username', 'username')} note={note && <p className="prep-note is-bad">{note}</p>}>
       <input className="kb-input" id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={L('username ή link προφίλ', 'username or profile link')} autoComplete="off" spellCheck={false} />
     </Row>
   );
@@ -429,7 +429,7 @@ export function PrepForm({ start, canClose, onClose, onStarted }: { start: FormS
               <select id={periodId} className="kb-input" value={period} onChange={(e) => setPeriod(e.target.value)}>
                 {[...new Set([...PERIODS, ...(custom ? [] : [months])])].map((m) => (
                   <option key={m} value={m}>
-                    {m ? L(`Τελευταίοι ${m} μήνες`, `Last ${m} months`) : L('Όλες', 'All time')}
+                    {m ? LT('Τελευταίοι {count} μήνες', 'Last {count} months', { count: m }) : L('Όλες', 'All time')}
                   </option>
                 ))}
                 <option value="after">{L('Μετά από…', 'Custom date after…')}</option>
@@ -441,7 +441,7 @@ export function PrepForm({ start, canClose, onClose, onStarted }: { start: FormS
             <select id={maxId} className="kb-input" value={max} onChange={(e) => setMax(Number(e.target.value))}>
               {[...new Set([...LIMITS, init.max])].map((n) => (
                 <option key={n} value={n}>
-                  {n ? L(`Οι ${fmtNum(n)} πιο πρόσφατες`, `The ${fmtNum(n)} most recent`) : L('Όλες όσες υπάρχουν', 'All available')}
+                  {n ? LT('Οι {count} πιο πρόσφατες', 'The {count} most recent', { count: fmtNum(n) }) : L('Όλες όσες υπάρχουν', 'All available')}
                 </option>
               ))}
             </select>

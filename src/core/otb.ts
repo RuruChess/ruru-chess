@@ -7,6 +7,8 @@
  * - Υπολογισμός αντικειμενικών στατιστικών συμμετεχόντων από τοπικό .xlsx του Chess-Results
  */
 
+import { googleTranslateCode, intlLocale, type AppLang } from './lang.ts';
+
 export type TimeControlCategory = 'classical' | 'rapid' | 'blitz' | 'mixed' | 'unknown';
 
 export interface OtbEligibility {
@@ -1149,15 +1151,21 @@ export function tournamentFeeRangeEur(t: OtbTournament): {
   return { min, max, isFree: min === 0 && max === 0, approximate: approx };
 }
 
-const regionNamesCache: Partial<Record<'el' | 'en', Intl.DisplayNames>> = {};
+const regionNamesCache: Partial<Record<AppLang, Intl.DisplayNames>> = {};
 
-export function countryDisplayName(code: string, lang: 'el' | 'en'): string {
+export function countryDisplayName(code: string, lang: AppLang): string {
   const upper = code.trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(upper)) return upper;
   try {
     let dn = regionNamesCache[lang];
     if (!dn) {
-      dn = new Intl.DisplayNames([lang === 'el' ? 'el-GR' : 'en'], { type: 'region' });
+      dn = new Intl.DisplayNames([intlLocale(lang), 'en'], { type: 'region' });
+      // Μερικά συστήματα χωρίς πλήρες ICU επιστρέφουν σιωπηρά τη γλώσσα του συστήματος.
+      if (lang !== 'en') {
+        const host = new Intl.DisplayNames(undefined, { type: 'region' });
+        const hostLang = host.resolvedOptions().locale.split(/[-_]/)[0].toLowerCase();
+        if (hostLang !== lang && dn.of('GR') === host.of('GR') && dn.of('DE') === host.of('DE')) dn = new Intl.DisplayNames(['en'], { type: 'region' });
+      }
       regionNamesCache[lang] = dn;
     }
     return dn.of(upper) || upper;
@@ -1499,9 +1507,22 @@ function womenOnlyMark(r: OtbOfferRule): boolean {
  * Οι κανόνες σε κείμενο, όπως ισχύουν: «GM ≥ 2550 (first 10) · WGM ≥ 2250 (first 5)», «GM · Elo ≥ 2400 · IM ≥ 2300».
  * Οι σκέτοι τίτλοι χωρίς όριο θέσεων μένουν μαζί («GM, IM»), όπως πριν.
  */
-export function offerRulesText(rules: OtbOfferRule[], lang: 'el' | 'en'): string | null {
-  const women = lang === 'el' ? 'γυναίκες' : 'women';
-  const limitedLabel = lang === 'el' ? 'περιορισμένες θέσεις' : 'limited spots';
+/** Σταθερές ετικέτες OTB χωρίς εξάρτηση από τη γλώσσα της διεπαφής ή δίκτυο. */
+const OTB_LABELS: Record<AppLang, { women: string; limited: string; rounds: (n: number) => string; registerBy: string; deadline: string; earlyBird: string }> = {
+  el: { women: 'γυναίκες', limited: 'περιορισμένες θέσεις', rounds: (n) => `${n} γύροι`, registerBy: 'Δηλώσεις έως', deadline: 'Λήξη εγγραφών', earlyBird: 'Λήξη έγκαιρης εγγραφής' },
+  en: { women: 'women', limited: 'limited spots', rounds: (n) => `${n} rounds`, registerBy: 'Register by', deadline: 'Registration deadline', earlyBird: 'Early-bird deadline' },
+  de: { women: 'Frauen', limited: 'begrenzte Plätze', rounds: (n) => `${n} Runden`, registerBy: 'Anmeldung bis', deadline: 'Anmeldeschluss', earlyBird: 'Frühbucherfrist' },
+  fr: { women: 'femmes', limited: 'places limitées', rounds: (n) => `Rondes : ${n}`, registerBy: 'Inscription avant le', deadline: 'Date limite d’inscription', earlyBird: 'Date limite du tarif anticipé' },
+  es: { women: 'mujeres', limited: 'plazas limitadas', rounds: (n) => `Rondas: ${n}`, registerBy: 'Inscripción hasta', deadline: 'Fecha límite de inscripción', earlyBird: 'Fecha límite de inscripción anticipada' },
+  ru: { women: 'женщины', limited: 'количество мест ограничено', rounds: (n) => `Туров: ${n}`, registerBy: 'Регистрация до', deadline: 'Окончание регистрации', earlyBird: 'Окончание льготной регистрации' },
+  uk: { women: 'жінки', limited: 'кількість місць обмежена', rounds: (n) => `Турів: ${n}`, registerBy: 'Реєстрація до', deadline: 'Завершення реєстрації', earlyBird: 'Завершення пільгової реєстрації' },
+  tr: { women: 'kadınlar', limited: 'sınırlı kontenjan', rounds: (n) => `Tur sayısı: ${n}`, registerBy: 'Son kayıt tarihi', deadline: 'Son kayıt tarihi', earlyBird: 'Erken kayıt son tarihi' },
+  uz: { women: 'ayollar', limited: 'o‘rinlar cheklangan', rounds: (n) => `Turlar soni: ${n}`, registerBy: 'Ro‘yxatdan o‘tish muddati', deadline: 'Ro‘yxatdan o‘tishning oxirgi kuni', earlyBird: 'Erta ro‘yxatdan o‘tishning oxirgi kuni' },
+  zh: { women: '女子', limited: '名额有限', rounds: (n) => `轮数：${n}`, registerBy: '报名截止', deadline: '报名截止', earlyBird: '早鸟报名截止' },
+};
+
+export function offerRulesText(rules: OtbOfferRule[], lang: AppLang): string | null {
+  const { women, limited: limitedLabel } = OTB_LABELS[lang] ?? OTB_LABELS.en;
   const plainTitles: string[] = [];
   const parts: string[] = [];
   for (const r of rules) {
@@ -2072,17 +2093,17 @@ export function buildReportErrorUrl(t: OtbTournament, repo = OTB_INDEX_REPO): st
   return `https://github.com/${repo}/issues/new?${params.toString()}`;
 }
 
-export function buildTranslateUrl(sourceUrl: string, targetLang: 'el' | 'en'): string | null {
+export function buildTranslateUrl(sourceUrl: string, targetLang: AppLang): string | null {
   if (!isSafeHttpUrl(sourceUrl)) return null;
   const params = new URLSearchParams({
     sl: 'auto',
-    tl: targetLang,
+    tl: googleTranslateCode(targetLang),
     u: sourceUrl.trim(),
   });
   return `https://translate.google.com/translate?${params.toString()}`;
 }
 
-export function buildTournamentTranslateUrl(t: OtbTournament, targetLang: 'el' | 'en'): string | null {
+export function buildTournamentTranslateUrl(t: OtbTournament, targetLang: AppLang): string | null {
   const isDocUrl = (u: string | null) => Boolean(u && /\.(pdf|docx?)(\?|#|$)/i.test(u));
   const sourceUrl = normalizeBrochureUrl(t.links.official_source_url);
   const brochureUrl = normalizeBrochureUrl(t.links.brochure_url);
@@ -2109,7 +2130,7 @@ export function buildTournamentTranslateUrl(t: OtbTournament, targetLang: 'el' |
   if (snippet) {
     const params = new URLSearchParams({
       sl: 'auto',
-      tl: targetLang,
+      tl: googleTranslateCode(targetLang),
       text: snippet,
       op: 'translate',
     });
@@ -2193,11 +2214,11 @@ function icsNextDay(iso: string): string {
  * Το τουρνουά ως ολοήμερο γεγονός (ημερομηνίες, χώρος/πόλη, σύνδεσμος) και, όταν υπάρχουν, οι προθεσμίες
  * εγγραφής / early-bird ως χωριστά γεγονότα με υπενθύμιση 2 ημέρες πριν. null χωρίς πλήρη ημερομηνία έναρξης.
  */
-export function buildTournamentIcs(t: OtbTournament, opts: { lang: 'el' | 'en'; now?: Date }): string | null {
+export function buildTournamentIcs(t: OtbTournament, opts: { lang: AppLang; now?: Date }): string | null {
   const startIso = t.dates.start_date;
   const start = startIso ? icsDate(startIso) : null;
   if (!startIso || !start) return null;
-  const el = opts.lang === 'el';
+  const labels = OTB_LABELS[opts.lang] ?? OTB_LABELS.en;
   const endIso = t.dates.end_date && icsDate(t.dates.end_date) && t.dates.end_date >= startIso ? t.dates.end_date : startIso;
   const stamp = (opts.now ?? new Date()).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const url = t.links.brochure_url ?? t.links.official_source_url ?? t.links.registration_url;
@@ -2207,9 +2228,9 @@ export function buildTournamentIcs(t: OtbTournament, opts: { lang: 'el' | 'en'; 
 
   const desc = [
     formatTimeControlShort(t.dates),
-    t.dates.rounds ? (el ? `${t.dates.rounds} γύροι` : `${t.dates.rounds} rounds`) : null,
+    t.dates.rounds ? labels.rounds(t.dates.rounds) : null,
     t.eligibility.registration_deadline
-      ? `${el ? 'Δηλώσεις έως' : 'Register by'} ${t.eligibility.registration_deadline}`
+      ? `${labels.registerBy} ${t.eligibility.registration_deadline}`
       : null,
     url,
   ]
@@ -2235,8 +2256,8 @@ export function buildTournamentIcs(t: OtbTournament, opts: { lang: 'el' | 'en'; 
   ];
 
   const deadlines: Array<[string | null, string, string]> = [
-    [t.eligibility.registration_deadline, 'deadline', el ? 'Λήξη εγγραφών' : 'Registration deadline'],
-    [t.entry_fee_summary.early_bird_deadline, 'earlybird', el ? 'Λήξη έγκαιρης εγγραφής' : 'Early-bird deadline'],
+    [t.eligibility.registration_deadline, 'deadline', labels.deadline],
+    [t.entry_fee_summary.early_bird_deadline, 'earlybird', labels.earlyBird],
   ];
   const seen = new Set<string>();
   for (const [iso, kind, label] of deadlines) {

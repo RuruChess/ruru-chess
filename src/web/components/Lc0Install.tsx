@@ -4,7 +4,7 @@
  * πιο σύντομα, στο «Παίξε με bots» και στο «Παίξε τη θέση».
  */
 import { Download, RefreshCw, Trash2, X } from 'lucide-react';
-import { L, fmtNum } from '../i18n.ts';
+import { LT, L, fmtNum } from '../i18n.ts';
 import { cancelLc0, installLc0, refreshLc0, removeLc0, useLc0 } from '../play/lc0.ts';
 
 const MB = (b: number) => fmtNum(Math.round(b / 1_000_000));
@@ -48,18 +48,12 @@ export function Lc0Install({ variant = 'settings', compact = false }: { variant?
           </p>
           {s.mode === 'download' && (
             <p className="faint small">
-              {L(
-                `Κατεβαίνουν από τις επίσημες σελίδες, με έλεγχο κάθε αρχείου: Lc0 ${s.version} για CPU (github.com/LeelaChessZero, GPL-3.0), το δίκτυο ${s.net} (storage.lczero.org) και τα βάρη Maia (github.com/CSSLab, GPL-3.0). Περίπου ${MB(s.bytes)} MB.`,
-                `Downloaded from the official pages, with every file checked: Lc0 ${s.version} for CPU (github.com/LeelaChessZero, GPL-3.0), the ${s.net} network (storage.lczero.org) and the Maia weights (github.com/CSSLab, GPL-3.0). About ${MB(s.bytes)} MB.`,
-              )}
+              {LT("Κατεβαίνουν από τις επίσημες σελίδες, με έλεγχο κάθε αρχείου: Lc0 {version} για CPU (github.com/LeelaChessZero, GPL-3.0), το δίκτυο {net} (storage.lczero.org) και τα βάρη Maia (github.com/CSSLab, GPL-3.0). Περίπου {size} MB.", "Downloaded from the official pages, with every file checked: Lc0 {version} for CPU (github.com/LeelaChessZero, GPL-3.0), the {net} network (storage.lczero.org) and the Maia weights (github.com/CSSLab, GPL-3.0). About {size} MB.", { version: s.version, net: s.net, size: MB(s.bytes) })}
             </p>
           )}
           {s.mode === 'system' && (
             <p className="faint small">
-              {L(
-                `Χρησιμοποιείται το lc0 του συστήματος (${s.system}). Κατεβαίνουν από τις επίσημες σελίδες, με έλεγχο κάθε αρχείου, μόνο το δίκτυο ${s.net} (storage.lczero.org) και τα βάρη Maia (github.com/CSSLab, GPL-3.0). Περίπου ${MB(s.bytes)} MB.`,
-                `Uses the system lc0 (${s.system}). Only the ${s.net} network (storage.lczero.org) and the Maia weights (github.com/CSSLab, GPL-3.0) are downloaded from the official pages, with every file checked. About ${MB(s.bytes)} MB.`,
-              )}
+              {LT("Χρησιμοποιείται το lc0 του συστήματος ({path}). Κατεβαίνουν από τις επίσημες σελίδες, με έλεγχο κάθε αρχείου, μόνο το δίκτυο {net} (storage.lczero.org) και τα βάρη Maia (github.com/CSSLab, GPL-3.0). Περίπου {size} MB.", "Uses the system lc0 ({path}). Only the {net} network (storage.lczero.org) and the Maia weights (github.com/CSSLab, GPL-3.0) are downloaded from the official pages, with every file checked. About {size} MB.", { path: s.system ?? 'lc0', net: s.net, size: MB(s.bytes) })}
             </p>
           )}
         </>
@@ -67,7 +61,7 @@ export function Lc0Install({ variant = 'settings', compact = false }: { variant?
       <div className="lc0-row">
         {installed ? (
           <>
-            <span className="small">{L(`Εγκατεστημένα: Leela και Maia ${s.maia.map((m) => m.elo).join(', ')}`, `Installed: Leela and Maia ${s.maia.map((m) => m.elo).join(', ')}`)}</span>
+            <span className="small">{LT("Εγκατεστημένα: Leela και Maia {levels}", "Installed: Leela and Maia {levels}", { levels: s.maia.map((m) => m.elo).join(', ') })}</span>
             {!compact && (
               <button type="button" className={btn('plain')} disabled={busy} onClick={() => window.confirm(L('Να αφαιρεθούν η Leela και η Maia;', 'Remove Leela and Maia?')) && removeLc0()}>
                 <Trash2 size={14} /> {L('Αφαίρεση', 'Remove')}
@@ -76,7 +70,7 @@ export function Lc0Install({ variant = 'settings', compact = false }: { variant?
           </>
         ) : busy ? (
           <>
-            <span className="small tnum">{st?.status === 'installing' ? L(`Εγκατάσταση: ${stepText}…`, `Installing: ${stepText}…`) : L(`Λήψη: ${stepText}… ${pct}%`, `Downloading ${stepText}… ${pct}%`)}</span>
+            <span className="small tnum">{st?.status === 'installing' ? LT("Εγκατάσταση: {step}…", "Installing: {step}…", { step: stepText }) : LT("Λήψη: {step}… {percent}%", "Downloading {step}… {percent}%", { step: stepText, percent: pct })}</span>
             <button type="button" className={btn('plain')} onClick={cancelLc0}>
               <X size={14} /> {L('Ακύρωση', 'Cancel')}
             </button>
@@ -90,7 +84,7 @@ export function Lc0Install({ variant = 'settings', compact = false }: { variant?
           </>
         ) : (
           <button type="button" className={btn('primary')} onClick={installLc0}>
-            <Download size={14} /> {L(`Λήψη Leela και Maia (~${MB(s.bytes)} MB)`, `Download Leela and Maia (~${MB(s.bytes)} MB)`)}
+            <Download size={14} /> {LT("Λήψη Leela και Maia (~{size} MB)", "Download Leela and Maia (~{size} MB)", { size: MB(s.bytes) })}
           </button>
         )}
       </div>

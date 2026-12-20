@@ -1,6 +1,7 @@
 /** Γραφήματα του βαθμού (χωρίς βιβλιοθήκη): γραμμή μίας σειράς με σταυρόνημα και ένδειξη στο ποντίκι και στα βέλη, πίνακας τιμών, και η μικρή γραμμή τάσης του πλάγιου πάνελ. Ένα χρώμα σειράς (`--chart-bar`, ελεγμένο στο φωτεινό και στο σκοτεινό θέμα), κείμενα με τα χρώματα κειμένου. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { L, fmtNum, language } from '../i18n.ts';
+import { intlLocale } from '../../core/lang.ts';
+import { L, LT, fmtNum, language } from '../i18n.ts';
 
 export interface RatingPoint {
   day: string;
@@ -14,7 +15,7 @@ const shortDay = (d: string) => {
   const [, m, dd] = d.split('-');
   return `${Number(dd)}/${Number(m)}`;
 };
-const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(language() === 'el' ? 'el-GR' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'long' });
+const longDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(language() === 'en' ? 'en-GB' : intlLocale(language()), { weekday: 'short', day: 'numeric', month: 'long' });
 
 /** Στρογγυλά όρια και βήμα για τον άξονα του βαθμού. */
 export function niceRange(min: number, max: number): { lo: number; hi: number; step: number } {
@@ -76,7 +77,7 @@ export function RatingChart({ title, points, unitLabel }: { title: string; point
   const first = points[0];
   const last = points[points.length - 1];
   const change = first && last ? Math.round(last.value) - Math.round(first.value) : 0;
-  const summary = first && last ? L(`${title}: από ${fmtNum(Math.round(first.value))} (${shortDay(first.day)}) σε ${fmtNum(Math.round(last.value))} (${shortDay(last.day)})`, `${title}: from ${fmtNum(Math.round(first.value))} (${shortDay(first.day)}) to ${fmtNum(Math.round(last.value))} (${shortDay(last.day)})`) : title;
+  const summary = first && last ? LT('{title}: από {first} ({start}) σε {last} ({end})', '{title}: from {first} ({start}) to {last} ({end})', { title, first: fmtNum(Math.round(first.value)), start: shortDay(first.day), last: fmtNum(Math.round(last.value)), end: shortDay(last.day) }) : title;
   const hp = hot !== null ? points[hot] : null;
 
   return (
@@ -113,7 +114,7 @@ export function RatingChart({ title, points, unitLabel }: { title: string; point
           {points.length < 2 ? (
             <p className="muted tx-chart-empty">
               {points.length
-                ? L(`Μία μέρα ως τώρα: ${fmtNum(Math.round(points[0].value))}. Η γραμμή φαίνεται από τη δεύτερη μέρα με βαθμολογημένα puzzles.`, `One day so far: ${fmtNum(Math.round(points[0].value))}. The line appears after a second day of rated puzzles.`)
+                ? LT('Μία μέρα ως τώρα: {value}. Η γραμμή φαίνεται από τη δεύτερη μέρα με βαθμολογημένα puzzles.', 'One day so far: {value}. The line appears after a second day of rated puzzles.', { value: fmtNum(Math.round(points[0].value)) })
                 : L('Δεν υπάρχουν ακόμη βαθμολογημένα puzzles σε αυτό το διάστημα.', 'No rated puzzles in this period yet.')}
             </p>
           ) : (
@@ -168,10 +169,10 @@ export function RatingChart({ title, points, unitLabel }: { title: string; point
             {hp ? (
               <>
                 <b className="tx-readout-v">{fmtNum(Math.round(hp.value))}</b> {longDay(hp.day)}
-                {hp.n ? L(` · ${hp.n} puzzles`, ` · ${hp.n} puzzles`) : ''}
+                {hp.n ? LT(' · {count} puzzles', ' · {count} puzzles', { count: fmtNum(hp.n) }) : ''}
               </>
             ) : points.length >= 2 ? (
-              L(`Μεταβολή στο διάστημα: ${change > 0 ? '+' : change < 0 ? '−' : '±'}${fmtNum(Math.abs(change))}`, `Change in the period: ${change > 0 ? '+' : change < 0 ? '−' : '±'}${fmtNum(Math.abs(change))}`)
+              LT('Μεταβολή στο διάστημα: {change}', 'Change in the period: {change}', { change: `${change > 0 ? '+' : change < 0 ? '−' : '±'}${fmtNum(Math.abs(change))}` })
             ) : (
               ''
             )}

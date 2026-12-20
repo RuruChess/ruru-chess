@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.ts';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { newTabId, reportError, useApp, type Tab } from '../store.ts';
 import { GameController, controllerFor } from '../gameModel.ts';
 import { SaveDialog } from '../components/GameDialogs.tsx';
@@ -75,8 +75,8 @@ export function ClosePrompt({ pk }: { pk: string }) {
   return (
     <div className="close-prompt">
       <h2>{L('Αποθήκευση;', 'Save?')}</h2>
-      <p>{L(`Θέλεις να αποθηκεύσεις τις αλλαγές στην παρτίδα «${tab.title}»;`, `Do you want to save the changes to “${tab.title}”?`)}</p>
-      <p className="muted small">{db ? L(`Θα αποθηκευτεί στη βάση «${dbName}».`, `It will be saved to “${dbName}”.`) : L('Στη συνέχεια διαλέγεις σε ποια βάση.', 'Next you choose the database.')}</p>
+      <p>{LT("Θέλεις να αποθηκεύσεις τις αλλαγές στην παρτίδα «{title}»;", "Do you want to save the changes to “{title}”?", { title: tab.title })}</p>
+      <p className="muted small">{db ? LT("Θα αποθηκευτεί στη βάση «{database}».", "It will be saved to “{database}”.", { database: dbName }) : L('Στη συνέχεια διαλέγεις σε ποια βάση.', 'Next you choose the database.')}</p>
       <div className="close-prompt-buttons">
         <button disabled={busy} onClick={() => void cancel()}>
           {L('Άκυρο', 'Cancel')}

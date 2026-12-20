@@ -1,5 +1,5 @@
 /** Καρτέλες του παραθύρου βάσης: Παίκτες, Τουρνουά, Ανοίγματα, Στατιστικά, Προεπισκόπηση. */
-import { useEffect, useMemo, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { Cpu, FlipVertical2, Search } from 'lucide-react';
 import { Position, START_FEN } from '../../../core/chess.ts';
 import { parseGames } from '../../../core/pgn.ts';
@@ -66,25 +66,36 @@ function RatingChart({ data }: { data: Array<{ year: number; elo: number }> }) {
   );
 }
 
-export function PlayersPane({ dbId, onFilter }: { dbId: string; onFilter: (f: { player?: string; white?: string; black?: string }) => void }) {
+export function PlayersPane({ dbId, refreshToken = 0, onFilter, onRename }: { dbId: string; refreshToken?: number; onFilter: (f: { player?: string; white?: string; black?: string }) => void; onRename?: (name: string, onDone: (nextName: string) => void) => void }) {
   const [prefix, setPrefix] = useState('');
   const [rows, setRows] = useState<PlayerRow[]>([]);
   const [sel, setSel] = useState<string | null>(null);
   const [dossier, setDossier] = useState<Dossier | null>(null);
+  const pendingPlayer = useRef<string | null>(null);
   const eco = useEcoBook();
 
   useEffect(() => {
+    let active = true;
     const t = setTimeout(() => {
-      api.get<PlayerRow[]>(`/api/db/${dbId}/players?prefix=${encodeURIComponent(prefix)}&limit=300`).then(setRows).catch(reportError);
+      api.get<PlayerRow[]>(`/api/db/${dbId}/players?prefix=${encodeURIComponent(prefix)}&limit=300`).then((next) => {
+        if (!active) return;
+        setRows(next);
+        const pending = pendingPlayer.current;
+        if (!pending) return;
+        if (next.some((row) => row.name === pending) || prefix === pending) pendingPlayer.current = null;
+        else setPrefix(pending);
+      }).catch((e) => { if (active) reportError(e); });
     }, 150);
-    return () => clearTimeout(t);
-  }, [dbId, prefix]);
+    return () => { active = false; clearTimeout(t); };
+  }, [dbId, prefix, refreshToken]);
 
   useEffect(() => {
-    if (!sel) return;
+    if (!sel) { setDossier(null); return; }
+    let active = true;
     setDossier(null);
-    api.get<Dossier>(`/api/db/${dbId}/player?name=${encodeURIComponent(sel)}`).then(setDossier).catch(reportError);
-  }, [dbId, sel]);
+    api.get<Dossier>(`/api/db/${dbId}/player?name=${encodeURIComponent(sel)}`).then((next) => { if (active) setDossier(next); }).catch((e) => { if (active) reportError(e); });
+    return () => { active = false; };
+  }, [dbId, sel, refreshToken]);
 
   const ecoName = (code: string) => (eco ? eco.entries.find((e) => e.eco === code)?.name.split(':')[0] ?? '' : '');
   const pct = (s: number[]) => {
@@ -97,11 +108,11 @@ export function PlayersPane({ dbId, onFilter }: { dbId: string; onFilter: (f: { 
       <div className="list-side">
         <div className="search-box">
           <Search size={14} />
-          <input value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder={L('Επώνυμο παίκτη…', 'Player surname…')} autoFocus />
+          <input value={prefix} onChange={(e) => { pendingPlayer.current = null; setPrefix(e.target.value); }} placeholder={L('Επώνυμο παίκτη…', 'Player surname…')} autoFocus />
         </div>
         <div className="simple-list">
           {rows.map((r) => (
-            <div key={r.id} className={`sl-row${sel === r.name ? ' sel' : ''}`} onClick={() => setSel(r.name)} onDoubleClick={() => onFilter({ player: r.name })}>
+            <div key={r.id} className={`sl-row${sel === r.name ? ' sel' : ''}`} onClick={() => { pendingPlayer.current = null; setSel(r.name); }} onDoubleClick={() => onFilter({ player: r.name })}>
               <span className="sl-main">{r.name}</span>
               <span className="sl-aux">{fmtNum(r.games)}</span>
               <span className="sl-aux">{r.maxElo || ''}</span>
@@ -123,6 +134,7 @@ export function PlayersPane({ dbId, onFilter }: { dbId: string; onFilter: (f: { 
               <button onClick={() => onFilter({ player: dossier.name })}>{L('Όλες οι παρτίδες', 'All games')}</button>
               <button onClick={() => onFilter({ white: dossier.name })}>{L('Με τα λευκά', 'With White')}</button>
               <button onClick={() => onFilter({ black: dossier.name })}>{L('Με τα μαύρα', 'With Black')}</button>
+              {onRename && dossier.name !== '?' && dossier.name !== '-' && <button onClick={() => onRename(dossier.name, (next) => { pendingPlayer.current = next; setPrefix(''); setSel(next); })}>{L('Μετονομασία…', 'Rename…')}</button>}
             </div>
             <div className="score-grid">
               <div>
@@ -221,35 +233,58 @@ function tbLabel(k: TiebreakKey): [string, string] {
 
 const fmtTb = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(2).replace(/0$/, ''));
 
-export function TournamentsPane({ dbId, onShowIds }: { dbId: string; onShowIds: (ids: number[], label: string) => void }) {
+export function TournamentsPane({ dbId, refreshToken = 0, onShowIds, onRename }: { dbId: string; refreshToken?: number; onShowIds: (ids: number[], label: string) => void; onRename?: (kind: 'events' | 'sites', name: string, onDone: (nextName: string) => void) => void }) {
   const [prefix, setPrefix] = useState('');
   const [rows, setRows] = useState<TournamentRow[]>([]);
   const [sel, setSel] = useState<TournamentRow | null>(null);
   const [table, setTable] = useState<Crosstable | null>(null);
+  const pendingSel = useRef<{ event: string; site: string; year: number } | null>(null);
 
   useEffect(() => {
+    let active = true;
     const t = setTimeout(() => {
-      api.get<TournamentRow[]>(`/api/db/${dbId}/tournaments?prefix=${encodeURIComponent(prefix)}&limit=500`).then(setRows).catch(reportError);
+      api.get<TournamentRow[]>(`/api/db/${dbId}/tournaments?prefix=${encodeURIComponent(prefix)}&limit=500`).then((nextRows) => {
+        if (!active) return;
+        setRows(nextRows);
+        const pending = pendingSel.current;
+        if (pending) {
+          const hit = nextRows.find((r) => r.event === pending.event && r.site === pending.site && r.year === pending.year);
+          if (hit) { pendingSel.current = null; setSel(hit); }
+          else if (pending.event && pending.event !== '?' && prefix !== pending.event) setPrefix(pending.event);
+          else {
+            const query = new URLSearchParams({ event: pending.event, site: pending.site, year: String(pending.year) });
+            void api.get<{ tournament: TournamentRow | null }>(`/api/db/${dbId}/tournament?${query}`).then(({ tournament: exact }) => {
+              if (!active || pendingSel.current !== pending) return;
+              pendingSel.current = null;
+              if (exact) { setRows((rows) => [exact, ...rows]); setSel(exact); }
+            }).catch((e) => { if (active && pendingSel.current === pending) { pendingSel.current = null; reportError(e); } });
+          }
+        } else {
+          setSel((cur) => cur ? (nextRows.find((r) => r.eventId === cur.eventId && r.siteId === cur.siteId && r.year === cur.year) ?? cur) : null);
+        }
+      }).catch((e) => { if (active) reportError(e); });
     }, 150);
-    return () => clearTimeout(t);
-  }, [dbId, prefix]);
+    return () => { active = false; clearTimeout(t); };
+  }, [dbId, prefix, refreshToken]);
 
   useEffect(() => {
-    if (!sel) return;
+    if (!sel) { setTable(null); return; }
+    let active = true;
     setTable(null);
-    api.get<Crosstable>(`/api/db/${dbId}/crosstable?event=${sel.eventId}&site=${sel.siteId}&year=${sel.year}`).then(setTable).catch(reportError);
-  }, [dbId, sel]);
+    api.get<Crosstable>(`/api/db/${dbId}/crosstable?event=${sel.eventId}&site=${sel.siteId}&year=${sel.year}`).then((next) => { if (active) setTable(next); }).catch((e) => { if (active) reportError(e); });
+    return () => { active = false; };
+  }, [dbId, sel, refreshToken]);
 
   return (
     <div className="split-pane">
       <div className="list-side">
         <div className="search-box">
           <Search size={14} />
-          <input value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder={L('Όνομα τουρνουά…', 'Tournament name…')} />
+          <input value={prefix} onChange={(e) => { pendingSel.current = null; setPrefix(e.target.value); }} placeholder={L('Όνομα τουρνουά…', 'Tournament name…')} />
         </div>
         <div className="simple-list">
           {rows.map((r) => (
-            <div key={`${r.eventId}-${r.siteId}-${r.year}`} className={`sl-row${sel === r ? ' sel' : ''}`} onClick={() => setSel(r)}>
+            <div key={`${r.eventId}-${r.siteId}-${r.year}`} className={`sl-row${sel === r ? ' sel' : ''}`} onClick={() => { pendingSel.current = null; setSel(r); }}>
               <span className="sl-main">{r.event || '?'}</span>
               <span className="sl-aux wide">{r.site}</span>
               <span className="sl-aux">{r.year || ''}</span>
@@ -266,7 +301,11 @@ export function TournamentsPane({ dbId, onShowIds }: { dbId: string; onShowIds: 
             <h2>
               {table.event} <span className="muted">{table.site} {sel.year || ''}</span>
             </h2>
-            <button onClick={() => onShowIds(table.ids, `${table.event} ${sel.year || ''}`)}>{L('Παρτίδες τουρνουά', 'Tournament games')}</button>
+            <div className="row gap wrap actions">
+              <button onClick={() => onShowIds(table.ids, `${table.event} ${sel.year || ''}`)}>{L('Παρτίδες τουρνουά', 'Tournament games')}</button>
+              {onRename && sel.event && sel.event !== '?' && sel.event !== '-' && <button onClick={() => onRename('events', sel.event, (next) => { pendingSel.current = { event: next, site: sel.site, year: sel.year }; setSel(null); setTable(null); setPrefix(''); })}>{L('Μετονομασία τουρνουά…', 'Rename event…')}</button>}
+              {onRename && sel.site && sel.site !== '?' && sel.site !== '-' && <button onClick={() => onRename('sites', sel.site, (next) => { pendingSel.current = { event: sel.event, site: next, year: sel.year }; setSel(null); setTable(null); setPrefix(''); })}>{L('Μετονομασία τόπου…', 'Rename site…')}</button>}
+            </div>
             <div className="table-scroll">
               {table.roundRobin ? (
                 <table className="crosstable">

@@ -52,6 +52,11 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
+.imp-modes > .imp-vr {
+  align-self: center;
+  height: 18px;
+  margin: 0 4px;
+}
 .imp-modes > button {
   display: flex;
   align-items: center;
@@ -454,4 +459,93 @@
   .tk-task-f {
     padding: 12px 16px;
   }
+}
+
+/* Coordinate trainer (Coordinates.tsx) */
+.coords-page {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+.coords .coords-target {
+  font-size: 72px;
+  font-weight: var(--fw-semibold);
+  line-height: 1;
+  text-align: center;
+}
+.coords .coords-row {
+  display: grid;
+  gap: 4px;
+}
+.coords .coords-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.coords .coords-range > button {
+  min-width: 0;
+  padding-inline: 6px;
+}
+.coords .coords-secs {
+  width: 84px;
+}
+.coords .coords-type {
+  font-size: 40px;
+  text-align: center;
+  text-transform: lowercase;
+}
+.coords .coords-choices {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--sp-2);
+}
+.coords .coords-choices .btn {
+  font-size: 28px;
+  padding: 12px;
+}
+.coords-board-prompt {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 120px;
+  font-weight: var(--fw-semibold);
+  color: #fff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.coords .coords-heat {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.coords .coords-heat > span {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  color: var(--text-2);
+}
+.coords .coords-history {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+}
+.coords-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.coords-head h3 {
+  margin: 0;
+}
+.coords-head .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }

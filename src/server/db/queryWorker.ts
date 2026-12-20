@@ -18,6 +18,7 @@ interface Msg {
    * αυτό το αίτημα, ώστε να μη γράφει και να μην κρατά το αρχείο ανοιχτό
    */
   growing?: GameDatabase['growing'];
+  readOnly?: boolean;
 }
 
 const open = new Map<string, GameDatabase>();
@@ -30,9 +31,9 @@ parentPort!.on('message', (m: Msg | { type: 'close'; file: string }) => {
   }
   let db: GameDatabase | undefined;
   try {
-    if (m.growing) {
+    if (m.growing || m.readOnly) {
       db = new GameDatabase(m.file, { reader: true });
-      db.growing = m.growing;
+      db.growing = m.growing ?? null;
     } else {
       db = open.get(m.file);
       if (!db) open.set(m.file, (db = new GameDatabase(m.file)));
@@ -57,6 +58,6 @@ parentPort!.on('message', (m: Msg | { type: 'close'; file: string }) => {
   } catch (e) {
     parentPort!.postMessage({ id: m.id, error: (e as Error).message });
   } finally {
-    if (m.growing) db?.close();
+    if (m.growing || m.readOnly) db?.close();
   }
 });

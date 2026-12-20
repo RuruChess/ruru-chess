@@ -53,6 +53,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-left: 3px solid var(--border);
@@ -552,7 +553,7 @@
   top: 50%;
   z-index: 25;
   box-sizing: border-box;
-  width: min(380px, 92%);
+  width: min(410px, 92%);
   max-height: 92%;
   overflow: auto;
   display: flex;
@@ -669,6 +670,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -696,3 +698,5 @@
   background: var(--warn-soft);
   color: var(--warn-text);
 }
+
+.rc-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }

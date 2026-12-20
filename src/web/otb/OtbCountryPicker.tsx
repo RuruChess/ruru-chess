@@ -2,6 +2,7 @@
  * Κουμπί «Χώρες / Περιοχές» με popover: αναζήτηση χώρας (Ελληνικά, Αγγλικά, ISO, χωρίς τόνους), μαζική
  * επιλογή ανά ήπειρο και πολλαπλή επιλογή χωρών με το πλήθος τουρνουά δίπλα. Κενή επιλογή = όλος ο κόσμος.
  */
+import { intlLocale, type AppLang } from '../../core/lang.ts';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, Globe, Search, X } from 'lucide-react';
 import {
@@ -12,7 +13,7 @@ import {
   summarizeCountrySelection,
   type OtbContinent,
 } from '../../core/otb.ts';
-import { L } from '../i18n.ts';
+import { L, LT } from '../i18n.ts';
 
 export function continentLabel(c: OtbContinent | null): string {
   switch (c) {
@@ -34,18 +35,18 @@ export function continentLabel(c: OtbContinent | null): string {
 }
 
 /** «Όλος ο κόσμος», «Ευρώπη», «Ευρώπη + Ασία», «Ελλάδα» ή «4 χώρες». */
-export function countrySelectionLabel(selected: string[], available: string[], lang: 'el' | 'en'): string {
+export function countrySelectionLabel(selected: string[], available: string[], lang: AppLang): string {
   if (!selected.length) return L('Όλος ο κόσμος', 'Whole world');
   const { continents, countries } = summarizeCountrySelection(selected, available);
   if (continents.length && !countries.length) return continents.map(continentLabel).join(' + ');
   if (!continents.length && countries.length === 1) return countryDisplayName(countries[0], lang);
-  return L(`${selected.length} χώρες`, `${selected.length} countries`);
+  return LT('{count} χώρες', '{count} countries', { count: selected.length });
 }
 
 interface Props {
   items: Array<{ code: string; count: number }>;
   selected: string[];
-  lang: 'el' | 'en';
+  lang: AppLang;
   onChange: (next: string[]) => void;
   /** εφαρμόζει την επιλογή (και τα υπόλοιπα φίλτρα) και κλείνει */
   onApply: (next: string[]) => void;
@@ -87,9 +88,9 @@ export function OtbCountryPicker({ items, selected, lang, onChange, onApply }: P
     const q = normalizeSearchText(query.trim());
     const match = (code: string) =>
       !q ||
-      normalizeSearchText(`${countryDisplayName(code, 'el')} ${countryDisplayName(code, 'en')} ${code}`).includes(q);
+      normalizeSearchText(`${countryDisplayName(code, lang)} ${countryDisplayName(code, 'el')} ${countryDisplayName(code, 'en')} ${code}`).includes(q);
     const byName = (a: { code: string }, b: { code: string }) =>
-      countryDisplayName(a.code, lang).localeCompare(countryDisplayName(b.code, lang), lang);
+      countryDisplayName(a.code, lang).localeCompare(countryDisplayName(b.code, lang), intlLocale(lang));
     return [...OTB_CONTINENTS, null]
       .map((c) => ({
         c,
@@ -209,10 +210,9 @@ export function OtbCountryPicker({ items, selected, lang, onChange, onApply }: P
             </button>
             {selected.length > 0 && (
               <span className="otb-region-sum">
-                {L(
-                  `${selected.length} ${selected.length === 1 ? 'χώρα' : 'χώρες'} · ${selectedTournaments} τουρνουά`,
-                  `${selected.length} ${selected.length === 1 ? 'country' : 'countries'} · ${selectedTournaments} events`,
-                )}
+                {selected.length === 1
+                  ? LT('{count} χώρα · {events} τουρνουά', '{count} country · {events} events', { count: selected.length, events: selectedTournaments })
+                  : LT('{count} χώρες · {events} τουρνουά', '{count} countries · {events} events', { count: selected.length, events: selectedTournaments })}
               </span>
             )}
             <button

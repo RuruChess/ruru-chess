@@ -1,0 +1,130 @@
+[
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w KQ - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w QK - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w AH - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w HA - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w Ah - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w Ga - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w qk - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w Qa - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w GK - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w aa - 0 1",
+    "valid": false
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w hA - 0 1",
+    "valid": false
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w QH - 0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w -K - 0 1",
+    "valid": false
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - -0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - +00 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 01 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 1.0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0x1 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 1e2 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - \u0660 1",
+    "valid": false
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - \uff10 1",
+    "valid": false
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 1_0 1",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0 1abc",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0 0x1",
+    "valid": false
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0 0.9",
+    "valid": false
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0 -1.0",
+    "valid": false
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0 .5",
+    "valid": false
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0 +2abc",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0 abc1",
+    "valid": false
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0 1_0",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0 1e2",
+    "valid": true
+  },
+  {
+    "fen": "4k3/8/8/8/8/8/8/4K3 w - - 0 1.0",
+    "valid": true
+  }
+]

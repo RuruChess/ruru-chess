@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import { api, onServerEvent } from '../api.ts';
 import { reportError, useApp } from '../store.ts';
-import { L } from '../i18n.ts';
+import { LT } from '../i18n.ts';
 
 interface LichessAccount {
   loaded: boolean;
@@ -29,7 +29,7 @@ export function loadLichess(): void {
   onServerEvent('lichess', (a: Omit<LichessAccount, 'loaded' | 'waiting'>) => {
     const was = useLichess.getState().connected;
     useLichess.setState({ ...a, loaded: true, waiting: false });
-    if (a.connected && !was) useApp.getState().toast(L(`Συνδέθηκες με το Lichess ως ${a.username}.`, `Connected to Lichess as ${a.username}.`), 'ok');
+    if (a.connected && !was) useApp.getState().toast(LT("Συνδέθηκες με το Lichess ως {name}.", "Connected to Lichess as {name}.", { name: a.username ?? '?' }), 'ok');
   });
 }
 

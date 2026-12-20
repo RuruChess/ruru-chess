@@ -6,15 +6,26 @@ import { chromium } from 'playwright-core';
 import { Router } from '../src/server/http.ts';
 import { registerEBoard } from '../src/server/boards/service.ts';
 import { checksum, encodeCommand, ledCommand } from '../src/server/boards/chesslink.ts';
+import { chessnutLedCommand } from '../src/server/boards/chessnut.ts';
 import { Position, START_FEN } from '../src/core/chess.ts';
 import { snipPdf } from '../src/server/books/snip.ts';
 
+const useAir=process.argv.includes('--chessnut');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 function frame(fen) {
   const text = 's' + fen.split(' ')[0].replace(/[1-8]/g, (n) => '.'.repeat(Number(n))).replaceAll('/', '');
   return text + checksum(text);
 }
+function chessnutFrame(fen) {
+  const map={'.':0,q:1,k:2,b:3,p:4,n:5,R:6,P:7,r:8,B:9,N:10,Q:11,K:12};
+  const cells=[...fen.split(' ')[0]].flatMap(c=>c==='/'?[]:/[1-8]/.test(c)?Array(Number(c)).fill('.'): [c]);
+  const b=Buffer.alloc(34);b[0]=1;b[1]=0x20;
+  for(let r=0;r<8;r++)for(let f=0;f<8;f++){const col=7-f,i=2+Math.floor((r*8+col)/2),v=map[cells[r*8+f]];if(col%2===0)b[i]|=v;else b[i]|=v<<4;}
+  return b.toString('hex');
+}
 class FakeBoard {
+  boardType = 'chesslink';
+  interval = null;
   sent = [];
   physicalFen = START_FEN;
   receive = () => {};
@@ -22,12 +33,12 @@ class FakeBoard {
   send(m) {
     this.sent.push(m);
     if (m.op === 'ports') this.receive({ type: 'ports', ports: ['/dev/cu.usbserial-simulated'] });
-    if (m.op === 'connect') { this.receive({ type: 'connected', name: 'Simulated ChessLink' }); this.position(START_FEN); }
+    if (m.op === 'connect') { this.boardType=m.board??'chesslink'; this.receive({ type: 'connected', name: this.boardType==='chessnut-air'?'Simulated Chessnut Air':'Simulated ChessLink' }); this.position(START_FEN); if(this.boardType==='chessnut-air')this.interval=setInterval(()=>this.position(this.physicalFen),150); }
     if (m.op === 'write' && m.hex === encodeCommand('S').toString('hex')) this.position(this.physicalFen);
     if (m.op === 'scan') this.receive({ type: 'scan', count: 1 });
   }
-  close() {}
-  position(fen) { this.physicalFen = fen; this.receive({ type: 'data', hex: Buffer.from(frame(fen)).toString('hex') }); }
+  close() {if(this.interval)clearInterval(this.interval);this.interval=null;}
+  position(fen) { this.physicalFen = fen; this.receive({ type: 'data', hex: this.boardType==='chessnut-air'?chessnutFrame(fen):Buffer.from(frame(fen)).toString('hex') }); }
 }
 const router = new Router(); router.staticDir = path.join(root, 'dist/web');
 const inputEvents = [], broadcast = router.broadcast.bind(router);
@@ -71,8 +82,23 @@ try {
   await page.locator('[data-guide="tab-bots"]').click();
   await page.getByRole('button', { name: 'Connect board', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Connect board', exact: true });
+  await dialog.getByLabel('Board', {exact:true}).selectOption('chessnut-air');
+  assert.equal(await dialog.getByLabel('Connection', {exact:true}).inputValue(),'bluetooth');
+  assert(await dialog.getByLabel('Connection', {exact:true}).locator('option[value="usb"]').isDisabled());
+  await dialog.getByRole('button',{name:'Scan Bluetooth for diagnostics',exact:true}).click();
+  assert(fake.sent.some(m=>m.op==='scan'&&m.board==='chessnut-air'));
+  await dialog.getByRole('button', {name:'Connect',exact:true}).click();
+  await dialog.getByText('Connected: Simulated Chessnut Air').waitFor();
+  assert(fake.sent.some(m=>m.op==='write'&&m.hex==='210100'),'Air init must use Chessnut protocol');
+  await dialog.getByRole('button', {name:'Disconnect',exact:true}).click();
+  await dialog.getByRole('button', {name:'Close',exact:true}).last().click();
+  await page.getByRole('button',{name:'Connect board',exact:true}).click();
+  assert.equal(await dialog.getByLabel('Board',{exact:true}).inputValue(),'chessnut-air');
+  assert.equal(await dialog.getByLabel('Connection',{exact:true}).inputValue(),'bluetooth');
+  await dialog.getByLabel('Board', {exact:true}).selectOption(useAir?'chessnut-air':'chesslink');
+  if(!useAir)await dialog.getByLabel('Connection', {exact:true}).selectOption('usb');
   await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
-  await dialog.getByText('Connected: Simulated ChessLink').waitFor();
+  await dialog.getByText(useAir?'Connected: Simulated Chessnut Air':'Connected: Simulated ChessLink').waitFor();
   const screenshot = process.argv.find((arg) => arg.startsWith('--screenshot='))?.slice('--screenshot='.length);
   if (screenshot) await page.screenshot({ path: screenshot });
   await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
@@ -86,7 +112,7 @@ try {
   await page.locator('.bots-setup').getByRole('button', { name: 'Black', exact: true }).click();
   const misplacedStart = Position.fromFen(START_FEN); misplacedStart.makeMove(misplacedStart.parseUci('b1c3'));
   fake.position(misplacedStart.fen());
-  const setupLeds = encodeCommand(ledCommand(['c3', 'b1'], false)).toString('hex');
+  const setupLeds = Buffer.from(useAir?chessnutLedCommand(['c3','b1'],false):encodeCommand(ledCommand(['c3', 'b1'], false))).toString('hex');
   const setupWrites = () => fake.sent.filter((m) => m.op === 'write' && m.hex === setupLeds).length;
   const beforeSetup = setupWrites();
   await page.locator('.bots-start').click();
@@ -110,17 +136,21 @@ try {
   enginePos.makeMove(move);
   pendingEngine({ bestmove: uci, line: null });
   await wait(() => board.session.fen === enginePos.fen() && board.session.canMove, 'bot reply updates expected physical position');
-  const botLeds = encodeCommand(ledCommand([uci.slice(0, 2), uci.slice(2, 4)], false)).toString('hex');
+  const botLeds = Buffer.from(useAir?chessnutLedCommand([uci.slice(0,2),uci.slice(2,4)],false):encodeCommand(ledCommand([uci.slice(0, 2), uci.slice(2, 4)], false))).toString('hex');
   assert(fake.sent.some((m) => m.op === 'write' && m.hex === botLeds), 'bot origin and destination LEDs');
   fake.position(enginePos.fen());
   await wait(() => board.session.synchronized, 'physical bot reply only synchronizes');
-  assert.equal(fake.sent.at(-1).hex, encodeCommand('X').toString('hex'), 'matching bot reply clears LEDs');
+  assert.equal(fake.sent.at(-1).hex, Buffer.from(useAir?chessnutLedCommand([],false):encodeCommand('X')).toString('hex'), 'matching bot reply clears LEDs');
   const another = Position.fromFen(enginePos.fen()); another.makeMove(another.legalMoves()[0]);
   fake.position(another.fen());
   await wait(() => board.session.fen === another.fen(), 'second physical user move');
   fake.position(START_FEN);
   await wait(() => board.session.fen === START_FEN, 'physical takeback follows game undo policy');
   assert.equal(inputEvents.at(-1).steps, 3, 'multi-ply physical takeback');
+  const nextButton = page.locator('.bots-nav button').nth(2);
+  await nextButton.click();
+  const gameBoard = page.locator('.bots-game svg.board:visible, .bots svg.board:visible').first();
+  assert((await gameBoard.getAttribute('aria-label')).includes(START_FEN), 'forward replayed a withdrawn move');
   await page.locator('[data-guide="tab-library"]').click();
   await wait(() => !board.session.owner, 'hidden game releases board');
   assert.equal(board.state.phase, 'connected');
@@ -168,7 +198,7 @@ try {
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   assert.deepEqual(errors, []);
-  console.log('PASS: bots, LEDs, takebacks, ownership, setup import, PDF worker rendering and PDF-study board synchronization');
+  console.log(`PASS ${useAir?'Chessnut Air':'ChessLink'}: board selection, bots, LEDs, takebacks, ownership, setup import, PDF worker rendering and PDF-study board synchronization (simulated)`);
 } finally {
   board.disconnect(); await browser?.close(); server.closeAllConnections(); server.close();
 }

@@ -1,7 +1,8 @@
 /** Κοινά κομμάτια του εκπαιδευτή τακτικής: ρυθμίσεις σκακιέρας, πλήκτρα της οθόνης, σήματα θεμάτων και αποτελέσματος. */
 import { forwardRef, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CircleCheck, CircleX } from 'lucide-react';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, LT, fmtNum, language } from '../i18n.ts';
+import { intlLocale } from '../../core/lang.ts';
 import { useApp } from '../store.ts';
 import { soundConfig } from '../sounds.ts';
 import { dialogs } from '../components/ui/Dialog.tsx';
@@ -60,7 +61,12 @@ export function useScreenKeys(active: boolean, handler: (e: KeyboardEvent) => bo
 export type CommandsRef = { current: () => Command[] };
 
 /** Όνομα θέματος στη γλώσσα του χρήστη. */
-export const themeLabel = (t: ThemeName): string => (language() === 'el' ? t.el : t.en);
+export const themeLabel = (t: ThemeName): string => {
+  // Ξεχωριστό κλειδί: π.χ. το «Pin» στο σκάκι δεν είναι το κουμπί καρφιτσώματος.
+  const key = `Tactics theme: ${t.key}`;
+  const translated = L(t.el, key);
+  return translated === key ? t.en : translated;
+};
 
 export function ThemeChips({ themes, max = 8 }: { themes: ThemeName[]; max?: number }) {
   if (!themes.length) return null;
@@ -173,8 +179,8 @@ export const signed = (n: number): string => (n > 0 ? `+${fmtNum(n)}` : n < 0 ? 
 
 /** Αξιολόγηση της μηχανής από τη σκοπιά του λύτη: «+3,4» / «ματ σε 2». */
 export function evalText(cp: number | null | undefined, mate: number | null | undefined): string {
-  if (mate !== null && mate !== undefined) return mate > 0 ? L(`ματ σε ${mate} για σένα`, `mate in ${mate} for you`) : L(`ματ σε ${-mate} για τον αντίπαλο`, `mate in ${-mate} for the opponent`);
+  if (mate !== null && mate !== undefined) return mate > 0 ? LT('ματ σε {count} για σένα', 'mate in {count} for you', { count: mate }) : LT('ματ σε {count} για τον αντίπαλο', 'mate in {count} for the opponent', { count: -mate });
   if (cp === null || cp === undefined) return '';
-  const v = (cp / 100).toLocaleString(language() === 'el' ? 'el-GR' : 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  return cp > 0 ? `+${v}` : cp < 0 ? `−${v.replace('-', '')}` : '0,0';
+  const v = (cp / 100).toLocaleString(intlLocale(language()), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return cp > 0 ? `+${v}` : cp < 0 ? `−${v.replace('-', '')}` : v;
 }

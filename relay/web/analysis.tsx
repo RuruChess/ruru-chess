@@ -39,9 +39,11 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
   const [pick, setPick] = useState<{ node: GameNode; index: number } | null>(null);
   const node = ctrl.node;
   const h = ctrl.game.headers;
+  const hideMoves = Boolean(conn.rules?.hideMoves && conn.role !== 'host');
 
   // → σε διακλάδωση: λίστα με τις βαριάντες, αλλιώς μία κίνηση μπροστά
   const forward = () => {
+    if (hideMoves) return;
     const n = ctrl.node;
     if (n.children.length > 1) setPick({ node: n, index: 0 });
     else ctrl.forward();
@@ -52,7 +54,7 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
     if (c) ctrl.goTo(c);
   };
   useEffect(() => {
-    if (pick && pick.node !== ctrl.node) setPick(null);
+    if (pick && (pick.node !== ctrl.node || hideMoves)) setPick(null);
   });
 
   useEffect(() => {
@@ -69,6 +71,7 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
         e.preventDefault();
         return;
       }
+      if (hideMoves && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) { e.preventDefault(); return; }
       if (e.key === 'ArrowLeft') ctrl.back();
       else if (e.key === 'ArrowRight') forward();
       else if (e.key === 'ArrowUp' || e.key === 'Home') ctrl.toStart();
@@ -176,16 +179,16 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
           </div>
         )}
         <div className="sa-nav">
-          <button type="button" className="sa-icon-btn" title={L('Αρχή', 'Start')} onClick={() => ctrl.toStart()}>
+          <button type="button" disabled={hideMoves} className="sa-icon-btn" title={L('Αρχή', 'Start')} onClick={() => ctrl.toStart()}>
             <ChevronFirst size={18} />
           </button>
-          <button type="button" className="sa-icon-btn" title={L('Πίσω (←)', 'Back (←)')} onClick={() => ctrl.back()}>
+          <button type="button" className="sa-icon-btn" title={L('Πίσω (←)', 'Back (←)')} disabled={hideMoves} onClick={() => ctrl.back()}>
             <ChevronLeft size={18} />
           </button>
-          <button type="button" className="sa-icon-btn" title={L('Μπροστά (→)', 'Forward (→)')} onClick={forward}>
+          <button type="button" className="sa-icon-btn" title={L('Μπροστά (→)', 'Forward (→)')} disabled={hideMoves} onClick={forward}>
             <ChevronRight size={18} />
           </button>
-          <button type="button" className="sa-icon-btn" title={L('Τέλος', 'End')} onClick={() => ctrl.toEnd()}>
+          <button type="button" className="sa-icon-btn" title={L('Τέλος', 'End')} disabled={hideMoves} onClick={() => ctrl.toEnd()}>
             <ChevronLast size={18} />
           </button>
           <button type="button" className="sa-icon-btn" title={L('Γύρισμα σκακιέρας (F)', 'Flip board (F)')} onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
@@ -203,7 +206,7 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
         <ShareEngine info={conn.engine} fen={node.fen} />
         <div className="sa-card sa-notes">
           {players && <div className="sa-players">{players}</div>}
-          {edit && (
+          {edit && !hideMoves && (
           <div className="sa-tools">
             <button type="button" className="sa-icon-btn" title={L('Σχόλιο μετά την κίνηση', 'Comment after the move')} onClick={() => comment(node)}>
               <MessageSquarePlus size={16} />
@@ -225,7 +228,7 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
             ))}
           </div>
           )}
-          {edit && (
+          {edit && !hideMoves && (
           <div className="sa-tools sa-evals">
             {[18, 16, 14, 10, 13, 15, 17, 19].map((n) => (
               <button key={n} type="button" className={`sa-nag${node.nags.includes(n) ? ' on' : ''}`} disabled={node.isRoot} title={L('Αξιολόγηση θέσης', 'Position evaluation')} onClick={() => nag(n)}>
@@ -234,9 +237,10 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
             ))}
           </div>
           )}
+          {hideMoves ? <div className="sa-hidden-moves" role="status">{L('Ο οικοδεσπότης έχει κρύψει την παρτιτούρα (μόνο σκακιέρα).', 'The host has hidden the notation (board only).')}</div> : (
           <div className="notation-wrap">
             <Notation ctrl={ctrl} style="figurine" onEditComment={(n, before) => comment(n, before)} />
-          </div>
+          </div>)}
         </div>
         {SHARE_CHAT && (
           <div className="sa-card">

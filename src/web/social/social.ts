@@ -10,7 +10,7 @@ import type { Accounts, Activity, Consent, DmMsg, Friend, Invite, Person, Report
 import { PGN_MIME, checkPgnFile, readCapped } from '../../core/pgnFile.ts';
 import { FILE_MAX, FILE_MAX_GAMES, TERMS_VERSION, cleanSocialName, parseFile, parseInvite, parseRecovery } from '../../core/social.ts';
 import type { LegalDoc } from '../components/LegalText.tsx';
-import { L, fmtNum } from '../i18n.ts';
+import { LT, L, fmtNum, language } from '../i18n.ts';
 import { api, type DbInfo, type JobInfo } from '../api.ts';
 import { OPEN_KEY, useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
@@ -164,7 +164,7 @@ export interface SendRequest {
 }
 
 /** «1 παρτίδα» / «12 παρτίδες» */
-export const gamesText = (n: number) => (n === 1 ? L('1 παρτίδα', '1 game') : L(`${fmtNum(n)} παρτίδες`, `${fmtNum(n)} games`));
+export const gamesText = (n: number) => (n === 1 ? L('1 παρτίδα', '1 game') : LT("{count} παρτίδες", "{count} games", { count: fmtNum(n) }));
 
 /** Το κλειδί του chat μιας ομάδας. */
 export const teamKey = (id: string) => `t:${id}`;
@@ -236,7 +236,7 @@ const accountCall = (a: SocialAccount, what: 'delete' | 'export') =>
 export async function deleteSocial(a: SocialAccount): Promise<string | null> {
   try {
     const r = await accountCall(a, 'delete');
-    if (!r.ok) return L(`Δεν έγινε η διαγραφή. Δοκίμασε ξανά ή γράψε στο ${CONTACT_EMAIL}.`, `The account was not deleted. Try again or write to ${CONTACT_EMAIL}.`);
+    if (!r.ok) return LT("Δεν έγινε η διαγραφή. Δοκίμασε ξανά ή γράψε στο {email}.", "The account was not deleted. Try again or write to {email}.", { email: CONTACT_EMAIL });
     set({ deleting: false, showCode: false });
     signOutSocial();
     toast(L('Ο λογαριασμός έκλεισε και τα δεδομένα του σβήνονται από τον server μέσα σε λίγα λεπτά.', 'The account is closed and its data is being deleted from the server within minutes.'), 'ok');
@@ -464,7 +464,7 @@ function handle(m: SocialServerMsg): void {
       const old = s.friends.find((f) => f.id === m.f.id);
       upsertFriend(m.f);
       if (m.f.state === 'in' && !old) playChime();
-      if (m.f.state === 'friend' && old?.state === 'out') toast(L(`Ο/Η ${fullName(m.f)} δέχτηκε το αίτημά σου.`, `${fullName(m.f)} accepted your request.`), 'ok');
+      if (m.f.state === 'friend' && old?.state === 'out') toast(LT("Ο/Η {name} δέχτηκε το αίτημά σου.", "{name} accepted your request.", { name: fullName(m.f) }), 'ok');
       if (m.f.state === 'friend' && s.addResult?.target === nameTagKey(m.f.name, m.f.tag)) clearAddResult();
       return;
     }
@@ -547,8 +547,8 @@ function handle(m: SocialServerMsg): void {
         ok: true,
         target: nameTagKey(m.name, m.tag),
         text: m.friends
-          ? L(`Είστε πια φίλοι με τον/την ${m.name}#${m.tag}.`, `You are now friends with ${m.name}#${m.tag}.`)
-          : L(`Στάλθηκε αίτημα φιλίας στον/στην ${m.name}#${m.tag}.`, `Friend request sent to ${m.name}#${m.tag}.`),
+          ? LT("Είστε πια φίλοι με τον/την {name}#{tag}.", "You are now friends with {name}#{tag}.", { name: m.name, tag: m.tag })
+          : LT("Στάλθηκε αίτημα φιλίας στον/στην {name}#{tag}.", "Friend request sent to {name}#{tag}.", { name: m.name, tag: m.tag }),
       });
       return;
     case 'reply': {
@@ -556,8 +556,8 @@ function handle(m: SocialServerMsg): void {
       if (!m.ok)
         toast(
           m.kind === 'game'
-            ? L(`Ο/Η ${n} δεν μπορεί να παίξει τώρα.`, `${n} cannot play right now.`)
-            : L(`Ο/Η ${n} δεν μπορεί τώρα για κοινή ανάλυση.`, `${n} cannot join the shared analysis right now.`),
+            ? LT("Ο/Η {name} δεν μπορεί να παίξει τώρα.", "{name} cannot play right now.", { name: n })
+            : LT("Ο/Η {name} δεν μπορεί τώρα για κοινή ανάλυση.", "{name} cannot join the shared analysis right now.", { name: n }),
           'info',
         );
       // όταν δέχεται: το «μπήκε» το λέει η ίδια η παρτίδα ή η ανάλυση, μόλις μπει
@@ -570,7 +570,7 @@ function handle(m: SocialServerMsg): void {
       return;
     case 'reported':
       if (s.report) set({ reported: m.id });
-      else toast(L(`Η αναφορά καταχωρήθηκε (${m.id}).`, `Report recorded (${m.id}).`), 'ok');
+      else toast(LT("Η αναφορά καταχωρήθηκε ({id}).", "Report recorded ({id}).", { id: m.id }), 'ok');
       return;
     case 'tforget': {
       const key = teamKey(m.team);
@@ -837,7 +837,7 @@ function sentToast(p: { peers: string[]; teams: string[] }): void {
   const names = [...p.peers.map((id) => friendOf(id)?.name), ...p.teams.map((id) => teamOf(id)?.name)].filter(Boolean) as string[];
   const list = names.join(', ');
   const el = !names.length ? '' : names.length === 1 && !p.teams.length ? ` στον/στην ${list}` : ` σε: ${list}`;
-  toast(L(`Η πρόσκληση στάλθηκε${el}.`, `Invitation sent${list ? ` to ${list}` : ''}.`), 'ok');
+  toast(list ? LT('Η πρόσκληση στάλθηκε{suffix}.', 'Invitation sent to {suffix}.', { suffix: language() === 'el' ? el : list }) : L('Η πρόσκληση στάλθηκε.', 'Invitation sent.'), 'ok');
 }
 
 export function cancelPending(): void {
@@ -990,7 +990,7 @@ export async function sendDatabase(
     const r = await fetch(`${a.server}/api/social/file?${q}`, { method: 'POST', headers: { Authorization: `Bearer ${a.key}`, 'Content-Type': PGN_MIME }, body: blob });
     if (r.ok) return null;
     const e = ((await r.json().catch(() => ({}))) as { error?: string }).error ?? '';
-    return SEND_ERR[e]?.() ?? L(`Δεν έγινε η αποστολή (HTTP ${r.status}).`, `The file could not be sent (HTTP ${r.status}).`);
+    return SEND_ERR[e]?.() ?? LT("Δεν έγινε η αποστολή (HTTP {status}).", "The file could not be sent (HTTP {status}).", { status: r.status });
   } catch {
     return serverDown(a.server);
   }
@@ -1007,7 +1007,7 @@ export async function importShared(m: DmMsg, team?: string): Promise<void> {
   dismissFile(m, team);
   if (!f || !a) return;
   if (Date.now() > f.exp) return toast(L('Το αρχείο έληξε (μένει 7 μέρες στον server).', 'The file has expired (it stays 7 days on the server).'), 'error');
-  toast(L(`Λήψη «${f.name}»…`, `Downloading “${f.name}”…`), 'info');
+  toast(LT("Λήψη «{name}»…", "Downloading “{name}”…", { name: f.name }), 'info');
   try {
     const r = await fetch(`${a.server}/api/social/file/${f.id}?u=${encodeURIComponent(a.userId)}`, { headers: { Authorization: `Bearer ${a.key}` } });
     if (r.status === 404) return toast(L('Το αρχείο δεν υπάρχει πια (έληξε).', 'The file no longer exists (expired).'), 'error');
@@ -1022,7 +1022,7 @@ export async function importShared(m: DmMsg, team?: string): Promise<void> {
     if (res.job) {
       // η Βιβλιοθήκη ανοίγει τη βάση μόλις τελειώσει η εισαγωγή (όπως με το «Άνοιγμα αρχείου»)
       sessionStorage.setItem(`open-${res.job.id}`, '1');
-      toast(L(`Εισαγωγή «${res.entry.name}»… θα ανοίξει όταν τελειώσει.`, `Importing “${res.entry.name}”… it will open when done.`), 'info');
+      toast(LT("Εισαγωγή «{name}»… θα ανοίξει όταν τελειώσει.", "Importing “{name}”… it will open when done.", { name: res.entry.name }), 'info');
     } else useApp.getState().openTab({ id: `db-${res.entry.id}`, kind: 'db', dbId: res.entry.id, title: res.entry.name });
   } catch {
     toast(L('Δεν έγινε η λήψη του αρχείου.', 'The file could not be downloaded.'), 'error');

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleCheck, CircleStop, CircleX, Flame, FlipVertical2, Infinity as InfinityIcon, Play, RotateCcw, SkipForward, Timer, Trophy, Zap } from 'lucide-react';
 import { checkAnswer } from '../../core/puzzle.ts';
-import { L, fmtNum } from '../i18n.ts';
+import { LT, L, fmtNum } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { Board } from '../components/Board.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
@@ -65,8 +65,8 @@ export const RUN_TITLES: Record<RunMode, () => string> = {
 function rules(mode: RunMode, variant: RushVariant): string {
   if (mode === 'storm') return L('Όσο περισσότερα puzzles μπορείς σε 3 λεπτά, όλα με το ίδιο χρώμα. Σερί σωστών δίνει χρόνο (+3″ στα 5, +5″ στα 12…), κάθε λάθος κοστίζει 10″ και περνά στο επόμενο.', 'As many puzzles as you can in 3 minutes, all with one colour. Streaks of correct moves add time (+3″ at 5, +5″ at 12…); each mistake costs 10″ and moves on.');
   if (mode === 'streak') return L('Puzzles όλο και πιο δύσκολα, χωρίς χρόνο. Ένα λάθος τελειώνει το σερί· έχεις μία παράλειψη.', 'Ever harder puzzles, no clock. One mistake ends the streak; you have one skip.');
-  const t = variant === 'survival' ? L('χωρίς χρόνο', 'no clock') : L(`${variant} λεπτά`, `${variant} minutes`);
-  return L(`Όσο περισσότερα puzzles μπορείς (${t}). Τρία λάθη και τελειώνει.`, `As many puzzles as you can (${t}). Three mistakes and it is over.`);
+  const t = variant === 'survival' ? L('χωρίς χρόνο', 'no clock') : LT("{minutes} λεπτά", "{minutes} minutes", { minutes: variant });
+  return LT("Όσο περισσότερα puzzles μπορείς ({time}). Τρία λάθη και τελειώνει.", "As many puzzles as you can ({time}). Three mistakes and it is over.", { time: t });
 }
 
 export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry, onLive }: { mode: RunMode; variant: RushVariant; onVariant: (v: RushVariant) => void; active: boolean; commandsRef: CommandsRef; onRetry: (ids: string[]) => void; onLive?: (mode: RunMode, playing: boolean) => void }) {
@@ -323,7 +323,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
     const g = L('Τακτική', 'Tactics');
     const r = ref.current;
     return [
-      { id: 'tx.run.start', title: L(`Ξεκίνα ${RUN_TITLES[mode]()}`, `Start ${RUN_TITLES[mode]()}`), group: g, icon: Play, keys: 'Enter', disabled: r?.phase !== 'ready', run: start },
+      { id: 'tx.run.start', title: LT("Ξεκίνα {mode}", "Start {mode}", { mode: RUN_TITLES[mode]() }), group: g, icon: Play, keys: 'Enter', disabled: r?.phase !== 'ready', run: start },
       { id: 'tx.run.again', title: L('Νέος γύρος', 'New run'), group: g, icon: RotateCcw, disabled: r?.phase === 'play', run: () => void fetchSet() },
       { id: 'tx.run.stop', title: L('Τέλος του γύρου τώρα', 'End the run now'), group: g, icon: CircleStop, disabled: r?.phase !== 'play', run: stop },
       { id: 'tx.flip', title: L('Γύρισμα σκακιέρας', 'Flip board'), extra: ['Flip'], group: g, icon: FlipVertical2, keys: 'F', run: flip },
@@ -379,7 +379,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
             <span>{RUN_TITLES[mode]()}</span>
             {cur && run?.phase === 'play' && (
               <span className="faint tx-id">
-                {L(`Παίζεις με τα ${cur.p.color === 'white' ? 'λευκά' : 'μαύρα'}`, `You play ${cur.p.color === 'white' ? 'White' : 'Black'}`)} · {fmtRating(cur.p.rating)}
+                {LT("Παίζεις με τα {side}", "You play {side}", { side: cur.p.color === 'white' ? L('λευκά', 'White') : L('μαύρα', 'Black') })} · {fmtRating(cur.p.rating)}
               </span>
             )}
           </div>
@@ -404,7 +404,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
                   ]}
                 />
               )}
-              {mode === 'storm' && run.set.color && <p className="faint tx-prompt">{L(`Αυτόν τον γύρο παίζεις με τα ${run.set.color === 'white' ? 'λευκά' : 'μαύρα'}.`, `This run you play ${run.set.color === 'white' ? 'White' : 'Black'}.`)}</p>}
+              {mode === 'storm' && run.set.color && <p className="faint tx-prompt">{LT("Αυτόν τον γύρο παίζεις με τα {side}.", "This run you play {side}.", { side: run.set.color === 'white' ? L('λευκά', 'White') : L('μαύρα', 'Black') })}</p>}
               <RunRecords stats={run.set.stats} />
               <div className="tx-actions tx-actions-done">
                 <button ref={startRef} type="button" className="btn btn-primary btn-lg" disabled={!run.set.puzzles.length} onClick={start}>
@@ -433,17 +433,17 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
               </div>
               {combo && (
                 <div className="tx-combo">
-                  <Progress value={combo.value} small label={L(`σερί ${run.combo} · +${combo.bonus}″ στα ${combo.next}`, `combo ${run.combo} · +${combo.bonus}″ at ${combo.next}`)} />
+                  <Progress value={combo.value} small label={LT("σερί {combo} · +{bonus}″ στα {next}", "combo {combo} · +{bonus}″ at {next}", { combo: run.combo, bonus: combo.bonus, next: combo.next })} />
                 </div>
               )}
               {mode === 'rush' && (
-                <div className="tx-strikes" aria-label={L(`Λάθη: ${run.errors} από 3`, `Mistakes: ${run.errors} of 3`)}>
+                <div className="tx-strikes" aria-label={LT("Λάθη: {count} από 3", "Mistakes: {count} of 3", { count: run.errors })}>
                   {[0, 1, 2].map((i) => (i < run.errors ? <CircleX key={i} className="ic is-bad" aria-hidden /> : <span key={i} className="tx-strike-empty" aria-hidden />))}
-                  <span className="faint">{L(`${run.errors} / 3 λάθη`, `${run.errors} / 3 mistakes`)}</span>
+                  <span className="faint">{LT("{count} / 3 λάθη", "{count} / 3 mistakes", { count: run.errors })}</span>
                 </div>
               )}
               <p className="muted tx-prompt" aria-live="polite">
-                {cur?.flash ? L(`Το ${cur.flash} ήταν λάθος.`, `${cur.flash} was wrong.`) : cur?.open ? L('Βρες την καλύτερη συνέχεια.', 'Find the best move.') : '…'}
+                {cur?.flash ? LT("Το {move} ήταν λάθος.", "{move} was wrong.", { move: cur.flash }) : cur?.open ? L('Βρες την καλύτερη συνέχεια.', 'Find the best move.') : '…'}
               </p>
               {cur && <MoveInput ref={inputRef} fen={cur.fen} ready={cur.open} onMove={move} resetKey={cur.p.id} />}
               <RunStrip done={run.done} />
@@ -451,7 +451,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
                 {mode === 'streak' && (
                   <button type="button" className="btn btn-ghost" disabled={run.skips <= 0} onClick={skip}>
                     <SkipForward className="ic" aria-hidden />
-                    {L(`Παράλειψη (${run.skips})`, `Skip (${run.skips})`)}
+                    {LT("Παράλειψη ({count})", "Skip ({count})", { count: run.skips })}
                   </button>
                 )}
                 <span style={{ flex: 1 }} />
@@ -475,7 +475,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
                     <span>{L('Νέο ρεκόρ!', 'New record!')}</span>
                   </div>
                 ) : best !== null ? (
-                  <div className="faint">{L(`Ρεκόρ: ${fmtNum(Math.max(best, saved?.best?.score ?? 0))}`, `Record: ${fmtNum(Math.max(best, saved?.best?.score ?? 0))}`)}</div>
+                  <div className="faint">{LT("Ρεκόρ: {score}", "Record: {score}", { score: fmtNum(Math.max(best, saved?.best?.score ?? 0)) })}</div>
                 ) : null}
               </div>
               <div className="st-grid">
@@ -501,7 +501,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
                 </button>
                 {failedIds.length > 0 && (
                   <button type="button" className="btn btn-secondary" onClick={() => onRetry(failedIds)}>
-                    {L(`Ξαναδοκίμασε τα λάθη (${failedIds.length})`, `Retry the misses (${failedIds.length})`)}
+                    {LT("Ξαναδοκίμασε τα λάθη ({count})", "Retry the misses ({count})", { count: failedIds.length })}
                   </button>
                 )}
               </div>
@@ -523,7 +523,7 @@ function RunStrip({ done, onPick }: { done: Done[]; onPick?: (id: string) => voi
         const Icon = d.win ? CircleCheck : CircleX;
         const label = `${d.win ? L('σωστό', 'solved') : L('λάθος', 'missed')} ${fmtRating(d.rating)}`;
         return onPick ? (
-          <button key={i} type="button" className={`tx-pz ${d.win ? 'is-ok' : 'is-bad'}`} onClick={() => onPick(d.id)} title={L(`Ξαναδοκίμασε (#${d.id})`, `Try again (#${d.id})`)} aria-label={label}>
+          <button key={i} type="button" className={`tx-pz ${d.win ? 'is-ok' : 'is-bad'}`} onClick={() => onPick(d.id)} title={LT("Ξαναδοκίμασε (#{id})", "Try again (#{id})", { id: d.id })} aria-label={label}>
             <Icon className="ic ic-sm" aria-hidden />
             <span className="tnum">{fmtRating(d.rating)}</span>
           </button>
@@ -551,7 +551,7 @@ function RunRecords({ stats, panel }: { stats: RunStats; panel?: boolean }) {
       </div>
       <div>
         <div className="st-n tnum">{stats.average !== null ? fmtNum(Math.round(stats.average)) : '—'}</div>
-        <div className="faint st-l">{L(`μέσος όρος · ${fmtNum(stats.count)} ${stats.count === 1 ? 'γύρος' : 'γύροι'}`, `average · ${fmtNum(stats.count)} ${stats.count === 1 ? 'run' : 'runs'}`)}</div>
+        <div className="faint st-l">{LT("μέσος όρος · {count} {unit}", "average · {count} {unit}", { count: fmtNum(stats.count), unit: stats.count === 1 ? L('γύρος', 'run') : L('γύροι', 'runs') })}</div>
       </div>
     </div>
   );

@@ -4,7 +4,8 @@
  * παρτίδας, και τα θέματα του STS με το πλάνο τους (για το «Από την πηγή»).
  */
 import { Position, parseSquare } from '../../core/chess.ts';
-import { L } from '../i18n.ts';
+import { intlLocale } from '../../core/lang.ts';
+import { L, LT, language } from '../i18n.ts';
 import type { EngineLine, Puzzle } from './api.ts';
 import { playUci } from './logic.ts';
 
@@ -28,9 +29,9 @@ export function evalLabel(v: number | null): string {
   if (v === null) return '';
   if (Math.abs(v) >= MATE_CP - 1000) {
     const n = Math.max(1, Math.round((MATE_CP - Math.abs(v)) / 10));
-    return v > 0 ? L(`ματ σε ${n}`, `mate in ${n}`) : L(`σε ματ σε ${n}`, `mated in ${n}`);
+    return v > 0 ? LT('ματ σε {count}', 'mate in {count}', { count: n }) : LT('σε ματ σε {count}', 'mated in {count}', { count: n });
   }
-  const x = (Math.abs(v) / 100).toLocaleString(L('el-GR', 'en-US'), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const x = (Math.abs(v) / 100).toLocaleString(intlLocale(language()), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return v > 0 ? `+${x}` : v < 0 ? `−${x}` : x;
 }
 
@@ -44,6 +45,16 @@ export function practiceGoal(p: Puzzle, start: number | null): PracticeGoal {
 
 export const goalText = (g: PracticeGoal): string =>
   g === 'win' ? L('κέρδισε τη θέση', 'win the position') : g === 'draw' ? L('κράτα την ισοπαλία', 'hold the draw') : L('αμύνσου όσο καλύτερα γίνεται', 'defend as well as you can');
+
+/** Οδηγία για θέση χωρίς καταγεγραμμένη λύση. */
+export function practicePrompt(color: 'white' | 'black', goal: PracticeGoal, base: number | null, done: number, target: number): string {
+  const side = color === 'white' ? L('λευκά', 'White') : L('μαύρα', 'Black');
+  return LT(
+    'Η πηγή δεν δίνει λύση για αυτή τη θέση, οπότε την παίζεις με τη μηχανή. Παίζουν {side}. Στόχος: {goal} (εκτίμηση {evaluation}). Κίνηση {move} από {total}.',
+    'The source gives no solution for this position, so you play it against the engine. {side} to move. Goal: {goal} (assessment {evaluation}). Move {move} of {total}.',
+    { side, goal: goalText(goal), evaluation: evalLabel(base), move: Math.min(done + 1, target), total: target },
+  );
+}
 
 /**
  * Κρατά η κίνηση τον στόχο; Νίκη: δεν χάθηκε σχεδόν τίποτα, ή η θέση μένει συντριπτική (≥ +8), ή μένει

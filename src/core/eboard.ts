@@ -3,6 +3,7 @@ export interface EBoardMoveHint {
   uci: string;
 }
 export interface EBoardState {
+  boardType?: 'chesslink' | 'chessnut-air';
   available: boolean;
   phase: 'disconnected' | 'connecting' | 'connected';
   transport: 'usb' | 'bluetooth' | null;

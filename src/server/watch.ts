@@ -26,6 +26,8 @@ const TOKEN_FILE = path.join(APP_DIR, 'lichess.json');
 /** streams προς το Lichess ταυτόχρονα (το Lichess δέχεται έως 8 παρτίδες ανά IP) */
 const MAX_STREAMS = 6;
 const ID = /^[A-Za-z0-9]{8}$/;
+// Στα .pgn αιτήματα το */* διατηρεί τους πραγματικούς κωδικούς 403/404 με OAuth.
+const PGN_ACCEPT = '*/*';
 
 // ---------------------------------------------------------------------------
 // λογαριασμός Lichess (token OAuth)
@@ -103,7 +105,7 @@ function lichessGet<T>(url: string, ttl: number, text: boolean | string = false)
     if (Date.now() < backoffUntil) throw new HttpError(429, 'rate');
     let res: Response;
     try {
-      res = await fetch(LICHESS + url, { headers: lichessHeaders(typeof text === 'string' ? text : text ? 'application/x-chess-pgn' : 'application/json'), signal: AbortSignal.timeout(ttl > 0 ? 15000 : 60000) });
+      res = await fetch(LICHESS + url, { headers: lichessHeaders(typeof text === 'string' ? text : text ? PGN_ACCEPT : 'application/json'), signal: AbortSignal.timeout(ttl > 0 ? 15000 : 60000) });
     } catch {
       throw new HttpError(502, 'net');
     }
@@ -202,6 +204,16 @@ export const lichessCached = <T = unknown>(url: string) => lichessGet<T>(url, 10
 
 /** Για «Οι παρτίδες μου»: από την ίδια ουρά, χωρίς cache. */
 export const lichessNdjson = (url: string) => lichessGet<string>(url, 0, 'application/x-ndjson');
+
+/** Lichess-Studie oder einzelnes Kapitel anhand der ID sicher in einen API-Pfad umsetzen. */
+export function lichessStudyPath(input: string): string | null {
+  const s = input.trim();
+  const m = /^(?:https?:\/\/)?(?:www\.)?lichess\.org\/study\/([A-Za-z0-9]{8})(?:\/([A-Za-z0-9]{8}))?(?:\/?(?:[?#].*)?)?$/.exec(s) ?? /^([A-Za-z0-9]{8})$/.exec(s);
+  return m ? `/api/study/${m[1]}${m[2] ? `/${m[2]}` : ''}.pgn` : null;
+}
+
+/** Μελέτη σε PGN με σχόλια και βαριάντες· το token χρησιμοποιείται και για ιδιωτικές μελέτες. */
+export const lichessStudyPgn = (studyPath: string) => lichessGet<string>(`${studyPath}?clocks=false&comments=true&variations=true`, 0, true);
 export const chesscomJson = <T>(url: string) => chesscomGet<T>(url, 0, (d) => d as T);
 
 export interface CcGame {
@@ -445,7 +457,7 @@ async function runRound(feed: Feed, round: string): Promise<void> {
     const conn = connect(feed);
     let res: Response | null = null;
     try {
-      res = await fetch(`${LICHESS}/api/stream/broadcast/round/${round}.pgn?clocks=true&comments=false`, { headers: lichessHeaders('application/x-chess-pgn'), signal: conn.signal });
+      res = await fetch(`${LICHESS}/api/stream/broadcast/round/${round}.pgn?clocks=true&comments=false`, { headers: lichessHeaders(PGN_ACCEPT), signal: conn.signal });
       check(res);
     } catch (e) {
       if (signal.aborted) return;
@@ -552,7 +564,7 @@ export function registerWatch(r: Router, lib: Library): void {
   const enabled = () => {
     if (lib.settings.watchLive === false) throw new HttpError(403, 'disabled');
   };
-  const el = () => lib.settings.language !== 'en';
+  const el = () => lib.settings.language === 'el';
   const accountInfo = () => ({ enabled: lib.settings.watchLive !== false, connected: Boolean(account), username: account?.username ?? null, expires: account?.expires || null });
   onAuthLost = () => r.broadcast('lichess', accountInfo());
 

@@ -4,15 +4,16 @@
  * η κάρτα της Ruru. Η εργασία ζει στο `useFullAnalysis` (στο παράθυρο), ώστε να συνεχίζει και με κλειστό το panel.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, BookOpen, ChevronDown, ChevronLeft, ChevronRight, ListChecks, MoveUpRight, Plus, Play, SkipForward, Square, Tag, Target } from 'lucide-react';
+import { Activity, BookOpen, ChevronDown, ChevronLeft, ChevronRight, Eraser, ListChecks, MoveUpRight, Plus, Play, SkipForward, Square, Tag, Target } from 'lucide-react';
 import { coachSegments } from '../../core/coach.ts';
 import type { GameNode } from '../../core/game.ts';
 import { ANALYSIS_PRESETS, DEEP_CHECKS, NAG_TEXT, analysisWorkers, bookPlies, parallelEngine, reviewGame, type AnalysisPreset, type GameReview, type MoveClass, type MoveReview, type Phase, type SideReview, type Sides } from '../../core/review.ts';
 import { api, onServerEvent } from '../api.ts';
-import { L, language } from '../i18n.ts';
+import { L, LT } from '../i18n.ts';
+import { reviewCoach, reviewReason } from '../reviewReason.ts';
 import { useApp } from '../store.ts';
 import type { GameController } from '../gameModel.ts';
-import { addBestLine, annotateGame, type GameEval } from '../annotate.ts';
+import { addBestLine, annotateGame, clearGameAnalysis, hasGameAnalysis, type GameEval } from '../annotate.ts';
 import { useEcoBook } from '../eco.ts';
 import { mainlineUci } from './GameDialogs.tsx';
 import { displaySan, type NotationStyle } from './Notation.tsx';
@@ -26,6 +27,8 @@ export interface AnalysisOpts {
   sides: Sides;
   /** [%eval] σε κάθε κίνηση */
   evals: boolean;
+  /** Σύμβολα κινήσεων στην παρτιτούρα. */
+  symbols: boolean;
   /** βαριάντα με την καλύτερη συνέχεια στα ?? */
   variations: boolean;
 }
@@ -104,7 +107,7 @@ export function useFullAnalysis(ctrl: GameController, onDone: (r: ReviewResult) 
             const h = ctrl.game.headers;
             const { opts, startFen, moves, book } = job;
             const review = reviewGame({ startFen, moves, evals: full.evals, sides: opts.sides, bookPlies: book.plies, opening: book.opening, names: { white: h.White, black: h.Black }, result: h.Result });
-            annotateGame(ctrl, full.evals, review, { evals: opts.evals, variations: opts.variations });
+            annotateGame(ctrl, full.evals, review, { evals: opts.evals, symbols: opts.symbols, variations: opts.variations });
             const r = { key: gameKey(ctrl), review, evals: full.evals };
             setResult(r);
             doneRef.current(r);
@@ -238,6 +241,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
   const [preset, setPreset] = useState<AnalysisPreset>('fast');
   const [sides, setSides] = useState<Sides>('both');
   const [evals, setEvals] = useState(true);
+  const [symbols, setSymbols] = useState(true);
   const [variations, setVariations] = useState(false);
   /** κινήσεις με ανοιχτό το «Δες συνέχεια» */
   const [lines, setLines] = useState<Record<number, boolean>>({});
@@ -263,9 +267,9 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
   const deep = (workers ? Math.ceil(checks / workers) * spec.deep.movetime : checks * spec.movetime * 2.5) / 1000;
   const job = fa.job;
   const busy = Boolean(job);
-  const el = language() === 'el';
   const review = valid?.review ?? null;
   const main = useMemo(() => [ctrl.game.root, ...ctrl.game.mainline()], [ctrl, ctrl.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hasAnalysis = useMemo(() => hasGameAnalysis(ctrl), [ctrl, ctrl.version]);
   const cur = ctrl.node.isMainline() ? ctrl.node.ply : -1;
 
   /** Κλικ σε μετρητή: η επόμενη (κυκλικά) κίνηση αυτής της κατηγορίας και πλευράς μετά την τρέχουσα. */
@@ -373,7 +377,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
           : !m.coach
             ? L('Αυτή η πλευρά δεν αναλύθηκε.', 'This side was not analysed.')
             : null;
-    const text = msg ?? (m?.coach ? (el ? m.coach.el : m.coach.en) : '');
+    const text = msg ?? (m?.coach ? reviewCoach(m.coach) : '');
     const error = Boolean(m && !quiet && m.best && m.best.uci[0] !== m.uci && (m.nag === 2 || m.nag === 4 || m.nag === 6 || m.cls === 'missed'));
     return (
       <div className={`rv-coach${info && !quiet ? ` q-bd-${info.q}` : ''}`}>
@@ -448,7 +452,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
         <button
           className="kb-btn sm primary"
           disabled={!engineId || !plies}
-          onClick={() => void fa.start({ engineId, preset, sides, evals, variations })}
+          onClick={() => void fa.start({ engineId, preset, sides, evals, symbols, variations })}
           title={plies ? L('Ανάλυση όλης της παρτίδας', 'Analyse the whole game') : L('Η παρτίδα δεν έχει κινήσεις', 'The game has no moves')}
         >
           <Play size={13} />
@@ -495,12 +499,21 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
       </button>
     </>
   );
+  const clearBtn = (
+    <button className="kb-btn sm" disabled={!hasAnalysis || ctrl.locked} onClick={() => clearGameAnalysis(ctrl)}
+      title={L('Αφαιρεί τα σύμβολα κινήσεων 1–7 και [%eval] από την κύρια γραμμή, ακόμη κι αν προστέθηκαν χειροκίνητα (με Αναίρεση)', 'Removes move symbols 1–7 and [%eval] from the main line, including manually added ones (undoable)')}>
+      <Eraser size={14} /> {L('Καθαρισμός ανάλυσης', 'Clear analysis')}
+    </button>
+  );
   const progressOrOpts = job ? (
     <div className="rv-progress">
       <Progress value={job.total ? job.done / job.total : 0} label={`${job.pass === 2 ? L('Βαθύτερος έλεγχος κρίσιμων στιγμών', 'Deeper check of key moments') : L('Σάρωση', 'Scan')} · ${job.done} / ${job.total}`} />
     </div>
   ) : (
     <div className="rv-opts">
+      <label className="check" title={L('Αντικαθιστά τα σύμβολα κινήσεων 1–7 στις αναλυμένες κινήσεις (με Αναίρεση)', 'Replaces move symbols 1–7 on analysed moves (undoable)')}>
+        <input type="checkbox" checked={symbols} onChange={(e) => setSymbols(e.target.checked)} /> {L('Σύμβολα (!, ?, ??) στην παρτιτούρα', 'Symbols (!, ?, ??) in notation')}
+      </label>
       <label className="check">
         <input type="checkbox" checked={evals} onChange={(e) => setEvals(e.target.checked)} /> {L('[%eval] σε κάθε κίνηση', '[%eval] on every move')}
       </label>
@@ -509,10 +522,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
       </label>
       <span className="muted">
         {plies
-          ? L(
-              `${plies} ημικιν.${book.plies ? ` (${book.plies} θεωρία)` : ''} · έως ~${fmtSecs(scan + deep)}`,
-              `${plies} plies${book.plies ? ` (${book.plies} book)` : ''} · up to ~${fmtSecs(scan + deep)}`,
-            )
+          ? LT("{count} ημικιν.{book} · έως ~{duration}", "{count} plies{book} · up to ~{duration}", { count: plies, book: book.plies ? LT(' ({count} θεωρία)', ' ({count} book)', { count: book.plies }) : '', duration: fmtSecs(scan + deep) })
           : L('Η παρτίδα δεν έχει κινήσεις.', 'The game has no moves.')}
       </span>
     </div>
@@ -528,6 +538,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
           {chips}
         </div>
         {progressOrOpts}
+        {!busy && hasAnalysis && <div className="rv-actions">{clearBtn}</div>}
         {fa.error && <div className="rv-error">{fa.error}</div>}
         {!busy && fa.result && <p className="muted small rv-note">{L('Η παρτίδα άλλαξε μετά την ανάλυση — πάτα «Έναρξη» για νέα.', 'The game changed after the analysis — press “Start” for a new one.')}</p>}
         {!busy && !fa.result && plies > 0 && (
@@ -590,7 +601,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
                       className={`rv-cnt q-${c.q}${n ? '' : ' zero'}`}
                       disabled={!n}
                       onClick={() => cycle(white, c.cls)}
-                      title={n ? L(`${c.el}: ${n} — κλικ για την επόμενη`, `${c.en}: ${n} — click for the next one`) : L(c.el, c.en)}
+                      title={n ? LT('{category}: {count} — κλικ για την επόμενη', '{category}: {count} — click for the next one', { category: L(c.el, c.en), count: n }) : L(c.el, c.en)}
                     >
                       {n}
                     </button>
@@ -625,6 +636,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
               <img src="/icon.png?v=3.0.0" alt="" className="rv-owl" />
               {L('Τι λέει η Ruru;', 'What does Ruru say?')}
             </button>
+            {clearBtn}
           </div>
 
           {moments.length > 0 && (
@@ -642,7 +654,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
                       <div className="rv-km-row">
                         <button className="rv-km-main" onClick={() => main[m.ply] && ctrl.goTo(main[m.ply])}>
                           <b className={`q-${q}`}>{moveText(m, style)}</b>
-                          {m.reason && <span className="rv-why">{el ? m.reason.el : m.reason.en}</span>}
+                          {m.reason && <span className="rv-why">{reviewReason(m.reason)}</span>}
                           {m.best?.san.length ? (
                             <span className="rv-best">
                               {L('καλύτερη', 'best')}: {displaySan(m.best.san[0], style)}

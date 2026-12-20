@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { applyRule, canCam, canEdit, cleanLive, cleanVideoId, cleanVideoSync, cleanVoice, parseVideoUrl, parseYouTubeId, pickCamera, pickNextHost, videoInfo, videoSyncTime, type ShareRules, type VoiceState } from '../src/core/share.ts';
+import { applyRule, canCam, canEdit, cleanLive, cleanRules, cleanVideoId, cleanVideoSync, cleanVoice, parseVideoUrl, parseYouTubeId, pickCamera, pickNextHost, videoInfo, videoSyncTime, type ShareRules, type VoiceState } from '../src/core/share.ts';
 
 const empty: ShareRules = { editors: [], silenced: [], cams: [] };
 
 describe('shared analysis rules', () => {
+  it('sanitizes incoming rules and preserves legacy, camera and hidden-notation semantics', () => {
+    expect(cleanRules(null)).toBeNull();
+    expect(cleanRules('invalid')).toBeNull();
+    const rules = cleanRules({ editors: ['g1', '<bad>', 'g1'], silenced: ['g2', null], cams: ['h', 'g3'], locked: true, hideMoves: true });
+    expect(rules).toEqual({ editors: ['g1'], silenced: ['g2'], cams: ['h', 'g3'], locked: true, hideMoves: true });
+    expect(canEdit(rules, 'g1')).toBe(true);
+    expect(canCam(rules, 'g3')).toBe(true);
+    expect(cleanRules({ editors: [], silenced: [], hideMoves: false })).toEqual({ editors: [], silenced: [], hideMoves: false });
+    expect(cleanRules({ editors: ['g1'], silenced: [] })).toEqual({ editors: ['g1'], silenced: [] });
+    expect(cleanRules({ editors: 'invalid', silenced: null })).toEqual({ editors: [], silenced: [] });
+  });
   it('lets everyone edit in old rooms and only the host (and editors) in new ones', () => {
     expect(canEdit(null, 'g1')).toBe(true);
     expect(canEdit(empty, 'h')).toBe(true);

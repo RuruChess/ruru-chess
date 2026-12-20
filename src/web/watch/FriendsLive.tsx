@@ -7,7 +7,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { ExternalLink, Eye, FolderOpen, Radio } from 'lucide-react';
 import type { Friend } from '../../core/social.ts';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import type { LiveSource } from './useLive.ts';
 import { openLink } from '../components/About.tsx';
@@ -44,7 +44,7 @@ interface CcUser {
 /** «180+2» → «3+2», «1/86400» → «Daily 1 μέρα». */
 function ccClock(g: CcGame): string {
   const [a, b] = g.tc.split(/[+/]/).map(Number);
-  if (g.tc.includes('/')) return L(`Daily ${Math.round((b || 86400) / 86400)} μέρ.`, `Daily ${Math.round((b || 86400) / 86400)}d`);
+  if (g.tc.includes('/')) return LT("Daily {days} μέρ.", "Daily {days}d", { days: Math.round((b || 86400) / 86400) });
   if (!Number.isFinite(a)) return g.cls;
   const base = a >= 60 ? String(a / 60) : `${a}″`;
   return `${base}+${Number.isFinite(b) ? b : 0}`;
@@ -58,7 +58,7 @@ function ccResult(g: CcGame): string {
 
 function ago(t: number): string {
   const m = Math.max(1, Math.round((Date.now() - t) / 60_000));
-  return m < 60 ? L(`πριν ${m}′`, `${m} min ago`) : L(`πριν ${Math.round(m / 60)} ώρ.`, `${Math.round(m / 60)} h ago`);
+  return m < 60 ? LT("πριν {minutes}′", "{minutes} min ago", { minutes: m }) : LT("πριν {hours} ώρ.", "{hours} h ago", { hours: Math.round(m / 60) });
 }
 
 export function FriendsLive({
@@ -219,12 +219,12 @@ export function FriendsLive({
               f,
               kind === 'daily' ? (
                 <>
-                  {L(`${ccClock(g)} στο Chess.com με ${opp.user}`, `${ccClock(g)} on Chess.com vs ${opp.user}`)}
-                  {toMove && <span className="faint"> · {L(`στην κίνηση: ${toMove}`, `to move: ${toMove}`)}</span>}
+                  {LT("{clock} στο Chess.com με {name}", "{clock} on Chess.com vs {name}", { clock: ccClock(g), name: opp.user })}
+                  {toMove && <span className="faint"> · {LT("στην κίνηση: {side}", "to move: {side}", { side: toMove })}</span>}
                 </>
               ) : (
                 <>
-                  {L(`Έπαιξε ${ccClock(g)} στο Chess.com με ${opp.user}`, `Played ${ccClock(g)} on Chess.com vs ${opp.user}`)} · <b>{ccResult(g)}</b>
+                  {LT("Έπαιξε {clock} στο Chess.com με {name}", "Played {clock} on Chess.com vs {name}", { clock: ccClock(g), name: opp.user })} · <b>{ccResult(g)}</b>
                   {g.end && <span className="faint"> · {ago(g.end)}</span>}
                 </>
               ),

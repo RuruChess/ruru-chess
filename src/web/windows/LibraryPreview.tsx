@@ -12,7 +12,7 @@ import { api, type DbInfo, type GameRow } from '../api.ts';
 import { Board } from '../components/Board.tsx';
 import { GameList } from '../components/GameList.tsx';
 import { displaySan, type NotationStyle } from '../components/Notation.tsx';
-import { L, fmtNum } from '../i18n.ts';
+import { LT, L, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import type { StudyRecord } from '../study.ts';
 
@@ -20,12 +20,12 @@ import type { StudyRecord } from '../study.ts';
 export function ago(ms: number, now: number): string {
   const m = Math.max(0, Math.round((now - ms) / 60_000));
   if (m < 1) return L('μόλις τώρα', 'just now');
-  if (m < 60) return L(`πριν από ${m} λεπτ${m === 1 ? 'ό' : 'ά'}`, `${m} min ago`);
+  if (m < 60) return LT(m === 1 ? "πριν από {count} λεπτό" : "πριν από {count} λεπτά", "{count} min ago", { count: m });
   const h = Math.round(m / 60);
-  if (h < 24) return L(`πριν από ${h} ώρ${h === 1 ? 'α' : 'ες'}`, `${h} h ago`);
+  if (h < 24) return LT(h === 1 ? "πριν από {count} ώρα" : "πριν από {count} ώρες", "{count} h ago", { count: h });
   const d = Math.round(h / 24);
   if (d === 1) return L('χθες', 'yesterday');
-  if (d < 7) return L(`πριν από ${d} μέρες`, `${d} days ago`);
+  if (d < 7) return LT("πριν από {days} μέρες", "{days} days ago", { days: d });
   return new Date(ms).toLocaleDateString(L('el-GR', 'en-GB'), { day: 'numeric', month: 'numeric' });
 }
 
@@ -65,7 +65,7 @@ export function LibraryPreview({ db, study, studyDb, collapsed, onCollapse, onCl
     if (!db || collapsed || !db.games) return;
     let alive = true;
     api
-      .post<{ key: string; count: number }>(`/api/db/${db.id}/view`, { sort })
+      .post<{ key: string; count: number }>(`/api/db/${db.id}/view`, { sort, preview: true })
       .then((r) => alive && setView(r))
       .catch(reportError);
     return () => {
@@ -94,7 +94,7 @@ export function LibraryPreview({ db, study, studyDb, collapsed, onCollapse, onCl
             <span className="lbl">{L('Συνέχεια μελέτης:', 'Continue studying:')}</span>
             <b className="ellipsis">{study.title}</b>
             <span className="muted">
-              {[studyDb.id !== db?.id ? studyDb.name : '', study.ply ? L(`κίνηση ${moveNo(study.ply)}`, `move ${moveNo(study.ply)}`) : '', study.at ? ago(study.at, Date.now()) : ''].filter(Boolean).join(' · ')}
+              {[studyDb.id !== db?.id ? studyDb.name : '', study.ply ? LT("κίνηση {number}", "move {number}", { number: moveNo(study.ply) }) : '', study.at ? ago(study.at, Date.now()) : ''].filter(Boolean).join(' · ')}
             </span>
             <button className="primary" onClick={() => openGame(study.dbId, study.gameId, study.ply, study.title)}>
               {L('Συνέχεια', 'Continue')}
@@ -126,6 +126,7 @@ export function LibraryPreview({ db, study, studyDb, collapsed, onCollapse, onCl
             ) : (
               <GameList
                 dbId={db.id}
+                previewOnly
                 viewKey={view?.key ?? null}
                 count={view?.count ?? 0}
                 sort={sort}
@@ -158,7 +159,7 @@ function PreviewGame({ dbId, gameId, startPly, onOpen, stepRef }: { dbId: string
     let alive = true;
     const t = setTimeout(() => {
       api
-        .get<{ pgn: string }>(`/api/db/${dbId}/game/${gameId}`)
+        .get<{ pgn: string }>(`/api/db/${dbId}/game/${gameId}?preview=1`)
         .then((r) => {
           if (!alive) return;
           const game = parseGames(r.pgn)[0]?.game;

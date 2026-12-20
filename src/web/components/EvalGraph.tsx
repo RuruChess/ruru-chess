@@ -23,7 +23,7 @@ export function graphEval(p: EvalPoint): string {
   if (p.mate !== null) return p.mate < 0 ? `−#${-p.mate}` : `#${p.mate}`;
   const v = (p.cp ?? 0) / 100;
   const s = `${v > 0.04 ? '+' : v < -0.04 ? '−' : ''}${Math.abs(v).toFixed(1)}`;
-  return language() === 'el' ? s.replace('.', ',') : s;
+  return language() === 'el' || language() === 'de' ? s.replace('.', ',') : s;
 }
 
 interface Props {

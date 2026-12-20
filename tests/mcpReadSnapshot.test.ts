@@ -1,0 +1,9 @@
+import {describe,it,expect} from 'vitest';
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {createHash} from 'node:crypto';
+import {GameDatabase} from '../src/server/db/store.ts';import {parseGames} from '../src/core/pgn.ts';import {encodeGame} from '../src/core/codec.ts';import {openReadSnapshot} from '../mcp/read-snapshot.ts';
+function fixture(file:string){const g=parseGames('[White "Synthetic"]\n[Black "Opponent"]\n\n1. e4 e5 *')[0].game,e=encodeGame(g);const db=new GameDatabase(file,{create:true});db.insertGame({headers:g.headers,tokens:e.tokens,comments:e.comments.length?e.comments:null,fen:null,flags:e.flags,plies:g.plyCount()});return db;}
+const digest=(dir:string)=>Object.fromEntries(fs.readdirSync(dir).sort().map(n=>[n,createHash('sha256').update(fs.readFileSync(path.join(dir,n))).digest('hex')]));
+describe('isolated MCP database snapshots',()=>{
+ it('reads a closed WAL-mode database without creating sidecars',()=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ruru-snapshot-')),file=path.join(dir,'game.kbdb');try{fixture(file).close();const before=digest(dir);const snap=openReadSnapshot(file);try{expect(snap.db.getGame(1)?.headers.White).toBe('Synthetic');snap.verify();}finally{snap.close();}expect(digest(dir)).toEqual(before);}finally{fs.rmSync(dir,{recursive:true,force:true});}});
+ it('sees committed WAL data without changing any source bytes',()=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ruru-snapshot-wal-')),file=path.join(dir,'game.kbdb'),writer=fixture(file);try{const before=digest(dir);const snap=openReadSnapshot(file);try{expect(snap.db.getGame(1)?.headers.White).toBe('Synthetic');snap.verify();}finally{snap.close();}expect(digest(dir)).toEqual(before);}finally{writer.close();fs.rmSync(dir,{recursive:true,force:true});}});
+});

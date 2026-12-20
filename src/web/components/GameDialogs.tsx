@@ -5,7 +5,8 @@ import type { GameNode } from '../../core/game.ts';
 import { EVAL_NAGS, MOVE_NAGS, NAG_NAMES, OTHER_NAGS, nagGroup, nagSymbol } from '../../core/nag.ts';
 import { MEDALS, medalsToText, textToMedals } from '../../core/medals.ts';
 import { api, pickFiles, type DbInfo } from '../api.ts';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, LT, fmtNum } from '../i18n.ts';
+import { AutocompleteInput, type DictName } from './AutocompleteInput.tsx';
 import { useApp } from '../store.ts';
 import type { GameController } from '../gameModel.ts';
 import { Board, pieceUrl } from './Board.tsx';
@@ -21,7 +22,7 @@ export function NagPalette({ ctrl, node }: { ctrl: GameController; node: GameNod
         key={n}
         className={`nag-btn${node.nags.includes(n) ? ' on' : ''}`}
         disabled={node.isRoot}
-        title={NAG_NAMES[n] ? (language() === 'el' ? NAG_NAMES[n].el : NAG_NAMES[n].en) : `$${n}`}
+        title={NAG_NAMES[n] ? L(NAG_NAMES[n].el, NAG_NAMES[n].en) : `$${n}`}
         onClick={() => ctrl.toggleNag(node, n, nagGroup(n))}
       >
         {nagSymbol(n)}
@@ -49,17 +50,23 @@ export function NagPalette({ ctrl, node }: { ctrl: GameController; node: GameNod
 // Σχόλιο
 
 export function CommentDialog({ ctrl, node, before, onClose }: { ctrl: GameController; node: GameNode; before: boolean; onClose: () => void }) {
-  const [text, setText] = useState(before ? node.preComment : node.comment);
+  const initial = before ? node.preComment : node.comment;
+  const [text, setText] = useState(initial);
   const save = () => {
     ctrl.setComment(node, text, before);
     onClose();
   };
+  const remove = () => {
+    ctrl.setComment(node, '', before);
+    onClose();
+  };
   return (
     <Dialog
-      title={node.isRoot ? L('Σχόλιο παρτίδας', 'Game comment') : before ? L(`Σχόλιο πριν από το ${node.san}`, `Comment before ${node.san}`) : L(`Σχόλιο μετά το ${node.san}`, `Comment after ${node.san}`)}
+      title={node.isRoot ? L('Σχόλιο παρτίδας', 'Game comment') : before ? LT('Σχόλιο πριν από το {move}', 'Comment before {move}', { move: node.san }) : LT('Σχόλιο μετά το {move}', 'Comment after {move}', { move: node.san })}
       onClose={onClose}
       footer={
         <>
+          {initial.trim().length > 0 && <button className="danger" style={{ marginRight: 'auto' }} onClick={remove}>{L('Διαγραφή', 'Delete')}</button>}
           <button onClick={onClose}>{L('Άκυρο', 'Cancel')}</button>
           <button className="primary" onClick={save}>
             OK
@@ -98,8 +105,26 @@ const MAIN_TAGS: Array<[string, string, string]> = [
   ['Annotator', 'Σχολιαστής', 'Annotator'],
 ];
 
+const TAG_DICT: Partial<Record<string, DictName>> = { White: 'players', Black: 'players', Event: 'events', Site: 'sites', Annotator: 'annotators' };
+
+/** Τρέχουσα τοπική ημερομηνία στη μορφή PGN. */
+export function todayPgnDate(d: Date = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}.${m}.${day}`;
+}
+
 /** `onOk`: αντί για `onClose` μετά το OK (π.χ. η πρώτη αποθήκευση συνεχίζει) */
-export function HeaderDialog({ ctrl, onClose, onOk }: { ctrl: GameController; onClose: () => void; onOk?: () => void }) {
+export function HeaderDialog({ ctrl, dbId, onClose, onOk }: { ctrl: GameController; dbId?: string | null; onClose: () => void; onOk?: () => void }) {
+  const library = useApp((s) => s.library);
+  const settings = useApp((s) => s.settings);
+  const ui = (settings?.ui ?? {}) as Record<string, unknown>;
+  const acDbId = useMemo(() => {
+    if (dbId && library.some((d) => d.id === dbId && !d.busy)) return dbId;
+    const last = typeof ui.lastSaveDb === 'string' ? library.find((d) => d.id === ui.lastSaveDb && !d.busy) : undefined;
+    return last?.id ?? (library.find((d) => !d.busy && d.games > 0) ?? library.find((d) => !d.busy))?.id ?? null;
+  }, [dbId, library, ui.lastSaveDb]);
   const [h, setH] = useState<Record<string, string>>({ ...ctrl.game.headers });
   const [newKey, setNewKey] = useState('');
   const set = (k: string, v: string) => setH((x) => ({ ...x, [k]: v }));
@@ -131,7 +156,15 @@ export function HeaderDialog({ ctrl, onClose, onOk }: { ctrl: GameController; on
       <div className="form-grid">
         {MAIN_TAGS.map(([k, el, en]) => (
           <Field key={k} label={L(el, en)}>
-            <input value={h[k] ?? ''} onChange={(e) => set(k, e.target.value)} placeholder={k === 'Date' ? '2024.05.17' : ''} />
+            {k === 'Date' ? (
+              <div className="date-input-row">
+                <input value={h[k] ?? ''} onChange={(e) => set(k, e.target.value)} placeholder="2024.05.17" />
+                <button type="button" className="small-btn date-today-btn" onClick={() => set('Date', todayPgnDate())}
+                  title={L('Συμπλήρωση σημερινής ημερομηνίας (ΕΕΕΕ.ΜΜ.ΗΗ)', 'Fill in today’s date (YYYY.MM.DD)')}>
+                  {L('Σήμερα', 'Today')}
+                </button>
+              </div>
+            ) : TAG_DICT[k] ? <AutocompleteInput value={h[k] ?? ''} onChange={(v) => set(k, v)} dbId={acDbId} kind={TAG_DICT[k]} ariaLabel={L(el, en)} /> : <input value={h[k] ?? ''} onChange={(e) => set(k, e.target.value)} />}
           </Field>
         ))}
         <Field label={L('Αποτέλεσμα', 'Result')}>
@@ -147,7 +180,7 @@ export function HeaderDialog({ ctrl, onClose, onOk }: { ctrl: GameController; on
       <div className="medal-grid">
         {MEDALS.map((m, i) => (
           <label key={m.key} className="check">
-            <input type="checkbox" checked={Boolean(medals & (1 << i))} onChange={() => toggleMedal(i)} /> {language() === 'el' ? m.el : m.en}
+            <input type="checkbox" checked={Boolean(medals & (1 << i))} onChange={() => toggleMedal(i)} /> {L(m.el, m.en)}
           </label>
         ))}
       </div>
@@ -513,6 +546,13 @@ export function mainlineUci(ctrl: GameController): string[] {
 // Παιχνίδι εναντίον μηχανής
 
 export interface PlaySettings {
+  engineId?: string;
+  elo?: number;
+  manualBoth?: boolean;
+  engineBoth?: boolean;
+  sessionNonce?: string;
+  mcpScope?: string;
+  engineSides?: { white?: {engineId:string;level:number;elo?:number;useBook?:boolean;useTablebases?:boolean;resigns?:boolean}; black?: {engineId:string;level:number;elo?:number;useBook?:boolean;useTablebases?:boolean;resigns?:boolean} };
   color: 'white' | 'black';
   level: number;
   movetime: number;
@@ -732,7 +772,7 @@ export function NoveltyDialog({ ctrl, source, defaultDb, onClose }: { ctrl: Game
           {L('Καινοτομία:', 'Novelty:')} <b>{moveText(node)}</b>{' '}
           {res.before === 1
             ? L('— η θέση πριν από την κίνηση υπήρχε σε 1 παλαιότερη παρτίδα.', '— the position before it occurred in 1 earlier game.')
-            : L(`— η θέση πριν από την κίνηση υπήρχε σε ${fmtNum(res.before)} παλαιότερες παρτίδες.`, `— the position before it occurred in ${fmtNum(res.before)} earlier games.`)}
+            : LT("— η θέση πριν από την κίνηση υπήρχε σε {count} παλαιότερες παρτίδες.", "— the position before it occurred in {count} earlier games.", { count: fmtNum(res.before) })}
           {res.beyondIndex && (
             <span className="muted small">
               {' '}
@@ -745,10 +785,7 @@ export function NoveltyDialog({ ctrl, source, defaultDb, onClose }: { ctrl: Game
         </p>
       ) : res.limited ? (
         <p>
-          {L(
-            `Δεν βρέθηκε μέσα στο βάθος του ευρετηρίου της βάσης: μέχρι το ${moveText(main[Math.max(0, (res.ply ?? 1) - 1)])} υπήρχαν παρτίδες.`,
-            `Not found within the depth of the database index: games exist up to ${moveText(main[Math.max(0, (res.ply ?? 1) - 1)])}.`,
-          )}
+          {LT("Δεν βρέθηκε μέσα στο βάθος του ευρετηρίου της βάσης: μέχρι το {move} υπήρχαν παρτίδες.", "Not found within the depth of the database index: games exist up to {move}.", { move: moveText(main[Math.max(0, (res.ply ?? 1) - 1)]) })}
         </p>
       ) : (
         <p>{L('Όλες οι θέσεις της κύριας γραμμής υπάρχουν σε παλαιότερες παρτίδες της βάσης.', 'Every position of the main line occurs in earlier games of the database.')}</p>

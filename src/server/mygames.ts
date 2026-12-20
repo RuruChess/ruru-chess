@@ -3,6 +3,11 @@
  * τελειωμένες παρτίδες του μπαίνουν στη βάση «Οι παρτίδες μου». Την πρώτη φορά (ή με νέο username) όσες έπαιξε τις
  * τελευταίες 24 ώρες· μετά μόνο οι καινούργιες. Πού έμεινε ο συγχρονισμός: APP_DIR/mygames.json.
  * Μόνο κλασικό σκάκι (όχι Chess960, παραλλαγές ή παρτίδες από θέση).
+ * "My Games" from Lichess and Chess.com (`myGames` setting, only if enabled by the user): every 10 min, newly
+ * finished games are added to the "My Games" database. On the first run (or with a new username), games from
+ * the last 24 hours; afterwards only new ones. Full history import fetches all older games page by page and
+ * skips games already present by URL. Sync state is stored in APP_DIR/mygames.json.
+ * Standard chess only (no Chess960, variants, or custom starting positions).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,12 +19,19 @@ import { chesscomJson, codeOf, lichessNdjson } from './watch.ts';
 
 const STATE_FILE = path.join(APP_DIR, 'mygames.json');
 const EVERY = 10 * 60_000;
-/** «Συγχρονισμός τώρα»: το πολύ μία φορά το λεπτό (από τον τελευταίο συγχρονισμό, αυτόματο ή χειροκίνητο) */
+// «Συγχρονισμός τώρα»: το πολύ μία φορά το λεπτό (από τον τελευταίο συγχρονισμό, αυτόματο ή χειροκίνητο)
+/** "Sync now": at most once per minute (since the last auto or manual sync). */
 export const MANUAL_COOLDOWN_MS = 60_000;
-/** την πρώτη φορά: οι παρτίδες των τελευταίων 24 ωρών */
+// την πρώτη φορά: οι παρτίδες των τελευταίων 24 ωρών
+/** First run: games from the last 24 hours. */
 const FIRST = 24 * 3600_000;
+/** Games per Lichess request: keeps each page well under the 1-minute request timeout. */
+const LICHESS_PAGE = 100;
 const SOURCES = ['lichess', 'chesscom'] as const;
-type SourceName = (typeof SOURCES)[number];
+export type SourceName = (typeof SOURCES)[number];
+
+/** One fetched page of PGNs and the cursor reached so sync can resume if interrupted. */
+type Page = (pgn: string[], last: number) => void;
 
 export interface MyGames {
   lichess?: string;
@@ -28,21 +40,29 @@ export interface MyGames {
 
 interface Source {
   user: string;
-  /** Lichess: createdAt της τελευταίας παρτίδας· Chess.com: end_time (ms) */
+  // Lichess: createdAt της τελευταίας παρτίδας· Chess.com: end_time (ms)
+  /** Lichess: createdAt of the last game; Chess.com: end_time (ms). */
   last: number;
+  /** Previous cursor saved before a history import so regular sync never regresses. */
+  prevLast?: number;
+  /** True while a history import pass is active so already-imported games are skipped. */
+  history?: boolean;
 }
 
 interface State {
   lichess?: Source;
   chesscom?: Source;
-  /** τελευταίος έλεγχος, πόσες μπήκαν τότε, σφάλμα */
+  // τελευταίος έλεγχος, πόσες μπήκαν τότε, σφάλμα
+  /** Last check timestamp, number of games added, and error if any. */
   at?: number;
   added?: number;
   total?: number;
   error?: string | null;
+  sourceStatus?: Partial<Record<SourceName,{at:number;added:number;error:string|null}>>;
 }
 
-/** Η ρύθμιση, καθαρή (null: κλειστή). */
+// Η ρύθμιση, καθαρή (null: κλειστή).
+/** Sanitized setting (null: disabled). */
 export function myGamesOf(v: unknown): MyGames | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -51,85 +71,164 @@ export function myGamesOf(v: unknown): MyGames | null {
   return li || cc ? { ...(li ? { lichess: li } : {}), ...(cc ? { chesscom: cc } : {}) } : null;
 }
 
-function readState(): State {
+function readState(stateFile = STATE_FILE): State {
   try {
-    return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as State;
+    return JSON.parse(fs.readFileSync(stateFile, 'utf8')) as State;
   } catch {
     return {};
   }
 }
 
-function writeState(s: State): void {
+function writeState(s: State, stateFile = STATE_FILE): void {
   try {
-    fs.writeFileSync(STATE_FILE, JSON.stringify(s));
+    fs.writeFileSync(stateFile, JSON.stringify(s));
   } catch {
-    /* θα ξαναδοκιμάσει στον επόμενο έλεγχο (με κίνδυνο διπλών μόνο αν χαθεί και το αρχείο) */
+    // θα ξαναδοκιμάσει στον επόμενο έλεγχο (με κίνδυνο διπλών μόνο αν χαθεί και το αρχείο)
+    /* will retry on the next check (risk of duplicates only if the state file is also lost) */
   }
 }
 
-/** Lichess: οι παρτίδες από το `since` (createdAt), μόνο κλασικές ταχύτητες, με ρολόγια και άνοιγμα. */
-async function fromLichess(user: string, since: number): Promise<{ pgn: string[]; last: number }> {
-  const q = new URLSearchParams({
-    since: String(since + 1),
-    max: '300',
-    pgnInJson: 'true',
-    clocks: 'true',
-    opening: 'true',
-    sort: 'dateAsc',
-    perfType: 'ultraBullet,bullet,blitz,rapid,classical,correspondence',
-  });
-  const text = await lichessNdjson(`/api/games/user/${encodeURIComponent(user)}?${q}`);
-  const pgn: string[] = [];
-  let last = since;
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const g = JSON.parse(line) as { createdAt?: number; variant?: string; pgn?: string };
-      if (typeof g.createdAt === 'number') last = Math.max(last, g.createdAt);
-      if (g.variant === 'standard' && typeof g.pgn === 'string' && g.pgn.trim()) pgn.push(g.pgn.trim());
-    } catch {
-      /* μισή γραμμή */
+/** Cutoff timestamp (ms) for a history import; null or <= 0 imports all games (0). */
+export function historySinceMs(months: number | null | undefined, now = Date.now()): number {
+  if (months == null || !Number.isFinite(months) || months <= 0) return 0;
+  const clamped = Math.min(120, Math.max(1, Math.round(months)));
+  const d = new Date(now);
+  const cut = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()));
+  const day = cut.getUTCDate();
+  cut.setUTCDate(1);
+  cut.setUTCMonth(cut.getUTCMonth() - clamped);
+  const end = new Date(Date.UTC(cut.getUTCFullYear(), cut.getUTCMonth() + 1, 0)).getUTCDate();
+  cut.setUTCDate(Math.min(day, end));
+  return Math.max(0, cut.getTime());
+}
+
+// Lichess: οι παρτίδες από το `since` (createdAt), μόνο κλασικές ταχύτητες, με ρολόγια και άνοιγμα.
+/** Lichess: games since `since` (createdAt), standard time controls only, with clocks and opening, page by page. */
+export async function fromLichess(user: string, since: number, page: Page, shouldStop?: () => boolean, fetchText: (url:string)=>Promise<string> = lichessNdjson): Promise<void> {
+  for (;;) {
+    if (shouldStop?.()) return;
+    const q = new URLSearchParams({
+      since: String(since + 1),
+      max: String(LICHESS_PAGE),
+      pgnInJson: 'true',
+      clocks: 'true',
+      opening: 'true',
+      sort: 'dateAsc',
+      perfType: 'ultraBullet,bullet,blitz,rapid,classical,correspondence',
+    });
+    const text = await fetchText(`/api/games/user/${encodeURIComponent(user)}?${q}`);
+    const pgn: string[] = [];
+    let last = since;
+    let n = 0;
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      n++;
+      let g: { createdAt?: number; variant?: string; pgn?: string };
+      try { g = JSON.parse(line) as typeof g; } catch { throw new Error('Invalid Lichess response'); }
+      if (!g || typeof g.createdAt !== 'number' || !Number.isFinite(g.createdAt) || typeof g.variant !== 'string' || (g.variant === 'standard' && (typeof g.pgn !== 'string' || !g.pgn.trim()))) throw new Error('Incomplete Lichess game');
+      last = Math.max(last, g.createdAt);
+      if (g.variant === 'standard') pgn.push(g.pgn!.trim());
     }
+    page(pgn, last);
+    if (shouldStop?.() || n < LICHESS_PAGE || last === since) return;
+    since = last;
   }
-  return { pgn, last };
 }
 
-/** Chess.com: από τα αρχεία του μήνα (και του προηγούμενου, αν χρειάζεται), όσες τελείωσαν μετά το `since`. */
-async function fromChesscom(user: string, since: number): Promise<{ pgn: string[]; last: number }> {
+const monthOf = (t: number): string => {
+  const d = new Date(t);
+  return `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+/** Extracts sorted "YYYY/MM" archive months from Chess.com that may contain games after `since`. */
+export function chesscomMonths(archives: string[], since: number): string[] {
+  const from = monthOf(since);
+  return archives
+    .map((a) => /(\d{4}\/\d{2})\/?$/.exec(a)?.[1] ?? '')
+    .filter((m) => m && m >= from)
+    .sort();
+}
+
+// Chess.com: από τα αρχεία του μήνα (και του προηγούμενου, αν χρειάζεται), όσες τελείωσαν μετά το `since`.
+/**
+ * Chess.com: games finished after `since`, one monthly archive at a time.
+ * For recent syncs checks the current (and previous) month; for older syncs uses the player's archive list.
+ */
+export async function fromChesscom(user: string, since: number, page: Page, shouldStop?: () => boolean, fetchJson: <T>(url:string)=>Promise<T|null> = chesscomJson): Promise<void> {
+  if (shouldStop?.()) return;
+  const u = user.toLowerCase();
   const now = new Date();
-  const months: string[] = [];
-  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
-  if (since < monthStart) {
-    const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-    months.push(`${prev.getUTCFullYear()}/${String(prev.getUTCMonth() + 1).padStart(2, '0')}`);
-  }
-  months.push(`${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}`);
-  const pgn: string[] = [];
+  const prevStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1);
+  const months =
+    since < prevStart
+      ? await (async () => { const data = await fetchJson<{ archives?: string[] }>(`/player/${u}/games/archives`); if (!data || !Array.isArray(data.archives) || data.archives.some(a => typeof a !== 'string')) throw new Error('Invalid Chess.com archive list'); return chesscomMonths(data.archives, since); })()
+      : [...new Set([monthOf(since), monthOf(now.getTime())])];
   let last = since;
   for (const m of months) {
-    const d = await chesscomJson<{ games?: Array<{ end_time?: number; rules?: string; pgn?: string }> }>(`/player/${user.toLowerCase()}/games/${m}`);
-    const games = (d?.games ?? []).filter((g) => Number(g.end_time) * 1000 > since).sort((a, b) => Number(a.end_time) - Number(b.end_time));
+    if (shouldStop?.()) return;
+    const d = await fetchJson<{ games?: Array<{ end_time?: number; rules?: string; pgn?: string }> }>(`/player/${u}/games/${m}`);
+    if (!d || !Array.isArray(d.games) || d.games.some(g => !g || typeof g.end_time !== 'number' || !Number.isFinite(g.end_time) || typeof g.rules !== 'string' || (g.rules === 'chess' && (typeof g.pgn !== 'string' || !g.pgn.trim())))) throw new Error('Invalid Chess.com games response');
+    const games = d.games.filter((g) => Number(g.end_time) * 1000 > since).sort((a, b) => Number(a.end_time) - Number(b.end_time));
+    const pgn: string[] = [];
     for (const g of games) {
       last = Math.max(last, Number(g.end_time) * 1000);
       if (g.rules === 'chess' && typeof g.pgn === 'string' && g.pgn.trim()) pgn.push(g.pgn.trim());
     }
+    page(pgn, last);
   }
-  return { pgn, last };
 }
 
-/** Δευτερόλεπτα ως τον επόμενο επιτρεπτό χειροκίνητο συγχρονισμό (0: τώρα). `lastStart` 0: δεν έγινε ακόμη κανένας. */
+// Δευτερόλεπτα ως τον επόμενο επιτρεπτό χειροκίνητο συγχρονισμό (0: τώρα). `lastStart` 0: δεν έγινε ακόμη κανένας.
+/** Unique URL of an online game: Link (Chess.com) or http(s) Site (Lichess). */
+export function gameUrl(pgn: string): string | null {
+  return /^\[Link "([^"]+)"\]/m.exec(pgn)?.[1] ?? /^\[Site "(https?:[^"]+)"\]/m.exec(pgn)?.[1] ?? null;
+}
+
+/** Seconds until the next allowed manual sync (0: now). `lastStart` 0: none has run yet. */
 export function syncCooldownSec(lastStart: number, now: number): number {
   return lastStart ? Math.max(0, Math.ceil((lastStart + MANUAL_COOLDOWN_MS - now) / 1000)) : 0;
 }
 
-export function registerMyGames(r: Router, lib: Library): void {
+export interface RegisterMyGamesOptions {
+  fetchLichess?: (user: string, since: number) => Promise<{ pgn: string[]; last: number }>;
+  fetchChesscom?: (user: string, since: number) => Promise<{ pgn: string[]; last: number }>;
+  fetchLichessPages?: (user: string, since: number, page: Page, shouldStop: () => boolean) => Promise<void>;
+  fetchChesscomPages?: (user: string, since: number, page: Page, shouldStop: () => boolean) => Promise<void>;
+  stateFile?: string;
+  /** Polling interval in ms (0 disables the background timer, useful in tests). */
+  pollMs?: number;
+}
+
+export function registerMyGames(r: Router, lib: Library, opts: RegisterMyGamesOptions = {}) {
+  const fetchLi = opts.fetchLichessPages
+    ? opts.fetchLichessPages
+    : opts.fetchLichess
+      ? async (user: string, since: number, page: Page) => {
+          const got = await opts.fetchLichess!(user, since);
+          page(got.pgn, got.last);
+        }
+      : fromLichess;
+  const fetchCc = opts.fetchChesscomPages
+    ? opts.fetchChesscomPages
+    : opts.fetchChesscom
+      ? async (user: string, since: number, page: Page) => {
+          const got = await opts.fetchChesscom!(user, since);
+          page(got.pgn, got.last);
+        }
+      : fromChesscom;
+  const stateFile = opts.stateFile ?? STATE_FILE;
+  const pollMs = opts.pollMs ?? 15_000;
   let running: Promise<number> | null = null;
+  let activeSource: SourceName | null = null;
+  let importingHistory = false;
+  let stopRequested = false;
   let lastCfg = '';
-  /** πότε ξεκίνησε ο τελευταίος συγχρονισμός (αυτόματος ή χειροκίνητος) */
+  // πότε ξεκίνησε ο τελευταίος συγχρονισμός (αυτόματος ή χειροκίνητος)
+  /** When the last sync started (auto or manual). */
   let lastStart = 0;
 
   const status = () => {
-    const s = readState();
+    const s = readState(stateFile);
     const cooldownSec = syncCooldownSec(lastStart, Date.now());
     return {
       on: Boolean(myGamesOf(lib.settings.myGames)),
@@ -138,67 +237,198 @@ export function registerMyGames(r: Router, lib: Library): void {
       total: s.total ?? 0,
       error: s.error ?? null,
       running: Boolean(running),
+      importingHistory: Boolean(running) && importingHistory,
       cooldownSec,
       nextAllowedAt: cooldownSec ? lastStart + MANUAL_COOLDOWN_MS : null,
     };
   };
 
-  const sync = async (): Promise<number> => {
+  const sync = async (only?: SourceName): Promise<number> => {
     const cfg = myGamesOf(lib.settings.myGames);
     const target = lib.entries.find((e) => e.kind === 'mygames');
     if (!cfg || !target || !lib.addPgn) return 0;
-    const st = readState();
+    const addPgn = lib.addPgn;
+    const st = readState(stateFile);
+    importingHistory = SOURCES.some((src) => Boolean(cfg[src] && st[src]?.history));
     let added = 0;
     let error: string | null = null;
+    const shouldStop = () => stopRequested;
     for (const src of SOURCES) {
+      if (only && src !== only) continue;
       const user = cfg[src as SourceName];
       if (!user) continue;
+      const addedBefore=added;let sourceError:string|null=null;
       const old = st[src];
       const cur: Source = old && old.user.toLowerCase() === user.toLowerCase() ? old : { user, last: Date.now() - FIRST };
-      try {
-        const got = src === 'lichess' ? await fromLichess(user, cur.last) : await fromChesscom(user, cur.last);
-        if (got.pgn.length) added += lib.addPgn(target.id, got.pgn.join('\n\n'));
-        st[src] = { user, last: got.last };
-      } catch (e) {
-        error = `${src}:${codeOf(e)}`;
-        st[src] = cur;
+      const prevLast = cur.prevLast ?? 0;
+      if (stopRequested) {
+        if (cur.history) {
+          cur.last = Math.max(cur.last, prevLast);
+          delete cur.history;
+          delete cur.prevLast;
+          st[src] = cur;
+        }
+        continue;
       }
+      try {
+        // History import walks through games that may already be in My Games: skip those by URL
+        let known: Set<string> | null = null;
+        if (cur.history) known = lib.handle(target.id).db.gameUrls();
+        const isHistory = Boolean(cur.history);
+        const page: Page = (pgn, last) => {
+          const fresh = !known
+            ? pgn
+            : pgn.filter((p) => {
+                const u = gameUrl(p);
+                if (!u) return true;
+                if (known!.has(u)) return false;
+                known!.add(u);
+                return true;
+              });
+          if (fresh.length) added += addPgn(target.id, fresh.join('\n\n'));
+          cur.last = last;
+          st[src] = cur;
+          st.added = added;
+          writeState(st, stateFile);
+          if (isHistory) r.broadcast('mygamesStatus', status());
+        };
+        await (src === 'lichess' ? fetchLi(user, cur.last, page, shouldStop) : fetchCc(user, cur.last, page, shouldStop));
+        cur.last = Math.max(cur.last, prevLast);
+        delete cur.history;
+        delete cur.prevLast;
+      } catch (e) {
+        if (stopRequested) {
+          cur.last = Math.max(cur.last, prevLast);
+          delete cur.history;
+          delete cur.prevLast;
+        } else {
+          error = `${src}:${codeOf(e)}`;sourceError=error;
+        }
+      }
+      st[src] = cur;
+      st.sourceStatus={...st.sourceStatus,[src]:{at:Date.now(),added:added-addedBefore,error:sourceError}};
     }
     st.at = Date.now();
     st.added = added;
     st.total = (st.total ?? 0) + added;
     st.error = error;
-    writeState(st);
+    writeState(st, stateFile);
     if (added) r.broadcast('mygames', { added, name: target.name, dbId: target.id });
-    r.broadcast('mygamesStatus', status());
     return added;
   };
 
-  /** ένας συγχρονισμός τη φορά */
-  const run = (): Promise<number> => {
+  // ένας συγχρονισμός τη φορά
+  /** One sync at a time. */
+  const run = (only?: SourceName): Promise<number> => {
+    if (lib.myGamesRemoving) return Promise.resolve(0);
     if (!running) {
+      const cfg = myGamesOf(lib.settings.myGames);
+      const target = lib.entries.find((e) => e.kind === 'mygames');
+      if (!cfg || !target || !lib.addPgn) {
+        r.broadcast('mygamesStatus', status());
+        return Promise.resolve(0);
+      }
       lastStart = Date.now();
-      running = sync().finally(() => (running = null));
+      activeSource=only??null;
+      lastCfg = JSON.stringify(cfg);
+      running = sync(only).finally(() => {
+        running = null;
+        activeSource=null;
+        importingHistory = false;
+        stopRequested = false;
+        r.broadcast('mygamesStatus', status());
+      });
+      r.broadcast('mygamesStatus', status());
     }
     return running;
   };
 
+  // Πριν αφαιρεθεί η βάση, δεν αφήνουμε ενεργή εργασία να ξαναγράψει τα δεδομένα.
+  lib.stopMyGamesSync = async () => {
+    if (!running) return;
+    stopRequested = true;
+    await running.catch(() => {});
+  };
+  lib.resetMyGamesSync = () => {
+    fs.rmSync(stateFile, { force: true });
+    lastStart = 0;
+    lastCfg = '';
+  };
+
   // κάθε 10′, και αμέσως μόλις αλλάξει η ρύθμιση (έλεγχος κάθε 15″, χωρίς δίκτυο)
-  setInterval(() => {
-    const cfg = JSON.stringify(myGamesOf(lib.settings.myGames));
-    const changed = cfg !== lastCfg;
-    lastCfg = cfg;
-    if (cfg === 'null') return;
-    if (changed || Date.now() - lastStart >= EVERY) {
-      void run().catch(() => {});
-    }
-  }, 15_000).unref();
+  // keep clients in sync immediately whenever settings change (e.g. inline dialog save or My Games deleted)
+  const prevOnSettings = lib.onSettingsChange;
+  lib.onSettingsChange = (s) => {
+    prevOnSettings?.(s);
+    if (!myGamesOf(s.myGames) || !lib.entries.some((e) => e.kind === 'mygames')) lastStart = 0;
+    r.broadcast('mygamesStatus', status());
+  };
+
+  // every 10 min, and immediately when the setting changes (checked every 15s, no network)
+  if (pollMs > 0) {
+    setInterval(() => {
+      const cfg = JSON.stringify(myGamesOf(lib.settings.myGames));
+      const changed = cfg !== lastCfg;
+      lastCfg = cfg;
+      if (cfg === 'null') return;
+      if (changed || Date.now() - lastStart >= EVERY) {
+        void run().catch(() => {});
+      }
+    }, pollMs).unref();
+  }
 
   r.get('/api/mygames', () => status());
   // ένα λεπτό μετά τον προηγούμενο (ή ενώνεται με αυτόν που τρέχει): ποτέ περισσότερες κλήσεις σε Lichess / Chess.com
+  // one minute after the previous sync (or coalesces with an active one): never excess requests to Lichess / Chess.com
   r.post('/api/mygames/sync', async () => {
     if (!running && syncCooldownSec(lastStart, Date.now())) return { ...status(), added: 0, cooldown: true };
     const added = await run();
     return { ...status(), added };
   });
+  // History import over a chosen period (existing games are skipped by URL); replies immediately and streams progress
+  r.post('/api/mygames/history', async (req) => {
+    const cfg = myGamesOf(lib.settings.myGames);
+    const target = lib.entries.find((e) => e.kind === 'mygames');
+    if (!cfg || !target || lib.myGamesRemoving) return status();
+    await running?.catch(() => {});
+    // Η βάση ή οι λογαριασμοί μπορεί να αφαιρέθηκαν όσο περιμέναμε.
+    if (lib.myGamesRemoving || !lib.entries.some((e) => e.id === target.id && e.kind === 'mygames') || !myGamesOf(lib.settings.myGames)) return status();
+    const rawMonths = (req?.body as { months?: unknown } | undefined)?.months;
+    const months = typeof rawMonths === 'number' && Number.isFinite(rawMonths) ? rawMonths : null;
+    const since = historySinceMs(months);
+    const st = readState(stateFile);
+    for (const src of SOURCES) {
+      const user = cfg[src];
+      if (!user) continue;
+      const existing = st[src];
+      const prevLast = existing && existing.user.toLowerCase() === user.toLowerCase() ? Math.max(existing.last, existing.prevLast ?? 0) : 0;
+      st[src] = { user, last: since, prevLast, history: true };
+    }
+    st.added = 0;
+    st.error = null;
+    stopRequested = false;
+    importingHistory = true;
+    writeState(st, stateFile);
+    void run().catch(() => {});
+    return status();
+  });
+  // Stops an active history import cleanly between pages/months while keeping games already imported
+  r.post('/api/mygames/stop', () => {
+    if (running) {
+      stopRequested = true;
+      r.broadcast('mygamesStatus', status());
+    }
+    return status();
+  });
+  return {
+    status,
+    sources: () => ({records:readState(stateFile).sourceStatus??{},running:Boolean(running),activeSource,autoSync:pollMs>0}),
+    startSource(source: SourceName): void {
+      const cfg=myGamesOf(lib.settings.myGames);
+      if(!cfg?.[source]) throw new Error('Unknown sync source');
+      if(running) throw new Error('Synchronization already running');
+      if(!lib.entries.some(e=>e.kind==='mygames')) throw new Error('Target database unavailable');
+      void run(source).catch(()=>{});
+    },
+  };
 }

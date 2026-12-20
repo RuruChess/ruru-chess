@@ -4,6 +4,7 @@
  * Χωρίς εξαρτήσεις από το υπόλοιπο Ruru: τη χρησιμοποιεί και η σελίδα του φίλου.
  */
 import { useEffect, useRef, useState } from 'react';
+import { isOwlEmote, type OwlEmoteId } from '../../core/emotes.ts';
 import type { ClientMsg, RoomState, ServerMsg } from '../../core/online.ts';
 
 export type Role = 'host' | 'guest' | 'spectator';
@@ -17,6 +18,7 @@ export interface RoomConn {
   offset: number;
   /** τελευταίο σφάλμα από τον server (π.χ. «illegal») */
   error: string | null;
+  lastEmote: { seq: number; by: 'host' | 'guest'; name: string; id: OwlEmoteId } | null;
   send: (m: ClientMsg) => void;
 }
 
@@ -37,6 +39,8 @@ export function useOnlineRoom(server: string, id: string, token: string | null, 
   const [online, setOnline] = useState({ host: false, guest: false });
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [lastEmote, setLastEmote] = useState<RoomConn['lastEmote']>(null);
+  const emoteSeq = useRef(0);
   const wsRef = useRef<WebSocket | null>(null);
   const tokenRef = useRef(token);
   const optsRef = useRef(opts);
@@ -75,6 +79,8 @@ export function useOnlineRoom(server: string, id: string, token: string | null, 
           setState(m.state);
           setOnline(m.online);
           setError(null);
+        } else if (m.t === 'emote' && (m.by === 'host' || m.by === 'guest') && isOwlEmote(m.id)) {
+          setLastEmote({ seq: ++emoteSeq.current, by: m.by, name: String(m.name ?? ''), id: m.id });
         } else if (m.t === 'error') setError(m.msg);
       };
       ws.onclose = (ev) => {
@@ -102,5 +108,5 @@ export function useOnlineRoom(server: string, id: string, token: string | null, 
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
   };
 
-  return { status, role, state, online, offset, error, send };
+  return { status, role, state, online, offset, error, lastEmote, send };
 }

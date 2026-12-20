@@ -44,7 +44,7 @@ const TOPICS: Topic[] = [
           L(
             'Ξεκίνα από εδώ: η «Νέα βάση» φτιάχνει μια δική σου βάση, π.χ. για τις παρτίδες σου. Έτοιμες βάσεις (PGN, ChessBase) ανοίγουν με το «Άνοιγμα αρχείου».',
             'Start here: “New database” creates a database of your own, e.g. for your games. Existing databases (PGN, ChessBase) open with “Open file”.',
-          ),
+          ) + ' ' + L('Η νέα βάση αποθηκεύεται τοπικά στη μορφή του Ruru. Υποστηρίζονται επίσης αρχεία Scid 4 και Scid 5.', 'The new database is stored locally in Ruru format. Scid 4 and Scid 5 files are also supported.'),
       },
       {
         at: [g('new-game')],
@@ -80,7 +80,7 @@ const TOPICS: Topic[] = [
           L(
             'Στις πάνω καρτέλες βρίσκεις Βελτίωση, Bots, Παίξε με φίλο, Κοινή ανάλυση, Ζωντανά, Προετοιμασία και Βιβλία. Την πρώτη φορά που ανοίγεις καθεμία, θα σου δείξω με δυο λόγια τι κάνει.',
             'In the top tabs you will find Improve, Bots, Play a friend, Shared analysis, Watch Live, Prepare and Books. The first time you open each one, a short note will explain it.',
-          ),
+          ) + ' ' + L('Υπάρχει επίσης καρτέλα για τουρνουά OTB.', 'There is also a tab for OTB tournaments.'),
       },
     ],
   },
@@ -90,14 +90,23 @@ const TOPICS: Topic[] = [
     steps: [
       {
         at: [g('improve')],
-        title: () => L('Βελτίωση: τρία μέρη', 'Improve: three parts'),
+        title: () => L('Βελτίωση', 'Improve'),
         text: () =>
           L(
             'Τακτικά για να ακονίσεις το μάτι σου, Φινάλε για να τα μάθεις και να τα εξασκήσεις, και Στρατηγικά για να καταλάβεις τα σχέδια των μεγάλων παικτών. Διάλεξε από εδώ.',
             'Tactics to sharpen your eye, Endgames to learn and practise them, and Strategy to understand the plans of great players. Pick one here.',
-          ),
+          ) + ' ' + L('Στα Ανοίγματα προπονείς το ρεπερτόριό σου· στα Τακτικά βρίσκεις και την εξάσκηση συντεταγμένων.', 'Use Openings to train your repertoire; Tactics also includes coordinate practice.'),
       },
     ],
+  },
+  {
+    id: 'openings',
+    when: g('page-openings'),
+    steps: [{
+      at: [g('nav-openings')],
+      title: () => L('Ανοίγματα', 'Openings'),
+      text: () => L('Εκπαίδευση ρεπερτορίου με τυχαίες γραμμές, συστηματικό πέρασμα υποβαριάντων και επανάληψη κατά διαστήματα πάνω στις δικές σου βάσεις ή μελέτες Lichess.', 'Repertoire training with random lines, systematic subvariation branches, and spaced repetition on your own databases or Lichess studies.'),
+    }],
   },
   {
     // νέα εγκατάσταση: πριν από τα επίπεδα, η λήψη των γρίφων
@@ -186,7 +195,7 @@ const TOPICS: Topic[] = [
           L(
             'Διάλεξε χρώμα και ρολόι και φτιάξε ένα link. Ο φίλος σου παίζει από τον browser (υπολογιστή ή κινητό) χωρίς Ruru και χωρίς λογαριασμό — ή προσκάλεσέ τον κατευθείαν από τη λίστα Φίλων. Στο τέλος κάνετε ρεβάνς ή ανάλυση.',
             'Pick colour and clock to create a link. Your friend plays right from their browser (computer or phone) with no Ruru and no account — or invite them straight from your Friends list. Afterwards, play a rematch or analyse the game.',
-          ),
+          ) + ' ' + L('Υποστηρίζονται προ-κίνηση, αίτημα επιστροφής κίνησης, συνομιλία και αντιδράσεις Owl.', 'Premove, takeback requests, chat and Owl reactions are available.'),
       },
     ],
   },
@@ -201,7 +210,7 @@ const TOPICS: Topic[] = [
           L(
             'Αναλύστε μαζί μια παρτίδα, ζωντανά, με ένα link. Ο άλλος μπαίνει από τον browser του χωρίς λογαριασμό και βλέπει σε πραγματικό χρόνο κινήσεις, βαριάντες, βέλη, σχόλια και τη μηχανή σου. Υπάρχει επίσης κρυπτογραφημένος ήχος/κάμερα, chat και ενσωματωμένο βίντεο (YouTube, Twitch, Kick) «Για όλους» ή «Μόνο για μένα».',
             'Analyse a game together, live, with a link. Your guest joins from their browser with no account and sees moves, variations, arrows, comments and your engine in real time. Includes encrypted voice/camera, chat, and an embedded video panel (YouTube, Twitch, Kick) “For everyone” or “Only for me”.',
-          ),
+          ) + ' ' + L('Υποστηρίζονται πολλές κάμερες, σειρά ομιλητών με σήκωμα χεριού και απόκρυψη παρτιτούρας από τους θεατές.', 'Multiple cameras, a raise-hand queue and hiding notation from guests are supported.') + ' ' + L('Υπάρχουν και αντιδράσεις Owl.', 'Owl reactions are also available.'),
       },
     ],
   },
@@ -236,6 +245,15 @@ const TOPICS: Topic[] = [
     ],
   },
   {
+    id: 'otb',
+    when: g('otb'),
+    steps: [{
+      at: [g('tab-otb')],
+      title: () => L('Τουρνουά OTB', 'OTB Tournaments'),
+      text: () => L('Βρες τουρνουά OTB με φίλτρα, παράβολα και προσφορές, ή φόρτωσε αρχείο .xlsx από το Chess-Results για scouting αντιπάλων και Προετοιμασία με ένα κλικ. Επιβεβαίωνε πάντα ημερομηνίες, παράβολα και όρους στην επίσημη προκήρυξη.', 'Find OTB tournaments with filters, entry fees and offers, or load a Chess-Results .xlsx file for opponent scouting and one-click Prepare. Always verify dates, fees and conditions in the official tournament announcement.'),
+    }],
+  },
+  {
     id: 'books',
     when: g('books'),
     steps: [
@@ -261,7 +279,7 @@ const TOPICS: Topic[] = [
           L(
             'Από εδώ στήνεις θέση, κάνεις «Εκπαίδευση» (κρύβει τις επόμενες κινήσεις), ξεκινάς «Κοινή ανάλυση» ή ανοίγεις «Βίντεο» δίπλα στη σκακιέρα. Στο «Περισσότερα» θα βρεις πλήρη έλεγχο λαθών και εξαγωγή, ενώ κάτω τη μηχανή Stockfish και την Αναφορά ανοιγμάτων.',
             'From here you can set up a position, use “Training” (hides upcoming moves), start “Shared analysis”, or open “Video” beside the board. Under “More” you’ll find full blunder check and export, and below are Stockfish and the Opening reference.',
-          ),
+          ) + ' ' + L('Από την «Προβολή» μπορείς να βάλεις τις κινήσεις κάτω από τη σκακιέρα. Υπάρχει επίσης σύνδεση ηλεκτρονικής σκακιέρας.', 'The View menu can place moves below the board. Electronic board connection is also available.'),
       },
     ],
   },

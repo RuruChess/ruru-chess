@@ -13,17 +13,20 @@ export interface LessonInfo {
   solution: string;
   article: string;
   url: string;
-  /** βιβλίο κοινού κτήματος (π.χ. «Chess Fundamentals»): τίτλος, συγγραφέας, έτος */
+  /** Position reference; original Ruru annotations are credited separately. */
   book: string;
   author: string;
   year: number;
+  originalAnnotations: boolean;
+  page: number;
+  diagram: number;
 }
 
 const text = (v: unknown): string => {
   if (typeof v === 'string') return v;
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>;
-    const x = o[language()] ?? o.el;
+    const x = o[language()] ?? (language() === 'el' ? o.el : o.en) ?? o.el;
     if (typeof x === 'string') return x;
   }
   return '';
@@ -32,7 +35,7 @@ const text = (v: unknown): string => {
 export function lessonOf(p: Puzzle): LessonInfo | null {
   const m = p.meta;
   if (!m || m.lesson !== true) return null;
-  const en = language() === 'en' && typeof m.solutionEn === 'string';
+  const en = language() !== 'el' && typeof m.solutionEn === 'string';
   return {
     title: text(m.title),
     goal: m.goal === 'draw' ? 'draw' : 'win',
@@ -44,15 +47,17 @@ export function lessonOf(p: Puzzle): LessonInfo | null {
     book: text(m.book),
     author: text(m.author),
     year: typeof m.year === 'number' ? m.year : 0,
+    originalAnnotations: m.annotations === 'Ruru',
+    page: typeof m.page === 'number' ? m.page : 0,
+    diagram: typeof m.diagram === 'number' ? m.diagram : 0,
   };
 }
 
 /** «Στόχος: νίκη με τα λευκά». */
 export function lessonGoal(color: 'white' | 'black', goal: 'win' | 'draw'): string {
-  const w = color === 'white';
   return goal === 'win'
-    ? L(`Στόχος: νίκη με τα ${w ? 'λευκά' : 'μαύρα'}.`, `Goal: ${w ? 'White' : 'Black'} wins.`)
-    : L(`Στόχος: ισοπαλία με τα ${w ? 'λευκά' : 'μαύρα'}.`, `Goal: ${w ? 'White' : 'Black'} draws.`);
+    ? color === 'white' ? L('Στόχος: νίκη με τα λευκά.', 'Goal: White wins.') : L('Στόχος: νίκη με τα μαύρα.', 'Goal: Black wins.')
+    : color === 'white' ? L('Στόχος: ισοπαλία με τα λευκά.', 'Goal: White draws.') : L('Στόχος: ισοπαλία με τα μαύρα.', 'Goal: Black draws.');
 }
 
 /** Αξιολόγηση (από τη σκοπιά του λύτη) που κρατά τον στόχο του μαθήματος, για κινήσεις εκτός της λύσης. */

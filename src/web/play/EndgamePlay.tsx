@@ -10,7 +10,7 @@ import { Game } from '../../core/game.ts';
 import { writeGame } from '../../core/pgn.ts';
 import { BOARD_THEMES, DEFAULT_BOARD_THEME, pieceUrl } from '../components/Board.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
-import { L } from '../i18n.ts';
+import { LT, L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { ENGINE_BOTS, LEELA_BOT, maiaBot, type BotSpec } from './bots.ts';
@@ -132,7 +132,7 @@ function PlayoutList({ onStart, onExercises }: { onStart: (p: Playout, opp: Opp,
         <div className="eg-course-actions">
           <span className="bots-progress tnum">
             <CircleCheck className="ic ic-sm" aria-hidden />
-            {L(`Πέτυχες τον στόχο σε ${done} από ${PLAYOUTS.length} θέσεις`, `Goal reached in ${done} of ${PLAYOUTS.length} positions`)}
+            {LT("Πέτυχες τον στόχο σε {done} από {total} θέσεις", "Goal reached in {done} of {total} positions", { done, total: PLAYOUTS.length })}
           </span>
           <span style={{ flex: 1 }} />
           {onExercises && (
@@ -218,7 +218,7 @@ function PlayoutList({ onStart, onExercises }: { onStart: (p: Playout, opp: Opp,
                     <span className="eg-src faint">{sourceLine(p)}</span>
                     <span className="eg-meta faint tnum">
                       <span title={L('Δυσκολία', 'Difficulty')}>{'●'.repeat(p.level) + '○'.repeat(3 - p.level)}</span>
-                      {r && <span>{L(`${r.ok}/${r.t} επιτυχίες`, `${r.ok}/${r.t} successes`)}</span>}
+                      {r && <span>{LT("{wins}/{total} επιτυχίες", "{wins}/{total} successes", { wins: r.ok, total: r.t })}</span>}
                       {(r?.ok ?? 0) > 0 && <CircleCheck className="ic ic-sm eg-ok" aria-label={L('Πέτυχες τον στόχο', 'Goal reached')} />}
                     </span>
                   </span>
@@ -274,7 +274,7 @@ function PlayoutGame({ p, opp, list, active, onList, onStart }: { p: Playout; op
       startFen={p.fen}
       friend={friend}
       goal={p.goal}
-      event={L(`Παίξε τη θέση: ${goalLine(p)}`, `Play it out: ${goalLine(p)}`)}
+      event={LT("Παίξε τη θέση: {goal}", "Play it out: {goal}", { goal: goalLine(p) })}
       backLabel={L('Όλες οι θέσεις', 'All positions')}
       onBack={onList}
       head={
@@ -292,7 +292,7 @@ function PlayoutGame({ p, opp, list, active, onList, onStart }: { p: Playout; op
           <div className="faint small">
             {friend
               ? L('Ο φίλος σου παίζει την άλλη πλευρά στην ίδια σκακιέρα.', 'Your friend plays the other side on the same board.')
-              : L(`Αντίπαλος: ${t2(s.bot.name)}.`, `Opponent: ${t2(s.bot.name)}.`)}{' '}
+              : LT("Αντίπαλος: {name}.", "Opponent: {name}.", { name: t2(s.bot.name) })}{' '}
             {p.goal === 'win'
               ? L('Νίκη μετρά μόνο με ματ.', 'Only checkmate counts as a win.')
               : friend
