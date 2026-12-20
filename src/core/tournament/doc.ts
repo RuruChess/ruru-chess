@@ -21,6 +21,11 @@ export interface TournamentMeta {
   dates: Record<string, string>;
   /** the class the players came from, for the count in the list of classes */
   classId?: string;
+  /**
+   * The Library database of its games ("Enter the game"), made with the first game: found by its id, and renamed with
+   * the tournament only while it still has the name it was given (`name`).
+   */
+  db?: { id: string; name: string };
 }
 
 export interface TournamentDoc {

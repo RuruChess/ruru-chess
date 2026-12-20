@@ -1,6 +1,7 @@
 /** Texts of the private tournaments that more than one page uses: names of the formats, progress, dates, errors. */
 import { intlLocale } from '../../core/lang.ts';
 import type { Clock, ListProgress } from '../../core/tournament/doc.ts';
+import { drawn, matchNo } from '../../core/tournament/games.ts';
 import { gamePoints, isPlayed, type ErrCode, type Format, type Match, type Result, type TournamentState } from '../../core/tournament/types.ts';
 import { ApiError } from '../api.ts';
 import { L, Lv, language } from '../i18n.ts';
@@ -38,8 +39,7 @@ export function roundText(format: Format, n: number, of: number): string {
   return Lv('Γύρος {n} από {m}', 'Round {n} of {m}', { n, m: of });
 }
 
-/** A match with two players (no bye) is drawn in the bracket and numbered in its round. */
-export const drawn = (m: Match) => m.a !== 'bye' && m.b !== 'bye';
+export { drawn };
 
 /** The games of a match without the Armageddon. */
 export const regular = (m: Match) => m.games.filter((g) => !g.armageddon);
@@ -67,12 +67,12 @@ export function matchName(s: TournamentState, m: Match): string {
   const [, br, r, j] = /^([WL])(\d+)-(\d+)$/.exec(m.id) ?? ['', 'W', '0', '0'];
   if (s.format === 'dko') {
     // numbered among the matches of that bracket round that are drawn (a bye is not a match), as in a knockout
-    const k = s.matches.filter((x) => x.id.startsWith(`${br}${r}-`) && drawn(x)).indexOf(m) + 1 || Number(j);
+    const k = matchNo(s, m) || Number(j);
     return br === 'W' ? Lv('Κ{r}.{j}', 'W{r}.{j}', { r, j: k }) : Lv('Η{r}.{j}', 'L{r}.{j}', { r, j: k });
   }
   const n = m.round;
   const K = s.settings.rounds;
-  const i = s.matches.filter((x) => x.round === n && drawn(x)).indexOf(m) + 1;
+  const i = matchNo(s, m);
   if (n === K) return L('Τελικός', 'Final');
   if (n === K - 1) return Lv('Ημιτελικός {i}', 'Semi-final {i}', { i });
   if (n === K - 2) return Lv('Προημιτελικός {i}', 'Quarter-final {i}', { i });
@@ -174,6 +174,9 @@ export function dayText(iso: string | undefined): string {
 
 const RESULT_LABEL: Record<Result, string> = { '1-0': '1-0', '0-1': '0-1', '1/2': '½-½', '+-': '+/-', '-+': '-/+', '--': '-/-' };
 export const resultLabel = (r: Result) => RESULT_LABEL[r];
+
+/** The name a tournament's database of games gets ("Enter the game"), and keeps while it is renamed with it. */
+export const tourDbName = (name: string) => Lv('Τουρνουά: {name}', 'Tournament: {name}', { name });
 
 /** Text for a code the tournament core refused a change with. */
 export function refusedText(code: ErrCode, data?: Record<string, unknown>): string {

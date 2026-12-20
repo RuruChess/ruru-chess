@@ -9,22 +9,26 @@ import { maxSwissRounds } from '../../core/tournament/advisor.ts';
 import { earlyEnd } from '../../core/tournament/assist.ts';
 import { progress } from '../../core/tournament/progress.ts';
 import { lastEnteredRound } from '../../core/tournament/standings.ts';
+import type { GameRef } from '../../core/tournament/state.ts';
 import type { ErrCode } from '../../core/tournament/types.ts';
 import { api, ApiError, onServerEvent } from '../api.ts';
 import { ContextMenu, Dialog, type MenuItem } from '../components/ui.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv } from '../i18n.ts';
+import { newTabId, useApp } from '../store.ts';
 import { BracketView } from './BracketView.tsx';
 import { ConfirmDelete, deleteTournamentText } from './ConfirmDelete.tsx';
 import { CrossView } from './CrossView.tsx';
+import { GameCheck } from './GameCheck.tsx';
 import { PlayersView } from './PlayersView.tsx';
 import { PrintView } from './PrintView.tsx';
 import { RoundView } from './RoundView.tsx';
 import { StandingsView } from './StandingsView.tsx';
 import { goTo, loadList, type OpenDoc, type TourCtx, type TourTab } from './store.ts';
-import { clockText, errorText, formatName, matchGamesText, playersText, progressText, refusedText } from './texts.ts';
+import { clockText, errorText, formatName, matchGamesText, playersText, progressText, refusedText, tourDbName } from './texts.ts';
 
 type ChangeOut = { ok: true; doc: Omit<OpenDoc, 'fromBak'> } | { ok: false; code: ErrCode; data?: Record<string, unknown> };
+type EnterOut = { ok: true; dbId: string; gameId: number; doc?: Omit<OpenDoc, 'fromBak'> } | { ok: false; code: ErrCode };
 
 type Ask = 'rename' | 'rounds' | 'end' | 'delete' | null;
 
@@ -40,6 +44,7 @@ export function TournamentPage({ id }: { id: string }) {
   // the print page (mockup 12) in place of the tournament page
   const [printing, setPrinting] = useState(false);
   const latest = useRef<OpenDoc | null>(null);
+  const library = useApp((a) => a.library);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const show = (d: OpenDoc) => {
@@ -91,6 +96,26 @@ export function TournamentPage({ id }: { id: string }) {
     [id, load],
   );
 
+  // "Enter the game": after the changes already sent, as it may write the tournament (its new database)
+  const enter = useCallback(
+    (ref: GameRef) => {
+      const send = async () => {
+        try {
+          const out = await api.post<EnterOut>(`/api/tournaments/${id}/game`, { ref, dbName: tourDbName(latest.current?.state.name ?? '') });
+          if (!out.ok) return setError(refusedText(out.code));
+          if (out.doc) show({ ...out.doc, fromBak: false });
+          setError('');
+          useApp.getState().openTab({ id: newTabId('game'), kind: 'game', title: '…', source: { dbId: out.dbId, gameId: out.gameId } });
+        } catch (e) {
+          setError(errorText(e));
+        }
+      };
+      const p = queue.current.then(send);
+      queue.current = p.catch(() => undefined);
+    },
+    [id],
+  );
+
   if (!doc) {
     return (
       <div className="kb-page tour-page">
@@ -116,7 +141,10 @@ export function TournamentPage({ id }: { id: string }) {
     change,
     act: (body) => void change(body).then(setError),
     go: setTab,
+    enter,
   };
+  // the database of its games, while it is in the Library
+  const db = doc.meta.db ? library.find((d) => d.id === doc.meta.db?.id) : undefined;
   const end = swiss ? earlyEnd(s) : null;
   // round-robin: ends after the last round with a result the organizer entered, while some game is still open
   const rrEnd = rr && s.ended === undefined && p.kind === 'round' ? lastEnteredRound(s) : 0;
@@ -134,6 +162,9 @@ export function TournamentPage({ id }: { id: string }) {
             ? { label: L('Συνέχισε το τουρνουά', 'Resume the tournament'), onClick: () => ctx.act({ op: 'end', on: false }) }
             : { label: L('Τέλος τουρνουά…', 'End the tournament…'), disabled: rrEnd === 0, onClick: () => setAsk('end') },
         ]
+      : []),
+    ...(db
+      ? [{ label: L('Άνοιξε τη βάση των παρτίδων', 'Open the database of the games'), onClick: () => useApp.getState().openTab({ id: `db-${db.id}`, kind: 'db', dbId: db.id, title: db.name }) }]
       : []),
     { label: '', separator: true },
     { label: L('Διαγραφή τουρνουά', 'Delete tournament'), danger: true, onClick: () => setAsk('delete') },
@@ -214,6 +245,7 @@ export function TournamentPage({ id }: { id: string }) {
           </button>
         </div>
       )}
+      {tab === 'rounds' && <GameCheck ctx={ctx} />}
       {!ko && tab === 'rounds' && <RoundView ctx={ctx} />}
       {swiss && tab === 'standings' && <StandingsView ctx={ctx} />}
       {rr && tab === 'standings' && <CrossView ctx={ctx} />}
@@ -229,7 +261,7 @@ export function TournamentPage({ id }: { id: string }) {
         <ConfirmDelete
           title={L('Διαγραφή τουρνουά', 'Delete tournament')}
           name={s.name}
-          text={deleteTournamentText()}
+          text={deleteTournamentText(db?.name)}
           run={async () => {
             await api.del(`/api/tournaments/${id}`);
             void loadList().catch(() => undefined);
@@ -265,7 +297,8 @@ function RenameDialog({ ctx, onClose }: { ctx: TourCtx; onClose: () => void }) {
   const [name, setName] = useState(ctx.doc.state.name);
   const { busy, error, run } = useRun(onClose);
   const ok = name.trim() !== '';
-  const save = () => ok && run(() => ctx.change({ op: 'rename', name: name.trim() }, rev0));
+  // the database of its games is renamed with it while it still has the name it was given
+  const save = () => ok && run(() => ctx.change({ op: 'rename', name: name.trim(), dbName: tourDbName(name.trim()) }, rev0));
   return (
     <Dialog
       title={L('Αλλαγή ονόματος', 'Rename')}

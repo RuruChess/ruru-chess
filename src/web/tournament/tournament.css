@@ -716,6 +716,10 @@ button.tour-row:hover:not(:disabled) {
 .tour-err > span {
   flex: 1;
 }
+.tour-check {
+  display: grid;
+  gap: var(--sp-2);
+}
 .tour-grid-r {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;

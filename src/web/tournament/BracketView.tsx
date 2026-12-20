@@ -253,7 +253,7 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
         </p>
       )}
       {menu && (
-        <ContextMenu x={menu.x} y={menu.y} items={gameMenu(m.games[menu.game - 1]?.result ?? null, (r) => set(menu.game, r), false)} onClose={() => setMenu(null)} />
+        <ContextMenu x={menu.x} y={menu.y} items={gameMenu(m.games[menu.game - 1]?.result ?? null, (r) => set(menu.game, r), false, () => ctx.enter({ match: m.id, game: menu.game }))} onClose={() => setMenu(null)} />
       )}
     </div>
   );

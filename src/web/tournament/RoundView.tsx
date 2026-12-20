@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { Check, ChevronRight, Info, MoreHorizontal, Undo2 } from 'lucide-react';
 import { missingResult, pairPlan, type PairChoice } from '../../core/tournament/assist.ts';
 import { standings, standingsRound } from '../../core/tournament/standings.ts';
-import type { Game, Result, TournamentState } from '../../core/tournament/types.ts';
+import { isPlayed, type Game, type Result, type TournamentState } from '../../core/tournament/types.ts';
 import { ContextMenu, type MenuItem } from '../components/ui.tsx';
 import { L, Lv } from '../i18n.ts';
 import { PairingDialog } from './PairingDialog.tsx';
@@ -41,8 +41,11 @@ export function ResultPick({ value, onPick, sm, disabled }: { value: Result | nu
   );
 }
 
-/** Menu of one game: the results of a game that was not played, and clearing the result. A knockout has no -/-. */
-export function gameMenu(result: Result | null, set: (r: Result | null) => void, double = true): MenuItem[] {
+/**
+ * Menu of one game: the results of a game that was not played, entering its moves ("Enter the game") and clearing the
+ * result. A knockout has no -/-.
+ */
+export function gameMenu(result: Result | null, set: (r: Result | null) => void, double: boolean, enter: () => void): MenuItem[] {
   const ff = (r: Result, label: string): MenuItem => ({ label, shortcut: resultLabel(r), checked: result === r, onClick: () => set(r) });
   return [
     { label: L('Δεν παίχτηκε', 'Not played'), heading: true },
@@ -50,6 +53,8 @@ export function gameMenu(result: Result | null, set: (r: Result | null) => void,
     ff('-+', L('Δεν ήρθαν τα Λευκά', 'White did not come')),
     ...(double ? [ff('--', L('Δεν ήρθε κανείς', 'Neither came'))] : []),
     { label: '', separator: true },
+    // the moves of a game played (not of a forfeit), in the tournament's database in the Library
+    { label: L('Πέρασε την παρτίδα (κινήσεις)', 'Enter the game (moves)'), disabled: result !== null && !isPlayed(result), onClick: enter },
     { label: L('Καθάρισε το αποτέλεσμα', 'Clear the result'), disabled: result === null, onClick: () => set(null) },
   ];
 }
@@ -320,7 +325,7 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          items={gameMenu(round.games[menu.board - 1]?.result ?? null, (r) => set(menu.board, r))}
+          items={gameMenu(round.games[menu.board - 1]?.result ?? null, (r) => set(menu.board, r), true, () => ctx.enter({ round: sel, board: menu.board }))}
           onClose={() => setMenu(null)}
         />
       )}

@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import { api, ApiError, onServerEvent, onServerOpen } from '../api.ts';
 import type { ClassEntry, TournamentDoc, TournamentListItem } from '../../core/tournament/doc.ts';
+import type { GameRef } from '../../core/tournament/state.ts';
 
 export type TourPage = { page: 'home' } | { page: 'new' } | { page: 'open'; id: string };
 
@@ -29,6 +30,8 @@ export interface TourCtx {
   /** a change from a button: an error shows above the page */
   act: (body: Record<string, unknown>) => void;
   go: (tab: TourTab) => void;
+  /** "Enter the game": opens the game of a board on a board of its own (an error shows above the page) */
+  enter: (ref: GameRef) => void;
 }
 
 interface TourState {

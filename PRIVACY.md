@@ -9,7 +9,7 @@ Evangelos Polymeras, Greece. Contact and reports: ruruchessofficial@gmail.com
 ## In short
 
 - An account only if you want Friends (a nickname, no email or password). No adverts, no usage statistics, no cookies on our pages. The page of a link keeps your name, language and room key in that browser.
-- Your databases, books, settings and training progress stay on your computer.
+- Your databases, books, private tournaments and classes, settings and training progress stay on your computer.
 - The internet is used only by the online functions listed below. Some are on by default and can be turned off in Settings.
 
 ## A game or shared analysis by link
@@ -75,6 +75,10 @@ What we cannot recall: copies that others already downloaded or saved. Cloudflar
 
 If you have no access to the app, write to the address above with your Name#TAG. We may ask for something that shows the account is yours. Never send us your recovery code.
 
+## Private tournaments and classes
+
+Tournaments and classes (lists of player names) are stored only on your computer and are not sent anywhere. For pupils, write a first name or a nickname. You can delete them from the app whenever you want. “From a team” copies into the tournament only the nicknames of the members of a Friends team. The games you enter go into a Library database on your computer. The database stays when you delete the tournament, and you delete it separately.
+
 ## Feedback
 
 The Feedback button (top right) sends your message to our server only when you press Send: the type (problem, idea, other), your text, the app version and language, and your email only if you write it so we can reply. We keep it until we have read and handled it and at most 12 months. Your IP address is kept for one hour, only to stop abuse (at most 5 messages per hour). Legal basis: handling the message you chose to send (article 6(1)(f)) and, if you gave an email, your consent to a reply (article 6(1)(a)). To have a message deleted earlier, write to the address above.
@@ -113,7 +117,7 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 ## Με λίγα λόγια
 
 - Λογαριασμός μόνο αν θέλεις τους Φίλους (ψευδώνυμο, χωρίς email και κωδικό). Χωρίς διαφημίσεις, στατιστικά χρήσης και cookies στις σελίδες μας. Η σελίδα ενός link κρατά στον browser το όνομά σου, τη γλώσσα και το κλειδί του δωματίου.
-- Οι βάσεις, τα βιβλία, οι ρυθμίσεις και η πρόοδός σου μένουν στον υπολογιστή σου.
+- Οι βάσεις, τα βιβλία, τα ιδιωτικά τουρνουά και οι τάξεις, οι ρυθμίσεις και η πρόοδός σου μένουν στον υπολογιστή σου.
 - Το διαδίκτυο το χρησιμοποιούν μόνο οι online λειτουργίες παρακάτω. Μερικές είναι ανοιχτές από την αρχή και κλείνουν από τις Ρυθμίσεις.
 
 ## Παρτίδα ή κοινή ανάλυση με link
@@ -178,6 +182,10 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 Τι δεν μπορούμε να πάρουμε πίσω: αντίγραφα που κατέβασαν ή αποθήκευσαν ήδη άλλοι. Τα αυτόματα αντίγραφα ασφαλείας της Cloudflare λήγουν μέσα σε 30 μέρες και δεν χρησιμοποιούνται για επαναφορά διαγραμμένων λογαριασμών. Τα δωμάτια με link είναι άσχετα με τον λογαριασμό και λήγουν μόνα τους.
 
 Αν δεν έχεις πρόσβαση στην εφαρμογή, γράψε στη διεύθυνση πιο πάνω με το Όνομα#TAG σου. Μπορεί να σου ζητήσουμε κάτι που δείχνει ότι ο λογαριασμός είναι δικός σου. Μη μας στείλεις ποτέ τον κωδικό ανάκτησης.
+
+## Ιδιωτικά τουρνουά και τάξεις
+
+Τα τουρνουά και οι τάξεις (λίστες με ονόματα παικτών) αποθηκεύονται μόνο στον υπολογιστή σου και δεν στέλνονται πουθενά. Για μαθητές γράψε μικρό όνομα ή ψευδώνυμο. Τα σβήνεις όποτε θέλεις από την εφαρμογή. Το «Από ομάδα» αντιγράφει στο τουρνουά μόνο τα ψευδώνυμα των μελών μιας ομάδας των Φίλων. Οι παρτίδες που περνάς μπαίνουν σε βάση της Βιβλιοθήκης στον υπολογιστή σου. Η βάση μένει και όταν σβήσεις το τουρνουά, και τη σβήνεις χωριστά.
 
 ## Feedback
 

@@ -33,10 +33,15 @@ export class AutoSaves {
     this.write();
   }
 
-  /** Drops the keys whose game is gone (permanently deleted games, a removed database). */
-  forget(gone: (rec: AutoSaved) => boolean): void {
+  /** The keys that start with `prefix`. */
+  keys(prefix: string): string[] {
+    return Object.keys(this.load()).filter((k) => k.startsWith(prefix));
+  }
+
+  /** Drops the keys whose game is gone (permanently deleted games, a removed database, a deleted tournament). */
+  forget(gone: (rec: AutoSaved, key: string) => boolean): void {
     const map = this.load();
-    const keep = Object.fromEntries(Object.entries(map).filter(([, r]) => !gone(r)));
+    const keep = Object.fromEntries(Object.entries(map).filter(([k, r]) => !gone(r, k)));
     if (Object.keys(keep).length === Object.keys(map).length) return;
     this.map = keep;
     this.write();

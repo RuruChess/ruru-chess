@@ -39,6 +39,7 @@ import { spawnDetached } from './desktop.ts';
 import { VERSION } from './about.ts';
 import { browserStatus, markAsked, maximizeOnOpen } from './browser.ts';
 import { lichessStudyPath, lichessStudyPgn } from './watch.ts';
+import type { TournamentGames } from './tournaments.ts';
 
 const OPENINGS_TSV = new URL('../data/openings.tsv', import.meta.url);
 
@@ -220,7 +221,7 @@ export function registerApi(
   lib: Library,
   analysis: AnalysisManager,
   opts?: { onSettingsSaved?: () => void },
-): void {
+): TournamentGames {
   const views = new Map<string, CachedView>();
 
   const db = (req: Req): GameDatabase => lib.handle(req.params.id).db;
@@ -372,7 +373,12 @@ export function registerApi(
   });
 
   r.post('/api/library/new', (req) => ({ entry: lib.create(String(req.body?.name ?? 'Νέα βάση'), req.body?.file ? String(req.body.file) : undefined) }));
-  r.post('/api/library/:id/rename', (req) => ({ entry: lib.rename(req.params.id, String(req.body?.name ?? '')) }));
+  r.post('/api/library/:id/rename', (req) => {
+    const entry = lib.rename(req.params.id, String(req.body?.name ?? ''));
+    // other windows show the new name too (e.g. a tournament's database of games)
+    r.broadcast('library', lib.list());
+    return { entry };
+  });
   r.post('/api/library/:id/remove', async (req) => {
     releaseQueryDb(lib.find(req.params.id).file);
     await new Promise((res) => setTimeout(res, 50));
@@ -574,6 +580,44 @@ export function registerApi(
     const [gameId] = insertPgn(dbId, pgn);
     return { ...remember(key, dbId, gameId), updated: false };
   });
+
+  // the games of private tournaments (tournaments.ts), linked to their database games in the same file, with the
+  // same check that the game is still ours
+  const tournamentGames: TournamentGames = {
+    dbName: (id) => lib.entries.find((e) => e.id === id)?.name ?? null,
+    createDb: (name) => {
+      // the file gets a safe name; the Library shows the name as it is
+      const e = lib.rename(lib.create(name).id, name);
+      r.broadcast('library', lib.list());
+      return e.id;
+    },
+    renameDb: (id, name) => {
+      lib.rename(id, name);
+      r.broadcast('library', lib.list());
+    },
+    linked: (key) => {
+      const rec = autoSaves.get(key);
+      const gdb = ownGame(rec, false);
+      return rec && gdb ? { ...rec, result: gdb.getGame(rec.gameId)?.headers.Result ?? '*' } : null;
+    },
+    add: (key, dbId, pgn) => {
+      const [gameId] = insertPgn(dbId, pgn);
+      return remember(key, dbId, gameId);
+    },
+    setResult: (key, result) => {
+      const rec = autoSaves.get(key);
+      const gdb = ownGame(rec, true);
+      const g = rec && gdb?.getGame(rec.gameId);
+      if (!rec || !gdb || !g) return false;
+      gdb.replaceGame(rec.gameId, { headers: { ...g.headers, Result: result }, tokens: g.tokens, comments: g.comments, fen: g.fen, flags: g.row.flags, plies: g.row.plies });
+      lib.markChanged(rec.dbId);
+      invalidateViews(rec.dbId);
+      remember(key, rec.dbId, rec.gameId);
+      return true;
+    },
+    keys: (prefix) => autoSaves.keys(prefix),
+    forget: (prefix) => autoSaves.forget((_, k) => k.startsWith(prefix)),
+  };
 
   r.post('/api/db/:id/games', (req) => ({ ids: insertPgn(req.params.id, String(req.body?.pgn ?? '')) }));
 
@@ -1702,4 +1746,5 @@ export function registerApi(
   });
 
   void RESULT_TEXT;
+  return tournamentGames;
 }
