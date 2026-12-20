@@ -9,29 +9,15 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Layers, MoreHorizontal, X, Zap } from 'lucide-react';
 import { matchOutcome } from '../../core/tournament/knockout.ts';
 import { progress } from '../../core/tournament/progress.ts';
-import { gamePoints, isPlayed, type Game, type Match, type Result, type Slot, type TournamentState } from '../../core/tournament/types.ts';
+import { isPlayed, type Game, type Match, type Result, type Slot, type TournamentState } from '../../core/tournament/types.ts';
 import { ContextMenu, Dialog } from '../components/ui.tsx';
 import { L, Lv } from '../i18n.ts';
 import { AutoPill, gameMenu, ResultPick, Sw } from './RoundView.tsx';
 import type { TourCtx } from './store.ts';
-import { drawn, half, koRoundName, matchName, minutesText, resultLabel } from './texts.ts';
+import { drawn, known, koRoundName, matchName, minutesText, regular, resultLabel, score } from './texts.ts';
 
 /** Height of a box: two lines of 30px and the border between them. */
 const BH = 61;
-
-const regular = (m: Match) => m.games.filter((g) => !g.armageddon);
-const known = (m: Match): m is Match & { a: number; b: number } => typeof m.a === 'number' && typeof m.b === 'number';
-
-/** Points of each side in the regular games once they all have a result; '+' and '-' when none of them was played. */
-function score(m: Match): { a: string; b: string } | null {
-  const reg = regular(m);
-  if (!known(m) || !reg.length || reg.some((g) => g.result === null)) return null;
-  const pts = (id: number) => reg.reduce((x, g) => x + gamePoints(g.result!, g.white === id), 0);
-  const pa = pts(m.a);
-  const pb = pts(m.b);
-  if (pa !== pb && reg.every((g) => !isPlayed(g.result!))) return pa > pb ? { a: '+', b: '-' } : { a: '-', b: '+' };
-  return { a: half(pa), b: half(pb) };
-}
 
 /**
  * The bracket: a column for each round (time slot), the winners bracket on top and the losers bracket under it.

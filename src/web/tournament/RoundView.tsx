@@ -13,7 +13,7 @@ import { ContextMenu, type MenuItem } from '../components/ui.tsx';
 import { L, Lv } from '../i18n.ts';
 import { PairingDialog } from './PairingDialog.tsx';
 import type { TourCtx } from './store.ts';
-import { half, pointsText, resultLabel } from './texts.ts';
+import { half, resultLabel, roundAway } from './texts.ts';
 
 const nameOf = (s: TournamentState, id: number) => s.players.find((p) => p.id === id)?.name ?? '';
 
@@ -151,30 +151,7 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
       {right && <Sw white={white} />}
     </span>
   );
-  // without a game: byes and absences of the round, and every other player with no game in it (came later,
-  // withdrew before it, or a withdrawal undone after the round was paired)
-  const seen = new Set([...round.games.flatMap((g) => [g.white, g.black]), ...round.byes.map((b) => b.player)]);
-  const away: { id: number; tag: string; cls: string; note?: string }[] = [
-    ...round.byes.map((b) =>
-      b.kind === 'absent'
-        ? { id: b.player, tag: Lv('Απουσία · {p}', 'Absent · {p}', { p: pointsText(b.points) }), cls: 'warn', note: L('δηλώθηκε πριν από τον γύρο', 'announced before the round') }
-        : {
-            id: b.player,
-            tag: b.kind === 'pab' ? Lv('Ρεπό · {p}', 'Bye · {p}', { p: pointsText(b.points) }) : L('Ρεπό', 'Bye'),
-            cls: 'plain',
-            note: L('μονός αριθμός παικτών', 'odd number of players'),
-          },
-    ),
-    ...s.players
-      .filter((p) => !seen.has(p.id))
-      .map((p) =>
-        p.joined > sel
-          ? { id: p.id, tag: Lv('Μπήκε από τον γύρο {j} · {p}', 'Joined from round {j} · {p}', { j: p.joined, p: pointsText(s.settings.latePoints) }), cls: 'plain' }
-          : p.withdrawn !== undefined && p.withdrawn < sel
-            ? { id: p.id, tag: Lv('Αποχώρηση · {p}', 'Withdrew · {p}', { p: pointsText(0) }), cls: 'danger' }
-            : { id: p.id, tag: Lv('Χωρίς παρτίδα · {p}', 'No game · {p}', { p: pointsText(0) }), cls: 'plain' },
-      ),
-  ];
+  const away = roundAway(s, sel);
   const last = sel === n;
   const started = round.games.some((g) => g.result !== null);
   const date = ctx.doc.meta.dates[sel] ?? '';

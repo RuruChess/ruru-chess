@@ -10,7 +10,7 @@ import { gamePoints, isPlayed, type TournamentState } from '../../core/tournamen
 import { L, Lv } from '../i18n.ts';
 import { Medal, Sw } from './RoundView.tsx';
 import type { TourCtx } from './store.ts';
-import { dec, half } from './texts.ts';
+import { dec, half, swissTieBreaks } from './texts.ts';
 
 /** One round of one player: the game, a bye or absence, the rounds before joining or after withdrawing. */
 function RoundCell({ s, id, r }: { s: TournamentState; id: number; r: number }) {
@@ -68,13 +68,7 @@ export function StandingsView({ ctx }: { ctx: TourCtx }) {
   const rows = standings(s, upTo);
   const byId = new Map(s.players.map((p) => [p.id, p]));
   const rounds = Array.from({ length: upTo }, (_, i) => i + 1);
-  // key, abbreviation, tooltip, legend
-  const TB: ['bhc1' | 'bh' | 'sb' | 'de', string, string, string][] = [
-    ['bhc1', 'BH-1', L('Βαθμοί των αντιπάλων χωρίς τον χαμηλότερο', "Opponents' points without the lowest"), L('βαθμοί των αντιπάλων χωρίς τον χαμηλότερο', "opponents' points without the lowest")],
-    ['bh', 'BH', L('Βαθμοί όλων των αντιπάλων', "All opponents' points"), L('βαθμοί όλων των αντιπάλων', "all opponents' points")],
-    ['sb', 'SB', L('Βαθμοί κάθε αντιπάλου × αποτέλεσμα', "Each opponent's points × result"), L('βαθμοί κάθε αντιπάλου × αποτέλεσμα', "each opponent's points × result")],
-    ['de', L('ΜΤ', 'DE'), L('Αποτέλεσμα μεταξύ τους, όταν έπαιξαν όλοι οι ισόβαθμοι', 'Direct encounter, when all the tied players met'), L('αποτέλεσμα μεταξύ τους', 'direct encounter')],
-  ];
+  const TB = swissTieBreaks();
 
   return (
     <section className="kb-card">

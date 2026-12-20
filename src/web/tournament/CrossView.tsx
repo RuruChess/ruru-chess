@@ -9,7 +9,7 @@ import { gamePoints, isPlayed, type Game } from '../../core/tournament/types.ts'
 import { L, Lv } from '../i18n.ts';
 import { AutoPill, Medal, ResultPick, Sw } from './RoundView.tsx';
 import type { TourCtx } from './store.ts';
-import { dec, half, resultLabel } from './texts.ts';
+import { dec, half, resultLabel, rrTieBreaks } from './texts.ts';
 
 export function CrossView({ ctx }: { ctx: TourCtx }) {
   const s = ctx.doc.state;
@@ -45,11 +45,7 @@ export function CrossView({ ctx }: { ctx: TourCtx }) {
         </span>
       );
     });
-  const TB: ['sb' | 'de' | 'wins', string, string, string][] = [
-    ['sb', 'SB', L('Βαθμοί κάθε αντιπάλου × αποτέλεσμα', "Each opponent's points × result"), L('βαθμοί κάθε αντιπάλου × αποτέλεσμα', "each opponent's points × result")],
-    ['de', L('ΜΤ', 'DE'), L('Αποτέλεσμα μεταξύ τους, όταν έπαιξαν όλοι οι ισόβαθμοι', 'Direct encounter, when all the tied players met'), L('αποτέλεσμα μεταξύ τους', 'direct encounter')],
-    ['wins', L('Ν', 'W'), L('Νίκες', 'Wins'), L('νίκες', 'wins')],
-  ];
+  const TB = rrTieBreaks();
 
   return (
     <div className="tour-grid-r side">

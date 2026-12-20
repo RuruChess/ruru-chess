@@ -1,7 +1,7 @@
 /** Texts of the private tournaments that more than one page uses: names of the formats, progress, dates, errors. */
 import { intlLocale } from '../../core/lang.ts';
 import type { Clock, ListProgress } from '../../core/tournament/doc.ts';
-import type { ErrCode, Format, Match, Result, TournamentState } from '../../core/tournament/types.ts';
+import { gamePoints, isPlayed, type ErrCode, type Format, type Match, type Result, type TournamentState } from '../../core/tournament/types.ts';
 import { ApiError } from '../api.ts';
 import { L, Lv, language } from '../i18n.ts';
 
@@ -41,6 +41,22 @@ export function roundText(format: Format, n: number, of: number): string {
 /** A match with two players (no bye) is drawn in the bracket and numbered in its round. */
 export const drawn = (m: Match) => m.a !== 'bye' && m.b !== 'bye';
 
+/** The games of a match without the Armageddon. */
+export const regular = (m: Match) => m.games.filter((g) => !g.armageddon);
+/** Both players of the match are known. */
+export const known = (m: Match): m is Match & { a: number; b: number } => typeof m.a === 'number' && typeof m.b === 'number';
+
+/** Points of each side in the regular games once they all have a result; '+' and '-' when none of them was played. */
+export function score(m: Match): { a: string; b: string } | null {
+  const reg = regular(m);
+  if (!known(m) || !reg.length || reg.some((g) => g.result === null)) return null;
+  const pts = (id: number) => reg.reduce((x, g) => x + gamePoints(g.result!, g.white === id), 0);
+  const pa = pts(m.a);
+  const pb = pts(m.b);
+  if (pa !== pb && reg.every((g) => !isPlayed(g.result!))) return pa > pb ? { a: '+', b: '-' } : { a: '-', b: '+' };
+  return { a: half(pa), b: half(pb) };
+}
+
 /**
  * Name of a match. Knockout: "Quarter-final 2", numbered among the drawn matches of its round. Double knockout: the
  * bracket and the place in it ("W2.1" winners, "L3.2" losers), and the finals.
@@ -49,7 +65,11 @@ export function matchName(s: TournamentState, m: Match): string {
   if (m.id === 'GF') return L('Τελικός', 'Final');
   if (m.id === 'GF2') return L('Τελικός 2', 'Final 2');
   const [, br, r, j] = /^([WL])(\d+)-(\d+)$/.exec(m.id) ?? ['', 'W', '0', '0'];
-  if (s.format === 'dko') return br === 'W' ? Lv('Κ{r}.{j}', 'W{r}.{j}', { r, j }) : Lv('Η{r}.{j}', 'L{r}.{j}', { r, j });
+  if (s.format === 'dko') {
+    // numbered among the matches of that bracket round that are drawn (a bye is not a match), as in a knockout
+    const k = s.matches.filter((x) => x.id.startsWith(`${br}${r}-`) && drawn(x)).indexOf(m) + 1 || Number(j);
+    return br === 'W' ? Lv('Κ{r}.{j}', 'W{r}.{j}', { r, j: k }) : Lv('Η{r}.{j}', 'L{r}.{j}', { r, j: k });
+  }
   const n = m.round;
   const K = s.settings.rounds;
   const i = s.matches.filter((x) => x.round === n && drawn(x)).indexOf(m) + 1;
@@ -96,6 +116,61 @@ export const pointsText = (x: number) => (x === 1 ? L('1 βαθμός', '1 point
 
 /** Tie-break values with the decimal mark of the language (1,5 in Greek). */
 export const dec = (x: number) => new Intl.NumberFormat(intlLocale(language()), { maximumFractionDigits: 2 }).format(x);
+
+/**
+ * The players without a game in round `r`: byes and absences, and every other player with no game in it (came later,
+ * withdrew before it, or a withdrawal undone after the round was paired). On the Rounds page and the printed pairings.
+ */
+export function roundAway(s: TournamentState, r: number): { id: number; tag: string; cls: string; note?: string }[] {
+  const round = s.rounds[r - 1];
+  const seen = new Set([...round.games.flatMap((g) => [g.white, g.black]), ...round.byes.map((b) => b.player)]);
+  return [
+    ...round.byes.map((b) =>
+      b.kind === 'absent'
+        ? { id: b.player, tag: Lv('Απουσία · {p}', 'Absent · {p}', { p: pointsText(b.points) }), cls: 'warn', note: L('δηλώθηκε πριν από τον γύρο', 'announced before the round') }
+        : {
+            id: b.player,
+            tag: b.kind === 'pab' ? Lv('Ρεπό · {p}', 'Bye · {p}', { p: pointsText(b.points) }) : L('Ρεπό', 'Bye'),
+            cls: 'plain',
+            note: L('μονός αριθμός παικτών', 'odd number of players'),
+          },
+    ),
+    ...s.players
+      .filter((p) => !seen.has(p.id))
+      .map((p) =>
+        p.joined > r
+          ? { id: p.id, tag: Lv('Μπήκε από τον γύρο {j} · {p}', 'Joined from round {j} · {p}', { j: p.joined, p: pointsText(s.settings.latePoints) }), cls: 'plain' }
+          : p.withdrawn !== undefined && p.withdrawn < r
+            ? { id: p.id, tag: Lv('Αποχώρηση · {p}', 'Withdrew · {p}', { p: pointsText(0) }), cls: 'danger' }
+            : { id: p.id, tag: Lv('Χωρίς παρτίδα · {p}', 'No game · {p}', { p: pointsText(0) }), cls: 'plain' },
+      ),
+  ];
+}
+
+/** A tie-break column: key in the standings, abbreviation, tooltip and the words in the legend. */
+export type TieBreakCol<K extends string> = [K, string, string, string];
+
+/** Swiss tie-breaks in the order they apply. */
+export const swissTieBreaks = (): TieBreakCol<'bhc1' | 'bh' | 'sb' | 'de'>[] => [
+  ['bhc1', 'BH-1', L('Βαθμοί των αντιπάλων χωρίς τον χαμηλότερο', "Opponents' points without the lowest"), L('βαθμοί των αντιπάλων χωρίς τον χαμηλότερο', "opponents' points without the lowest")],
+  ['bh', 'BH', L('Βαθμοί όλων των αντιπάλων', "All opponents' points"), L('βαθμοί όλων των αντιπάλων', "all opponents' points")],
+  ['sb', 'SB', L('Βαθμοί κάθε αντιπάλου × αποτέλεσμα', "Each opponent's points × result"), L('βαθμοί κάθε αντιπάλου × αποτέλεσμα', "each opponent's points × result")],
+  ['de', L('ΜΤ', 'DE'), L('Αποτέλεσμα μεταξύ τους, όταν έπαιξαν όλοι οι ισόβαθμοι', 'Direct encounter, when all the tied players met'), L('αποτέλεσμα μεταξύ τους', 'direct encounter')],
+];
+
+/** Round-robin tie-breaks in the order they apply. */
+export const rrTieBreaks = (): TieBreakCol<'sb' | 'de' | 'wins'>[] => [
+  ['sb', 'SB', L('Βαθμοί κάθε αντιπάλου × αποτέλεσμα', "Each opponent's points × result"), L('βαθμοί κάθε αντιπάλου × αποτέλεσμα', "each opponent's points × result")],
+  ['de', L('ΜΤ', 'DE'), L('Αποτέλεσμα μεταξύ τους, όταν έπαιξαν όλοι οι ισόβαθμοι', 'Direct encounter, when all the tied players met'), L('αποτέλεσμα μεταξύ τους', 'direct encounter')],
+  ['wins', L('Ν', 'W'), L('Νίκες', 'Wins'), L('νίκες', 'wins')],
+];
+
+/** "Thursday 17/12/2026": the day of a round ('YYYY-MM-DD'), '' when there is none. */
+export function dayText(iso: string | undefined): string {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Intl.DateTimeFormat(intlLocale(language()), { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(y, m - 1, d));
+}
 
 const RESULT_LABEL: Record<Result, string> = { '1-0': '1-0', '0-1': '0-1', '1/2': '½-½', '+-': '+/-', '-+': '-/+', '--': '-/-' };
 export const resultLabel = (r: Result) => RESULT_LABEL[r];

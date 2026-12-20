@@ -4,7 +4,7 @@
  * reloads when another window changes the tournament.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { History, MoreVertical, TriangleAlert, X } from 'lucide-react';
+import { History, MoreVertical, Printer, TriangleAlert, X } from 'lucide-react';
 import { maxSwissRounds } from '../../core/tournament/advisor.ts';
 import { earlyEnd } from '../../core/tournament/assist.ts';
 import { progress } from '../../core/tournament/progress.ts';
@@ -18,6 +18,7 @@ import { BracketView } from './BracketView.tsx';
 import { ConfirmDelete, deleteTournamentText } from './ConfirmDelete.tsx';
 import { CrossView } from './CrossView.tsx';
 import { PlayersView } from './PlayersView.tsx';
+import { PrintView } from './PrintView.tsx';
 import { RoundView } from './RoundView.tsx';
 import { StandingsView } from './StandingsView.tsx';
 import { goTo, loadList, type OpenDoc, type TourCtx, type TourTab } from './store.ts';
@@ -36,6 +37,8 @@ export function TournamentPage({ id }: { id: string }) {
   const [tab, setTab] = useState<TourTab>('rounds');
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [ask, setAsk] = useState<Ask>(null);
+  // the print page (mockup 12) in place of the tournament page
+  const [printing, setPrinting] = useState(false);
   const latest = useRef<OpenDoc | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -137,6 +140,14 @@ export function TournamentPage({ id }: { id: string }) {
   ];
   const close = () => setAsk(null);
 
+  if (printing) {
+    return (
+      <div className="kb-page tour-page wide">
+        <PrintView doc={doc} onBack={() => setPrinting(false)} />
+      </div>
+    );
+  }
+
   return (
     <div className={`kb-page tour-page ${s.format === 'dko' ? 'xwide' : 'wide'}`}>
       <header className="tour-head tight">
@@ -170,6 +181,10 @@ export function TournamentPage({ id }: { id: string }) {
               }
             />
           </div>
+          <button type="button" className="kb-btn" onClick={() => setPrinting(true)}>
+            <Printer aria-hidden />
+            {L('Εκτύπωση', 'Print')}
+          </button>
           <button
             type="button"
             className="kb-btn icon"

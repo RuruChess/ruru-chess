@@ -73,7 +73,8 @@ ${diagramSvg ? `<div class="diagram">${diagramSvg}</div>` : ''}
   openPrint(html);
 }
 
-function openPrint(html: string): void {
+/** Opens the browser's print window with a page made here (also used by the tournament sheets). */
+export function openPrint(html: string): void {
   const w = window.open('', '_blank', 'width=820,height=1000');
   if (!w) return;
   w.document.open();
