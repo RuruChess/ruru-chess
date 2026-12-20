@@ -1021,8 +1021,13 @@ export function findBestGameAndPlyAnchor(
 // Phase 4.5b: 3-Layer Game Part Stitching + Clean Book Titles & Root Metadata
 // ---------------------------------------------------------------------------
 
-/** Count differing squares (0..64) between two FEN piece-placement strings. */
-export function placementDiffSquares(a: string, b: string): number {
+/**
+ * Detailed square diff between two FEN piece-placement strings:
+ * - `diff`: total differing squares (0..64)
+ * - `caseSwaps`: differing squares holding the same piece letter with opposite color (e.g. OCR `Q <-> q`)
+ * - `nonSwapDiff`: all other differing squares (dropped/extra/wrong piece type)
+ */
+export function placementDiffDetail(a: string, b: string): { diff: number; caseSwaps: number; nonSwapDiff: number } {
   const expand = (pl: string): string[] | null => {
     const rows = pl.trim().split('/');
     if (rows.length !== 8) return null;
@@ -1045,10 +1050,20 @@ export function placementDiffSquares(a: string, b: string): number {
   };
   const ba = expand(a);
   const bb = expand(b);
-  if (!ba || !bb) return 64;
-  let diff = 0;
-  for (let i = 0; i < 64; i++) if (ba[i] !== bb[i]) diff++;
-  return diff;
+  if (!ba || !bb) return { diff: 64, caseSwaps: 0, nonSwapDiff: 64 };
+  let caseSwaps = 0;
+  let nonSwapDiff = 0;
+  for (let i = 0; i < 64; i++) {
+    if (ba[i] === bb[i]) continue;
+    if (ba[i] !== '.' && bb[i] !== '.' && ba[i].toLowerCase() === bb[i].toLowerCase()) caseSwaps++;
+    else nonSwapDiff++;
+  }
+  return { diff: caseSwaps + nonSwapDiff, caseSwaps, nonSwapDiff };
+}
+
+/** Count differing squares (0..64) between two FEN piece-placement strings. */
+export function placementDiffSquares(a: string, b: string): number {
+  return placementDiffDetail(a, b).diff;
 }
 
 const NON_PLAYER_HEADER_RE =
@@ -1127,8 +1142,18 @@ export function findSplitGamePairs(games: Game[]): SplitGamePair[] {
     const main1 = p1.mainline();
     if (main1.length < 2) continue;
 
+    // Never pair a game that already finished (explicit Result or checkmate on its final mainline move)
+    const res1 = (p1.headers.Result ?? '').trim();
+    if (res1 === '1-0' || res1 === '0-1' || res1 === '1/2-1/2') continue;
+
     const r1 = roundBaseOf(p1.headers.Round);
     const end1 = main1[main1.length - 1];
+    if (end1.san.endsWith('#')) continue;
+    try {
+      if (Position.fromFen(end1.fen).isCheckmate()) continue;
+    } catch {
+      // ignore malformed FEN
+    }
     const endFullmove = Number(end1.fen.split(' ')[5]) || 1;
 
     for (let j = i + 1; j < Math.min(games.length, i + 4); j++) {
@@ -1534,8 +1559,9 @@ export function verifyAndStitchGameParts(
 
   const reachedPl = pos.fen().split(' ')[0];
   const targetPl = part2.startFen.split(' ')[0];
-  const diff = placementDiffSquares(reachedPl, targetPl);
-  if (diff > 5) {
+  const { diff, caseSwaps, nonSwapDiff } = placementDiffDetail(reachedPl, targetPl);
+  const allowed = diff <= 5 || (diff <= 6 && caseSwaps >= 2 && nonSwapDiff <= 4);
+  if (!allowed) {
     return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
   }
 
@@ -1546,7 +1572,8 @@ export function verifyAndStitchGameParts(
   }
 
   // Tiered legal Part 2 mainline verification: stricter move confirmation for larger OCR diagram diffs
-  const requiredMoves = diff === 0 ? 0 : diff === 1 ? 1 : diff === 2 ? 2 : 3;
+  const effectiveDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
+  const requiredMoves = diff === 0 ? 0 : diff === 1 ? 1 : effectiveDiff <= 2 ? 2 : 3;
   if (part2Main.length < requiredMoves) {
     return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
   }

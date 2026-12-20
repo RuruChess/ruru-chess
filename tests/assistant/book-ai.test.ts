@@ -1698,4 +1698,78 @@ describe('Phase 4.6: Strict Split Pairs, Move-Focused AI Bridge, Exercise Dedup 
       'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'O-O', 'c3', 'b5', 'Bb3', 'd6',
     ]);
   });
+
+  it('Wave 3: findSplitGamePairs skips checkmated/finished games, and RefDB stitch handles lookahead > 20 and Q<->q color-swap pairs', () => {
+    // 1) Game finished in checkmate (#) or explicit Result must NEVER be paired as Part 1
+    const mateGame = parseFirstGame(
+      '[White "North"]\n[Black "South"]\n[Round "4"]\n[Result "*"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# *',
+    );
+    const finishedGame = parseFirstGame(
+      '[White "East"]\n[Black "West"]\n[Round "5"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0',
+    );
+    const nextDiag1 = parseFirstGame(
+      '[White "North"]\n[Black "South"]\n[Round "4.2"]\n[SetUp "1"]\n[FEN "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4"]\n[Result "1-0"]\n\n*',
+    );
+    const nextDiag2 = parseFirstGame(
+      '[White "East"]\n[Black "West"]\n[Round "5.2"]\n[SetUp "1"]\n[FEN "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4"]\n[Result "1-0"]\n\n4. Ba4 Nf6 1-0',
+    );
+    expect(findSplitGamePairs([mateGame, nextDiag1])).toHaveLength(0);
+    expect(findSplitGamePairs([finishedGame, nextDiag2])).toHaveLength(0);
+
+    // 2) RefDB stitch across 24 half-moves lookahead (cut at move 3, Part 2 starts at move 15!) + 2 case-swaps (Q<->q & R<->r) + 4 dropped pawns (diff = 6)
+    const longLine = [
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6',
+      'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O',
+      'h3', 'Na5', 'Bc2', 'c5', 'd4', 'Qc7', 'Nbd2', 'cxd4', 'cxd4', 'Nc6',
+      'Nb3', 'a5', 'Be3', 'a4',
+      'Nbd2', 'Bd7', 'Rc1', 'Rfc8',
+    ];
+    const refLong = parseFirstGame(
+      `[White "North"]\n[Black "South"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Na5 10. Bc2 c5 11. d4 Qc7 12. Nbd2 cxd4 13. cxd4 Nc6 14. Nb3 a5 15. Be3 a4 16. Nbd2 Bd7 17. Rc1 Rfc8 1-0`,
+    );
+    const p1Early = parseFirstGame(
+      '[White "North"]\n[Black "South"]\n[Round "12"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *',
+    );
+    // Exact position after 15... a4 (30 plies total -> 24 half-moves bridge from ply 6!)
+    const posAt15 = Position.fromFen(START_FEN);
+    for (const san of longLine.slice(0, 30)) posAt15.makeMove(posAt15.parseSan(san)!);
+    const exact15Parts = posAt15.fen().split(' ');
+    // Corrupt 6 squares: 2 pure case-swaps (a8 r->R, c7 q->Q, non-checking!) + 4 dropped pawns (g7, h7, h3, g2)
+    const rows15 = exact15Parts[0].split('/');
+    const swapPl = [
+      rows15[0].replace(/^r/, 'R'),
+      rows15[1].replace('q', 'Q').replace('ppp', 'p2'),
+      rows15[2],
+      rows15[3],
+      rows15[4],
+      rows15[5].replace(/P$/, '1'),
+      rows15[6].replace('PP1', 'P2'),
+      rows15[7],
+    ]
+      .map((r) => r.replace(/(\d)(\d)/g, (_, a: string, b: string) => String(Number(a) + Number(b))))
+      .join('/');
+    expect(placementDiffSquares(exact15Parts[0], swapPl)).toBe(6);
+
+    const p2Late = parseFirstGame(
+      `[White "North"]\n[Black "South"]\n[Round "12.2"]\n[SetUp "1"]\n[FEN "${swapPl} ${exact15Parts.slice(1).join(' ')}"]\n[Result "1-0"]\n\n16. Nbd2 Bd7 17. Rc1 Rfc8 1-0`,
+    );
+    const encLong = encodeGame(refLong);
+    const fakeLib2 = {
+      list: () => [{ id: 'ref2', name: 'Ref2', file: 'ref2.kbdb', games: 1, indexed: true, origin: 'pgn' }],
+      handle: () => ({
+        db: {
+          search: () => [1],
+          getGame: () => ({ tokens: encLong.tokens, comments: encLong.comments, fen: START_FEN }),
+        },
+        index: null,
+      }),
+    } as unknown as Library;
+
+    const list2 = [p1Early, p2Late];
+    const merged2 = stitchSplitGamesWithRefDb(list2, fakeLib2);
+    expect(merged2).toBe(1);
+    expect(list2).toHaveLength(1);
+    expect(list2[0].headers.Result).toBe('1-0');
+    expect(list2[0].mainline().map((n) => n.san)).toEqual(longLine);
+  });
 });

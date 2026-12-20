@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Position } from '../src/core/chess.ts';
 import { descriptiveMove, longMove, squeezeDescriptive } from '../src/core/descriptive.ts';
-import { countTrappedMoves, normalizeBookText, parseBook, type BookParagraph } from '../src/core/bookparse.ts';
+import { countTrappedMoves, extractTrappedVariations, normalizeBookText, parseBook, type BookParagraph } from '../src/core/bookparse.ts';
 import { WinOcr } from '../src/server/books/ocr.ts';
 
 const san = (fen: string, text: string) => {
@@ -587,5 +587,146 @@ describe('πλήρης αλγεβρική: ολόκληρο βιβλίο από 
     const gTrapped = parseBook([p('1. e4 e5 2. Nf3 Nc6')], { title: 'T', author: '' }).games[0];
     gTrapped.mainlineEnd().comment = 'Trapped analysis: 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1.';
     expect(countTrappedMoves([gTrapped])).toBe(4);
+  });
+
+  it('Wave 3: extractTrappedVariations extracts inline variations, short captures without x, glued NAG prose, and ignores mentions/transpositions', () => {
+    // 1) Inline trapped variation with glued OCR ("Re8?!allows"), split move number, short captures without x, while preserving mainline children[0] and prose
+    const g1 = parseBook(
+      [p('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Na5 10. Bc2 c5 11. d4 Qc7')],
+      { title: 'Theory', author: '' },
+    ).games[0];
+    const after10c5 = g1.mainline()[19]; // 10... c5 (ply 20)
+    after10c5.comment = 'Key central fight. 11. d4 Qc7 11... cxd4 12. cxd4 Bb7?!allows Black active play.';
+    const after11Qc7 = g1.mainline()[21]; // 11... Qc7 (ply 22)
+    after11Qc7.comment = 'Standard setup. 1 2. Nbd2 cd4 13. cd4 Nc6 14. Nb3! keeps control.';
+
+    const ex1 = extractTrappedVariations([g1]);
+    expect(ex1.addedMoves).toBeGreaterThanOrEqual(7);
+    expect(ex1.addedVariations).toBeGreaterThanOrEqual(1);
+    expect(countTrappedMoves([g1])).toBe(0);
+    // Existing mainline children[0] MUST remain untouched!
+    expect(g1.mainline().map((n) => n.san).slice(20, 22)).toEqual(['d4', 'Qc7']);
+    const flat1 = g1.root.children.length ? parseBook([], { title: 'x', author: '' }) : null;
+    expect(flat1).not.toBeNull();
+    // Check variation under 11. d4: 11... cxd4 12. cxd4 Bb7?! with prose preserved!
+    const d4Node = after10c5.children[0];
+    expect(d4Node.san).toBe('d4');
+    expect(d4Node.children.map((c) => c.san)).toEqual(['Qc7', 'cxd4']);
+    const bb7Node = d4Node.children[1].children[0].children[0];
+    expect(bb7Node.san).toBe('Bb7');
+    expect(bb7Node.comment).toContain('allows Black active play');
+    expect(after10c5.comment).toBe('Key central fight.');
+    // Check short captures without x (cd4 -> cxd4) and split move number (1 2. -> 12.)
+    expect(after11Qc7.children[0].san).toBe('Nbd2');
+    expect(after11Qc7.children[0].children[0].san).toBe('cxd4');
+    expect(after11Qc7.children[0].children[0].children[0].san).toBe('cxd4');
+    expect(after11Qc7.comment).toBe('Standard setup.');
+
+    // 2) Short piece captures without x ("6. Bf6 Bf6" = 6. Bxf6 Bxf6) extracted cleanly
+    const gCap = parseBook(
+      [p('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3 Nbd7')],
+      { title: 'Theory', author: '' },
+    ).games[0];
+    const after5OO = gCap.mainline()[9]; // 5... O-O
+    after5OO.comment = 'Alternatively 6. Bf6 Bf6 7. Nf3 c6 is completely equal.';
+    const exCap = extractTrappedVariations([gCap]);
+    expect(exCap.addedMoves).toBe(4);
+    expect(after5OO.children.map((c) => c.san)).toEqual(['Nf3', 'Bxf6']);
+    expect(after5OO.children[1].children[0].san).toBe('Bxf6');
+
+    // 3) Cross-references ("transposes to ...") and isolated 1-move mentions MUST NOT be extracted
+    const gRef = parseBook([p('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6')], { title: 'Theory', author: '' }).games[0];
+    const endRef = gRef.mainlineEnd();
+    endRef.comment = 'Instead of 4. Ba4, this transposes to 4. Bxc6 dxc6 5. O-O f6. Also see game 4. Bc4 Nf6.';
+    const exRef = extractTrappedVariations([gRef]);
+    expect(exRef.addedMoves).toBe(0);
+    expect(endRef.children).toHaveLength(0);
+    expect(endRef.comment).toContain('transposes to 4. Bxc6 dxc6 5. O-O f6');
+  });
+
+  it('Wave 3: endnotes multi-paragraph continuation, glued N/N+1 split, sibling variations, and quality gate', () => {
+    const mk = (text: string, page: number, main = false, heading = false): BookParagraph => ({
+      page,
+      indent: 0,
+      heading,
+      caption: false,
+      runs: [{ text, main }],
+      text,
+    });
+    const res = parseBook(
+      [
+        mk('Chapter 1: Central Lines', 1, true, true),
+        mk('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O', 1, true),
+        mk('Notes', 2, true, true),
+        // Note 1: sibling variations at the same initial ply (5...g6 ; 5...d6) + multi-paragraph continuation with open '(' across page break
+        mk('1 5...g6 6. c3 Bg7 (6...d6 7. d4', 2),
+        mk('Bg7 8. h3) is sharp; 5...d6 6. c3 Be7 7. d4', 3),
+        // Note 2 & glued Note 3 in the same paragraph ("a5% 3 The immediate 6. d4 ...")
+        mk('2 6. d3 b5 7. Bb3 d6 8. a4 a5% 3 The immediate 6. d4 exd4 7. e5 Ne4 is lively.', 3),
+        // Note 4: >= 6 moves where only 1 move matches and the rest are illegal -> Quality Gate MUST reject & put in unlinkedEndnotes!
+        mk('4 5...Be7 6. Qh8# 7. Qa1 8. Kb5 9. Ra8 10. Bh8 11. Nf8 is completely bogus.', 3),
+      ],
+      { title: 'Endnotes Book', author: '' },
+    );
+    expect(res.games).toHaveLength(1);
+    const pgnFlat = res.pgn.replace(/\s+/g, ' ');
+    // Both sibling variations of Note 1 attached under 5. O-O, plus continuation across page 2 -> 3
+    expect(pgnFlat).toContain('5... g6 6. c3');
+    expect(pgnFlat).toContain('6... Bg7');
+    expect(pgnFlat).toContain('7. d4 Bg7 8. h3');
+    expect(pgnFlat).toContain('5... d6 6. c3 Be7 7. d4');
+    // Note 2 and split Note 3 both attached cleanly!
+    expect(pgnFlat).toContain('6. d3 b5 7. Bb3 d6 8. a4');
+    expect(pgnFlat).toContain('6. d4 exd4 7. e5 Ne4');
+    // Note 4 rejected by Quality Gate and sent to unlinkedEndnotes (never corrupts tree!)
+    expect(pgnFlat).not.toContain('Qh8');
+    expect(res.unlinkedEndnotes?.some((u) => u.noteNum === 4)).toBe(true);
+  });
+
+  it('Wave 3: TOC dot-leader filter and Sideline Diagram Guard keep active game unified', () => {
+    const mk = (text: string, page = 1, main = false, heading = false): BookParagraph => ({
+      page,
+      indent: 0,
+      heading,
+      caption: false,
+      runs: [{ text, main }],
+      text,
+    });
+    // Sideline diagram at move 15 (different position from move 8 mainline) inside an active game,
+    // followed by TOC dot-leader junk and then move 9 continuing the active game!
+    const sidelineDiag: BookParagraph = {
+      page: 2,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs: [],
+      text: '',
+      diagram: {
+        placement: 'r2q1rk1/1p1nbppp/p2pbn2/4p3/4P3/1NN1BP2/PPPQ2PP/2KR1B1R',
+        turn: 'w',
+        label: null,
+        caption: '',
+        fen: 'r2q1rk1/1p1nbppp/p2pbn2/4p3/4P3/1NN1BP2/PPPQ2PP/2KR1B1R w - - 2 15',
+      },
+    };
+    const res = parseBook(
+      [
+        mk('Chapter 1: Open Sicilian', 1, true, true),
+        mk('1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be3 e5 7. Nb3 Be6 8. f3 Be7', 1, true),
+        mk('... ....38 Part 3 Opening Survey ....100 Part 6 ... ... 75 Part 5', 2, false),
+        sidelineDiag,
+        mk('9. Qd2 O-O 10. O-O-O Nbd7 11. g4 b5', 2, true),
+      ],
+      { title: 'Sicilian Guide', author: '' },
+    );
+    // Must stay 1 unified game (NO split at move-15 sideline diagram!) and 0 TOC dot-leaders in comments!
+    expect(res.games).toHaveLength(1);
+    expect(res.stats.unplaced).toBe(0);
+    expect(res.pgn).not.toContain('Part 3');
+    expect(res.pgn).not.toContain('Part 6');
+    expect(res.pgn).not.toContain('....100');
+    expect(mainLine(res.pgn)).toBe(
+      '1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Be3 e5 7. Nb3 Be6 8. f3 Be7 9. Qd2 O-O 10. O-O-O Nbd7 11. g4 b5 *',
+    );
   });
 });

@@ -30,7 +30,7 @@ import {
   parsePageUnscrambleJson,
   parseTranslationsJson,
   parseVisionFenJson,
-  placementDiffSquares,
+  placementDiffDetail,
   shouldSkipSameLanguageTranslation,
   verifyAndApplyVisionFen,
   verifyAndAttachEndnote,
@@ -162,7 +162,7 @@ function tryStitchViaRefGame(
   refGame: Game,
   tailKeyToRewind: Map<string, number>,
   targetPl: string,
-  maxLookahead = 20,
+  maxLookahead = 30,
 ): boolean {
   const refMain = [refGame.root, ...refGame.mainline()];
   let bestMatchIdx = -1;
@@ -182,16 +182,17 @@ function tryStitchViaRefGame(
 
   const maxEnd = Math.min(refMain.length - 1, bestMatchIdx + maxLookahead);
   const p2StartPly = (p2.startFullmove - 1) * 2 + (p2.startTurn === BLACK ? 1 : 0);
-  const candidates: Array<{ k: number; diff: number; plyDist: number }> = [];
+  const candidates: Array<{ k: number; effDiff: number; diff: number; plyDist: number }> = [];
   for (let k = bestMatchIdx; k <= maxEnd; k++) {
     const curPl = refMain[k].fen.split(' ')[0];
-    const diff = placementDiffSquares(curPl, targetPl);
-    if (diff <= 5) {
-      candidates.push({ k, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
+    const { diff, caseSwaps, nonSwapDiff } = placementDiffDetail(curPl, targetPl);
+    if (diff <= 5 || (diff <= 6 && caseSwaps >= 2 && nonSwapDiff <= 4)) {
+      const effDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
+      candidates.push({ k, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
     }
   }
-  // Always prefer minimum placement diff first (so a noisy k-1 with diff 4 never beats exact k with diff 2)
-  candidates.sort((a, b) => a.diff - b.diff || a.plyDist - b.plyDist || a.k - b.k);
+  // Always prefer minimum effective placement diff first (case-swaps cost less than dropped pieces)
+  candidates.sort((a, b) => a.effDiff - b.effDiff || a.diff - b.diff || a.plyDist - b.plyDist || a.k - b.k);
   for (const { k } of candidates) {
     const bridgeInts = refMain.slice(bestMatchIdx + 1, k + 1).map((n) => n.move);
     if (verifyAndStitchGameParts(p1, p2, bridgeInts, { rewindPlies: bestRewind }).stitched) {
@@ -269,7 +270,7 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
             const stored = refHandle.db.getGame(gid);
             if (!stored) continue;
             const refGame = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
-            if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 20)) {
+            if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 30)) {
               gone.add(p2);
               totalMerged++;
               stitched = true;
@@ -298,7 +299,7 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
             const stored = refHandle.db.getGame(gid);
             if (!stored) continue;
             const refGame = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
-            if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 20)) {
+            if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 30)) {
               gone.add(p2);
               totalMerged++;
               stitched = true;

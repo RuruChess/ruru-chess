@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { parseBook } from '../src/core/bookparse.ts';
 import { furniture, gaps, layoutCells, layoutInput, place, regionsOf, LAYOUT_CLASSES, LAYOUT_SIDE, type Region } from '../src/server/books/layout.ts';
 import { cellLines, pageLines, toParagraphs, type LayoutCell, type Line } from '../src/server/books/pdf.ts';
 import { resolveLayoutModel } from '../src/server/books/ppocr.ts';
@@ -196,5 +197,26 @@ describe('resolveLayoutModel', () => {
     expect(joined).toContain('Body paragraph on page 1');
     expect(joined).toContain('Body paragraph on page 2');
     expect(joined).toContain('Body paragraph on page 3');
+  });
+
+  it('Wave 3: TOC dot-leader lines converted through toParagraphs never leak into parsed game comments', () => {
+    const mkLine = (pageNo: number, y: number, text: string, font = 'F1'): Line => ({
+      page: pageNo,
+      y,
+      x: 60,
+      size: 10,
+      segs: [{ text, font, x: 60, end: 360 }],
+    });
+    const lines: Line[] = [
+      mkLine(1, 740, '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6', 'F2'),
+      mkLine(1, 700, 'Chapter 2 ... ....38 Part 3 ....100 Part 6', 'F1'),
+      mkLine(1, 660, '4. Ba4 Nf6 5. O-O Be7', 'F2'),
+    ];
+    const paras = toParagraphs(lines, { F1: 'prose', F2: 'main' });
+    const parsed = parseBook(paras, { title: 'Layout TOC Test', author: '' });
+    expect(parsed.games).toHaveLength(1);
+    expect(parsed.pgn).not.toContain('Part 3');
+    expect(parsed.pgn).not.toContain('....100');
+    expect(parsed.games[0].mainline().map((n) => n.san)).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7']);
   });
 });

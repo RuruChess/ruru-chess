@@ -3826,6 +3826,10 @@ function cleanComment(s: string): string {
     // ("⯹" is not rendered by any Windows font)
     .replace(/⯹/g, '=/∞')
     .replace(/[{}]/g, (c) => (c === '{' ? '(' : ')'))
+    .replace(
+      /(?:^|\s)(?:(?:\.\s*){4,}|(?:\u2026\s*){2,}|\u2026\s*\.\s*\.|\.\s*\.\s*\u2026)\s*\d{1,4}(?!\s*[.\u2026]\s*[KQRBNa-hO0])(?:\s+(?:Part|Chapter|Section|Appendix|Index)\s*\d{0,3}\b[^.;!\n]{0,45})*/gi,
+      ' ',
+    )
     .replace(/\s+/g, ' ')
     // (not before the "..." of a Black move: "idea is ...Nh4")
     .replace(/\s+(?!\.\.\.)([,.;:!?)\]])/g, '$1')
@@ -4005,8 +4009,8 @@ const MENTION_PREV = /(?:\bthe|\bmoves?|\bthan|\bas\s+after|\bavoids?|\bprevents
 // same with a few intervening words and no punctuation ("prevents the central advance 6…d5", "besides 4…♗c5", "avoids the main
 // black option 7…♘a5"); not "prevent the check by playing 16…a5" (the move is the means)
 const MENTION_GAP = /(?:\bavoids?|\bprevents?|\bbesides|\bapart\s+from|\bother\s+than|\binstead\s+of|(?<!\p{L})εκτός\s+από|(?<!\p{L})αποτρέπει|(?<!\p{L})αποφεύγει)(?:\s+(?!(?:by|with|play\w*|after|via|through|and|or|but|when|then|if|is|was|since|με|παίζοντας|μετά)(?!\p{L}))[\p{L}’'-]+){0,4}\s*$/iu;
-/** Before a move sequence cross-referencing another line ("transposes to", "usually arising after", "reached after"). */
-const REFERENCE_SEQ_RE = /(?:\btranspos\w*\s+(?:back\s+)?(?:in)?to|\b(?:arising|reached|occurring)\s+(?:after|via|from|by)|\bsee|\bcompare(?:\s+with)?|\bcf\.?|(?<!\p{L})μεταθέτει\s+(?:σ(?:ε|το|τη|την))?|(?<!\p{L})(?:δες|βλ\.))\s*(?:the\s+(?:line|variation)\s+)?$/iu;
+/** Before a move sequence cross-referencing another line ("transposes to", "usually arising after", "reached after", "see game"). */
+const REFERENCE_SEQ_RE = /(?:\btranspos\w*\s+(?:back\s+)?(?:in)?to|\b(?:arising|reached|occurring)\s+(?:after|via|from|by)|\bsee(?:\s+also)?|\bcompare(?:\s+with)?|\bcf\.?|(?<!\p{L})μεταθέτει\s+(?:σ(?:ε|το|τη|την))?|(?<!\p{L})(?:δες|βλ\.))\s*(?:the\s+)?(?:(?:line|variation|game|example|section|chapter)\s+(?:\d{1,3}\s*)?)?$/iu;
 /** Word after a move that is purely a reference ("the 9.d4 line", "the 3.Bc4 system"). */
 const MENTION_NEXT = /^\s*(?:line|lines|variation|system|move order|branch|γραμμή|βαριάντα|σύστημα)(?!\p{L})/iu;
 /** Between two references in a list ("6...d6 or 6...Nf6", "9.Qe2, 9.Qf3 and 9.h3"). */
@@ -4221,59 +4225,325 @@ const TRAPPED_NUM_MOVE_RE = new RegExp(
   'g',
 );
 
+function countTrappedMovesInText(raw: string): number {
+  if (!raw || raw.length < 10) return 0;
+  const text = normalizeBookText(raw);
+  const hits: Array<{ index: number; end: number; ply: number }> = [];
+  TRAPPED_NUM_MOVE_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = TRAPPED_NUM_MOVE_RE.exec(text)) !== null) {
+    const num = Number(m[1]);
+    if (!num || num > 250) continue;
+    const isBlack = m[2].replace(/\s+/g, '').length >= 2;
+    const ply = (num - 1) * 2 + (isBlack ? 2 : 1);
+    hits.push({ index: m.index, end: m.index + m[0].length, ply });
+  }
+  if (hits.length < 2) return 0;
+
+  let trapped = 0;
+  let chainLen = 1;
+  let hasForward = false;
+  const flushChain = () => {
+    if (chainLen >= 3 || (chainLen >= 2 && hasForward)) trapped += chainLen;
+  };
+  for (let i = 1; i < hits.length; i++) {
+    const prev = hits[i - 1];
+    const cur = hits[i];
+    const gap = cur.index - prev.end;
+    const dPly = cur.ply - prev.ply;
+    const between = gap >= 0 ? text.slice(prev.end, cur.index) : '';
+    const samePlyList = dPly === 0 && /^\s*(?:or|and|vs\.?|versus|,|\/)\s*$/i.test(between);
+    if (gap <= 140 && !samePlyList && dPly >= 0 && dPly <= 8) {
+      chainLen++;
+      if (dPly > 0 && dPly <= 6) hasForward = true;
+    } else {
+      flushChain();
+      chainLen = 1;
+      hasForward = false;
+    }
+  }
+  flushChain();
+  return trapped;
+}
+
 /**
  * Count numbered chess moves trapped in chains (>= 2) inside `{comment}` / `{preComment}`.
  * Ignores isolated prose mentions ("Instead of 5.d4, ...") and same-ply candidate lists ("5.d4 or 5.Bc4").
  */
 export function countTrappedMoves(games: Game[]): number {
   let total = 0;
-  const countInText = (raw: string): number => {
-    if (!raw || raw.length < 10) return 0;
-    const text = normalizeBookText(raw);
-    const hits: Array<{ index: number; end: number; ply: number }> = [];
-    TRAPPED_NUM_MOVE_RE.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = TRAPPED_NUM_MOVE_RE.exec(text)) !== null) {
-      const num = Number(m[1]);
-      if (!num || num > 250) continue;
-      const isBlack = m[2].replace(/\s+/g, '').length >= 2;
-      const ply = (num - 1) * 2 + (isBlack ? 2 : 1);
-      hits.push({ index: m.index, end: m.index + m[0].length, ply });
-    }
-    if (hits.length < 2) return 0;
-
-    let trapped = 0;
-    let chainLen = 1;
-    let hasForward = false;
-    const flushChain = () => {
-      if (chainLen >= 3 || (chainLen >= 2 && hasForward)) trapped += chainLen;
-    };
-    for (let i = 1; i < hits.length; i++) {
-      const prev = hits[i - 1];
-      const cur = hits[i];
-      const gap = cur.index - prev.end;
-      const dPly = cur.ply - prev.ply;
-      const between = gap >= 0 ? text.slice(prev.end, cur.index) : '';
-      const samePlyList = dPly === 0 && /^\s*(?:or|and|vs\.?|versus|,|\/)\s*$/i.test(between);
-      if (gap <= 140 && !samePlyList && dPly >= 0 && dPly <= 8) {
-        chainLen++;
-        if (dPly > 0 && dPly <= 6) hasForward = true;
-      } else {
-        flushChain();
-        chainLen = 1;
-        hasForward = false;
-      }
-    }
-    flushChain();
-    return trapped;
-  };
   const walk = (n: GameNode) => {
-    if (n.comment) total += countInText(n.comment);
-    if (n.preComment) total += countInText(n.preComment);
+    if (n.comment) total += countTrappedMovesInText(n.comment);
+    if (n.preComment) total += countTrappedMovesInText(n.preComment);
     for (const c of n.children) walk(c);
   };
   for (const g of games) walk(g.root);
   return total;
+}
+
+/**
+ * Lightweight OCR cleanup applied only on the analysis copy when extracting trapped variations or parsing endnotes:
+ * splits glued prose right after move/NAG glyphs ("Re8?!allows" -> "Re8?! allows", "O-O-O∞or" -> "O-O-O∞ or"),
+ * rejoins split 2-digit move numbers ("1 3.O-O-O" -> "13.O-O-O"), and normalizes dash/zero castling.
+ */
+function cleanTrappedComment(raw: string): string {
+  return raw
+    .replace(/([!?∞±∓²³⩲⩱□→↑⇄⇆])([A-Za-z]{2,})/g, '$1 $2')
+    .replace(/(=)([a-z]{2,})/g, '$1 $2')
+    .replace(/(^|[\s([;,])([1-9])\s(\d)(?=\s*\.(?:\.\.)?\s*(?:[KQRBNW\uE100-\uF8FFa-h]|[0O][-\u2013\u2014\u2212][0O]))/g, '$1$2$3')
+    .replace(
+      /(^|[\s([.;,])([0O])(?:\s?[\u2013\u2014\u2212]\s?|[-\u2013\u2014\u2212]{1,2})([0O])(?:(?:\s?[\u2013\u2014\u2212]\s?|[-\u2013\u2014\u2212]{1,2})([0O]))?(?![\w\u2013\u2014\u2212-])/g,
+      (_m, pre: string, _a: string, _b: string, c?: string) => `${pre}O-O${c ? '-O' : ''}`,
+    );
+}
+
+const RAW_TRAPPED_MOVE_START_RE =
+  /(?:^|[\s([;,"'\u201c\u2018])(\d{1,3})\s*(\.\s*(?:\.\.\.?)?|\u2026|\.\.\.)\s*(?:[0O][-\u2013\u2014\u2212][0O](?:[-\u2013\u2014\u2212][0O])?|[KQRBNW\uE100-\uF8FF♔♚♕♛♖♜♗♝♘♞♙♟¢£¤¥¦][a-h]?[1-8]?[x×]?[a-h][1-8]|[a-h][x×]?[a-h]?[1-8](?:=?[QRBN])?)(?=$|[\s.,;:!?+#\u2020\u2021)\]"'\u201d\u2019\u221e\u00b1\u2213=\u00b2\u00b3\u2a72\u2a71\u25a1])/g;
+
+const GAME_REF_BEFORE_RE = /\b(?:see\s+game|in\s+game|as\s+in\s+game|compare\s+game|game\s+\d{1,3})\b[^.!?]{0,40}$/i;
+
+/**
+ * Split top-level semicolon clauses when a clause begins with a move at `rootNextAbsPly`
+ * (e.g. "5...g6 6.Be2 Bg7; 5...Qe7 6.O-O Nf6"), so sibling variations at the initial ply both attach cleanly to root.
+ */
+function splitRootSiblingClauses(text: string, rootNextAbsPly: number): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(' || ch === '[') depth++;
+    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    else if (ch === ';' && depth === 0) {
+      const rest = text.slice(i + 1).trimStart();
+      const mm = /^(\d{1,3})\s*(\.\s*(?:\.\.\.?)?|\u2026|\.\.\.)/.exec(rest);
+      if (mm) {
+        const num = Number(mm[1]);
+        const isBlack = mm[2].replace(/\s+/g, '').length >= 2 || mm[2].includes('\u2026');
+        const ply = (num - 1) * 2 + (isBlack ? 2 : 1);
+        if (ply === rootNextAbsPly) {
+          parts.push(text.slice(start, i).trim());
+          start = i + 1;
+        }
+      }
+    }
+  }
+  const tail = text.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts.length ? parts : [text];
+}
+
+function parseAnchoredSubtree(anchorFen: string, text: string, bare: boolean, page = 1): Builder | null {
+  const sub = new Builder({}, bare);
+  if (!sub.anchorAt(anchorFen)) return null;
+  const f = anchorFen.split(' ');
+  const rootNextAbsPly = (Math.max(1, Number(f[5]) || 1) - 1) * 2 + (f[1] === 'b' ? 2 : 1);
+  const clauses = splitRootSiblingClauses(text, rootNextAbsPly);
+  for (let ci = 0; ci < clauses.length; ci++) {
+    const c = clauses[ci];
+    if (!c) continue;
+    if (ci > 0) sub.cursor = sub.game.root;
+    sub.paragraph({
+      page,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs: [{ text: c, main: false }],
+      text: c,
+    });
+  }
+  if (sub.game.root.children.length) {
+    sub.promoteLines();
+    sub.tidy();
+  }
+  return sub;
+}
+
+function countSubtreeMetrics(root: GameNode): { nodes: number; maxDepth: number } {
+  let nodes = 0;
+  let maxDepth = 0;
+  const walk = (n: GameNode, depth: number) => {
+    for (const c of n.children) {
+      nodes++;
+      if (depth > maxDepth) maxDepth = depth;
+      walk(c, depth + 1);
+    }
+  };
+  walk(root, 1);
+  return { nodes, maxDepth };
+}
+
+function countNewMergeNodes(dstParent: GameNode, srcParent: GameNode): number {
+  let added = 0;
+  const countAll = (n: GameNode): number => 1 + n.children.reduce((s, c) => s + countAll(c), 0);
+  const walk = (dst: GameNode, src: GameNode) => {
+    for (const c of src.children) {
+      const existing = dst.children.find((x) => x.move === c.move);
+      if (existing) walk(existing, c);
+      else added += countAll(c);
+    }
+  };
+  walk(dstParent, srcParent);
+  return added;
+}
+
+/**
+ * Universal board-verified 0-token pass: extracts inline move variations trapped inside `{comment}` / `{preComment}`
+ * (>= 2 consecutive legal moves, including short captures without "x" and OCR glitches like "Re8?!allows"),
+ * merging them safely via `mergeEndnoteSubtree` without ever replacing an existing mainline (`children[0]`),
+ * while preserving 100% of surrounding prose and ignoring single mentions and `REFERENCE_SEQ_RE` cross-references.
+ */
+export function extractTrappedVariations(
+  games: Game[],
+  bare = false,
+): { addedMoves: number; addedVariations: number } {
+  let totalAddedMoves = 0;
+  let totalAddedVariations = 0;
+
+  for (const g of games) {
+    if (!g || g.headers.Exercise !== undefined || g.headers.BookKind === 'exercise' || g.headers.BookKind === 'text') continue;
+    if (!g.root.children.length) continue;
+
+    const basePly = (g.startFullmove - 1) * 2 + (g.startTurn === BLACK ? 1 : 0);
+    const mainEnd = g.mainlineEnd();
+    const resHdr = (g.headers.Result ?? '').trim();
+    const isFinished =
+      resHdr === '1-0' || resHdr === '0-1' || resHdr === '1/2-1/2' || mainEnd.san.endsWith('#') || GAVE_UP_RE.test(mainEnd.comment);
+
+    for (let pass = 0; pass < 2; pass++) {
+      let passAdded = 0;
+      const snapshot: GameNode[] = [];
+      const collect = (n: GameNode) => {
+        snapshot.push(n);
+        for (const c of n.children) collect(c);
+      };
+      collect(g.root);
+
+      for (const node of snapshot) {
+        for (const field of ['preComment', 'comment'] as const) {
+          const raw = node[field];
+          if (!raw || raw.length < 10) continue;
+          const src = cleanTrappedComment(raw);
+          const trappedBefore = countTrappedMovesInText(src);
+          if (trappedBefore < 2) continue;
+
+          const cands: Array<{ moveStart: number; end: number; absPly: number }> = [];
+          RAW_TRAPPED_MOVE_START_RE.lastIndex = 0;
+          let m: RegExpExecArray | null;
+          while ((m = RAW_TRAPPED_MOVE_START_RE.exec(src)) !== null) {
+            const num = Number(m[1]);
+            if (!num || num > 250) continue;
+            const isBlack = m[2].replace(/\s+/g, '').length >= 2 || m[2].includes('\u2026');
+            const absPly = (num - 1) * 2 + (isBlack ? 2 : 1);
+            const full = m[0];
+            const digitOff = full.indexOf(m[1]);
+            const moveStart = m.index + (digitOff >= 0 ? digitOff : 0);
+            cands.push({ moveStart, end: m.index + full.length, absPly });
+          }
+          if (cands.length < 2) continue;
+
+          let skippedRefEnd = -1;
+          for (let ci = 0; ci < cands.length; ci++) {
+            const cand = cands[ci];
+            const prefix = src.slice(0, cand.moveStart);
+
+            // Skip move sequences introduced by cross-reference prose ("transposes to 4...Qe7 5.d4", "see game", "arising after")
+            if (skippedRefEnd >= 0) {
+              const gap = src.slice(skippedRefEnd, cand.moveStart);
+              if (gap.length <= 28 && !/[.!?;]/.test(gap) && !/\b[A-Za-z]{4,}\b/.test(gap)) {
+                skippedRefEnd = cand.end;
+                continue;
+              }
+              skippedRefEnd = -1;
+            }
+            if (REFERENCE_SEQ_RE.test(prefix) || GAME_REF_BEFORE_RE.test(prefix) || GAVE_UP_RE.test(prefix)) {
+              skippedRefEnd = cand.end;
+              continue;
+            }
+            // Skip lone prose mention ("Instead of 4. Ba4, this ...") when no move immediately follows it
+            if (MENTION_PREV.test(prefix)) {
+              const afterCand = src.slice(cand.end).trimStart();
+              const nextIsMove = /^(?:[,;]\s*)?(?:\d{1,3}\s*(?:\.{1,3}|\u2026)\s*)?(?:[0O]-[0O]|(?:[KQRBNW\uE100-\uF8FF][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x?[a-h]?[1-8]))(?=$|[\s.,;:!?+#)])/.test(afterCand);
+              if (!nextIsMove) continue;
+            }
+
+            // Find matching anchor node: self -> parent -> ancestors up to 6 half-moves back
+            const wantParentPly = cand.absPly - 1;
+            let anchor: GameNode | null = null;
+            let cur: GameNode | null = node;
+            for (let step = 0; cur && step <= 6; step++, cur = cur.parent) {
+              if (cur.ply + basePly === wantParentPly) {
+                anchor = cur;
+                break;
+              }
+            }
+            if (!anchor) continue;
+            if (isFinished && anchor === mainEnd && !anchor.children.length) continue;
+
+            const tail = src.slice(cand.moveStart);
+            let sub = parseAnchoredSubtree(anchor.fen, tail, bare);
+            if (!sub) continue;
+
+            let { nodes: placed, maxDepth } = countSubtreeMetrics(sub.game.root);
+            let remainingSuffix = '';
+
+            // If a valid variation was followed by unrelated unplaced moves later in the comment, isolate the clean prefix span
+            if (placed >= 2 && maxDepth >= 2 && sub.unplaced.length > Math.max(1, Math.floor(placed / 2))) {
+              const firstBad = sub.unplaced[0]?.text ?? '';
+              const badHit = /\d{1,3}\s*(?:\.{1,3}|\u2026)\s*\S+/.exec(firstBad)?.[0];
+              const cutIdx = badHit ? tail.indexOf(badHit) : -1;
+              if (cutIdx > 4) {
+                const subTrim = parseAnchoredSubtree(anchor.fen, tail.slice(0, cutIdx).trimEnd(), bare);
+                if (subTrim) {
+                  const tm = countSubtreeMetrics(subTrim.game.root);
+                  if (tm.nodes >= 2 && tm.maxDepth >= 2 && subTrim.unplaced.length <= Math.max(1, Math.floor(tm.nodes / 2))) {
+                    sub = subTrim;
+                    placed = tm.nodes;
+                    maxDepth = tm.maxDepth;
+                    remainingSuffix = tail.slice(cutIdx).trimStart();
+                  }
+                }
+              }
+            }
+
+            if (placed < 2 || maxDepth < 2) continue;
+            if (sub.unplaced.length > Math.max(1, Math.floor(placed / 2))) continue;
+
+            const trappedInSub = countTrappedMoves([sub.game]);
+            if (trappedInSub >= trappedBefore) continue;
+
+            const newNodes = countNewMergeNodes(anchor, sub.game.root);
+            if (newNodes < 2) continue;
+
+            // Preserve prose before the variation; move only a short dangling lead-in ("Better is", "Or") to variation preComment
+            let keptPrefix = prefix.trim();
+            let lead = '';
+            if (keptPrefix) {
+              const [head, tailLead] = splitLead(keptPrefix);
+              const leadWords = tailLead.trim().split(/\s+/).filter(Boolean);
+              if (tailLead.trim() && leadWords.length <= 5 && !/[.!?]$/.test(tailLead.trim())) {
+                keptPrefix = head.trim();
+                lead = tailLead.trim();
+              }
+            }
+            const rootLead = [lead, sub.game.root.comment.trim()].filter(Boolean).join(' ');
+            // Update `node[field]` BEFORE merging so any comments merged back onto `node` are preserved
+            node[field] = cleanComment([keptPrefix, remainingSuffix].filter(Boolean).join(' '));
+            const merged = mergeSubtreeWithStats(anchor, sub.game.root, rootLead);
+            if (merged.addedMoves > 0) {
+              totalAddedMoves += merged.addedMoves;
+              totalAddedVariations += merged.addedVariations;
+              passAdded += merged.addedMoves;
+              break;
+            }
+          }
+        }
+      }
+      if (!passAdded) break;
+    }
+  }
+
+  return { addedMoves: totalAddedMoves, addedVariations: totalAddedVariations };
 }
 
 /**
@@ -5850,6 +6120,98 @@ function parseEndnoteLine(raw: string, underHeading: boolean): { noteNum: number
   return { noteNum, body, strong, hasMove: hasDottedMove || startsWithMoveNum };
 }
 
+const TOC_DOT_LEADER_RE =
+  /(?:(?:\.\s*){4,}|(?:\u2026\s*){2,}|\u2026\s*\.\s*\.|\.\s*\.\s*\u2026)\s*\d{1,4}(?!\s*[.\u2026]\s*[KQRBNa-hO0])(?:\s|$|[;,)])/;
+
+function isEndnoteContinuation(prevText: string, line: string): boolean {
+  const s = line.trim();
+  if (!s) return false;
+  const openParens = (prevText.match(/\(/g)?.length ?? 0) - (prevText.match(/\)/g)?.length ?? 0);
+  const openBrackets = (prevText.match(/\[/g)?.length ?? 0) - (prevText.match(/\]/g)?.length ?? 0);
+  if (openParens > 0 || openBrackets > 0) return true;
+  if (/^(?:\p{Ll}|[)\];,]|\.{3}|\u2026)/u.test(s)) return true;
+  const nextMv = /^(\d{1,3})\s*(?:\.{1,3}|\u2026)\s*\S/.exec(normalizeBookText(s));
+  if (nextMv) {
+    const prevMv = /(\d{1,3})\s*(?:\.{1,3}|\u2026)\s*\S/.exec(normalizeBookText(prevText));
+    const n2 = Number(nextMv[1]);
+    const n1 = prevMv ? Number(prevMv[1]) : 0;
+    if (n1 > 0 && n2 > n1 && n2 <= n1 + 20) return true;
+  }
+  return false;
+}
+
+const GLUED_ENDNOTE_BEFORE_SKIP_RE =
+  /\b(?:game|chapter|section|part|line|move|note|page|diagram|example|round|table|figure|no\.?|#)\s*$/i;
+
+/**
+ * Split glued consecutive endnotes inside a single paragraph (e.g. note 4 containing "... 14.0-0-0 a5% 5 The immediate 6.exd6 ..."),
+ * strictly outside parentheses/brackets and never splitting dotted move numbers ("5.") or prose references ("Game 5").
+ */
+function splitGluedEndnotes(notes: EndnoteEntry[]): EndnoteEntry[] {
+  const out: EndnoteEntry[] = [];
+  const sanHeadRe = new RegExp(String.raw`^${SAN_SRC}(?:$|\s|[,;:.!?+#)])`);
+
+  for (let idx = 0; idx < notes.length; idx++) {
+    let cur: EndnoteEntry = { ...notes[idx] };
+    const nextExistingNum = idx + 1 < notes.length ? notes[idx + 1].noteNum : Infinity;
+
+    // Loop in case 2+ consecutive notes (N, N+1, N+2) were glued into one paragraph
+    for (let guard = 0; guard < 6; guard++) {
+      const targetNum = cur.noteNum + 1;
+      if (targetNum >= nextExistingNum) break;
+      const targetStr = String(targetNum);
+      let splitPos = -1;
+      let bodyStart = -1;
+      let depth = 0;
+
+      for (let i = 0; i < cur.text.length; i++) {
+        const ch = cur.text[i];
+        if (ch === '(' || ch === '[') {
+          depth++;
+          continue;
+        }
+        if (ch === ')' || ch === ']') {
+          depth = Math.max(0, depth - 1);
+          continue;
+        }
+        if (depth !== 0 || i < 8) continue;
+        if (!cur.text.startsWith(targetStr, i)) continue;
+        const before = cur.text[i - 1];
+        if (!/[\s%;.,!?)\]]/.test(before)) continue;
+        const afterIdx = i + targetStr.length;
+        const afterCh = cur.text[afterIdx] ?? '';
+        // Must be followed by whitespace (never a dotted move number "5.", score "5-3", date "5/6", or another digit)
+        if (!/\s/.test(afterCh)) continue;
+        const prevSlice = cur.text.slice(Math.max(0, i - 24), i);
+        if (GLUED_ENDNOTE_BEFORE_SKIP_RE.test(prevSlice)) continue;
+
+        let j = afterIdx;
+        while (j < cur.text.length && /\s/.test(cur.text[j])) j++;
+        const rest = cur.text.slice(j);
+        if (rest.length < 4) continue;
+        const normRest = normalizeBookText(rest);
+        const startsMoveNum = /^\d{1,3}\s*(?:\.{1,3}|\u2026)\s*(?:[KQRBNW\uE100-\uF8FFa-h]|O-O|0-0)/.test(normRest);
+        const startsProse = !sanHeadRe.test(normRest) && !/^Castles\b/i.test(rest) && ENDNOTE_PROSE_LEAD_RE.test(rest);
+        if (startsMoveNum || startsProse) {
+          splitPos = i;
+          bodyStart = j;
+          break;
+        }
+      }
+
+      if (splitPos < 0) break;
+      const leftText = cur.text.slice(0, splitPos).trim();
+      const rightText = cur.text.slice(bodyStart).trim();
+      if (!leftText || !rightText) break;
+      out.push({ noteNum: cur.noteNum, page: cur.page, text: leftText });
+      cur = { noteNum: targetNum, page: cur.page, text: rightText };
+    }
+
+    out.push(cur);
+  }
+  return out;
+}
+
 /**
  * Pre-scan book paragraphs for end-of-chapter numbered endnote blocks (`>= 4` monotonically increasing notes,
  * e.g. `76 10...b5!?`, `77 11...b5`, ..., `86 ...`, with or without a `Notes` heading).
@@ -5900,7 +6262,7 @@ function detectEndnoteBlocks(paragraphs: BookParagraph[], consumed: Set<number>)
         if (ENDNOTE_HEAD_RE.test(tk)) continue;
         break;
       }
-      if (chapterOf(tk) !== null || PART_RE.test(tk) || TOC_RE.test(tk) || /^game\s+\d{1,3}\b/i.test(tk)) break;
+      if (chapterOf(tk) !== null || PART_RE.test(tk) || TOC_RE.test(tk) || TOC_DOT_LEADER_RE.test(tk) || /^game\s+\d{1,3}\b/i.test(tk)) break;
 
       const lines = pk.text
         .split(/\r?\n+/)
@@ -5908,6 +6270,7 @@ function detectEndnoteBlocks(paragraphs: BookParagraph[], consumed: Set<number>)
         .filter(Boolean);
 
       let foundInPara = false;
+      let joinedCont = false;
       for (const line of lines) {
         const parsed = parseEndnoteLine(line, isNotesHead);
         const mono = parsed && parsed.noteNum > prevNum && (prevNum === 0 || parsed.noteNum <= prevNum + 8);
@@ -5925,23 +6288,32 @@ function detectEndnoteBlocks(paragraphs: BookParagraph[], consumed: Set<number>)
         } else if (foundInPara && notes.length) {
           notes[notes.length - 1].text += ' ' + line;
           lastNotePi = k;
+        } else if (notes.length && isEndnoteContinuation(notes[notes.length - 1].text, line)) {
+          if (pendingCont.length) {
+            notes[notes.length - 1].text += ' ' + pendingCont.map((c) => c.text).join(' ');
+            pendingCont = [];
+          }
+          notes[notes.length - 1].text += ' ' + line;
+          lastNotePi = k;
+          joinedCont = true;
         } else if (notes.length) {
           pendingCont.push({ pi: k, text: line });
         }
       }
 
-      if (!foundInPara) {
+      if (!foundInPara && !joinedCont) {
         if (!notes.length) break;
         if (pendingCont.length > 2) break;
       }
     }
 
+    const finalNotes = splitGluedEndnotes(notes);
     const valid =
-      notes.length >= 4 &&
+      finalNotes.length >= 4 &&
       (isNotesHead || (strongCount >= Math.ceil(notes.length * 0.5) && moveNoteCount >= 2));
 
     if (valid && lastNotePi >= i) {
-      blocks.set(i, { endPi: lastNotePi, notes });
+      blocks.set(i, { endPi: lastNotePi, notes: finalNotes });
       i = lastNotePi + 1;
     } else {
       i++;
@@ -5950,12 +6322,18 @@ function detectEndnoteBlocks(paragraphs: BookParagraph[], consumed: Set<number>)
   return blocks;
 }
 
-function mergeEndnoteSubtree(targetParent: GameNode, subRoot: GameNode, preNoteComment: string): number {
-  let added = 0;
+function mergeSubtreeWithStats(
+  targetParent: GameNode,
+  subRoot: GameNode,
+  preNoteComment: string,
+): { addedMoves: number; addedVariations: number } {
+  let addedMoves = 0;
+  let addedVariations = 0;
   const rebase = (node: GameNode, parent: GameNode) => {
     node.parent = parent;
     node.ply = parent.ply + 1;
-    added++;
+    addedMoves++;
+    if (node.children.length > 1) addedVariations += node.children.length - 1;
     for (const c of node.children) rebase(c, node);
   };
   const mergeChildren = (dst: GameNode, src: GameNode, lead: string) => {
@@ -5963,20 +6341,31 @@ function mergeEndnoteSubtree(targetParent: GameNode, subRoot: GameNode, preNoteC
       const c = src.children[idx];
       const existing = dst.children.find((x) => x.move === c.move);
       if (existing) {
-        if (idx === 0 && lead) existing.preComment = existing.preComment ? `${existing.preComment} ${lead}` : lead;
-        if (c.preComment) existing.preComment = existing.preComment ? `${existing.preComment} ${c.preComment}` : c.preComment;
-        if (c.comment) existing.comment = existing.comment ? `${existing.comment} ${c.comment}` : c.comment;
+        if (idx === 0 && lead && !existing.preComment.includes(lead)) {
+          existing.preComment = existing.preComment ? `${existing.preComment} ${lead}` : lead;
+        }
+        if (c.preComment && !existing.preComment.includes(c.preComment)) {
+          existing.preComment = existing.preComment ? `${existing.preComment} ${c.preComment}` : c.preComment;
+        }
+        if (c.comment && !existing.comment.includes(c.comment)) {
+          existing.comment = existing.comment ? `${existing.comment} ${c.comment}` : c.comment;
+        }
         for (const nag of c.nags) if (!existing.nags.includes(nag)) existing.nags.push(nag);
         mergeChildren(existing, c, '');
       } else {
         if (idx === 0 && lead) c.preComment = c.preComment ? `${lead} ${c.preComment}` : lead;
+        if (dst.children.length > 0) addedVariations++;
         rebase(c, dst);
         dst.children.push(c);
       }
     }
   };
   mergeChildren(targetParent, subRoot, preNoteComment);
-  return added;
+  return { addedMoves, addedVariations };
+}
+
+function mergeEndnoteSubtree(targetParent: GameNode, subRoot: GameNode, preNoteComment: string): number {
+  return mergeSubtreeWithStats(targetParent, subRoot, preNoteComment).addedMoves;
 }
 
 /**
@@ -6069,23 +6458,23 @@ function linkChapterEndnotes(
     return bestStart ? { targetAbsPly: bestStart.absPly, probeSans: bestStart.seq, firstCheck: bestStart.check } : null;
   };
 
-  const attachMoves = (ref: NodeRef, note: EndnoteEntry): boolean => {
-    const sub = new Builder({}, bare);
-    if (!sub.anchorAt(ref.node.fen)) return false;
-    sub.paragraph({
-      page: note.page,
-      indent: 0,
-      heading: false,
-      caption: false,
-      runs: [{ text: note.text, main: false }],
-      text: note.text,
-    });
-    if (!sub.game.root.children.length) return false;
-    sub.promoteLines();
-    sub.tidy();
+  const countNoteNumberedMoves = (raw: string): number => {
+    const norm = normalizeBookText(cleanTrappedComment(raw));
+    TRAPPED_NUM_MOVE_RE.lastIndex = 0;
+    let c = 0;
+    while (TRAPPED_NUM_MOVE_RE.exec(norm) !== null) c++;
+    return c;
+  };
+
+  const evaluateCandidate = (ref: NodeRef, note: EndnoteEntry) => {
+    const cleaned = cleanTrappedComment(note.text);
+    const sub = parseAnchoredSubtree(ref.node.fen, cleaned, bare, note.page);
+    if (!sub || !sub.game.root.children.length) return null;
+    const { nodes: placedMoves } = countSubtreeMetrics(sub.game.root);
+    const subUnplaced = sub.unplaced.length;
+    const trappedInSub = countTrappedMoves([sub.game]);
     const lead = sub.game.root.comment.trim();
-    mergeEndnoteSubtree(ref.node, sub.game.root, lead);
-    return true;
+    return { ref, sub, placedMoves, subUnplaced, trappedInSub, lead };
   };
 
   const linkedByNote: Array<NodeRef | null> = new Array(notes.length).fill(null);
@@ -6094,7 +6483,7 @@ function linkChapterEndnotes(
 
   for (let ni = 0; ni < notes.length; ni++) {
     const note = notes[ni];
-    const probe = extractProbe(note.text);
+    const probe = extractProbe(cleanTrappedComment(note.text));
     if (!probe) {
       proseOnlyIndices.push(ni);
       continue;
@@ -6132,40 +6521,70 @@ function linkChapterEndnotes(
       continue;
     }
 
-    // 1. Explicit footnote marker wins if unique
+    // Build top-3 candidate shortlist: unique explicit marker first, then monotonic forward pool
     const markedHits = scored.filter((s) => s.marked);
-    let chosen: { ref: NodeRef; fit: number; marked: boolean } | null = null;
-    if (markedHits.length === 1) {
-      chosen = markedHits[0];
-    } else {
-      // 2. Monotonic forward candidates (ord >= lastLinkedOrd) prioritized by longest legal sequence, then nearest forward
-      const forward = scored.filter((s) => s.ref.ord >= lastLinkedOrd);
-      const pool = forward.length ? forward : scored;
-      pool.sort((a, b) => {
-        if (b.fit !== a.fit) return b.fit - a.fit;
-        if (a.marked !== b.marked) return a.marked ? -1 : 1;
-        if (forward.length) {
-          const da = a.ref.ord - Math.max(0, lastLinkedOrd);
-          const db = b.ref.ord - Math.max(0, lastLinkedOrd);
-          if (da !== db) return da - db;
-        }
-        if (a.ref.isMain !== b.ref.isMain) return a.ref.isMain ? -1 : 1;
-        return a.ref.ord - b.ref.ord;
-      });
-      // Leave genuinely ambiguous 1-move first-note ties across different games for optional AI fallback
-      const ambiguousFirst =
-        lastLinkedOrd < 0 &&
-        pool.length > 1 &&
-        pool[0].fit === 1 &&
-        pool[1].fit === 1 &&
-        pool[0].ref.gameIdx !== pool[1].ref.gameIdx &&
-        !pool[0].marked;
-      if (!ambiguousFirst) chosen = pool[0];
+    const forward = scored.filter((s) => s.ref.ord >= lastLinkedOrd);
+    const pool = forward.length ? forward : scored;
+    pool.sort((a, b) => {
+      if (b.fit !== a.fit) return b.fit - a.fit;
+      if (a.marked !== b.marked) return a.marked ? -1 : 1;
+      if (forward.length) {
+        const da = a.ref.ord - Math.max(0, lastLinkedOrd);
+        const db = b.ref.ord - Math.max(0, lastLinkedOrd);
+        if (da !== db) return da - db;
+      }
+      if (a.ref.isMain !== b.ref.isMain) return a.ref.isMain ? -1 : 1;
+      return a.ref.ord - b.ref.ord;
+    });
+
+    // Leave genuinely ambiguous 1-move first-note ties across different games for optional AI fallback
+    const ambiguousFirst =
+      markedHits.length !== 1 &&
+      lastLinkedOrd < 0 &&
+      pool.length > 1 &&
+      pool[0].fit === 1 &&
+      pool[1].fit === 1 &&
+      pool[0].ref.gameIdx !== pool[1].ref.gameIdx &&
+      !pool[0].marked;
+
+    if (ambiguousFirst) {
+      unlinkedOut.push({ noteNum: note.noteNum, page: note.page, text: note.text, chapterGameIndices });
+      continue;
     }
 
-    if (chosen && attachMoves(chosen.ref, note)) {
-      linkedByNote[ni] = chosen.ref;
-      lastLinkedOrd = chosen.ref.ord;
+    const shortlist: Array<{ ref: NodeRef; fit: number; marked: boolean }> = [];
+    if (markedHits.length === 1) shortlist.push(markedHits[0]);
+    for (const cand of pool) {
+      if (shortlist.length >= 3) break;
+      if (!shortlist.some((x) => x.ref.node === cand.ref.node)) shortlist.push(cand);
+    }
+
+    // Quality Gate: run sub-Builder on top-3 candidates, pick highest placedMoves & lowest unplaced/trapped
+    const noteMoves = countNoteNumberedMoves(note.text);
+    const evaluated: Array<NonNullable<ReturnType<typeof evaluateCandidate>> & { marked: boolean; rank: number }> = [];
+    for (let rk = 0; rk < shortlist.length; rk++) {
+      const ev = evaluateCandidate(shortlist[rk].ref, note);
+      if (!ev || ev.placedMoves <= 0) continue;
+      if (noteMoves >= 6 && (ev.placedMoves < 2 || ev.subUnplaced > ev.placedMoves * 2 || ev.trappedInSub > ev.placedMoves * 2)) {
+        continue;
+      }
+      evaluated.push({ ...ev, marked: shortlist[rk].marked, rank: rk });
+    }
+
+    evaluated.sort((a, b) => {
+      if (b.placedMoves !== a.placedMoves) return b.placedMoves - a.placedMoves;
+      const errA = a.subUnplaced + a.trappedInSub;
+      const errB = b.subUnplaced + b.trappedInSub;
+      if (errA !== errB) return errA - errB;
+      if (a.marked !== b.marked) return a.marked ? -1 : 1;
+      return a.rank - b.rank;
+    });
+
+    const winner = evaluated[0];
+    if (winner) {
+      mergeEndnoteSubtree(winner.ref.node, winner.sub.game.root, winner.lead);
+      linkedByNote[ni] = winner.ref;
+      lastLinkedOrd = winner.ref.ord;
     } else {
       unlinkedOut.push({ noteNum: note.noteNum, page: note.page, text: note.text, chapterGameIndices });
     }
@@ -7158,6 +7577,68 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             const { tip, diagram } = b.runsAfter(first >= 4 ? next.slice(first) : next.slice(0, 4), d.placement, d.turn);
             return tip > diagram || (tip === diagram && tip > 0 && Math.min(squaresApart(at(b.mainTip), d.placement), squaresApart(at(b.cursor), d.placement)) <= 2);
           };
+          // Sideline Diagram Guard (both digital and scanned): when an active game already has moves and an inline
+          // diagram shows a sideline position (e.g. move 15), do NOT split into a new separate game if the following
+          // paragraph returns to an earlier move number (e.g. move 9) that legally continues the active game!
+          const sidelineKeep = (): boolean => {
+            const next: BookParagraph[] = [];
+            for (let j = pi + 1; j < paragraphs.length && next.length < 4; j++) {
+              if (ex.consumed.has(j)) continue;
+              const q = paragraphs[j];
+              if (q.heading || q.diagram) break;
+              const qt = q.text.replace(/\s+/g, ' ').trim();
+              if (!qt) continue;
+              if (PLAYERS_RE.test(qt) || /^game\s+\d{1,3}\b/i.test(qt)) break;
+              if (b.isCaption(q)) continue;
+              next.push(q);
+            }
+            if (!next.length) return false;
+            const firstToks = tokenize(next[0].runs, bare);
+            const firstMv = firstToks.find((x): x is Extract<Token, { k: 'move' }> => x.k === 'move' && x.num !== null);
+            if (!firstMv || firstMv.num === null || (firstMv.num === 1 && !firstMv.black)) return false;
+
+            const { tip, diagram } = b.runsAfter(next, d.placement, d.turn);
+            const wantPly = (firstMv.num - 1) * 2 + (firstMv.black ? 2 : 1) - b.basePly;
+            let ancRun = 0;
+            if (wantPly >= 1) {
+              const ancCandidates: GameNode[] = [];
+              const collectAnc = (start: GameNode) => {
+                let cur: GameNode | null = start;
+                while (cur && cur.ply > wantPly - 1) cur = cur.parent;
+                if (cur && cur.ply === wantPly - 1 && !ancCandidates.includes(cur)) ancCandidates.push(cur);
+              };
+              collectAnc(b.mainTip);
+              collectAnc(b.cursor);
+              const seqMoves = firstToks
+                .filter((x): x is Extract<Token, { k: 'move' }> => x.k === 'move')
+                .slice(0, 6);
+              for (const anc of ancCandidates) {
+                try {
+                  const pTest = Position.fromFen(anc.fen);
+                  let curPly = anc.ply + b.basePly;
+                  let cnt = 0;
+                  for (const mvTok of seqMoves) {
+                    const tp = mvTok.num === null ? curPly + 1 : (mvTok.num - 1) * 2 + (mvTok.black ? 2 : 1);
+                    if (tp !== curPly + 1) break;
+                    const mv = sanIn(pTest, mvTok.san);
+                    if (!mv) break;
+                    pTest.makeMove(mv);
+                    curPly = tp;
+                    cnt++;
+                  }
+                  if (cnt > ancRun) ancRun = cnt;
+                } catch {
+                  // invalid FEN
+                }
+              }
+            }
+            const gameRun = Math.max(tip, ancRun);
+            if (gameRun < 1) return false;
+            if (diagram === 0) return true;
+            if (tip > diagram) return true;
+            const diagMove = d.fen ? Number(d.fen.split(' ')[5]) || 0 : 0;
+            return diagMove > firstMv.num && gameRun >= diagram;
+          };
           // (moves missed right before the diagram: filled in, `bridge`)
           if (sure && image && !same(b.mainTip) && !same(b.cursor) && squaresApart(at(b.mainTip), d.placement) <= 6 && !b.atPlacement(d.placement, d.turn)) {
             let next: { num: number; black: boolean } | null = null;
@@ -7171,7 +7652,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             }
             b.bridge(d.placement, d.turn, next);
           }
-          if (sure && !same(b.mainTip) && !same(b.cursor) && !b.atPlacement(d.placement, d.turn) && !(image && keep())) {
+          if (sure && !same(b.mainTip) && !same(b.cursor) && !b.atPlacement(d.placement, d.turn) && !(image && keep()) && !sidelineKeep()) {
             // (bypass: when the main line continues further down, the game waits and the diagram's variation
             // goes into an excerpt; on the first matching main-line move, reading returns to it)
             const more: BookParagraph[] = [];
@@ -7279,6 +7760,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     }
     const text = p.text.replace(/\s+/g, ' ').trim();
     if (!text) continue;
+    // Skip Table-of-Contents dot-leader lines ("... ....38 Part 3 ...", "....100 Part 6 ...") before they leak into comments
+    if (TOC_DOT_LEADER_RE.test(text)) {
+      const leaderHits = (text.match(/(?:(?:\.\s*){4,}|(?:\u2026\s*){2,})\s*\d{1,4}(?!\s*[.\u2026]\s*[KQRBNa-hO0])/g) ?? []).length;
+      if (leaderHits >= 2 || !FIRST_MOVE_RE.test(normalizeBookText(text))) continue;
+    }
     // 2nd-line defense: skip running opening-move page header repeated at top of >= 3 distinct pages
     const topKey = topOfPageKeys.get(pi);
     if (topKey && repeatedOpeningHeaderKeys.has(topKey) && (pi !== openingHeaderFirstPi.get(topKey) || (builder && !(builder as Builder).empty))) {
@@ -8016,6 +8502,13 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     const merged = beforeParts - games.length;
     if (merged > 0) stats.mergedParts = (stats.mergedParts ?? 0) + merged;
     stats.games = games.length;
+  }
+  if (!glyphVotes) {
+    const extracted = extractTrappedVariations(games, bare);
+    if (extracted.addedMoves > 0) {
+      stats.moves += extracted.addedMoves;
+      stats.variations += extracted.addedVariations;
+    }
   }
   // exercises whose solution is in the theory: the theory continuation from the same position becomes their solution (after
   // metrics: these are not new book moves). Positions are compared without side to move, which the diagram does not show.
