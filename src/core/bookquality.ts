@@ -44,12 +44,12 @@ export function textWarning(s: TextScan | undefined): 'scanned' | 'garbled' | nu
 }
 
 export type BookLevel = 'good' | 'partial' | 'experimental';
-/** what degraded parsing: off-tree moves, OCR pages, unverified diagrams, garbled text, split games */
-export type BookIssue = 'moves' | 'ocr' | 'diagrams' | 'text' | 'splits';
+/** what degraded parsing: off-tree moves, OCR pages, unverified diagrams, garbled text, split games, trapped moves */
+export type BookIssue = 'moves' | 'ocr' | 'diagrams' | 'text' | 'splits' | 'trapped';
 
 export interface BookVerdict {
   level: BookLevel;
-  /** honest weighted overall fidelity (0-1) across placed moves, intact games, confirmed diagrams, and solved exercises */
+  /** honest weighted overall fidelity (0-1) across placed moves (including trapped penalty), intact games, confirmed diagrams, and solved exercises */
   fidelity: number;
   /** moves added to the tree out of all found (0-1) */
   placed: number;
@@ -61,6 +61,8 @@ export interface BookVerdict {
   intact?: number;
   /** exercises with a move solution out of all exercises (0-1), when present */
   exercisesSolved?: number;
+  /** numbered moves trapped in chains (>= 2) inside comments/preComments, when measured */
+  trappedMoves?: number;
   issues: BookIssue[];
   /** pages with the most off-tree moves */
   worst: Array<{ page: number; count: number }>;
@@ -84,6 +86,9 @@ export function worstPages(warnings: BookWarning[], n = 5): Array<{ page: number
 export function bookVerdict(stats: BookStats, pages: number, warnings: BookWarning[] = [], scan?: TextScan): BookVerdict {
   const found = stats.moves + stats.unplaced;
   const placed = found ? stats.moves / found : 0;
+  const trapped = Math.max(0, stats.trappedMoves ?? 0);
+  const effectiveFound = found + trapped;
+  const effectivePlaced = effectiveFound ? stats.moves / effectiveFound : 0;
   const ocr = pages ? Math.min(1, (stats.ocrPages ?? 0) / pages) : 0;
   const diagrams = stats.diagrams ?? 0;
   const confirmed = diagrams ? Math.min(1, (stats.verified ?? 0) / diagrams) : undefined;
@@ -97,7 +102,7 @@ export function bookVerdict(stats: BookStats, pages: number, warnings: BookWarni
       ? Math.max(0, Math.min(1, (stats.solved ?? 0) / stats.exercises))
       : undefined;
 
-  let wSum = 0.5 * placed;
+  let wSum = 0.5 * effectivePlaced;
   let wTot = 0.5;
   if (confirmed !== undefined) {
     wSum += 0.2 * confirmed;
@@ -111,16 +116,17 @@ export function bookVerdict(stats: BookStats, pages: number, warnings: BookWarni
     wSum += 0.15 * exercisesSolved;
     wTot += 0.15;
   }
-  const fidelity = wTot > 0 ? wSum / wTot : placed;
+  const fidelity = wTot > 0 ? wSum / wTot : effectivePlaced;
 
   const issues: BookIssue[] = [];
   if (placed < 0.9) issues.push('moves');
   if (ocr >= 0.2) issues.push('ocr');
   if (diagrams >= 20 && confirmed! < 0.5) issues.push('diagrams');
   if (intact !== undefined && intact < 0.8) issues.push('splits');
+  if (trapped >= 20 && trapped > stats.moves * 0.05) issues.push('trapped');
   if (textWarning(scan) === 'garbled') issues.push('text');
   const level: BookLevel =
-    stats.moves < 50 || placed < 0.5 || (ocr >= 0.5 && placed < 0.9)
+    stats.moves < 50 || effectivePlaced < 0.5 || (ocr >= 0.5 && effectivePlaced < 0.9)
       ? 'experimental'
       : issues.length
         ? 'partial'
@@ -133,6 +139,7 @@ export function bookVerdict(stats: BookStats, pages: number, warnings: BookWarni
     ...(confirmed === undefined ? {} : { confirmed }),
     ...(intact === undefined ? {} : { intact }),
     ...(exercisesSolved === undefined ? {} : { exercisesSolved }),
+    ...(stats.trappedMoves === undefined ? {} : { trappedMoves: trapped }),
     issues,
     worst: worstPages(warnings),
   };

@@ -1177,7 +1177,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
           symbolsSeen += syms.length;
           if (symbolPages === 'probe' && (symbolsSeen >= 3 ? (symbolPages = 'yes') : ++probed >= 40)) symbolPages = symbolsSeen >= 3 ? 'yes' : 'no';
         }
-        lines.push(...pageLines([...rest, ...diagrams, ...syms], p));
+        lines.push(...pageLines([...rest, ...diagrams, ...syms], p, 0, undefined, undefined, { pw: vp.width, ph: vp.height }));
         // (page with chess-font diagrams: those are its diagrams, not images)
         if (images && !diagrams.length) later.push(p);
         if (/\ba ?b ?c ?d ?e ?f ?g ?h\b/.test(rest.map((it) => it.str).join(' ').replace(/\s+/g, ' '))) coords.add(p);
@@ -1229,7 +1229,7 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
           const tc = await page.getTextContent().catch(() => null);
           const { diagrams, rest } = findDiagrams(textItems(lib, tc, view, vp.height));
           const syms = symbolPages !== 'no' && rest.length ? await symbolItems(lib, page, view, vp.height).catch(() => []) : [];
-          byPage.set(p, pageLines([...annotateDiagrams(boards, rest), ...diagrams, ...boards, ...syms], p));
+          byPage.set(p, pageLines([...annotateDiagrams(boards, rest), ...diagrams, ...boards, ...syms], p, 0, undefined, undefined, { pw: vp.width, ph: vp.height }));
         }
         page.cleanup();
       }
@@ -1421,7 +1421,10 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
         // differently; and at depth=1 for 4-column two-page spreads, separately on the left and right halves): on a page
         // where it is not detected on its own (a few column lines under full-width text), fall back to this
         const hints = bookColumnHints(laid);
-        for (const p of laid) byPage.set(p.page, pageLines(p.items, p.page, 0, hints[p.page % 2] ?? undefined, p.cells));
+        for (const p of laid) {
+          const g = geo.get(p.page);
+          byPage.set(p.page, pageLines(p.items, p.page, 0, hints[p.page % 2] ?? undefined, p.cells, g ? { pw: g.pw, ph: g.ph } : undefined));
+        }
         ocrJobs.length = 0;
       }
     }
@@ -1530,7 +1533,10 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
       // on macOS Vision OCR: reuse the book's column gap on sparse/illustrated pages as well
       if (nativeLayouts.length >= 3) {
         const hints = bookColumnHints(nativeLayouts);
-        for (const p of nativeLayouts) byPage.set(p.page, pageLines(p.items, p.page, 0, hints[p.page % 2] ?? undefined));
+        for (const p of nativeLayouts) {
+          const g = geo.get(p.page);
+          byPage.set(p.page, pageLines(p.items, p.page, 0, hints[p.page % 2] ?? undefined, undefined, g ? { pw: g.pw, ph: g.ph } : undefined));
+        }
       }
     }
     const lines = [...byPage.keys()].sort((a, b) => a - b).flatMap((p) => byPage.get(p)!);
@@ -1921,9 +1927,66 @@ export function cellLines(items: Item[], page: number, cells: LayoutCell[]): Lin
  * the book's hint) and they hold two or more. Where a gutter is found, its own handling of full-width lines (running
  * heads, centred titles across both columns) stays: ordering by the cells instead cut those lines in two (A/B 13/12).
  */
-export function pageLines(items: Item[], page: number, depth = 0, hint?: GutterHint, cells?: LayoutCell[]): Line[] {
+/**
+ * Center-spine split fallback for landscape 2-page spreads (`pw > ph * 1.15`) when `gutterOf` missed the spine
+ * (e.g. scan shadow or narrow fold). Splits strictly near `pw / 2` (42%..58%) when both halves carry balanced text
+ * and <= 22% of rows cross the spine, allowing `depth = 1` to split each page into its own 2 columns (4 columns total).
+ */
+function landscapeSpineGutter(items: Item[], pw: number): { left: number; right: number; loose?: boolean; band?: boolean } | null {
+  const text = items.filter((it) => !it.diagram && it.str.trim() && it.w > 0);
+  if (text.length < 20 || pw < 300) return null;
+  const byY = [...text].sort((a, b) => b.y - a.y || a.x - b.x);
+  const rowOf: number[] = [];
+  let rows = 0;
+  let rowY = Infinity;
+  for (const it of byY) {
+    if (Math.abs(rowY - it.y) > Math.max(2, 0.35 * it.size)) {
+      rows++;
+      rowY = it.y;
+    }
+    rowOf.push(rows - 1);
+  }
+  if (rows < 6) return null;
+  const lo = Math.floor(pw * 0.42);
+  const hi = Math.ceil(pw * 0.58);
+  let bestX = -1;
+  let bestCross = Infinity;
+  for (let x = lo; x <= hi; x += 2) {
+    const crossed = new Set<number>();
+    for (let i = 0; i < byY.length; i++) {
+      const it = byY[i];
+      if (it.x < x - 1 && it.x + it.w > x + 1) crossed.add(rowOf[i]);
+    }
+    const c = crossed.size;
+    if (c < bestCross || (c === bestCross && Math.abs(x - pw / 2) < Math.abs(bestX - pw / 2))) {
+      bestCross = c;
+      bestX = x;
+    }
+  }
+  if (bestX < 0 || bestCross > Math.max(2, Math.round(rows * 0.22))) return null;
+  const leftN = text.filter((it) => it.x + it.w / 2 < bestX).length;
+  const rightN = text.length - leftN;
+  if (leftN < text.length * 0.22 || rightN < text.length * 0.22) return null;
+  return { left: bestX - 1, right: bestX + 1 };
+}
+
+export function pageLines(
+  items: Item[],
+  page: number,
+  depth = 0,
+  hint?: GutterHint,
+  cells?: LayoutCell[],
+  spread?: { pw: number; ph: number },
+): Line[] {
   // (recursively, up to twice: scanned two-page spreads with two columns per page)
-  const g = depth < 2 ? (gutterOf(items) ?? narrowOcrGutter(items) ?? (hint ? hintedGutter(items, hint) : null)) : null;
+  const isLandscapeSpread = depth === 0 && Boolean(spread && spread.pw > spread.ph * 1.15);
+  const g =
+    depth < 2
+      ? (gutterOf(items) ??
+        narrowOcrGutter(items) ??
+        (hint ? hintedGutter(items, hint) : null) ??
+        (isLandscapeSpread ? landscapeSpineGutter(items, spread!.pw) : null))
+      : null;
   if (!g) return depth === 0 && cells && cells.length > 1 ? cellLines(items, page, cells) : groupLines(items, page);
   const mid = (g.left + g.right) / 2;
   const nonDiag = items.filter((it) => !it.diagram);
@@ -1934,33 +1997,31 @@ export function pageLines(items: Item[], page: number, depth = 0, hint?: GutterH
   const wide = items.filter((it) => it.x < g.left - pad && it.x + it.w > g.right + pad);
   // word crossing the column gutter: its entire line is full-width (page header split into words,
   // "GAME 2: A. | KHALIFMAN | - E. SVESHNIKOV 17": otherwise its fragments went to the start of each column)
-  for (const s of [...wide]) {
-    if (s.diagram) continue;
-    for (const o of items) if (!o.diagram && !wide.includes(o) && Math.abs(o.y - s.y) <= Math.max(2, 0.35 * Math.min(o.size, s.size))) wide.push(o);
+  if (!isLandscapeSpread) {
+    for (const s of [...wide]) {
+      if (s.diagram) continue;
+      for (const o of items) if (!o.diagram && !wide.includes(o) && Math.abs(o.y - s.y) <= Math.max(2, 0.35 * Math.min(o.size, s.size))) wide.push(o);
+    }
   }
   // full-width heading split into separate words (OCR: "Wijk aan | Zee 1999", game title above the
-  // two columns): no word crosses the gutter, but both sides are only a word-space apart, and the line
-  // is centered over the gutter without reaching the outer margins. (Two column text lines at the same
-  // y reach edge to edge; in scanned books with a narrow column gutter, they used to merge.)
+  // two columns): skip across the spine of a landscape 2-page spread so left and right pages stay separate
   const pageL = Math.min(...items.filter((o) => !o.diagram).map((o) => o.x));
   const pageR = Math.max(...items.filter((o) => !o.diagram).map((o) => o.x + o.w));
-  for (const it of items) {
-    if (it.diagram || wide.includes(it)) continue;
-    const row = items.filter((o) => !o.diagram && Math.abs(o.y - it.y) <= Math.max(2, 0.35 * Math.min(o.size, it.size)));
-    const left = row.filter((o) => o.x + o.w / 2 < mid);
-    const right = row.filter((o) => o.x + o.w / 2 >= mid);
-    if (!left.length || !right.length) continue;
-    const gap = Math.min(...right.map((o) => o.x)) - Math.max(...left.map((o) => o.x + o.w));
-    const x0 = Math.min(...row.map((o) => o.x));
-    const x1 = Math.max(...row.map((o) => o.x + o.w));
-    const centered = x0 > pageL + 2 * it.size && x1 < pageR - 2 * it.size && Math.abs((x0 + x1) / 2 - mid) < 3 * it.size;
-    // (banded page: a full-width line only has a word space inside the column gutter)
-    // (and not wider than a word space, 0.7x font size: when the column gutter is narrow, lines from both
-    // columns must not merge)
-    const full = !tightOcr && g.loose === true && gap < Math.min(0.8 * (g.right - g.left), 0.7 * it.size);
-    // (also centered headings with wide letter spacing, "Game 1": their gap can be as wide as the column gutter)
-    if (full || (centered && (!tightOcr || it.size > bodySize * 1.2 || x1 - x0 < (pageR - pageL) * 0.45) && (g.loose ? gap < 2 * it.size : gap < 0.6 * it.size && gap < g.right - g.left)))
-      for (const o of row) if (!wide.includes(o)) wide.push(o);
+  if (!isLandscapeSpread) {
+    for (const it of items) {
+      if (it.diagram || wide.includes(it)) continue;
+      const row = items.filter((o) => !o.diagram && Math.abs(o.y - it.y) <= Math.max(2, 0.35 * Math.min(o.size, it.size)));
+      const left = row.filter((o) => o.x + o.w / 2 < mid);
+      const right = row.filter((o) => o.x + o.w / 2 >= mid);
+      if (!left.length || !right.length) continue;
+      const gap = Math.min(...right.map((o) => o.x)) - Math.max(...left.map((o) => o.x + o.w));
+      const x0 = Math.min(...row.map((o) => o.x));
+      const x1 = Math.max(...row.map((o) => o.x + o.w));
+      const centered = x0 > pageL + 2 * it.size && x1 < pageR - 2 * it.size && Math.abs((x0 + x1) / 2 - mid) < 3 * it.size;
+      const full = !tightOcr && g.loose === true && gap < Math.min(0.8 * (g.right - g.left), 0.7 * it.size);
+      if (full || (centered && (!tightOcr || it.size > bodySize * 1.2 || x1 - x0 < (pageR - pageL) * 0.45) && (g.loose ? gap < 2 * it.size : gap < 0.6 * it.size && gap < g.right - g.left)))
+        for (const o of row) if (!wide.includes(o)) wide.push(o);
+    }
   }
   // (banded page detected via common gap, `bandGutter`: large-font heading between bands
   // is full-width even if it only spans the left half; not on other pages with a loose gutter)
@@ -2545,20 +2606,37 @@ export function toParagraphs(lines: Line[], roles: Record<string, FontRole>): Pa
     const limit = 1.55 * Math.max(base, prev?.size ?? base);
     return pitch > 0 && prev !== null && scannedLine(prev) && scannedLine(l) ? Math.min(Math.max(limit, 1.08 * pitch), 1.25 * pitch) : limit;
   };
-  const topKey = (l: Line) => textOf(l).replace(/[-]/g, '').replace(/\s+/g, '');
+  const stripEdgePageNum = (s: string) =>
+    s
+      .replace(/^\d{1,4}\s+(?=(?:1\s?\.|1\s+[a-hKQRBN♔-♟¢£¤¥¦-]|[A-Z][\p{L}]{2,}))/u, '')
+      .replace(/(?<=\s)\d{1,4}$/, '')
+      .trim();
+  const topKey = (l: Line) => stripEdgePageNum(textOf(l)).replace(/[-♔-♟¢£¤¥¦]/g, '').replace(/\s+/g, '');
+  const isOpeningMoveHeader = (raw: string) => {
+    const s = stripEdgePageNum(raw);
+    return (
+      s.length >= 6 &&
+      s.length <= 90 &&
+      /^1\s?\.?\s?(?:[KQRBN♔-♟¢£¤¥¦-]?[a-h][1-8]|O-O|0-0)/.test(s) &&
+      (s.match(/[a-h][1-8]/g)?.length ?? 0) >= 2 &&
+      !/\b(?!O-O)[A-Za-z]{6,}\b/.test(s)
+    );
+  };
   const topPages = new Map<string, Set<number>>();
   for (const l of lines) {
-    if (l.y < top.get(l.page)! - 1 || !scannedLine(l)) continue;
+    if (l.y < top.get(l.page)! - 2) continue;
     const k = topKey(l);
-    // (also short section header like "1 e4 e5" on odd pages: matching at the top of three pages is enough)
+    // (also short section header like "1 e4 e5" or "1.e4 c5 2.Nf3 e6" across pages)
     if (k.length < 5) continue;
     if (!topPages.has(k)) topPages.set(k, new Set());
     topPages.get(k)!.add(l.page);
   }
   // (only at the y-position of headers on most pages: a section title lower down
   // also repeats in every section of the part but is body text)
+  const allTops = [...top.values()].sort((a, b) => a - b);
+  const usualTopAll = allTops.length ? allTops[allTops.length >> 1] : 0;
   const scannedTops = [...top].filter(([p]) => lines.some((l) => l.page === p && scannedLine(l))).map(([, y]) => y).sort((a, b) => a - b);
-  const usualTop = scannedTops.length ? scannedTops[scannedTops.length >> 1] : 0;
+  const usualTop = scannedTops.length ? scannedTops[scannedTops.length >> 1] : usualTopAll;
   // typical font size per image-based page: the reader measures sizes in each page image's scale, which
   // varies per page; using the book-wide base, on a 15% larger page every line with a bold word
   // became a heading and solutions broke into fragments
@@ -2574,7 +2652,17 @@ export function toParagraphs(lines: Line[], roles: Record<string, FontRole>): Pa
   const scoreRow = (l: Line) => /^\W{0,3}(?:\S\s)?\d{1,3}\s?points?/i.test(rowOf(l));
   const scorePages = new Set(lines.filter(scoreRow).map((l) => l.page));
   const scoreLine = (l: Line) => scoreRow(l) || (scorePages.has(l.page) && /^\W{0,3}(?:excellent|very good|good|pass\s?mark)\W{0,3}$/i.test(rowOf(l)));
-  const runningTop = (l: Line) => scannedLine(l) && l.y >= top.get(l.page)! - 1 && l.y >= usualTop - 1.5 * base && (topPages.get(topKey(l))?.size ?? 0) >= 3;
+  const runningTop = (l: Line) => {
+    if (l.y < top.get(l.page)! - 2) return false;
+    const refTop = scannedLine(l) ? usualTop : usualTopAll;
+    if (l.y < refTop - 1.5 * base) return false;
+    const count = topPages.get(topKey(l))?.size ?? 0;
+    if (scannedLine(l) && count >= 3) return true;
+    // Digital / embedded-OCR PDFs: strip repeating opening-move running headers ("1.e4 c5 2.Nf3 e6 3.c3 Nf6")
+    // or any top-margin running header repeating verbatim on >= 3 pages
+    if (isOpeningMoveHeader(textOf(l)) && count >= 2) return true;
+    return !scannedLine(l) && count >= 3 && textOf(l).length < 85;
+  };
   // (image-based pages with bold text: main line is detected by stroke weight, not line geometry)
   const ppBold =Object.keys(roles).some((f) => f.startsWith('ocr-') && (roles[f] === 'main' || roles[f] === 'top'));
   const role = (font: string, text: string): FontRole => (roles[font] === 'piece' && text.trim().length > 2 ? 'prose' : (roles[font] ?? 'prose'));

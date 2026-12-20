@@ -66,4 +66,26 @@ describe('ποιότητα ανάγνωσης βιβλίου', () => {
     expect(vEx.fidelity).toBeGreaterThan(0.97);
     expect(vEx.level).toBe('good');
   });
+
+  it('Wave 2: trappedMoves lowers fidelity and flags trapped issue while preserving verdict.placed', () => {
+    const clean = bookVerdict(stats({ moves: 1000, unplaced: 20, trappedMoves: 0 }), 100);
+    expect(clean.placed).toBeCloseTo(1000 / 1020, 4);
+    expect(clean.trappedMoves).toBe(0);
+    expect(clean.issues).not.toContain('trapped');
+    expect(clean.level).toBe('good');
+
+    // High placed% (~98%) on paper, but 600 moves trapped in comments -> honest fidelity drops to ~61.7% & partial level!
+    const trapped = bookVerdict(stats({ moves: 1000, unplaced: 20, trappedMoves: 600 }), 100);
+    expect(trapped.placed).toBeCloseTo(1000 / 1020, 4);
+    expect(trapped.trappedMoves).toBe(600);
+    expect(trapped.fidelity).toBeCloseTo(1000 / 1620, 4);
+    expect(trapped.fidelity).toBeLessThan(clean.fidelity - 0.3);
+    expect(trapped.issues).toContain('trapped');
+    expect(trapped.level).toBe('partial');
+
+    // Extreme trapping (more trapped than placed) -> experimental
+    const severe = bookVerdict(stats({ moves: 500, unplaced: 10, trappedMoves: 800 }), 100);
+    expect(severe.level).toBe('experimental');
+    expect(severe.issues).toContain('trapped');
+  });
 });

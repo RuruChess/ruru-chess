@@ -41,7 +41,7 @@ import {
   type BookAiStats,
   type BookEntryKind,
 } from '../../core/assistant/bookAi.ts';
-import { Position, START_FEN } from '../../core/chess.ts';
+import { BLACK, Position, START_FEN } from '../../core/chess.ts';
 import { decodeGame, encodeGame } from '../../core/codec.ts';
 import type { Game } from '../../core/game.ts';
 import type { AppLang } from '../../core/lang.ts';
@@ -181,13 +181,21 @@ function tryStitchViaRefGame(
   if (bestMatchIdx < 0) return false;
 
   const maxEnd = Math.min(refMain.length - 1, bestMatchIdx + maxLookahead);
+  const p2StartPly = (p2.startFullmove - 1) * 2 + (p2.startTurn === BLACK ? 1 : 0);
+  const candidates: Array<{ k: number; diff: number; plyDist: number }> = [];
   for (let k = bestMatchIdx; k <= maxEnd; k++) {
     const curPl = refMain[k].fen.split(' ')[0];
-    if (placementDiffSquares(curPl, targetPl) <= 1) {
-      const bridgeInts = refMain.slice(bestMatchIdx + 1, k + 1).map((n) => n.move);
-      if (verifyAndStitchGameParts(p1, p2, bridgeInts, { rewindPlies: bestRewind }).stitched) {
-        return true;
-      }
+    const diff = placementDiffSquares(curPl, targetPl);
+    if (diff <= 5) {
+      candidates.push({ k, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
+    }
+  }
+  // Always prefer minimum placement diff first (so a noisy k-1 with diff 4 never beats exact k with diff 2)
+  candidates.sort((a, b) => a.diff - b.diff || a.plyDist - b.plyDist || a.k - b.k);
+  for (const { k } of candidates) {
+    const bridgeInts = refMain.slice(bestMatchIdx + 1, k + 1).map((n) => n.move);
+    if (verifyAndStitchGameParts(p1, p2, bridgeInts, { rewindPlies: bestRewind }).stitched) {
+      return true;
     }
   }
   return false;
@@ -602,7 +610,7 @@ export async function enhanceBookWithAi(
         'STRICT RULES:',
         '- Choose the best starting anchor from `rewindCandidates` (`rewindPlies` = 0..6; use 0 if Part 1 did not drift, or 1..6 if the last moves of Part 1 were an OCR misread/sideline).',
         '- Provide the exact legal chess moves (`bridgeMoves`, standard SAN) connecting that anchor FEN to `part2StartFen`, using `betweenText` (spanning the full page gap between Part 1 and Part 2) as your primary evidence.',
-        '- Every move will be replayed strictly on a chess board and MUST reach `part2StartFen` (or within 1 OCR square with legal Part 2 continuation).',
+        '- Every move will be replayed strictly on a chess board and MUST reach `part2StartFen` (or within up to 5 OCR diagram square errors when >= 3 consecutive Part 2 moves verify legally, e.g. dropped pawns or swapped piece color).',
         '- If the fragments cannot be connected cleanly, omit that `part2Idx`.',
       ].join('\n');
 

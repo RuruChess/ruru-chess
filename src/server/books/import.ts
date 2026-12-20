@@ -15,7 +15,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HANDLED, type Req, type Router } from '../http.ts';
 import { HttpError, type Library } from '../library.ts';
-import { diagramFen, type BookParagraph, type BookStats, type BookWarning } from '../../core/bookparse.ts';
+import { countTrappedMoves, diagramFen, type BookParagraph, type BookStats, type BookWarning } from '../../core/bookparse.ts';
 import {
   extractMetadataFromRootComment,
   findSplitGamePairs,
@@ -441,6 +441,7 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
         }
         if (j.abort.signal.aborted) throw new Error('cancelled');
         res.stats.splitParts = findSplitGamePairs(res.games).length;
+        res.stats.trappedMoves = countTrappedMoves(res.games);
         j.stats = res.stats;
         j.warnings = res.warnings.slice(0, 300);
         j.verdict = bookVerdict(res.stats, book.pages, res.warnings, scan);

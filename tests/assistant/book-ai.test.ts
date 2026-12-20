@@ -1622,4 +1622,80 @@ describe('Phase 4.6: Strict Split Pairs, Move-Focused AI Bridge, Exercise Dedup 
     ]);
     expect(gp.get(list[0])).toEqual({ startPage: 8, endPage: 17 });
   });
+
+  it('Wave 2: fuzzy OCR diagram tolerance (up to 5 squares / color swap) gated by >= 3 legal Part 2 moves & min-diff ref selection', () => {
+    // Full line: 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O
+    const makeP1 = () =>
+      parseFirstGame('[White "Alpha"]\n[Black "Beta"]\n[Round "9"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *');
+
+    // Exact FEN after 4. Ba4 Nf6 5. O-O Be7 6. Re1 O-O (6 bridge half-moves; White to move on move 7)
+    const exactPos = Position.fromFen(makeP1().mainlineEnd().fen);
+    for (const san of ['Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'O-O']) exactPos.makeMove(exactPos.parseSan(san)!);
+    const exactParts = exactPos.fen().split(' ');
+    // Corrupt 4 squares in OCR diagram: drop 3 pawns (a6, h7, h2) AND flip Black queen d8 -> Q (color swap on non-checking square!) -> total diff = 4!
+    const noisyPl = exactParts[0]
+      .replace('r1bq1rk1', 'r1bQ1rk1')
+      .replace('1pppbppp', '1pppbpp1')
+      .replace('p1n2n2', '2n2n2')
+      .replace('PPPP1PPP', 'PPPP1PP1');
+    expect(placementDiffSquares(exactParts[0], noisyPl)).toBe(4);
+    const noisyFen = `${noisyPl} ${exactParts.slice(1).join(' ')}`;
+
+    // 1) With 3 consecutive legal Part 2 moves (7. c3 b5 8. Bb3) -> ACCEPTED!
+    const p1Ok = makeP1();
+    const p2Ok = parseFirstGame(
+      `[White "Alpha"]\n[Black "Beta"]\n[Round "9.2"]\n[SetUp "1"]\n[FEN "${noisyFen}"]\n[Result "1-0"]\n\n7. c3 b5 8. Bb3 1-0`,
+    );
+    const resOk = verifyAndStitchGameParts(p1Ok, p2Ok, '4. Ba4 Nf6 5. O-O Be7 6. Re1 O-O');
+    expect(resOk.stitched).toBe(true);
+    expect(resOk.ocrToleranceUsed).toBe(true);
+    expect(p1Ok.headers.Result).toBe('1-0');
+    expect(p1Ok.mainline().map((n) => n.san)).toContain('Bb3');
+
+    // 2) Same diff=4 diagram with only 2 Part 2 moves -> REJECTED (requires >= 3)!
+    const p1Short = makeP1();
+    const p2Short = parseFirstGame(
+      `[White "Alpha"]\n[Black "Beta"]\n[Round "9.2"]\n[SetUp "1"]\n[FEN "${noisyFen}"]\n[Result "*"]\n\n7. c3 b5 *`,
+    );
+    expect(verifyAndStitchGameParts(p1Short, p2Short, '4. Ba4 Nf6 5. O-O Be7 6. Re1 O-O').stitched).toBe(false);
+
+    // 3) diff = 6 (> 5) -> REJECTED even with 3 legal moves!
+    const tooNoisyPl = noisyPl.replace('PPPP1PP1', '1PPP1P2');
+    expect(placementDiffSquares(exactParts[0], tooNoisyPl)).toBe(6);
+    const p2Six = parseFirstGame(
+      `[White "Alpha"]\n[Black "Beta"]\n[Round "9.2"]\n[SetUp "1"]\n[FEN "${tooNoisyPl} ${exactParts.slice(1).join(' ')}"]\n[Result "*"]\n\n7. c3 b5 8. Bb3 *`,
+    );
+    expect(verifyAndStitchGameParts(makeP1(), p2Six, '4. Ba4 Nf6 5. O-O Be7 6. Re1 O-O').stitched).toBe(false);
+
+    // 4) Layer 2 RefDB min-diff ply selection: noisy diagram (diff=2 at exact ply 12 after 6...O-O, diff=4 at earlier ply)
+    // picks exact ply 12 (diff=2) rather than an earlier noisy ply!
+    const diff2Pl = exactParts[0].replace('1pppbppp', '1pppbpp1').replace('PPPP1PPP', 'PPPP1PP1');
+    expect(placementDiffSquares(exactParts[0], diff2Pl)).toBe(2);
+    const refFull = parseFirstGame(
+      '[White "Alpha"]\n[Black "Beta"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 O-O 7. c3 b5 8. Bb3 d6 1-0',
+    );
+    const enc = encodeGame(refFull);
+    const fakeLib = {
+      list: () => [{ id: 'ref1', name: 'Ref', file: 'ref.kbdb', games: 1, indexed: true, origin: 'pgn' }],
+      handle: () => ({
+        db: {
+          search: () => [1],
+          getGame: () => ({ tokens: enc.tokens, comments: enc.comments, fen: START_FEN }),
+        },
+        index: null,
+      }),
+    } as unknown as Library;
+
+    const p1Ref = makeP1();
+    const p2Ref = parseFirstGame(
+      `[White "Alpha"]\n[Black "Beta"]\n[Round "9.2"]\n[SetUp "1"]\n[FEN "${diff2Pl} ${exactParts.slice(1).join(' ')}"]\n[Result "1-0"]\n\n7. c3 b5 8. Bb3 d6 1-0`,
+    );
+    const refList = [p1Ref, p2Ref];
+    const merged = stitchSplitGamesWithRefDb(refList, fakeLib);
+    expect(merged).toBe(1);
+    expect(refList).toHaveLength(1);
+    expect(refList[0].mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'O-O', 'c3', 'b5', 'Bb3', 'd6',
+    ]);
+  });
 });

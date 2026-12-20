@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Position } from '../src/core/chess.ts';
 import { descriptiveMove, longMove, squeezeDescriptive } from '../src/core/descriptive.ts';
-import { normalizeBookText, parseBook, type BookParagraph } from '../src/core/bookparse.ts';
+import { countTrappedMoves, normalizeBookText, parseBook, type BookParagraph } from '../src/core/bookparse.ts';
 import { WinOcr } from '../src/server/books/ocr.ts';
 
 const san = (fen: string, text: string) => {
@@ -478,5 +478,114 @@ describe('πλήρης αλγεβρική: ολόκληρο βιβλίο από 
     expect(proseW.games[0].mainline().map((n) => n.san)).toEqual(['e4', 'e5', 'Nf3', 'Nc6']);
     expect(proseW.pgn).toContain('Wz9');
     expect(proseW.pgn).toContain('in prose');
+  });
+
+  it('Wave 2: theory subsections A), A1), A1a) 10.0-0-0?! with em-dash castling and A1b) after an illustrative game', () => {
+    // Em-dash and spaced em-dash castling normalization
+    expect(normalizeBookText('A1a) 10.0\u20140\u20140?!')).toBe('A1a) 10.O-O-O?!');
+    expect(normalizeBookText('10.0 \u2014 0 \u2014 0 10...Rc8')).toBe('10.O-O-O 10...Rc8');
+
+    const bold = (text: string, page = 1): BookParagraph => ({
+      page,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs: [{ text, main: true }],
+      text,
+    });
+    const head = (text: string, page = 1): BookParagraph => ({
+      page,
+      indent: 0,
+      heading: true,
+      caption: false,
+      runs: [{ text, main: true }],
+      text,
+    });
+
+    const paras: BookParagraph[] = [
+      head('Chapter 1: Open Systems', 1),
+      head('Game 1', 1),
+      head('Alpha - Beta', 1),
+      bold('1.e4 c5 2.Nf3 e6 3.d4 cxd4 4.Nxd4 Nc6 5.Nc3 d6 6.Be3 Nf6 7.f3 Be7 8.Qd2 O-O 9.Bc4 a6 10.O-O-O Qc7 11.Bb3 1-0', 1),
+      // Theory section starts right after illustrative game with A), A1), A1a) em-dash castling, A1b)
+      bold('A) 5.Nc3 a6 6.Be3 Nf6 7.f3 Be7 8.Qd2 O-O', 2),
+      head('A1) 9.Bc4 Qc7', 2),
+      head('A1a) 10.0\u20140\u20140?! b5 11.Bb3 Nxd4', 3),
+      head('A1b) 10.O-O b5 11.Bb3 Bb7', 3),
+    ];
+    const res = parseBook(paras, { title: 'Opening Manual', author: '', fullBook: true });
+    expect(res.stats.unplaced).toBe(0);
+    expect(res.stats.trappedMoves).toBe(0);
+    expect(res.games).toHaveLength(2);
+    expect(res.games[0].headers.Result).toBe('1-0');
+    const theoryPgn = res.pgn.split('\n\n').slice(1).join(' ').replace(/\s+/g, ' ');
+    expect(theoryPgn).toContain('5. Nc3 a6 6. Be3 Nf6 7. f3 Be7 8. Qd2 O-O 9. Bc4 Qc7');
+    expect(theoryPgn).toContain('10. O-O-O $6 (10. O-O b5 11. Bb3 Bb7) 10... b5 11. Bb3 Nxd4');
+  });
+
+  it('Wave 2: 2nd-line running opening-move header defense in parseBook strips repeated top-of-page headers', () => {
+    const pgPara = (text: string, page: number, main = false): BookParagraph => ({
+      page,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs: [{ text, main }],
+      text,
+    });
+    const paras: BookParagraph[] = [
+      pgPara('1.e4 c5 2.Nf3 e6 3.c3 Nf6', 1, true),
+      pgPara('4.e5 Nd5 5.d4 cxd4 6.cxd4 d6', 1, true),
+      pgPara('1.e4 c5 2.Nf3 e6 3.c3 Nf6', 2, false),
+      pgPara('7.Bc4 Nc6 8.O-O Be7', 2, true),
+      pgPara('1.e4 c5 2.Nf3 e6 3.c3 Nf6', 3, false),
+      pgPara('9.Qe2 O-O 10.Nc3 Nxc3', 3, true),
+    ];
+    const res = parseBook(paras, { title: 'Opening Guide', author: '' });
+    expect(res.stats.unplaced).toBe(0);
+    expect(res.stats.trappedMoves).toBe(0);
+    expect(mainLine(res.pgn)).toBe('1. e4 c5 2. Nf3 e6 3. c3 Nf6 4. e5 Nd5 5. d4 cxd4 6. cxd4 d6 7. Bc4 Nc6 8. O-O Be7 9. Qe2 O-O 10. Nc3 Nxc3 *');
+  });
+
+  it('Wave 2: 2-line White : Black : player headers and boldless prose mainline protection + countTrappedMoves', () => {
+    const head = (text: string, page = 1): BookParagraph => ({
+      page,
+      indent: 0,
+      heading: true,
+      caption: false,
+      runs: [{ text, main: true }],
+      text,
+    });
+    const r = parseBook(
+      [
+        head('Game 13', 1),
+        p('White : Black :'),
+        p('A. A. North. B. South.'),
+        p('London 1924'),
+        p('1. P-Q4, Kt-KB3; 2. P-QB4, P-KKt3;'),
+        // Commentary prose with refutation moves must stay a sideline and never hijack mainline or cursor
+        p('After 2. P-QB4 it is not good on account of 3. Kt-QB3, B-Kt2; 4. Q-B2!'),
+        p('3. P-KKt3, B-Kt2; 4. B-Kt2, Castles;'),
+      ],
+      { title: 'Classic Games', author: '', fullBook: true },
+    );
+    expect(r.games).toHaveLength(1);
+    expect(r.games[0].headers.White).toBe('North, A. A.');
+    expect(r.games[0].headers.Black).toBe('South, B.');
+    expect(r.games[0].headers.Site).toBe('London');
+    expect(r.games[0].headers.Date).toBe('1924.??.??');
+    expect(r.stats.unplaced).toBe(0);
+    expect(r.stats.trappedMoves).toBe(0);
+    // True mainline stays 3. g3 Bg7 4. Bg2 O-O while 3. Nc3 Bg7 4. Qc2 is a clean variation
+    expect(mainLine(r.pgn)).toBe('1. d4 Nf6 2. c4 g6 3. g3 Bg7 4. Bg2 O-O *');
+    expect(r.pgn.replace(/\s+/g, ' ')).toMatch(/\([^)]*3\. Nc3 Bg7 4\. Qc2[^)]*\)/);
+
+    // Direct countTrappedMoves check: ignores isolated mentions & same-ply lists, counts trapped chains >= 2
+    const gClean = parseBook([p('1. e4 e5 2. Nf3 Nc6')], { title: 'T', author: '' }).games[0];
+    gClean.mainlineEnd().comment = 'Instead of 3.Bb5, White could play 3.Bc4 or 3.d4 here.';
+    expect(countTrappedMoves([gClean])).toBe(0);
+
+    const gTrapped = parseBook([p('1. e4 e5 2. Nf3 Nc6')], { title: 'T', author: '' }).games[0];
+    gTrapped.mainlineEnd().comment = 'Trapped analysis: 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1.';
+    expect(countTrappedMoves([gTrapped])).toBe(4);
   });
 });

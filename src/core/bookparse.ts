@@ -125,6 +125,8 @@ export interface BookStats {
   mergedParts?: number;
   /** remaining genuine split annotated-game parts (used by honest Book Fidelity score) */
   splitParts?: number;
+  /** numbered moves trapped in chains (>= 2) inside comments/preComments */
+  trappedMoves?: number;
 }
 
 export interface BookWarning {
@@ -1137,14 +1139,14 @@ export function normalizeBookText(s: string): string {
     .replace(PREFIX_GLUED_RE, '$1$2 ')
     // "Nxd511.Bxd5", "f632...Ne5", "3.Kgl4.Nf3", "O-O11.Bxd5", ")11.Bxd5", "11.Bxd5exd5", "If4.Bf2": glued moves & numbers
     .replace(
-      /([a-h][1-8](?:=[-QRBN])?[+#†‡]?[!?]{0,2}[∞±∓=²³⩲⩱□→↑⇄⇆]{0,2}|[KQRBN][a-h]?[1-8]?x?[a-h][lI][+#†‡]?[!?]{0,2}|[0O][-–][0O](?:[-–][0O])?[+#†‡]?[!?]{0,2}[∞±∓=²³⩲⩱□→↑⇄⇆]{0,2})(?=\d{1,3}\s?(?:\.|…))/g,
+      /([a-h][1-8](?:=[-QRBN])?[+#†‡]?[!?]{0,2}[∞±∓=²³⩲⩱□→↑⇄⇆]{0,2}|[KQRBN][a-h]?[1-8]?x?[a-h][lI][+#†‡]?[!?]{0,2}|[0O][-\u2013\u2014\u2212][0O](?:[-\u2013\u2014\u2212][0O])?[+#†‡]?[!?]{0,2}[∞±∓=²³⩲⩱□→↑⇄⇆]{0,2})(?=\d{1,3}\s?(?:\.|…))/g,
       '$1 ',
     )
-    .replace(/\)(?=\d{1,3}\s?(?:\.(?:\.\.)?|…)\s?(?:[-KQRBNa-h]|[0O][-–][0O]))/g, ') ')
-    .replace(/([a-h][1-8][+#†‡]?[!?]{0,2})(?=[0O][-–][0O](?:\s|$|[+#†‡!?.,;)]))/g, '$1 ')
+    .replace(/\)(?=\d{1,3}\s?(?:\.(?:\.\.)?|…)\s?(?:[-KQRBNa-h]|[0O][-\u2013\u2014\u2212][0O]))/g, ') ')
+    .replace(/([a-h][1-8][+#†‡]?[!?]{0,2})(?=[0O][-\u2013\u2014\u2212][0O](?:\s|$|[+#†‡!?.,;)]))/g, '$1 ')
     .replace(/([a-h][1-8][+#†‡]?[!?]{0,2})(?=(?:1-0|0-1|½-½)(?![\d-]))/g, '$1 ')
-    .replace(/((?:^|[\s(.…])(?:[a-h]x)?[a-h][18]=[-QRBN])(?=[-KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|[0O]-[0O])/g, '$1 ')
-    .replace(/(^|[\s(])([A-Za-z]{2,})(?=\d{1,3}\.(?:\.\.)?\s?(?:[a-h]x?[a-h]?[1-8]|[-KQRBN][a-h1-8]?x?[a-h][1-8]|O-O|0-0))/g, (m, pre: string, w: string) =>
+    .replace(/((?:^|[\s(.…])(?:[a-h]x)?[a-h][18]=[-QRBN])(?=[-KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|[0O][-\u2013\u2014\u2212][0O])/g, '$1 ')
+    .replace(/(^|[\s(])([A-Za-z]{2,})(?=\d{1,3}\.(?:\.\.)?\s?(?:[a-h]x?[a-h]?[1-8]|[-KQRBN][a-h1-8]?x?[a-h][1-8]|[0O][-\u2013\u2014\u2212][0O]))/g, (m, pre: string, w: string) =>
       /^[KQRBN]?[a-h]?x?[a-h]?$/.test(w) ? m : `${pre}${w} `,
     )
     .replace(GLUED_RE, '$1 ')
@@ -1156,11 +1158,16 @@ export function normalizeBookText(s: string): string {
     // number ("7.0 0"): never "0 0" alone (score tables)
     .replace(/(^|[\s(\[.…;,])([0O])[\x00-\x08\x0e-\x1f]([0O])(?:[\x00-\x08\x0e-\x1f]([0O]))?(?![\w-])/g, (_m, pre: string, a: string, b: string, c?: string) => `${pre}${a}-${b}${c ? `-${c}` : ''}`)
     .replace(/((?:^|[\s(])\d{1,3}(?:\.(?:\.\.)?|…)\s?)([0O]) ([0O])(?: ([0O]))?(?=[\s,;!?+#)]|$)/g, (_m, pre: string, a: string, b: string, c?: string) => `${pre}${a}-${b}${c ? `-${c}` : ''}`)
-    // castling with en-dashes or mixed zeros and letters ("10.0–0–0", "5.0-O", "17...0-O-0" from Vision/Windows/PP-OCR)
-    .replace(/(^|[\s(\[.…;,])([0O])[-–—−]([0O])(?:[-–—−]([0O]))?(?![\w–—−-])/g, (m, pre: string, a: string, b: string, c: string | undefined) => {
-      if (!/[–—−]/.test(m) && new Set([a, b, c ?? a]).size === 1) return m;
-      return `${pre}O-O${c ? '-O' : ''}`;
-    })
+    // castling with en-dashes, em-dashes, double hyphens, spaced Unicode dashes, or mixed zeros/letters
+    // ("10.0\u20140\u20140?!", "10.0 \u2014 0 \u2014 0", "5.0-O", "17...0--0--0")
+    .replace(
+      /(^|[\s(\[.…;,])([0O])(?:\s?[\u2013\u2014\u2212]\s?|[-\u2013\u2014\u2212]{1,2})([0O])(?:(?:\s?[\u2013\u2014\u2212]\s?|[-\u2013\u2014\u2212]{1,2})([0O]))?(?![\w\u2013\u2014\u2212-])/g,
+      (m, pre: string, a: string, b: string, c: string | undefined) => {
+        const body = m.slice(pre.length);
+        if (!/[\u2013\u2014\u2212\s]/.test(body) && !/--/.test(body) && new Set([a, b, c ?? a]).size === 1) return m;
+        return `${pre}O-O${c ? '-O' : ''}`;
+      },
+    )
     // from image: move number glued to castling ("80-0" = 8 0-0, "200-0"); not before move 4 (castling is impossible)
     .replace(/(^|[\s(])(\d{1,2})(0-0(?:-0)?)(?=[\s,;.!?)]|$)/g, (m, pre: string, n: string, c: string) => (Number(n) >= 4 ? `${pre}${n} ${c}` : m))
     // from image, algebraic letter books: "O" instead of "Q" ("19 Of4", "27 Og3+")
@@ -1234,9 +1241,9 @@ const NUM_BARE_RE = /(\d{1,3})\s/y;
 /** dotless move numbers: section number before a move ("1.2 4 Qg4"), a book structure marker rather than prose */
 const SECTION_NUM_RE = /\d{1,2}\.\d{1,3}\s(?=\d{1,3}\s)/y;
 /** dotless move numbers: inline variation label ("... (b) 4 f4 ...", "(a2) 5 ... Nc6") */
-const PAREN_LABEL_TOKEN_RE = /\(([A-Za-z]{1,2}\d{0,2})\)\s+(?=\d{1,3}\s)/y;
-/** "a) 27...hxg6", "B2) 12.Nf3", "C11) 13.♘g5" inline in a paragraph (before a dotted move number) */
-const INLINE_LABEL_RE = /([a-hA-H]\d{0,3})\)\s+(?=\d{1,3}\s?\.)/y;
+const PAREN_LABEL_TOKEN_RE = /\(([A-Za-z]{1,2}(?:\d{1,2}[a-z]?)?)\)\s+(?=\d{1,3}\s)/y;
+/** "a) 27...hxg6", "B2) 12.Nf3", "A1a) 10.O-O-O", "C11) 13.♘g5" inline in a paragraph (before a dotted move number) */
+const INLINE_LABEL_RE = /([a-hA-H](?:\d{1,3}[a-z]?\d?)?)\)\s+(?=\d{1,3}\s?\.)/y;
 
 export type Token =
   /**
@@ -1562,9 +1569,9 @@ const CAPTION_RE = /^\s*(position after|(?:analysis )?diagram|θέση μετά|
 const DIAGRAM_LABEL_RE = /^\s*(?:analysis\s+)?diagram\s+(?:ex\.?\s*)?\d/i;
 /** the first numbered move of a caption paragraph */
 const captionMove = (p: BookParagraph, bare: boolean) => tokenize(p.runs, bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null);
-const LABEL_RE = /^\s*([A-Za-z]{1,2}\d{0,2}(?:\.\d{1,2}){0,3})\)\s+/;
+const LABEL_RE = /^\s*([A-Za-z]{1,2}(?:\d{1,3}[a-z]?\d?)?(?:\.\d{1,2}){0,3})\)\s+/;
 /** dotless move numbers: parenthesized label ("(a) 4 b4") and section number at paragraph start ("1.41 6 Be2") */
-const PAREN_LABEL_RE = /^\s*\(([A-Za-z]{1,2}\d{0,2})\)\s+/;
+const PAREN_LABEL_RE = /^\s*\(([A-Za-z]{1,2}(?:\d{1,2}[a-z]?)?)\)\s+/;
 /** dotted label before a numbered move ("A. 8.a3", "B1. 11.f4"); OCR text only */
 const DOT_LABEL_RE = /^\s*([A-Z]\d{0,2}[a-z]?)\.\s*(?=\d{1,3}\s?\.)/;
 const SECTION_RE = /^\s*(\d{1,2}\.\d{1,3})\s+(?=\d{1,3}\s)/;
@@ -1581,6 +1588,8 @@ class Builder {
   cursor: GameNode;
   /** nodes created or traversed by the main line */
   private mainNodes = new Set<GameNode>();
+  /** non-bold commentary/refutation variations that must never steal or be promoted over the mainline */
+  private proseSidelines = new WeakSet<GameNode>();
 
   /**
    * Section with no real moves: just one or two moves mentioned in prose (not main-line, no
@@ -2082,7 +2091,7 @@ class Builder {
    * of a previous game up to the ply before it, where
    * the move and the most following moves play (ties broken by the most recent game).
    */
-  private seedLine(ply: number, san: string, seq: string[]): GameNode[] | null {
+  private seedLine(ply: number, san: string, seq: string[], minFollow = 0): GameNode[] | null {
     let best: GameNode[] | null = null;
     let most = -1;
     for (const g of this.seeds) {
@@ -2101,6 +2110,7 @@ class Builder {
       } catch {
         continue;
       }
+      if (k < minFollow) continue;
       if (k > most) [best, most] = [path, k];
     }
     return best;
@@ -2249,7 +2259,7 @@ class Builder {
       for (let j = idx - 2; j >= 0; j--) if (!sibs[j].children.length && (sibs[j] === this.mainTip || this.mainNodes.has(sibs[j]))) add(sibs[j]);
     };
     if (main) {
-      for (const h of this.hints) if (imageText && h.ply === ply - 1) add(h);
+      for (const h of this.hints) add(this.ancestorAt(h, ply - 1));
       // (or further down in the main line, when reading returned to an earlier move of it: "1.e4 Normal. … 2.♘c3" after
       // the "1.e4 c5" at the start of the chapter)
       const mainAnc = this.ancestorAt(this.mainTip, ply - 1) ?? this.mainAt(this.mainTip, ply - 1);
@@ -2534,10 +2544,15 @@ class Builder {
 
 
 
-  private play(parent: GameNode, move: number, main: boolean): GameNode {
+  private play(parent: GameNode, move: number, main: boolean, proseSideline = false): GameNode {
     const existed = parent.children.find((c) => c.move === move);
     const node = existed ?? this.game.addMove(parent, move);
-    if (!existed) this.order.push(node);
+    if (!existed) {
+      this.order.push(node);
+      if (proseSideline) this.proseSidelines.add(node);
+    } else if (!proseSideline) {
+      this.proseSidelines.delete(node);
+    }
     if (main) {
       // main line first, unless another main-line move is already there
       const first = parent.children[0];
@@ -2547,6 +2562,12 @@ class Builder {
       }
       this.mainNodes.add(node);
       this.mainTip = node;
+    } else if (!proseSideline) {
+      const first = parent.children[0];
+      if (first && first !== node && !this.mainNodes.has(first) && this.proseSidelines.has(first)) {
+        parent.children.splice(parent.children.indexOf(node), 1);
+        parent.children.unshift(node);
+      }
     }
     return node;
   }
@@ -2949,13 +2970,13 @@ class Builder {
       return gap + pending.slice(at);
     };
     // new move in the tree, with the pending text
-    const put = (at: { parent: GameNode; move: number }, from: GameNode, main: boolean): GameNode => {
+    const put = (at: { parent: GameNode; move: number }, from: GameNode, main: boolean, proseSideline = false): GameNode => {
       const existed = at.parent.children.some((c) => c.move === at.move);
       // a digression from another place: reading may return to the line where it was; not when the move continues
       // the main line from its end ("c) 7...♗a5† 8.♗d2±" and then "8.e5! ♘e4?!"): the variation being read has
       // ended, and an "8...♘g4!" in the text that follows is an alternative to 8...♘e4, not a continuation of 8.♗d2
       if (at.parent !== from && !this.contexts.includes(from) && !(main && at.parent === this.mainTip)) this.contexts.push(from);
-      const node = this.play(at.parent, at.move, main);
+      const node = this.play(at.parent, at.move, main, proseSideline);
       if (label && !placed) {
         this.labels.set(label[1], { first: node, end: node });
         this.activeLabel = label[1];
@@ -3010,6 +3031,11 @@ class Builder {
     // the label of the line being read (its end is the base for sub-labels, e.g. "(a2)" inside "(a)")
     let inLabel: string | null = null;
     let altDemoted = false;
+    // commentary/refutation prose variation in boldless or non-bold text ("after 2. P-QB4 it is not good on account of 3. Kt-QB3...")
+    let inProseVar = false;
+    let proseSavedCursor: GameNode | null = null;
+    const PROSE_VAR_INTRO_RE =
+      /(?:\b(?:on account of|because of|not good|inferior|weak|dubious|loses to|fails to|met by|refuted by|instead of|rather than|if instead|for example|e\.g\.|threatening|with the threat|would (?:allow|permit|meet|be met|lose)|could (?:play|answer|reply)|should (?:white|black) (?:play|try|answer|capture|take)|had (?:white|black) played)\b[^.!?;]{0,55}$|(?:^|[.!?;]\s*)(?:if|or|suppose|against|bad is)\s+$)/i;
     for (let i = 0; i < toks.length; i++) {
       const t = toks[i];
       if (t.k === 'text') {
@@ -3170,6 +3196,15 @@ class Builder {
         // inline text reference (e.g. "with ...Kf7 and ...Re8"): stays as text, for arrows
         pending += t.raw;
         continue;
+      }
+      if (inProseVar && !stack.length && (t.main || Boolean(labelNext) || (/[.!?]/.test(pending) && !PROSE_VAR_INTRO_RE.test(pending)))) {
+        if (proseSavedCursor) {
+          flush(null);
+          this.cursor = proseSavedCursor;
+          last = this.cursor.isRoot ? null : this.cursor;
+        }
+        inProseVar = false;
+        proseSavedCursor = null;
       }
       // an isolated reference to a move earlier or further ahead than the line ("could have played 1.h4"), or after
       // "transposes to", "see", "instead of" stays as text; only inside brackets or when more moves follow is it a variation
@@ -3377,8 +3412,19 @@ class Builder {
         }
       }
       // section without its opening moves: its start taken from a previous game (`seedLine`)
-      if (!spot && t.main && t.num !== null && ply > 1 && this.bare && !this.exercise && !this.lazy && !this.fromImage && this.seeds.length && !this.game.root.children.length) {
-        const path = this.seedLine(ply, t.san, aheadOf(i));
+      if (
+        !spot &&
+        t.num !== null &&
+        ply > 1 &&
+        !this.exercise &&
+        !this.lazy &&
+        !this.fromImage &&
+        this.seeds.length &&
+        !this.game.root.children.length &&
+        ((this.bare && t.main) || (!this.bare && !REFERENCE_SEQ_RE.test(pending) && (Boolean(label) || (t.main && aheadOf(i).length >= 1) || aheadOf(i).length >= 2)))
+      ) {
+        const minFollow = this.bare || label ? 0 : 1;
+        const path = this.seedLine(ply, t.san, aheadOf(i), minFollow);
         if (path) {
           let at = this.game.root;
           for (const s of path) at = this.play(at, s.move, true);
@@ -3442,8 +3488,12 @@ class Builder {
           altDemoted = true;
         }
       }
-      const keepMain = (t.main && !altDemoted) || (unnumberedBlackReply && spot.parent === this.mainTip);
-      const node = put(spot, before, keepMain);
+      if (!inProseVar && !t.main && !stack.length && !label && !labelNext && this.cursor !== this.game.root && pending.trim() && PROSE_VAR_INTRO_RE.test(pending)) {
+        inProseVar = true;
+        proseSavedCursor = this.cursor;
+      }
+      const keepMain = (t.main && !altDemoted) || (unnumberedBlackReply && spot.parent === this.mainTip && !inProseVar);
+      const node = put(spot, before, keepMain, inProseVar);
       if (t.top) this.topTip = node;
       this.after(node, t);
       // book without bold for the main line (Windows OCR): a single alternative move followed by a comment ("6 d3 is correct")
@@ -3456,9 +3506,10 @@ class Builder {
         inLabel = labelNext;
         labelNext = null;
         this.hints = [];
-      } else if (this.bare) {
-        // the label's line advances: sub-labels that follow in the same paragraph start from there
-        const l = this.labels.get(inLabel ?? this.activeLabel ?? '');
+      } else if (!stack.length) {
+        // the label's line advances: sub-labels (e.g. A1 -> A1a, A1b) start from its end
+        const curLab = inLabel ?? (label ? label[1] : this.activeLabel);
+        const l = curLab ? this.labels.get(curLab) : undefined;
         if (l && this.descends(node, l.first)) l.end = node;
       }
     }
@@ -3469,6 +3520,7 @@ class Builder {
       if (last) this.addComment(last, pending);
       else this.addComment(this.cursor, pending);
     }
+    if (proseSavedCursor && !isMainPara) this.cursor = proseSavedCursor;
     this.hints = [];
     this.prevVarIntro = imageText && /\b(?:because of|for example|fails to|instead|as in|such as)\s*:\s*$/i.test(text);
     if (isMainPara) {
@@ -3664,12 +3716,18 @@ class Builder {
     const size = (n: GameNode): number => n.children.reduce((s, c) => s + 1 + size(c), 0);
     const walk = (n: GameNode) => {
       const first = n.children[0];
-      if (first && !this.mainNodes.has(first) && !first.children.length && n.children.length > 1) {
-        let best = first;
-        for (const c of n.children) if (!this.mainNodes.has(c) && size(c) > size(best)) best = c;
-        if (best !== first) {
-          n.children.splice(n.children.indexOf(best), 1);
-          n.children.unshift(best);
+      if (first && !this.mainNodes.has(first) && n.children.length > 1) {
+        const real = this.proseSidelines.has(first) ? n.children.find((c) => !this.proseSidelines.has(c)) : undefined;
+        if (real) {
+          n.children.splice(n.children.indexOf(real), 1);
+          n.children.unshift(real);
+        } else if (!first.children.length) {
+          let best = first;
+          for (const c of n.children) if (!this.mainNodes.has(c) && (this.proseSidelines.has(first) || !this.proseSidelines.has(c)) && size(c) > size(best)) best = c;
+          if (best !== first) {
+            n.children.splice(n.children.indexOf(best), 1);
+            n.children.unshift(best);
+          }
         }
       }
       // text before a move that remained the first continuation: comment on the previous move (not "{…} {…}")
@@ -4158,6 +4216,66 @@ function countTree(root: GameNode, st: BookStats): void {
   walk(root);
 }
 
+const TRAPPED_NUM_MOVE_RE = new RegExp(
+  String.raw`(?:^|[\s([;,"'\u201c\u2018])(\d{1,3})\s*(\.\s*(?:\.\.\.?)?|\.\.\.)\s*(?:${SAN_SRC})(?=$|[\s.,;:!?+#\u2020\u2021)\]"'\u201d\u2019\u221e\u00b1\u2213=\u00b2\u00b3\u2a72\u2a71\u25a1])`,
+  'g',
+);
+
+/**
+ * Count numbered chess moves trapped in chains (>= 2) inside `{comment}` / `{preComment}`.
+ * Ignores isolated prose mentions ("Instead of 5.d4, ...") and same-ply candidate lists ("5.d4 or 5.Bc4").
+ */
+export function countTrappedMoves(games: Game[]): number {
+  let total = 0;
+  const countInText = (raw: string): number => {
+    if (!raw || raw.length < 10) return 0;
+    const text = normalizeBookText(raw);
+    const hits: Array<{ index: number; end: number; ply: number }> = [];
+    TRAPPED_NUM_MOVE_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = TRAPPED_NUM_MOVE_RE.exec(text)) !== null) {
+      const num = Number(m[1]);
+      if (!num || num > 250) continue;
+      const isBlack = m[2].replace(/\s+/g, '').length >= 2;
+      const ply = (num - 1) * 2 + (isBlack ? 2 : 1);
+      hits.push({ index: m.index, end: m.index + m[0].length, ply });
+    }
+    if (hits.length < 2) return 0;
+
+    let trapped = 0;
+    let chainLen = 1;
+    let hasForward = false;
+    const flushChain = () => {
+      if (chainLen >= 3 || (chainLen >= 2 && hasForward)) trapped += chainLen;
+    };
+    for (let i = 1; i < hits.length; i++) {
+      const prev = hits[i - 1];
+      const cur = hits[i];
+      const gap = cur.index - prev.end;
+      const dPly = cur.ply - prev.ply;
+      const between = gap >= 0 ? text.slice(prev.end, cur.index) : '';
+      const samePlyList = dPly === 0 && /^\s*(?:or|and|vs\.?|versus|,|\/)\s*$/i.test(between);
+      if (gap <= 140 && !samePlyList && dPly >= 0 && dPly <= 8) {
+        chainLen++;
+        if (dPly > 0 && dPly <= 6) hasForward = true;
+      } else {
+        flushChain();
+        chainLen = 1;
+        hasForward = false;
+      }
+    }
+    flushChain();
+    return trapped;
+  };
+  const walk = (n: GameNode) => {
+    if (n.comment) total += countInText(n.comment);
+    if (n.preComment) total += countInText(n.preComment);
+    for (const c of n.children) walk(c);
+  };
+  for (const g of games) walk(g.root);
+  return total;
+}
+
 /**
  * Dotless move numbers: split each chapter section ("1.41 6 Be2") into its own game, with the moves
  * leading up to it (without their comments) and all its analysis; anything outside sections stays in the chapter.
@@ -4419,6 +4537,146 @@ function vsGameHead(
     lastPi = blackEnd + 1;
   }
   return { white, black, site, year, lastPi };
+}
+
+const WHITE_BLACK_LABEL_RE = /^white\s*[:.]?\s+black\s*[:.]?$/i;
+const INLINE_WB_HEAD_RE = /^white\s*[:.]\s*([^:\n]{2,55}?)\s+black\s*[:.]\s*([^:\n]{2,55}?)\.?$/i;
+const TITLE_ABBR_RE = /^(?:Dr|Mr|Mrs|Ms|St|Jr|Sr|Ch|Ph|Th|Fr|Ed|Wm|Geo|Chas|Robt|Jas|Jno|Capt|Col|Gen|Lt|Prof|Rev)\.$/i;
+
+function cleanTwoColPlayer(raw: string): string {
+  const t = raw.replace(/\s+/g, ' ').trim().replace(/[,;:\s]+$/, '');
+  if (!t) return '';
+  if (t.endsWith('.') && !/(?:^|[\s.])\p{Lu}\.$/u.test(t)) return t.slice(0, -1).trim();
+  return t;
+}
+
+function isPlausibleTwoColPlayer(name: string): boolean {
+  if (!name || name.length < 2 || name.length > 50) return false;
+  if (!/^\p{Lu}/u.test(name)) return false;
+  if (NON_NAME_HEAD_RE.test(name)) return false;
+  if (/\d\s?\.\s?(?:\.\.\.)?\s?[KQRBN]?[a-h][1-8]/.test(name)) return false;
+  return (name.match(/\p{L}/gu)?.length ?? 0) >= 2;
+}
+
+/**
+ * Split a 2-column player line underneath "White : Black :" ("A. A. Player1. A. Player2.",
+ * "A. A. Player1    A. Player2", "Player1 - Player2", "A. A. Player1 B. Player2").
+ */
+function splitTwoColumnPlayers(rawLine: string): { white: string; black: string } | null {
+  const trimmed = rawLine.trim();
+  if (!trimmed || trimmed.length > 110 || FIRST_MOVE_RE.test(normalizeBookText(trimmed))) return null;
+
+  const gapParts = trimmed.split(/\t| {2,}/).map(cleanTwoColPlayer).filter(Boolean);
+  if (gapParts.length === 2 && isPlausibleTwoColPlayer(gapParts[0]) && isPlausibleTwoColPlayer(gapParts[1])) {
+    return { white: gapParts[0], black: gapParts[1] };
+  }
+
+  const collapsed = trimmed.replace(/\s+/g, ' ');
+  const pair = playerPair(collapsed);
+  if (pair) {
+    const w = cleanTwoColPlayer(pair.white);
+    const b = cleanTwoColPlayer(pair.black);
+    if (isPlausibleTwoColPlayer(w) && isPlausibleTwoColPlayer(b)) return { white: w, black: b };
+  }
+
+  const dotRe = /(\p{L}{2,}\.)\s+(?=\p{Lu})/gu;
+  let dm: RegExpExecArray | null;
+  while ((dm = dotRe.exec(collapsed)) !== null) {
+    if (TITLE_ABBR_RE.test(dm[1])) continue;
+    const splitAt = dm.index + dm[1].length;
+    const w = cleanTwoColPlayer(collapsed.slice(0, splitAt));
+    const b = cleanTwoColPlayer(collapsed.slice(splitAt));
+    if (isPlausibleTwoColPlayer(w) && isPlausibleTwoColPlayer(b)) return { white: w, black: b };
+  }
+
+  const initSplit = /^(.+?\p{Ll}{2,})\s+(\p{Lu}\.\s*\p{Lu}.+)$/u.exec(collapsed);
+  if (initSplit) {
+    const w = cleanTwoColPlayer(initSplit[1]);
+    const b = cleanTwoColPlayer(initSplit[2]);
+    if (isPlausibleTwoColPlayer(w) && isPlausibleTwoColPlayer(b)) return { white: w, black: b };
+  }
+
+  const words = collapsed.split(' ');
+  if (words.length === 2) {
+    const w = cleanTwoColPlayer(words[0]);
+    const b = cleanTwoColPlayer(words[1]);
+    if (isPlausibleTwoColPlayer(w) && isPlausibleTwoColPlayer(b)) return { white: w, black: b };
+  }
+  return null;
+}
+
+/**
+ * Old-book 2-line "White : Black :" header followed by two players ("A. A. Player1. A. Player2."),
+ * or inline "White: Player1  Black: Player2", across consecutive paragraphs or inside one paragraph's lines.
+ */
+function whiteBlackGameHead(
+  paragraphs: BookParagraph[],
+  pi: number,
+): { white: string; black: string; site: string; year: string; lastPi: number; end: number } | null {
+  const p = paragraphs[pi];
+  if (!p || p.diagram) return null;
+  const fullCollapsed = p.text.replace(/\s+/g, ' ').trim();
+
+  const inlineM = fullCollapsed.length <= 120 ? INLINE_WB_HEAD_RE.exec(fullCollapsed) : null;
+  if (inlineM) {
+    const w = cleanTwoColPlayer(inlineM[1]);
+    const b = cleanTwoColPlayer(inlineM[2]);
+    if (isPlausibleTwoColPlayer(w) && isPlausibleTwoColPlayer(b)) {
+      let lastPi = pi;
+      let site = '';
+      let year = '';
+      const q = paragraphs[pi + 1];
+      const sm = q && !q.diagram && !q.heading ? matchSiteLine(q.text.replace(/\s+/g, ' ').trim()) : null;
+      if (sm) {
+        site = sm[1].trim();
+        year = sm[2];
+        lastPi = pi + 1;
+      }
+      return { white: w, black: b, site, year, lastPi, end: p.text.length };
+    }
+  }
+
+  const starts = p.lineStarts;
+  if (starts && starts.length >= 1) {
+    const lineAt = (idx: number) => p.text.slice(idx ? starts[idx - 1] : 0, starts[idx] ?? p.text.length);
+    const l0 = lineAt(0).replace(/\s+/g, ' ').trim();
+    if (WHITE_BLACK_LABEL_RE.test(l0)) {
+      const split = splitTwoColumnPlayers(lineAt(1));
+      if (split) {
+        let end = starts[1] ?? p.text.length;
+        let site = '';
+        let year = '';
+        if (starts.length >= 2) {
+          const sm = matchSiteLine(lineAt(2).replace(/\s+/g, ' ').trim());
+          if (sm) {
+            site = sm[1].trim();
+            year = sm[2];
+            end = starts[2] ?? p.text.length;
+          }
+        }
+        return { white: split.white, black: split.black, site, year, lastPi: pi, end };
+      }
+    }
+  }
+
+  if (!WHITE_BLACK_LABEL_RE.test(fullCollapsed)) return null;
+  let k = pi + 1;
+  while (k < paragraphs.length && !paragraphs[k].diagram && !paragraphs[k].text.trim()) k++;
+  const p1 = paragraphs[k];
+  if (!p1 || p1.diagram) return null;
+  const split = splitTwoColumnPlayers(p1.text);
+  if (!split) return null;
+  let lastPi = k;
+  let site = '';
+  let year = '';
+  const p2 = paragraphs[k + 1];
+  const sm = p2 && !p2.diagram && !p2.heading ? matchSiteLine(p2.text.replace(/\s+/g, ' ').trim()) : null;
+  if (sm) {
+    site = sm[1].trim();
+    year = sm[2];
+    lastPi = k + 1;
+  }
+  return { white: split.white, black: split.black, site, year, lastPi, end: p.text.length };
 }
 
 // two dash-separated names, up to 4 words each ("S.P. Sethuraman", "Vallejo Pons", "N.N.", OCR-merged "SuatAtalik")
@@ -6244,7 +6502,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   for (const p of paragraphs) if (p.diagram?.placement) boardsByPage.set(p.page, [...(boardsByPage.get(p.page) ?? []), p.diagram.placement]);
   // index line: label, moves, and page number at the end; only when an adjacent line matches too
   // (and "A. 8.a3 - page 79")
-  const INDEX_ENTRY_RE = /^[A-Za-z]{1,2}\d{0,6}[).]\s*\d{1,3}\s?\.(?:\s?\.\.\.)?\s?\S.*\s(?:page\s)?\d{1,3}$/;
+  const INDEX_ENTRY_RE = /^[A-Za-z]{1,2}(?:\d{1,6}[a-z]?\d?)?[).]\s*\d{1,3}\s?\.(?:\s?\.\.\.)?\s?\S.*\s(?:page\s)?\d{1,3}$/;
   // (one line per paragraph; multiple in one paragraph, "B1) 5.dxc5?! 27 B2) 5.♘f3 cxd4 29", stay as they were)
   const isIndexLine = (k: number) => {
     if (k < 0 || k >= paragraphs.length || paragraphs[k].diagram) return false;
@@ -6312,6 +6570,45 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     }
   }
   const repeatedHeadKeys = new Set([...imgHeadPages].filter(([, s]) => s.size >= 3).map(([k]) => k));
+  // 2nd-line defense for running opening-move page headers across digital/EPUB/extracted paragraphs
+  // (e.g. "1.e4 c5 2.Nf3 e6 3.c3 Nf6" repeated verbatim at top of >= 3 different pages)
+  const openingHeaderKey = (raw: string): string | null => {
+    const stripped = raw
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^\d{1,4}\s+(?=\d{1,2}\s*\.)/, '')
+      .replace(/\s+\d{1,4}$/, '')
+      .trim();
+    if (stripped.length < 8 || stripped.length > 95) return null;
+    const norm = normalizeBookText(stripped);
+    if (!/^1\s*\.\s*(?:[a-h][1-8]|[KQRBN\uE100-\uF8FF][a-h]?[1-8]?x?[a-h][1-8])/.test(norm)) return null;
+    const squares = norm.match(/[a-h][1-8]/g)?.length ?? 0;
+    if (squares < 2) return null;
+    const proseWords = norm
+      .replace(/\b(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])\b/g, ' ')
+      .match(/\p{L}{4,}/gu)?.length ?? 0;
+    if (proseWords > 3) return null;
+    return norm.replace(/\s+/g, ' ').trim().toLowerCase();
+  };
+  const topOfPageKeys = new Map<number, string>();
+  const openingHeaderPages = new Map<string, Set<number>>();
+  const openingHeaderFirstPi = new Map<string, number>();
+  const seenPageTop = new Set<number>();
+  for (let i = 0; i < paragraphs.length; i++) {
+    const q = paragraphs[i];
+    if (q.diagram || !q.page || seenPageTop.has(q.page)) continue;
+    const t = q.text.replace(/\s+/g, ' ').trim();
+    if (!t || /^\d{1,4}$/.test(t)) continue;
+    seenPageTop.add(q.page);
+    const k = openingHeaderKey(t);
+    if (!k) continue;
+    topOfPageKeys.set(i, k);
+    const pgSet = openingHeaderPages.get(k) ?? new Set<number>();
+    pgSet.add(q.page);
+    openingHeaderPages.set(k, pgSet);
+    if (!openingHeaderFirstPi.has(k)) openingHeaderFirstPi.set(k, i);
+  }
+  const repeatedOpeningHeaderKeys = new Set([...openingHeaderPages].filter(([, s]) => s.size >= 3).map(([k]) => k));
   const date = opts.year ? `${opts.year}.??.??` : '????.??.??';
   const bare = bareNumbering(paragraphs, opts.bareMin ?? 20);
   // numbers without a dot: the chapter title may continue onto the next heading
@@ -6982,6 +7279,35 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     }
     const text = p.text.replace(/\s+/g, ' ').trim();
     if (!text) continue;
+    // 2nd-line defense: skip running opening-move page header repeated at top of >= 3 distinct pages
+    const topKey = topOfPageKeys.get(pi);
+    if (topKey && repeatedOpeningHeaderKeys.has(topKey) && (pi !== openingHeaderFirstPi.get(topKey) || (builder && !(builder as Builder).empty))) {
+      continue;
+    }
+    // 2-line "White : Black :" player header (classic/descriptive books, heading or normal paragraph)
+    const wbHead = !exercises && !inToc && !head && !numbered ? whiteBlackGameHead(paragraphs, pi) : null;
+    if (wbHead && (waitChapterTitle || startsGameOrDiagram(wbHead.lastPi) || wbHead.end < p.text.length)) {
+      const prev = builder as Builder | null;
+      const reuseEmpty = Boolean(prev && !prev.game.root.children.length && !prev.exercise && !withPlayers.has(prev));
+      const leadComment = reuseEmpty ? prev!.game.root.comment : '';
+      if (leadComment) prev!.game.root.comment = '';
+      waitChapterTitle = false;
+      started = true;
+      chapterTitle = `${wbHead.white} - ${wbHead.black}`;
+      start(pgnName(wbHead.white), pgnName(wbHead.black));
+      if (leadComment) builder!.game.root.comment = leadComment;
+      withPlayers.add(builder!);
+      const h = builder!.game.headers;
+      if (wbHead.site) h.Site = wbHead.site;
+      if (wbHead.year) h.Date = `${wbHead.year}.??.??`;
+      for (let k = pi + 1; k <= wbHead.lastPi; k++) ex.consumed.add(k);
+      if (wbHead.end < p.text.length) {
+        const runs = sliceRuns(p.runs, wbHead.end);
+        p = { ...p, runs, text: runs.map((r) => r.text).join(''), lineStarts: undefined };
+      } else {
+        continue;
+      }
+    }
     // dotless move numbers: large main-line moves and subtitles ("Others:") are not headings
     if (bare && p.heading && (BARE_MOVE_HEAD_RE.test(normalizeBookText(text)) || text.endsWith(':'))) p = { ...p, heading: false };
     // image-based book: bold move line mid-game OCR'd as a heading ("8.exf5! gxf5",
@@ -7006,7 +7332,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     // garbage/symbols without ≥2 regular letters, or a lowercase line mid-text not continuing a title)
     if (!bare && !ocrText && p.heading && imageText) {
       const normH = normalizeBookText(text);
-      const hasMoves = /\d\s?\.\S*[a-h][1-8]|\d[O0]-[O0]/.test(normH);
+      const hasMoves = /\d\s?\.(?:\s?\.\.\.?)?\s?(?:\S*[a-h][1-8]|[O0]-[O0])|\d\s?[O0]-[O0]/.test(normH);
       const letters = text.match(/[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}]/gu)?.length ?? 0;
       const nonSpace = text.replace(/\s/g, '').length;
       if (text.length < 25 && !hasMoves && repeatedHeadKeys.has(imgHeadKey(text))) continue;
@@ -7026,10 +7352,19 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       // and a section with moves ("A) 6.b4?!") is a label inside the chapter game (not a new game from the
       // start); repeated page headers ("Lines without c4") are stripped
       const norm = normalizeBookText(text);
-      const moves = /\d\s?\.\S*[a-h][1-8]|\dO-O/.test(norm);
+      const moves = /\d\s?\.(?:\s?\.\.\.?)?\s?(?:\S*[a-h][1-8]|[O0]-[O0])|\d\s?[O0]-[O0]/.test(norm);
       if (MOVE_HEAD_RE.test(norm) || (LABEL_RE.test(text) && moves)) p = { ...p, heading: false, runs: p.runs.map((r) => ({ ...r, main: true })) };
       else if (/�/.test(text) || (!LABEL_RE.test(text) && !moves && (text.match(/\p{L}/gu)?.length ?? 0) < text.replace(/\s/g, '').length * 0.6)) continue;
       else if (!/^variation index$/i.test(text) && (headCount.get(headKey(text)) ?? 0) >= 4) continue;
+    }
+    // digital/image theoretical subsection heading ("A) 5.d4", "A1) 9.Nc3", "A1a) 10.0-0-0?!", "A1b) 10.Nde2")
+    // inside an active chapter/theory tree when the following text does NOT restart from move 1: treat as labeled moves
+    if (!bare && p.heading && !ocrText && LABEL_RE.test(text)) {
+      const norm = normalizeBookText(text);
+      const hasLabeledMoves = /\d\s?\.(?:\s?\.\.\.?)?\s?(?:\S*[a-h][1-8]|[O0]-[O0])|\d\s?[O0]-[O0]/.test(norm);
+      if (hasLabeledMoves && !restarts(pi) && ((builder && !(builder as Builder).empty) || suspended)) {
+        p = { ...p, heading: false, runs: p.runs.map((r) => ({ ...r, main: true })) };
+      }
     }
     if (p.heading && TOC_RE.test(text)) {
       // table of contents: at the start of the book up to the first chapter, at the end until the end
@@ -7450,25 +7785,56 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       continue;
     }
     // after numbered full games: text restarting from move 1 ("1.e4 c5 2.♘f3 ...", theory
-    // of the next part) or a heading returns to the waiting theory game
+    // of the next part), a theory label ("A) 5.d4", "B) 6.♗g5") fitting waiting theory, or a heading returns to the waiting theory game
     if (suspended && numberedRun && !numbered) {
-      const mv = p.heading ? null : tokenize(p.runs, bare).find((t) => t.k === 'move');
-      if (p.heading || (mv?.k === 'move' && mv.num === 1 && !mv.black && builder && !(builder as Builder).empty)) {
+      const toks = p.heading ? [] : tokenize(p.runs, bare);
+      const mv = toks.find((t) => t.k === 'move');
+      const labM = !p.heading ? LABEL_RE.exec(text) : null;
+      const labFitsTheory = Boolean(
+        labM &&
+          mv?.k === 'move' &&
+          mv.num !== null &&
+          suspended.builder.fitsLine((mv.num - 1) * 2 + (mv.black ? 2 : 1), mv.san),
+      );
+      if (p.heading || labFitsTheory || (mv?.k === 'move' && mv.num === 1 && !mv.black && builder && !(builder as Builder).empty)) {
         finish();
         restore(suspended);
         numberedRun = false;
       }
     }
-    // next waiting section of the chapter ("B) 6.♗g5" after "A)..."), if it fits its line: it continues there
+    // next waiting section of the chapter ("B) 6.♗g5" after "A)...", or "A) 5.d4" after an illustrative game), if it fits its line
     if (suspended && gameChapter && builder) {
       const toks = tokenize(p.runs, bare);
       const lab = toks.find((t) => t.k !== 'text' || t.raw.trim());
       const mv = toks.find((t) => t.k === 'move');
-      const name = lab?.k === 'label' && /^[B-Z]$/.test(lab.name) ? lab.name : '';
-      const prevLabel = name ? String.fromCharCode(name.charCodeAt(0) - 1) : '';
-      if (prevLabel && suspended.builder.labelNames.has(prevLabel) && !suspended.builder.labelNames.has(name) && !(builder as Builder).labelNames.has(prevLabel) && mv?.k === 'move' && mv.num !== null && suspended.builder.fitsLine((mv.num - 1) * 2 + (mv.black ? 2 : 1), mv.san)) {
+      const labM = LABEL_RE.exec(text);
+      const name = lab?.k === 'label' ? lab.name : (labM?.[1] ?? '');
+      const singleCap = /^[A-Z]$/.test(name);
+      const prevLabel = /^[B-Z]$/.test(name) ? String.fromCharCode(name.charCodeAt(0) - 1) : '';
+      const mvPly = mv?.k === 'move' && mv.num !== null ? (mv.num - 1) * 2 + (mv.black ? 2 : 1) : -1;
+      const prevMatch = Boolean(prevLabel && suspended.builder.labelNames.has(prevLabel) && !suspended.builder.labelNames.has(name) && !(builder as Builder).labelNames.has(prevLabel));
+      const freshTheoryAfterGame = Boolean(singleCap && name === 'A' && !(builder as Builder).labelNames.size && ended(builder as Builder));
+      if ((prevMatch || freshTheoryAfterGame) && mvPly > 0 && mv?.k === 'move' && suspended.builder.fitsLine(mvPly, mv.san)) {
         finish();
         restore(suspended);
+      }
+    }
+    // theoretical section starting directly with "A) 5.d4 ..." right after an illustrative player game ended:
+    // close the illustrative game cleanly and open a theory builder seeded with its opening moves
+    if (!suspended && !exercises && builder && !(builder as Builder).labelNames.size && !p.heading) {
+      const topLab = /^([A-Z])\)\s+/.exec(text);
+      if (topLab && topLab[1] === 'A') {
+        const curB = builder as Builder;
+        const strippedRuns = sliceRuns(p.runs, topLab[0].length);
+        const mv = tokenize(strippedRuns, bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null);
+        if (mv && mv.num !== null) {
+          const mvPly = (mv.num - 1) * 2 + (mv.black ? 2 : 1);
+          const pastIllustrative = ended(curB) || (withPlayers.has(curB) && curB.mainTip.ply >= mvPly + 10);
+          if (mvPly > 1 && pastIllustrative && !curB.empty && mvPly !== curB.mainTip.ply + 1) {
+            finish();
+            start(chapterName(), '');
+          }
+        }
       }
     }
     if (!builder) start(chapterName(), '');
@@ -7555,7 +7921,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       }
       builder!.nextParas = up;
     }
-    const lead = /^([A-Za-z]{1,2}\d{0,6})\)\s/.exec(text) ?? (imageText ? DOT_LABEL_RE.exec(text) : null);
+    const lead = /^([A-Za-z]{1,2}(?:\d{1,6}[a-z]?\d?)?(?:\.\d{1,2}){0,3})\)\s/.exec(text) ?? (imageText ? DOT_LABEL_RE.exec(text) : null);
     if (lead) builder!.labelNames.add(lead[1]);
     // "W/B" position ("With White to move... 1 ♔b7! ... If Black is to move, he draws: 1...♔e5! 2 ♔b7"): the line where
     // the other side starts is a second game from the same position (a single game's initial position has one side to move)
@@ -7828,6 +8194,9 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       h.BookKind = kind;
     }
     stats.textSections = textSections;
+  }
+  if (!glyphVotes) {
+    stats.trappedMoves = countTrappedMoves(games);
   }
   const pgn = games.map((g) => writeGame(g)).join('\n\n') + '\n';
   return {

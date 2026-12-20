@@ -42,6 +42,7 @@ interface BookStats {
   aiTranslatedComments?: number;
   mergedParts?: number;
   splitParts?: number;
+  trappedMoves?: number;
 }
 
 interface BookImport {
@@ -804,6 +805,7 @@ const ISSUE: Record<BookIssue, () => string> = {
   diagrams: () => L('λίγα διαγράμματα-εικόνες επιβεβαιώθηκαν', 'few picture diagrams were confirmed'),
   text: () => L('χαλασμένο κείμενο κινήσεων στο PDF', 'garbled move text in the PDF'),
   splits: () => L('ορισμένες παρτίδες έμειναν κομμένες σε μέρη', 'some games remained split into parts'),
+  trapped: () => L('αρκετές κινήσεις έμειναν μέσα σε σχόλια', 'many moves remained inside comments'),
 };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
@@ -815,6 +817,7 @@ function Verdict({ v }: { v: BookVerdict }) {
     v.intact !== undefined ? `${L('Αδιάσπαστες παρτίδες', 'Intact games')} ${pct(v.intact)}` : '',
     v.confirmed !== undefined ? `${L('Επιβεβαιωμένα διαγράμματα', 'Confirmed diagrams')} ${pct(v.confirmed)}` : '',
     v.exercisesSolved !== undefined ? `${L('Λυμένες ασκήσεις', 'Solved exercises')} ${pct(v.exercisesSolved)}` : '',
+    v.trappedMoves ? `${L('Παγιδευμένες σε σχόλια', 'Trapped in comments')} ${fmtNum(v.trappedMoves)}` : '',
     v.ocr >= 0.005 ? `${L('Σελίδες με OCR', 'Pages with OCR')} ${pct(v.ocr)}` : '',
   ].filter(Boolean);
   const issueNotes = v.issues.map((i) => ISSUE[i]()).filter(Boolean);

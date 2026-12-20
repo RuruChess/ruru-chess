@@ -1470,8 +1470,10 @@ function subtreeHasAnnotationsOrVariations(node: GameNode): boolean {
  * drifted 1-3 moves at the end of Part 1). Replays `bridgeMoves` strictly from the anchor node.
  * Accepts & stitches `part2` (full move tree, variations, comments, NAGs, shapes, Result) ONLY if:
  * 1. Every single bridge move is 100% legal on the board, AND
- * 2. The resulting position reaches `part2.startFen`'s placement exactly (`diff === 0`), OR within `<= 1`
- *    OCR square difference AND `part2`'s leading moves play legally from that exact board position!
+ * 2. The resulting position reaches `part2.startFen`'s placement exactly (`diff === 0`), OR within `<= 5`
+ *    OCR square differences (e.g. 2-4 dropped pawns or swapped piece color `Q <-> q`) gated strictly by
+ *    side-to-move match and consecutive legal Part 2 mainline moves (`diff === 1`: >= 1, `diff === 2`: >= 2,
+ *    `3 <= diff <= 5`: >= 3 consecutive legal moves)!
  * If rewound and the displaced drifted tail contained comments/variations, preserves it as a secondary variation
  * on `anchorNode` while promoting the verified bridge + `part2` tree to the new mainline (`children[0]`).
  */
@@ -1533,23 +1535,29 @@ export function verifyAndStitchGameParts(
   const reachedPl = pos.fen().split(' ')[0];
   const targetPl = part2.startFen.split(' ')[0];
   const diff = placementDiffSquares(reachedPl, targetPl);
-  if (diff > 1) {
+  if (diff > 5) {
     return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
   }
 
-  // Verify Part 2's leading mainline moves play legally from `pos` (critical under 1-square OCR tolerance & turn match!)
+  // Exact side-to-move check when using OCR tolerance (or when Part 2 has 0 moves)
   const part2Main = part2.mainline();
+  if ((diff > 0 || part2Main.length === 0) && pos.turn !== part2.startTurn) {
+    return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
+  }
+
+  // Tiered legal Part 2 mainline verification: stricter move confirmation for larger OCR diagram diffs
+  const requiredMoves = diff === 0 ? 0 : diff === 1 ? 1 : diff === 2 ? 2 : 3;
+  if (part2Main.length < requiredMoves) {
+    return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
+  }
   if (part2Main.length > 0) {
     const testPos = pos.clone();
-    const checkCount = Math.min(2, part2Main.length);
+    const checkCount = Math.min(Math.max(2, requiredMoves), part2Main.length);
     for (let k = 0; k < checkCount; k++) {
       const mv = testPos.parseSan(part2Main[k].san);
       if (!mv) return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
       testPos.makeMove(mv);
     }
-  } else if (diff > 0) {
-    // Do not accept an OCR-fuzzy stitch when Part 2 has 0 moves to cross-verify against!
-    return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
   }
 
   // Handle rewound drifted tail at `anchorNode`: keep annotated tail as secondary variation, promote new verified line to mainline
@@ -1644,7 +1652,7 @@ export function verifyAndStitchGameParts(
     part1.headers.Result = r2;
   }
 
-  return { stitched: true, bridgePlies: legalBridge.length, rewindPlies: actualRewind, ocrToleranceUsed: diff === 1 };
+  return { stitched: true, bridgePlies: legalBridge.length, rewindPlies: actualRewind, ocrToleranceUsed: diff > 0 };
 }
 
 const SMALL_TITLE_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'vs', 'with']);

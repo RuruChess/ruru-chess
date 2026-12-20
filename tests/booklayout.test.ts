@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { furniture, gaps, layoutCells, layoutInput, place, regionsOf, LAYOUT_CLASSES, LAYOUT_SIDE, type Region } from '../src/server/books/layout.ts';
-import { cellLines, pageLines, type LayoutCell } from '../src/server/books/pdf.ts';
+import { cellLines, pageLines, toParagraphs, type LayoutCell, type Line } from '../src/server/books/pdf.ts';
 import { resolveLayoutModel } from '../src/server/books/ppocr.ts';
 import type { Item } from '../src/server/books/diagrams.ts';
 import type { Gray } from '../src/server/books/vision.ts';
@@ -153,5 +153,48 @@ describe('resolveLayoutModel', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('Wave 2: 4-column landscape spread splits at center spine (Left Col1 -> Left Col2 -> Right Col1 -> Right Col2)', () => {
+    const mk = (str: string, x: number, y: number, w = 140): Item => ({ str, x, y, w, font: 'F1', size: 10 });
+    const items: Item[] = [];
+    const ys = [520, 505, 490, 475, 460, 445, 430, 415, 400, 385];
+    for (let i = 0; i < ys.length; i++) {
+      // Left page col 1 (x=30..170), Left page col 2 (x=210..350), spine gap around x=420,
+      // Right page col 1 (x=470..610), Right page col 2 (x=650..790)
+      items.push(mk(`L1-${i}`, 30, ys[i]));
+      items.push(mk(`L2-${i}`, 210, ys[i]));
+      items.push(mk(`R1-${i}`, 470, ys[i]));
+      items.push(mk(`R2-${i}`, 650, ys[i]));
+    }
+    const out = pageLines(items, 1, 0, undefined, undefined, { pw: 840, ph: 590 }).map((l) => l.segs.map((s) => s.text).join('').trim());
+    expect(out).toEqual([
+      ...ys.map((_, i) => `L1-${i}`),
+      ...ys.map((_, i) => `L2-${i}`),
+      ...ys.map((_, i) => `R1-${i}`),
+      ...ys.map((_, i) => `R2-${i}`),
+    ]);
+  });
+
+  it('Wave 2: digital PDF running opening-move page headers are stripped at top margin while body moves remain', () => {
+    const mkLine = (pageNo: number, y: number, text: string, font = 'F1'): Line => ({
+      page: pageNo,
+      y,
+      x: 60,
+      size: 10,
+      segs: [{ text, font, x: 60, end: 360 }],
+    });
+    const lines: Line[] = [];
+    for (let pg = 1; pg <= 3; pg++) {
+      lines.push(mkLine(pg, 760, `${pg * 2 + 10} 1.e4 c5 2.Nf3 e6 3.c3 Nf6`));
+      lines.push(mkLine(pg, 710, `Body paragraph on page ${pg} with move ${pg + 3}.d4 cxd4.`));
+      lines.push(mkLine(pg, 695, `Second line of commentary on page ${pg}.`));
+    }
+    const paras = toParagraphs(lines, { F1: 'prose' });
+    const joined = paras.map((p) => p.text).join('\n');
+    expect(joined).not.toContain('1.e4 c5 2.Nf3 e6 3.c3 Nf6');
+    expect(joined).toContain('Body paragraph on page 1');
+    expect(joined).toContain('Body paragraph on page 2');
+    expect(joined).toContain('Body paragraph on page 3');
   });
 });
