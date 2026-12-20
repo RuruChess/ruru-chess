@@ -1976,3 +1976,188 @@ describe('η πηγή μιας θέσης σε δική της γραμμή κά
     }
   });
 });
+
+describe('Wave 4: inline player headers, fuzzy startPart, deep player promoteLines, theory sidelineKeep, and player detour absorption', () => {
+  const opts = { title: 'Game Study', author: '', trusted: () => true, fixed: () => true };
+  const diag = (id: number, placement: string, turn: 'w' | 'b' | null = 'w', fen?: string): BookParagraph => ({
+    page: 1,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs: [],
+    text: '',
+    diagram: { placement, turn, label: null, caption: '', id, ...(fen ? { fen } : {}) },
+  });
+  const header = (g: string) => g.split(/\n(?!\[)/)[0];
+  const mainMoves = (g: string) => {
+    let s = moves(g);
+    for (let prev = ''; prev !== s; ) (prev = s), (s = s.replace(/\([^()]*\)/g, ''));
+    return s.replace(/\s+/g, ' ').trim();
+  };
+
+  it('inline numberedGameHead and gameHeadOf keep withPlayers across mid-game diagrams', () => {
+    // 1) numberedGameHead: "5. Mercer - Kovac" / "North City 1998" / "1.e4 e5 ..." with a mid-game diagram 6 plies ahead
+    const laterPl = 'r1bq1rk1/2p1bppp/p1np1n2/1p2p3/4P3/1BP2N2/PP1P1PPP/RNBQR1K1';
+    const res1 = parseBook(
+      [
+        heading('Chapter 1'),
+        para('5. Mercer - Kovac'),
+        para('North City 1998'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7', true),
+        diag(1, laterPl, 'w'),
+        para('9.h3 O-O 10.d4 1-0', true),
+      ],
+      opts,
+    );
+    const gs1 = games(res1.pgn);
+    expect(gs1.length).toBeGreaterThanOrEqual(2);
+    expect(header(gs1[0])).toContain('[White "Mercer"]');
+    expect(header(gs1[0])).toContain('[Black "Kovac"]');
+    expect(header(gs1[1])).toContain('[White "Mercer"]');
+    expect(header(gs1[1])).toContain('[Black "Kovac"]');
+
+    // 2) multi-line gameHeadOf under "Game 4"
+    const headText = 'Mercer\nKovac\nNorth City 1998\n1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7';
+    const l1 = headText.indexOf('\n') + 1;
+    const l2 = headText.indexOf('\n', l1) + 1;
+    const l3 = headText.indexOf('\n', l2) + 1;
+    const headPara: BookParagraph = {
+      page: 1,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs: [{ text: headText, main: true }],
+      text: headText,
+      lineStarts: [l1, l2, l3],
+    };
+    const res2 = parseBook([heading('Game 4'), headPara, diag(2, laterPl, 'w'), para('9.h3 O-O 10.d4 1-0', true)], opts);
+    const gs2 = games(res2.pgn);
+    expect(gs2.length).toBeGreaterThanOrEqual(2);
+    expect(header(gs2[1])).toContain('[White "Mercer"]');
+    expect(header(gs2[1])).toContain('[Black "Kovac"]');
+  });
+
+  it('startPart keeps players on active named game with 1-2 OCR diagram errors, but drops players after a finished game', () => {
+    // Active game after 1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6
+    // Mid-game diagram later in the game with 1 extra OCR pawn on e7 (violates strict canFollow, passes canFollowFuzzy <= 2)
+    const ocrErrPl = 'r1bq1rk1/2ppbppp/p1np1n2/1p2p3/4P3/1BP2N2/PP1P1PPP/RNBQR1K1';
+    const resActive = parseBook(
+      [
+        heading('Game 13'),
+        para('North - South', true),
+        para('West City 1999'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6', true),
+        diag(10, ocrErrPl, 'w'),
+        para('10.d4 Bg4 11.Be3 1-0', true),
+      ],
+      opts,
+    );
+    const gsActive = games(resActive.pgn);
+    expect(gsActive).toHaveLength(2);
+    expect(header(gsActive[1])).toContain('[White "North"]');
+    expect(header(gsActive[1])).toContain('[Black "South"]');
+
+    // Finished game (1-0) followed by unrelated diagram with extra pawn: must NOT inherit North/South
+    const resDone = parseBook(
+      [
+        heading('Game 14'),
+        para('North - South', true),
+        para('West City 1999'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 1-0', true),
+        diag(11, ocrErrPl, 'w'),
+        para('10.d4 Bg4 11.Be3', true),
+      ],
+      opts,
+    );
+    const gsDone = games(resDone.pgn);
+    expect(gsDone).toHaveLength(2);
+    expect(header(gsDone[1])).not.toContain('[Black "South"]');
+  });
+
+  it('promoteLines rescues a buried 20-ply named player game with result over a 5-ply false-bold prose line, but ignores embedded cited games', () => {
+    const N = '\uE0A0';
+    const B = '\uE0B0';
+    // 1) False-bold 4-ply prose line pinned as children[0], real 20-ply game ending in 1-0 in children[1]
+    const res = parseBook(
+      [
+        heading('Game 7'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2001'),
+        para(`1.e4 e5 2.${N}f3 ${N}c6`, true),
+        para(`Although there is nothing wrong with 3.${B}c4 ${B}c5 4.c3 ${N}f6`, true),
+        para(`3.${B}b5 a6 4.${B}a4 ${N}f6 5.O-O ${B}e7 6.Re1 b5 7.${B}b3 d6 8.c3 O-O 9.h3 ${N}a5 10.${B}c2 c5 11.d4 Qc7 12.${N}bd2 cxd4 13.cxd4 1-0`, false),
+      ],
+      opts,
+    );
+    const g = games(res.pgn)[0];
+    expect(mainMoves(g)).toMatch(/2\. Nf3 Nc6 3\. Bb5 (?:3\.\.\. )?a6 4\. Ba4 Nf6.*13\. cxd4 1-0/);
+    expect(moves(g)).toMatch(/\(3\. Bc4 Bc5 4\. c3 Nf6\)/);
+
+    // 2) Negative: embedded reference game cited with other players + year must NOT replace the actual mainline
+    const resCited = parseBook(
+      [
+        heading('Game 8'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2002'),
+        para(`1.e4 e5 2.${N}f3 ${N}c6 3.${B}c4 ${B}c5 4.c3 ${N}f6 5.d4 exd4 6.cxd4 ${B}b4+`, true),
+        para(`In Alpha - Beta, River 1995: 3.${B}b5 a6 4.${B}a4 ${N}f6 5.O-O ${B}e7 6.Re1 b5 7.${B}b3 d6 8.c3 O-O 9.h3 ${N}a5 10.${B}c2 c5 11.d4 Qc7 12.${N}bd2 cxd4 13.cxd4 1-0`, false),
+      ],
+      opts,
+    );
+    const gCited = games(resCited.pgn)[0];
+    expect(mainMoves(gCited)).toMatch(/2\. Nf3 Nc6 3\. Bc4 (?:3\.\.\. )?Bc5 4\. c3 Nf6 5\. d4 exd4 6\. cxd4 Bb4\+/);
+  });
+
+  it('sidelineKeep scans past 1-2 prose paragraphs and sub-labels in theory chapters, and player detours absorb into parent game', () => {
+    // 1) Theory chapter with inline sideline diagram + 2 prose paragraphs + sub-label "A1) 5.O-O ..." returning to active tree
+    const sidePos = 'r1bqk2r/2ppbppp/p1n2n2/1p2p3/B3P3/5N2/PPPP1PPP/RNBQ1RK1';
+    const resTheory = parseBook(
+      [
+        heading('Chapter 2: Open Systems'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6', true),
+        diag(20, sidePos, 'w', `${sidePos} w - - 0 12`),
+        para('A crucial position for this sharp line.'),
+        para('Let us now check the main alternative from move five.'),
+        heading('A1) 5.d3 b5 6.Bb3 d6 7.c3 Be7'),
+      ],
+      opts,
+    );
+    expect(games(resTheory.pgn)).toHaveLength(1);
+    expect(moves(games(resTheory.pgn)[0])).toContain('5. d3 b5 6. Bb3 d6 7. c3 Be7');
+
+    // 2) Player-game detour whose diagram has 2 OCR pawn diffs from a node at exact ply 8: absorbed cleanly into parent game
+    // Exact FEN after 1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 has placement r1bqkb1r/1ppp1ppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R
+    // Corrupt 2 pawns (h7 and h2 dropped) -> diff 2 at exact ply 8 (White to move on move 5), with 3 legal variation moves
+    const detourPl = 'r1bqkb1r/1ppp1pp1/p1n2n2/4p3/B3P3/5N2/PPPP1PP1/RNBQK2R';
+    const resDetour = parseBook(
+      [
+        heading('Game 23'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2004'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5', true),
+        diag(21, detourPl, 'w'),
+        para('5.d3 d6 6.c3 Be7', false),
+        para('7.Bb3 d6 8.c3 O-O 1-0', true),
+      ],
+      opts,
+    );
+    const gsDetour = games(resDetour.pgn);
+    expect(gsDetour).toHaveLength(1);
+    expect(mainMoves(gsDetour[0])).toMatch(/5\. O-O (?:5\.\.\. )?Be7 6\. Re1 b5 7\. Bb3 d6 8\. c3 O-O 1-0/);
+    expect(moves(gsDetour[0])).toMatch(/5\. d3 d6 6\. c3 Be7/);
+
+    // 3) Digital/anc diagram with 3 OCR errors matching an active ancestor node (gameRun === diagram >= 2, apart <= 3) stays unified
+    const ancOcr3Pl = 'r1bqkb1r/1ppp1p2/p1n2n2/4p3/B3P3/5N2/PPPP1PP1/RNBQK2R'; // 3 pawns dropped from 4...Nf6 (g7, h7, h2)
+    const resAncOcr = parseBook(
+      [
+        heading('Chapter 3: Variations'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5', true),
+        diag(22, ancOcr3Pl, 'w'),
+        para('5.d3 b5 6.Bb3 d6', true),
+      ],
+      opts,
+    );
+    expect(games(resAncOcr.pgn)).toHaveLength(1);
+    expect(moves(games(resAncOcr.pgn)[0])).toContain('5. d3 b5 6. Bb3 d6');
+  });
+});

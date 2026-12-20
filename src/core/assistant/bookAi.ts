@@ -1102,21 +1102,44 @@ function samePlayerName(rawA?: string, rawB?: string): boolean {
   return Boolean(sa && sb && sa.length >= 3 && sa === sb);
 }
 
-function playersMatch(a: Game, b: Game): boolean {
-  if (
-    !isRealPlayerName(a.headers.White) ||
-    !isRealPlayerName(a.headers.Black) ||
-    !isRealPlayerName(b.headers.White) ||
-    !isRealPlayerName(b.headers.Black)
-  ) {
+function splitCombinedPairHeader(raw?: string): { white: string; black: string } | null {
+  const s = sanitizePdfHeader(raw).replace(/^\d{1,3}\.\s*/, '').trim();
+  if (!s || s.length > 90) return null;
+  const m = /^(.+?)\s+[-\u2013\u2014]\s+(.+)$/.exec(s);
+  if (!m) return null;
+  const w = m[1].trim();
+  const b = m[2].trim();
+  return w && b ? { white: w, black: b } : null;
+}
+
+export function gamesHaveSamePlayers(a: Game, b: Game): boolean {
+  if (!isRealPlayerName(a.headers.White) || !isRealPlayerName(a.headers.Black)) {
     return false;
   }
   const aw = normPlayerName(a.headers.White);
   const ab = normPlayerName(a.headers.Black);
-  const bw = normPlayerName(b.headers.White);
-  const bb = normPlayerName(b.headers.Black);
-  if (aw === ab || bw === bb) return false;
-  return samePlayerName(a.headers.White, b.headers.White) && samePlayerName(a.headers.Black, b.headers.Black);
+  if (aw === ab) return false;
+
+  let bWhite = b.headers.White;
+  let bBlack = b.headers.Black;
+  // Defensive fallback: Part 2 fell back to White = "13. PlayerA - PlayerB", Black = "" / "?"
+  if (!bBlack || bBlack.trim() === '?') {
+    const split = splitCombinedPairHeader(bWhite);
+    if (!split) return false;
+    bWhite = split.white;
+    bBlack = split.black;
+  }
+  if (!isRealPlayerName(bWhite) || !isRealPlayerName(bBlack)) {
+    return false;
+  }
+  const bw = normPlayerName(bWhite);
+  const bb = normPlayerName(bBlack);
+  if (bw === bb) return false;
+  return samePlayerName(a.headers.White, bWhite) && samePlayerName(a.headers.Black, bBlack);
+}
+
+function playersMatch(a: Game, b: Game): boolean {
+  return gamesHaveSamePlayers(a, b);
 }
 
 function roundBaseOf(r?: string): { base: string; sub: number } | null {
@@ -1506,7 +1529,7 @@ export function verifyAndStitchGameParts(
   part1: Game,
   part2: Game,
   bridgeMoves: string | number[],
-  opts: { rewindPlies?: number } = {},
+  opts: { rewindPlies?: number; refTrustedSingleMove?: boolean; refNextMove?: number } = {},
 ): { stitched: boolean; bridgePlies: number; rewindPlies: number; ocrToleranceUsed: boolean } {
   const reqRewind = Math.max(0, Math.min(8, Math.floor(opts.rewindPlies ?? 0)));
   let anchorNode = part1.mainlineEnd();
@@ -1571,9 +1594,22 @@ export function verifyAndStitchGameParts(
     return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
   }
 
-  // Tiered legal Part 2 mainline verification: stricter move confirmation for larger OCR diagram diffs
+  // Tiered legal Part 2 mainline verification: stricter move confirmation for larger OCR diagram diffs.
+  // When called from a verified RefDB match (`refTrustedSingleMove`) with `diff <= 2` (e.g. diagram 1 move behind
+  // in the reference game) and a 1-move middle Part 2, accept if that single move matches `refNextMove` or if a
+  // root subvariation of Part 2 also verifies legally on `pos`.
   const effectiveDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
-  const requiredMoves = diff === 0 ? 0 : diff === 1 ? 1 : effectiveDiff <= 2 ? 2 : 3;
+  let requiredMoves = diff === 0 ? 0 : diff === 1 ? 1 : effectiveDiff <= 2 ? 2 : 3;
+  if (opts.refTrustedSingleMove && diff <= 2 && part2Main.length === 1) {
+    const m0 = pos.parseSan(part2Main[0].san);
+    const matchesRefNext = Boolean(m0 && opts.refNextMove && m0 === opts.refNextMove);
+    const hasLegalRootAlt =
+      Boolean(m0) &&
+      part2.root.children.slice(1).some((alt) => Boolean(pos.parseSan(alt.san)));
+    if (matchesRefNext || hasLegalRootAlt) {
+      requiredMoves = 1;
+    }
+  }
   if (part2Main.length < requiredMoves) {
     return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
   }

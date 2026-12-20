@@ -1772,4 +1772,68 @@ describe('Phase 4.6: Strict Split Pairs, Move-Focused AI Bridge, Exercise Dedup 
     expect(list2[0].headers.Result).toBe('1-0');
     expect(list2[0].mainline().map((n) => n.san)).toEqual(longLine);
   });
+
+  it('Wave 4: findSplitGamePairs matches combined White fallback header, and RefDB stitches 1-move middle part with 1-move diagram offset', () => {
+    // 1) Defensive fallback in findSplitGamePairs: Part 2 lost Black ("White: 13. Alpha - Beta", "Black: ''")
+    const p1Fb = parseFirstGame(
+      '[White "Alpha"]\n[Black "Beta"]\n[Round "13"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *',
+    );
+    const p2Fb = parseFirstGame(
+      '[White "13. Alpha - Beta"]\n[Black ""]\n[Round "13.2"]\n[SetUp "1"]\n[FEN "r1bqk2r/1pppbppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 2 6"]\n[Result "1-0"]\n\n6. Re1 b5 7. Bb3 1-0',
+    );
+    const fbPairs = findSplitGamePairs([p1Fb, p2Fb]);
+    expect(fbPairs).toHaveLength(1);
+    expect(fbPairs[0].part1Idx).toBe(0);
+    expect(fbPairs[0].part2Idx).toBe(1);
+
+    // 2) 3-part split (19, 19.2, 19.3) where middle 19.2 has ONLY 1 mainline move (6... O-O) plus a root variation,
+    // and its diagram shows the position 1 move BEFORE (before 6. Re1 -> diff === 2 from actual ply after 6. Re1!).
+    const fullSans = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'O-O', 'c3', 'b5', 'Bb3', 'd6'];
+    const refGame = parseFirstGame(
+      '[White "Alpha"]\n[Black "Beta"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 O-O 7. c3 b5 8. Bb3 d6 1-0',
+    );
+    const posBeforeRe1 = Position.fromFen(START_FEN);
+    for (const s of fullSans.slice(0, 10)) posBeforeRe1.makeMove(posBeforeRe1.parseSan(s)!);
+    const posAfterRe1 = posBeforeRe1.clone();
+    posAfterRe1.makeMove(posAfterRe1.parseSan('Re1')!);
+    const posAfterC3 = posAfterRe1.clone();
+    for (const s of ['O-O', 'c3']) posAfterC3.makeMove(posAfterC3.parseSan(s)!);
+
+    // Diagram of 19.2 has placement BEFORE 6. Re1 (diff = 2 from after 6. Re1!) but turn = b (from 6... O-O)
+    const diag19_2Fen = `${posBeforeRe1.fen().split(' ')[0]} b kq - 1 6`;
+    expect(placementDiffSquares(posAfterRe1.fen().split(' ')[0], posBeforeRe1.fen().split(' ')[0])).toBe(2);
+
+    const g19_1 = parseFirstGame(
+      '[White "Alpha"]\n[Black "Beta"]\n[Round "19"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *',
+    );
+    const g19_2 = parseFirstGame(
+      `[White "Alpha"]\n[Black "Beta"]\n[Round "19.2"]\n[SetUp "1"]\n[FEN "${diag19_2Fen}"]\n[Result "*"]\n\n6... O-O (6... b5) *`,
+    );
+    const g19_3 = parseFirstGame(
+      `[White "Alpha"]\n[Black "Beta"]\n[Round "19.3"]\n[SetUp "1"]\n[FEN "${posAfterC3.fen()}"]\n[Result "1-0"]\n\n7... b5 8. Bb3 d6 1-0`,
+    );
+
+    // Negative guard: WITHOUT RefDB trust (default verifyAndStitchGameParts), diff=2 with 1 mainline move is still rejected!
+    expect(verifyAndStitchGameParts(parseFirstGame('[White "Alpha"]\n[Black "Beta"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *'), g19_2, '4. Ba4 Nf6 5. O-O Be7 6. Re1').stitched).toBe(false);
+
+    // Positive: WITH RefDB match (1-move offset + refNextMove confirmed), all 3 parts (19 + 19.2 + 19.3) merge into 1 complete game!
+    const enc = encodeGame(refGame);
+    const fakeLib = {
+      list: () => [{ id: 'ref19', name: 'Ref19', file: 'ref19.kbdb', games: 1, indexed: true, origin: 'pgn' }],
+      handle: () => ({
+        db: {
+          search: () => [1],
+          getGame: () => ({ tokens: enc.tokens, comments: enc.comments, fen: START_FEN }),
+        },
+        index: null,
+      }),
+    } as unknown as Library;
+
+    const parts = [g19_1, g19_2, g19_3];
+    const merged = stitchSplitGamesWithRefDb(parts, fakeLib);
+    expect(merged).toBe(2);
+    expect(parts).toHaveLength(1);
+    expect(parts[0].headers.Result).toBe('1-0');
+    expect(parts[0].mainline().map((n) => n.san)).toEqual(fullSans);
+  });
 });

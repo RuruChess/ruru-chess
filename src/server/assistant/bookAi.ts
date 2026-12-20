@@ -20,6 +20,7 @@ import {
   findUnscrambledDiagramTargets,
   findUnsolvedExercises,
   findVisionRecoveryCandidates,
+  gamesHaveSamePlayers,
   langDisplayName,
   moveTreeSignature,
   parseBookMetadataJson,
@@ -182,6 +183,7 @@ function tryStitchViaRefGame(
 
   const maxEnd = Math.min(refMain.length - 1, bestMatchIdx + maxLookahead);
   const p2StartPly = (p2.startFullmove - 1) * 2 + (p2.startTurn === BLACK ? 1 : 0);
+  const refPlayersOk = gamesHaveSamePlayers(p1, refGame);
   const candidates: Array<{ k: number; effDiff: number; diff: number; plyDist: number }> = [];
   for (let k = bestMatchIdx; k <= maxEnd; k++) {
     const curPl = refMain[k].fen.split(' ')[0];
@@ -193,9 +195,19 @@ function tryStitchViaRefGame(
   }
   // Always prefer minimum effective placement diff first (case-swaps cost less than dropped pieces)
   candidates.sort((a, b) => a.effDiff - b.effDiff || a.diff - b.diff || a.plyDist - b.plyDist || a.k - b.k);
-  for (const { k } of candidates) {
+  for (const { k, diff } of candidates) {
     const bridgeInts = refMain.slice(bestMatchIdx + 1, k + 1).map((n) => n.move);
-    if (verifyAndStitchGameParts(p1, p2, bridgeInts, { rewindPlies: bestRewind }).stitched) {
+    const prevOff = k > 0 && placementDiffDetail(refMain[k - 1].fen.split(' ')[0], targetPl).diff <= 1;
+    const nextOff = k + 1 < refMain.length && placementDiffDetail(refMain[k + 1].fen.split(' ')[0], targetPl).diff <= 1;
+    const refTrustedSingleMove = diff <= 2 && (prevOff || nextOff || refPlayersOk);
+    const refNextMove = k + 1 < refMain.length ? refMain[k + 1].move : undefined;
+    if (
+      verifyAndStitchGameParts(p1, p2, bridgeInts, {
+        rewindPlies: bestRewind,
+        refTrustedSingleMove,
+        refNextMove,
+      }).stitched
+    ) {
       return true;
     }
   }
@@ -222,8 +234,8 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
     }
   }
 
-  // Up to 3 passes so 3-part games (4 + 4.2 + 4.3) chain cleanly
-  for (let pass = 0; pass < 3; pass++) {
+  // Up to 4 passes so 3-4 part games (19 + 19.2 + 19.3 + 19.4) chain cleanly
+  for (let pass = 0; pass < 4; pass++) {
     const pairs = findSplitGamePairs(games);
     if (!pairs.length) break;
 

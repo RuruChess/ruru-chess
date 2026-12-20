@@ -1687,6 +1687,18 @@ class Builder {
     this.mainNodes.add(this.game.root);
   }
 
+  /** Recent nodes in the tree at relative half-move `ply` (up to `limit` most recent additions). */
+  recentNodesAt(ply: number, limit = 250): GameNode[] {
+    const out: GameNode[] = [];
+    const minIdx = Math.max(0, this.order.length - limit);
+    if (ply === 0) out.push(this.game.root);
+    for (let i = this.order.length - 1; i >= minIdx; i--) {
+      const n = this.order[i];
+      if (n.ply === ply) out.push(n);
+    }
+    return out;
+  }
+
   /** Anchor this builder directly at an exact known FEN (used by endnote subtree parsing). */
   anchorAt(fen: string): boolean {
     try {
@@ -3666,53 +3678,148 @@ class Builder {
    * false bold (1-2 bold nodes deep), while a sibling move has a clearly deeper, continuous main line
    * (≥ 3 bold nodes and ≥ 2× the first), promote the true main line to `children[0]`.
    */
-  reconcileMainline(): void {
-    if (!imageText) return;
-    const memo = new Map<GameNode, number>();
-    const boldDepth = (n: GameNode): number => {
-      const hit = memo.get(n);
-      if (hit !== undefined) return hit;
-      let best = 0;
-      for (const c of n.children) {
-        const d = boldDepth(c);
-        if (d > best) best = d;
-      }
-      const res = (this.mainNodes.has(n) ? 1 : 0) + best;
-      memo.set(n, res);
-      return res;
-    };
-    const walk = (n: GameNode) => {
-      if (n.children.length >= 2) {
-        const first = n.children[0];
-        if (this.mainNodes.has(first)) {
-          const d0 = boldDepth(first);
-          if (d0 <= 2) {
-            let best = first;
-            let bestD = d0;
-            for (let k = 1; k < n.children.length; k++) {
-              const c = n.children[k];
-              if (!this.mainNodes.has(c)) continue;
-              const dk = boldDepth(c);
-              if (dk >= 3 && dk >= d0 * 2 && dk > bestD) {
-                best = c;
-                bestD = dk;
+  reconcileMainline(playerGame = false): void {
+    if (imageText) {
+      const memo = new Map<GameNode, number>();
+      const boldDepth = (n: GameNode): number => {
+        const hit = memo.get(n);
+        if (hit !== undefined) return hit;
+        let best = 0;
+        for (const c of n.children) {
+          const d = boldDepth(c);
+          if (d > best) best = d;
+        }
+        const res = (this.mainNodes.has(n) ? 1 : 0) + best;
+        memo.set(n, res);
+        return res;
+      };
+      const walk = (n: GameNode) => {
+        if (n.children.length >= 2) {
+          const first = n.children[0];
+          if (this.mainNodes.has(first)) {
+            const d0 = boldDepth(first);
+            const maxShort = playerGame ? 8 : 4;
+            if (d0 <= maxShort) {
+              let best = first;
+              let bestD = d0;
+              for (let k = 1; k < n.children.length; k++) {
+                const c = n.children[k];
+                if (!this.mainNodes.has(c)) continue;
+                const dk = boldDepth(c);
+                const strongLead = d0 <= 2 ? dk >= 3 && dk >= d0 * 2 : dk >= Math.max(16, d0 * 3);
+                if (strongLead && dk > bestD) {
+                  best = c;
+                  bestD = dk;
+                }
               }
-            }
-            if (best !== first) {
-              n.children.splice(n.children.indexOf(best), 1);
-              n.children.unshift(best);
+              if (best !== first) {
+                n.children.splice(n.children.indexOf(best), 1);
+                n.children.unshift(best);
+              }
             }
           }
         }
+        for (const c of n.children) walk(c);
+      };
+      walk(this.game.root);
+    }
+    if (!playerGame) return;
+    // Named player games: rescue a buried true game mainline (e.g. 20-40+ plies, often ending in a result/mate)
+    // when OCR false-bold pinned a short prose/sideline reference as children[0]. Never promote proseSidelines
+    // or embedded reference games cited with other players + year in parentheses.
+    const EMBEDDED_GAME_REF_RE =
+      /(?:\b\p{Lu}\p{L}{2,}\s*[-\u2013\u2014]\s*\p{Lu}\p{L}{2,}[^()]{0,40}\b(?:1[5-9]|20)\d\d\b|\b(?:see\s+game|in\s+game|as\s+in\s+game|game\s+\d{1,3})\b)/iu;
+    const RESULT_COMMENT_RE =
+      /(?:^|[\s.;!?])(?:1[-\u2013]0|0[-\u2013]1|½[-\u2013]½|1\/2[-\u2013]1\/2)(?![\d,])|\b(?:resigned|resigns|gave up|draw agreed|agreed (?:to )?a draw)\b/i;
+    const depthMemo = new Map<GameNode, number>();
+    const resMemo = new Map<GameNode, boolean>();
+    const lineDepth = (n: GameNode): number => {
+      const hit = depthMemo.get(n);
+      if (hit !== undefined) return hit;
+      let best = 0;
+      for (const c of n.children) {
+        const d = lineDepth(c);
+        if (d > best) best = d;
       }
-      for (const c of n.children) walk(c);
+      const val = 1 + best;
+      depthMemo.set(n, val);
+      return val;
     };
-    walk(this.game.root);
+    const hasResult = (n: GameNode): boolean => {
+      const hit = resMemo.get(n);
+      if (hit !== undefined) return hit;
+      let ok = n.san.endsWith('#') || RESULT_COMMENT_RE.test(n.comment);
+      if (!ok && n.children.length) {
+        // Check along the deepest continuation so a result buried in a short subvariation does not false-trigger
+        let deepest = n.children[0];
+        let bestD = lineDepth(deepest);
+        for (let i = 1; i < n.children.length; i++) {
+          const d = lineDepth(n.children[i]);
+          if (d > bestD) {
+            bestD = d;
+            deepest = n.children[i];
+          }
+        }
+        ok = hasResult(deepest);
+      }
+      resMemo.set(n, ok);
+      return ok;
+    };
+    const isEmbeddedRef = (c: GameNode): boolean =>
+      EMBEDDED_GAME_REF_RE.test(c.preComment) || EMBEDDED_GAME_REF_RE.test(c.comment.slice(0, 120));
+    const markPathMain = (n: GameNode) => {
+      let cur: GameNode | undefined = n;
+      while (cur) {
+        this.mainNodes.add(cur);
+        let next: GameNode | undefined;
+        let bestD = 0;
+        for (const ch of cur.children) {
+          const d = lineDepth(ch);
+          if (d > bestD) {
+            bestD = d;
+            next = ch;
+          }
+        }
+        cur = next;
+      }
+    };
+    const walkDeep = (n: GameNode) => {
+      if (n.children.length >= 2) {
+        const first = n.children[0];
+        const d0 = lineDepth(first);
+        const r0 = hasResult(first);
+        if (!r0) {
+          let best: GameNode | null = null;
+          let bestRes = false;
+          let bestD = d0;
+          for (let k = 1; k < n.children.length; k++) {
+            const c = n.children[k];
+            if (this.proseSidelines.has(c) || isEmbeddedRef(c)) continue;
+            const dk = lineDepth(c);
+            const rk = hasResult(c);
+            const qualifies = dk >= Math.max(16, d0 * 3) || (rk && dk >= Math.max(10, d0 * 2));
+            if (!qualifies) continue;
+            if (!best || (rk && !bestRes) || (rk === bestRes && dk > bestD)) {
+              best = c;
+              bestRes = rk;
+              bestD = dk;
+            }
+          }
+          if (best && best !== first) {
+            n.children.splice(n.children.indexOf(best), 1);
+            n.children.unshift(best);
+            markPathMain(best);
+          }
+        }
+      }
+      for (const c of n.children) walkDeep(c);
+    };
+    walkDeep(this.game.root);
   }
 
   /** When the first continuation is a single bare move while another is analyzed, make the analyzed one first. */
-  promoteLines(): void {
-    this.reconcileMainline();
+  promoteLines(playerGame = false): void {
+    this.reconcileMainline(playerGame);
     const size = (n: GameNode): number => n.children.reduce((s, c) => s + 1 + size(c), 0);
     const walk = (n: GameNode) => {
       const first = n.children[0];
@@ -5785,8 +5892,8 @@ const boardDiff = (a: Int8Array, b: Int8Array): number => {
   return d;
 };
 
-/** Joins fragments of the same group (chapter or game) when a fragment's start position exists in or is reachable (within 3 plies) from another. */
-function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; clearIntro?: boolean } = {}): number {
+/** Joins fragments of the same group (chapter or game) when a fragment's start position exists in or is reachable (within 3-4 plies) from another. */
+function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; clearIntro?: boolean; playerGroup?: boolean } = {}): number {
   const base = gs.find((g) => g.isStandardStart) ?? gs[0];
   const key = (fen: string) => fen.split(' ').slice(0, 2).join(' ');
   const at = new Map<string, GameNode[]>();
@@ -5884,28 +5991,71 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     }
     return null;
   };
-  // diagram with one misread piece (up to 2 squares diff): unique tree position within that diff, and
-  // only if all moves in the fragment are legal from there
+  // diagram with misread pieces (up to 2 squares diff, or up to 4 squares for player-game detour fragments
+  // verified by >= 2 consecutive legal mainline moves at exact startPly): unique tree position within that diff
   const misread = (g: Game): GameNode | null => {
     const want = Position.fromFen(g.root.fen);
+    const gSide = g.root.fen.split(' ')[1];
     let best: GameNode | null = null;
     for (const { n, board } of pool) {
       const d = boardDiff(board, want.board);
-      if (!d || d > 2 || owners.get(n) === g || gone.has(owners.get(n)!) || n.fen.split(' ')[1] !== g.root.fen.split(' ')[1]) continue;
-      if (best && best.fen.split(' ')[0] !== n.fen.split(' ')[0]) return null;
+      if (!d || d > 2 || owners.get(n) === g || gone.has(owners.get(n)!) || n.fen.split(' ')[1] !== gSide) continue;
+      if (best && best.fen.split(' ')[0] !== n.fen.split(' ')[0]) {
+        best = null;
+        break;
+      }
       best ??= n;
     }
-    const fits = (src: GameNode, at: GameNode): boolean =>
+    const fits = (src: GameNode, atNode: GameNode): boolean =>
       src.children.every((c) => {
-        const m = sanMove(at, c.san);
+        const m = sanMove(atNode, c.san);
         if (!m) return false;
         const x = new GameNode();
-        scratch.setFen(at.fen);
+        scratch.setFen(atNode.fen);
         scratch.makeMove(m);
         x.fen = scratch.fen();
         return fits(c, x);
       });
-    return best && g.root.children.length && fits(g.root, best) ? best : null;
+    if (best && g.root.children.length && fits(g.root, best)) return best;
+    if (!opts.playerGroup) return null;
+    // Player-game detour absorption: match a unique node in the parent game at the exact startPly (within <= 4 OCR squares)
+    // where >= 2 consecutive leading mainline moves of the detour fragment play 100% legally.
+    const gMain = g.mainline();
+    if (gMain.length < 2) return null;
+    const gStartPly = (g.startFullmove - 1) * 2 + (gSide === 'b' ? 1 : 0);
+    const checkCount = Math.min(3, gMain.length);
+    const matches: Array<{ n: GameNode; diff: number }> = [];
+    for (const { n, owner, board } of pool) {
+      if (owner === g || gone.has(owner)) continue;
+      const nParts = n.fen.split(' ');
+      if (nParts[1] !== gSide) continue;
+      const nAbsPly = (Math.max(1, Number(nParts[5]) || 1) - 1) * 2 + (nParts[1] === 'b' ? 1 : 0);
+      if (nAbsPly !== gStartPly) continue;
+      const d = boardDiff(board, want.board);
+      if (d > 4) continue;
+      let pos: Position;
+      try {
+        pos = Position.fromFen(n.fen);
+      } catch {
+        continue;
+      }
+      let okMoves = true;
+      for (let k = 0; k < checkCount; k++) {
+        const mv = pos.parseSan(gMain[k].san);
+        if (!mv) {
+          okMoves = false;
+          break;
+        }
+        pos.makeMove(mv);
+      }
+      if (okMoves) matches.push({ n, diff: d });
+    }
+    if (matches.length === 1) return matches[0].n;
+    if (matches.length > 1) {
+      matches.sort((a, b) => a.diff - b.diff);
+      if (matches[0].diff < matches[1].diff) return matches[0].n;
+    }
+    return null;
   };
   index(base.root, base);
   let joined = 0;
@@ -6034,6 +6184,51 @@ export function canFollow(from: string, to: string): boolean {
   return true;
 }
 
+/**
+ * Fuzzy version of `canFollow` used strictly inside `startPart` for active, unfinished named player games:
+ * tolerates up to `maxOcrErr` (default 2) OCR piece/pawn recognition errors in a mid-game diagram while
+ * still rejecting unrelated stage jumps (e.g. an opening diagram after an endgame).
+ */
+function canFollowFuzzy(from: string, to: string, maxOcrErr = 2): boolean {
+  if (canFollow(from, to)) return true;
+  const read = (pl: string) => {
+    const n = new Map<string, number>();
+    const ranks: Record<'w' | 'b', number[]> = { w: [], b: [] };
+    let total = 0;
+    pl.split('/').forEach((row, ri) => {
+      for (const c of row) {
+        if (/\d/.test(c)) continue;
+        total++;
+        n.set(c, (n.get(c) ?? 0) + 1);
+        if (c === 'P') ranks.w.push(8 - ri);
+        else if (c === 'p') ranks.b.push(8 - ri);
+      }
+    });
+    return { n, ranks, total };
+  };
+  const a = read(from);
+  const b = read(to);
+  if (b.total > a.total + maxOcrErr) return false;
+  let totalErr = 0;
+  for (const side of ['w', 'b'] as const) {
+    const k = (c: string) => (side === 'w' ? c.toUpperCase() : c);
+    const pawnsA = a.n.get(k('p')) ?? 0;
+    const pawnsB = b.n.get(k('p')) ?? 0;
+    const pawnOver = Math.max(0, pawnsB - pawnsA);
+    let extra = 0;
+    for (const t of 'qrbn') extra += Math.max(0, (b.n.get(k(t)) ?? 0) - (a.n.get(k(t)) ?? 0));
+    const promoOver = Math.max(0, extra - Math.max(0, pawnsA - pawnsB));
+    let maxRankOver = 0;
+    for (let r = 2; r <= 7; r++) {
+      const behind = (xs: number[]) => xs.filter((x) => (side === 'w' ? x <= r : x >= 9 - r)).length;
+      const diffR = behind(b.ranks[side]) - behind(a.ranks[side]);
+      if (diffR > maxRankOver) maxRankOver = diffR;
+    }
+    totalErr += Math.max(pawnOver, maxRankOver) + promoOver;
+  }
+  return totalErr <= maxOcrErr;
+}
+
 /** Scanned game with player headers split into fragments (`startPart`): reattaches any that link into the original game's tree. */
 function joinGameParts(
   games: Game[],
@@ -6050,7 +6245,7 @@ function joinGameParts(
   const gone = new Set<Game>();
   for (const [, gs] of groups) {
     if (gs.length >= 2) {
-      joinGroup(gs, gone, { keepResult: true });
+      joinGroup(gs, gone, { keepResult: true, playerGroup: true });
       if (gamePages) {
         const surviving = gs.filter((g) => !gone.has(g));
         const removed = gs.filter((g) => gone.has(g));
@@ -7089,7 +7284,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         diagramPage ||= builder.unplaced[0]?.page ?? 0;
       } else {
         warnings.push(...builder.unplaced);
-        builder.promoteLines();
+        builder.promoteLines(withPlayers.has(builder));
         builder.tidy();
         // numbers without a dot: split sections into their own games (a chapter-game with thousands of moves renders slowly)
         const parts = splitSections(g, builder.sections);
@@ -7219,6 +7414,15 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       introAlone = true;
     } else introAlone = false;
   };
+  // game ended: result after the last mainline move ("20 Nc4 1-0", `tidy` puts it in
+  // headers only at the end) or "Black resigned at move 30"
+  const ended = (b: Builder): boolean => {
+    if (b.game.headers.Result !== '*') return true;
+    let n = b.game.root;
+    while (n.children[0]) n = n.children[0];
+    const c = n.comment.trim();
+    return /^(?:1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2)(?![\d,])/.test(c) || /\b(?:resigned|gave up|draw agreed|agreed (?:to )?a draw)\b[^.]*\.?$/i.test(c);
+  };
   // game fragment from a diagram showing a different position: the game's section; in an image-based book, a game
   // with players keeps its players, place, and year (was showing "7. Evolution/Revolution - Petrik, Tomas")
   // (but not a diagram that cannot be a position of the same game, `canFollow`: neither after the position it reached,
@@ -7245,7 +7449,14 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
           return false;
         }
       };
-      const could = (n: GameNode) => (canFollow(at(n), placement) && !over(n)) || (canFollow(at(origin.game.root), placement) && canFollow(placement, at(n)));
+      const activeGame = !ended(b);
+      const could = (n: GameNode) => {
+        if (over(n)) return false;
+        const fn = at(n);
+        if (canFollow(fn, placement)) return true;
+        if (canFollow(at(origin.game.root), placement) && canFollow(placement, fn)) return true;
+        return activeGame && canFollowFuzzy(fn, placement, 2);
+      };
       if (![b.mainTip, b.cursor].some(could)) {
         start(chapterName(), plainBlack);
         return;
@@ -7321,15 +7532,6 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   // heading resembling a section title ("Petroff Defence", "Black plays 7...e5!?"), not OCR image noise
   const sectionLike = (t: string) =>
     t.length >= 4 && t.length <= 70 && /^[\p{Lu}\d'‘(]/u.test(t) && !/[;⺀-鿿-■]/u.test(t) && (t.match(/\p{L}/gu)?.length ?? 0) >= t.replace(/\s/g, '').length * 0.6 && !gamePlayers(t);
-  // game ended: result after the last mainline move ("20 Nc4 1-0", `tidy` puts it in
-  // headers only at the end) or "Black resigned at move 30"
-  const ended = (b: Builder): boolean => {
-    if (b.game.headers.Result !== '*') return true;
-    let n = b.game.root;
-    while (n.children[0]) n = n.children[0];
-    const c = n.comment.trim();
-    return /^(?:1[–-]0|0[–-]1|½[–-]½|1\/2[–-]1\/2)(?![\d,])/.test(c) || /\b(?:resigned|gave up|draw agreed|agreed (?:to )?a draw)\b[^.]*\.?$/i.test(c);
-  };
   // after the heading: "Game N" before moves, or the first move is White's move 1 (a new line from the start)
   const restarts = (at: number): boolean => {
     for (let k = at + 1; k < Math.min(paragraphs.length, at + 40); k++) {
@@ -7578,37 +7780,73 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             return tip > diagram || (tip === diagram && tip > 0 && Math.min(squaresApart(at(b.mainTip), d.placement), squaresApart(at(b.cursor), d.placement)) <= 2);
           };
           // Sideline Diagram Guard (both digital and scanned): when an active game already has moves and an inline
-          // diagram shows a sideline position (e.g. move 15), do NOT split into a new separate game if the following
-          // paragraph returns to an earlier move number (e.g. move 9) that legally continues the active game!
+          // diagram shows a sideline position (or same position with 1-3 OCR errors), do NOT split into a new game
+          // if the next move-bearing paragraph (skipping 1-2 prose intros / recognizing sub-labels like "A1) 15.Na4"
+          // or "A1.15.Na4") legally continues the active tree!
           const sidelineKeep = (): boolean => {
+            const SUB_LABEL_STRIP_RE = /^\s*(?:[A-Za-z]{1,2}(?:\d{1,3}[a-z]?\d?)?(?:\.\d{1,2}){0,2}\)\s*|[A-Za-z]\d{1,2}\.(?=\d{1,3}\s*\.))/;
+            const stripLeadLabel = (q: BookParagraph): BookParagraph => {
+              const lm = SUB_LABEL_STRIP_RE.exec(q.text);
+              if (!lm) return q;
+              const trimmedRuns = sliceRuns(q.runs, lm[0].length);
+              return { ...q, runs: trimmedRuns, text: trimmedRuns.map((r) => r.text).join('') };
+            };
             const next: BookParagraph[] = [];
             for (let j = pi + 1; j < paragraphs.length && next.length < 4; j++) {
               if (ex.consumed.has(j)) continue;
               const q = paragraphs[j];
-              if (q.heading || q.diagram) break;
+              if (q.diagram) break;
               const qt = q.text.replace(/\s+/g, ' ').trim();
               if (!qt) continue;
-              if (PLAYERS_RE.test(qt) || /^game\s+\d{1,3}\b/i.test(qt)) break;
+              if (q.heading) {
+                const isTheorySubHead =
+                  (LABEL_RE.test(qt) || /^[A-Za-z]\d{1,2}\.\d{1,3}\s*\./.test(qt)) &&
+                  /\d\s?\.(?:\s?\.\.\.?)?\s?(?:\S*[a-h][1-8]|[O0]-[O0])/.test(normalizeBookText(qt));
+                if (!isTheorySubHead) break;
+              }
+              if (PLAYERS_RE.test(qt) || /^game\s+\d{1,3}\b/i.test(qt) || chapterOf(qt) !== null || PART_RE.test(qt) || TOC_RE.test(qt)) break;
               if (b.isCaption(q)) continue;
               next.push(q);
             }
             if (!next.length) return false;
-            const firstToks = tokenize(next[0].runs, bare);
-            const firstMv = firstToks.find((x): x is Extract<Token, { k: 'move' }> => x.k === 'move' && x.num !== null);
-            if (!firstMv || firstMv.num === null || (firstMv.num === 1 && !firstMv.black)) return false;
 
-            const { tip, diagram } = b.runsAfter(next, d.placement, d.turn);
+            // Scan across the first up to 4 non-empty paragraphs for the first paragraph containing a numbered move
+            let moveIdx = -1;
+            let firstToks: Token[] = [];
+            let firstMv: Extract<Token, { k: 'move' }> | undefined;
+            for (let idx = 0; idx < next.length; idx++) {
+              const stripped = stripLeadLabel(next[idx]);
+              const toks = tokenize(stripped.runs, bare);
+              const mv = toks.find((x): x is Extract<Token, { k: 'move' }> => x.k === 'move' && x.num !== null);
+              if (mv) {
+                moveIdx = idx;
+                firstToks = toks;
+                firstMv = mv;
+                break;
+              }
+            }
+            if (moveIdx < 0 || !firstMv || firstMv.num === null || (firstMv.num === 1 && !firstMv.black)) return false;
+
+            const moveSlice = next.slice(moveIdx).map(stripLeadLabel);
+            const { tip, diagram } = b.runsAfter(moveSlice, d.placement, d.turn);
             const wantPly = (firstMv.num - 1) * 2 + (firstMv.black ? 2 : 1) - b.basePly;
             let ancRun = 0;
+            let matchedNode: GameNode | null = null;
+            let matchedApart = Infinity;
             if (wantPly >= 1) {
               const ancCandidates: GameNode[] = [];
+              const addAnc = (node: GameNode | null) => {
+                if (node && !ancCandidates.includes(node)) ancCandidates.push(node);
+              };
               const collectAnc = (start: GameNode) => {
                 let cur: GameNode | null = start;
                 while (cur && cur.ply > wantPly - 1) cur = cur.parent;
-                if (cur && cur.ply === wantPly - 1 && !ancCandidates.includes(cur)) ancCandidates.push(cur);
+                if (cur && cur.ply === wantPly - 1) addAnc(cur);
               };
               collectAnc(b.mainTip);
               collectAnc(b.cursor);
+              for (const rn of b.recentNodesAt(wantPly - 1, 250)) addAnc(rn);
+
               const seqMoves = firstToks
                 .filter((x): x is Extract<Token, { k: 'move' }> => x.k === 'move')
                 .slice(0, 6);
@@ -7626,16 +7864,33 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
                     curPly = tp;
                     cnt++;
                   }
-                  if (cnt > ancRun) ancRun = cnt;
+                  if (cnt > 0) {
+                    const apart = squaresApart(at(anc), d.placement);
+                    if (cnt > ancRun || (cnt === ancRun && apart < matchedApart)) {
+                      ancRun = cnt;
+                      matchedNode = anc;
+                      matchedApart = apart;
+                    }
+                  }
                 } catch {
                   // invalid FEN
                 }
               }
             }
+            if (tip >= ancRun && tip > 0) {
+              const tipApart = Math.min(squaresApart(at(b.mainTip), d.placement), squaresApart(at(b.cursor), d.placement));
+              if (tip > ancRun || tipApart < matchedApart) {
+                matchedApart = tipApart;
+                matchedNode = squaresApart(at(b.mainTip), d.placement) <= squaresApart(at(b.cursor), d.placement) ? b.mainTip : b.cursor;
+              }
+            }
             const gameRun = Math.max(tip, ancRun);
             if (gameRun < 1) return false;
             if (diagram === 0) return true;
-            if (tip > diagram) return true;
+            if (gameRun > diagram) return true;
+            // Same position with 1-3 OCR errors in the diagram (strictly <= 2 for image diagrams at mainTip/cursor)
+            const maxSameApart = !image || (matchedNode !== b.mainTip && matchedNode !== b.cursor) ? 3 : 2;
+            if (gameRun === diagram && gameRun >= 2 && matchedNode && matchedApart <= maxSameApart) return true;
             const diagMove = d.fen ? Number(d.fen.split(' ')[5]) || 0 : 0;
             return diagMove > firstMv.num && gameRun >= diagram;
           };
@@ -7726,6 +7981,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       waitChapterTitle = false;
       chapterTitle = `${head.white} – ${head.black}`;
       start(pgnName(head.white), pgnName(head.black));
+      withPlayers.add(builder!);
       const h = (builder as Builder | null)!.game.headers;
       if (head.site) h.Site = head.site;
       if (head.year) h.Date = `${head.year}.??.??`;
@@ -7749,6 +8005,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       // (also before the first chapter: the game starts here, not at the first line of moves with the book's title)
       started = true;
       start(pgnName(numbered.white), pgnName(numbered.black));
+      withPlayers.add(builder!);
       const h = (builder as Builder | null)!.game.headers;
       if (numbered.site) h.Site = numbered.site;
       if (numbered.year) h.Date = `${numbered.year}.??.??`;
