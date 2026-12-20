@@ -1,6 +1,6 @@
 /** Database window: game list, search, players, tournaments, openings, statistics. */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Search, FilterX, FilePlus2, Copy, Trash2, RotateCcw, Download, Layers, ListTree, Users, Trophy, BarChart3, Rows3, DatabaseZap, Eraser, BookOpen, BookText, History, Languages, Settings2, Square, Tag, X } from 'lucide-react';
+import { Search, FilterX, FilePlus2, Copy, Trash2, RotateCcw, Download, Layers, ListTree, Users, Trophy, BarChart3, Rows3, DatabaseZap, Eraser, BookOpen, History, Languages, Settings2, Square, Tag, X } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
 import { api, onServerEvent, pickFiles, type ApiError, type GameRow, type SearchCriteria, type ViewSpec } from '../api.ts';
 import { L, fmtNum } from '../i18n.ts';
@@ -20,12 +20,11 @@ import type { DictName } from '../components/AutocompleteInput.tsx';
 import { MyGamesSyncButton } from '../components/MyGamesSyncButton.tsx';
 import { MyGamesDialog, MyGamesHistoryDialog } from '../components/MyGamesSetting.tsx';
 import { useMyGamesSync } from '../mygamesSync.ts';
-import { BookReaderPane } from '../books/BookReaderPane.tsx';
 import { useAssistantStore } from '../assistant/store.ts';
 import { APP_LANGS, type AppLang } from '../../core/lang.ts';
 
 type DbTab = Extract<Tab, { kind: 'db' }>;
-type Pane = 'book' | 'games' | 'players' | 'tournaments' | 'openings' | 'repertoire' | 'stats';
+type Pane = 'games' | 'players' | 'tournaments' | 'openings' | 'repertoire' | 'stats';
 
 export function DatabaseWindow({ tab }: { tab: DbTab }) {
   const dbId = tab.dbId;
@@ -34,11 +33,9 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
   const openTab = useApp((s) => s.openTab);
   const toast = useApp((s) => s.toast);
   const info = library.find((d) => d.id === dbId);
-  const isBook = info?.origin === 'book';
   const style: NotationStyle = ((settings?.ui as Record<string, unknown> | undefined)?.notation as NotationStyle) ?? 'figurine';
 
   const [pane, setPane] = useState<Pane>('games');
-  const [bookRefresh, setBookRefresh] = useState(0);
   // "Openings": keep the selected line and board flip when switching to "Games" and back
   const [opLine, setOpLine] = useState<OpeningLine>([]);
   const [opFlip, setOpFlip] = useState(false);
@@ -323,7 +320,6 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
     <div className="db-window">
       <nav className="db-side">
         {paneButton('games', <Rows3 size={18} />, L('Παρτίδες', 'Games'))}
-        {isBook && paneButton('book', <BookText size={18} />, L('Βιβλίο', 'Book'), importing)}
         {paneButton('players', <Users size={18} />, L('Παίκτες', 'Players'), importing)}
         {paneButton('tournaments', <Trophy size={18} />, L('Τουρνουά', 'Tournaments'), importing)}
         {paneButton('openings', <ListTree size={18} />, L('Ανοίγματα', 'Openings'), importing)}
@@ -343,19 +339,6 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
               {L('η λίστα ανανεώνεται μόνη της· αναζήτηση θέσης, δέντρο, παίκτες, τουρνουά και αλλαγές μόλις τελειώσει.', 'the list refreshes by itself; position search, tree, players, tournaments and changes once it finishes.')}
             </span>
           </div>
-        )}
-        {pane === 'book' && isBook && (
-          <BookReaderPane
-            dbId={dbId}
-            style={style}
-            refreshToken={bookRefresh}
-            onGameSaved={() => setRefresh((r) => r + 1)}
-            onDatabaseUpdated={() => {
-              setRefresh((r) => r + 1);
-              setBookRefresh((r) => r + 1);
-              void useApp.getState().refreshLibrary();
-            }}
-          />
         )}
         {pane === 'games' && (
           <>

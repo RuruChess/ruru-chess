@@ -1944,20 +1944,54 @@ class Builder {
     // exercise with its solution, "35...♗c2!", stayed a comment of the previous one)
     const told: Array<Extract<Token, { k: 'move' }>> = [];
     const words = (s: string) => s.match(/(?<![\p{L}\d])\p{L}{3,}(?![\p{L}\d])/gu)?.length ?? 0;
-    for (const p of ps) {
-      if (p.heading || p.diagram || toks.length >= 12) break;
+    const rawParas = ps.map((p) => (p.heading || p.diagram || this.isCaption(p) ? null : upcomingTokens(p, this.bare)));
+    const hasNumberedAfter = (piIdx: number, tokIdx: number): boolean => {
+      const curRaw = rawParas[piIdx];
+      if (curRaw) {
+        for (let k = tokIdx + 1; k < curRaw.length; k++) {
+          const q = curRaw[k];
+          if (q.k === 'move' && q.num !== null) return true;
+        }
+      }
+      for (let pi2 = piIdx + 1; pi2 < rawParas.length; pi2++) {
+        const r2 = rawParas[pi2];
+        if (!r2) break;
+        if (r2.some((q) => q.k === 'move' && q.num !== null)) return true;
+      }
+      return false;
+    };
+    for (let piIdx = 0; piIdx < ps.length; piIdx++) {
+      const p = ps[piIdx];
+      if (p.heading || p.diagram || toks.length >= 40) break;
       if (this.isCaption(p)) {
         if (!toks.length && !told.length) cap ??= upcomingTokens(p, this.bare).find((t): t is Extract<Token, { k: 'move' }> => t.k === 'move' && t.num !== null) ?? null;
         continue;
       }
-      const mv = upcomingTokens(p, this.bare).filter((t): t is Extract<Token, { k: 'move' }> => t.k === 'move');
+      const allToks = rawParas[piIdx] ?? [];
+      const mv: Array<Extract<Token, { k: 'move' }>> = [];
+      let beforeText = '';
+      for (let ti = 0; ti < allToks.length; ti++) {
+        const q = allToks[ti];
+        if (q.k === 'text') {
+          beforeText += q.raw;
+          continue;
+        }
+        if (q.k === 'move') {
+          if (!toks.length && !mv.length && isDiagramThreatMove(beforeText) && hasNumberedAfter(piIdx, ti)) {
+            beforeText += q.raw;
+            continue;
+          }
+          mv.push(q);
+          beforeText += q.raw;
+        }
+      }
       if (!toks.length && mv.length && mv.every((t) => t.num === null) && words(p.text) >= 2) {
         told.push(...mv);
         continue;
       }
-      for (const t of mv) if (toks.length < 12) toks.push(t);
+      for (const t of mv) if (toks.length < 40) toks.push(t);
     }
-    if (told.length && !toks.some((t) => t.num !== null)) toks.splice(0, toks.length, ...[...told, ...toks].slice(0, 12));
+    if (told.length && !toks.some((t) => t.num !== null)) toks.splice(0, toks.length, ...[...told, ...toks].slice(0, 40));
     // (not bare unnumbered squares at the start: "a weakness on d5 and pressure on f7" look like pawn moves)
     while (toks.length && toks[0].num === null && /^[a-h][1-8]$/.test(toks[0].san)) toks.shift();
     const abs = (t: Extract<Token, { k: 'move' }>) => (t.num === null ? null : (t.num - 1) * 2 + (t.black ? 2 : 1));
@@ -1969,9 +2003,25 @@ class Builder {
         return 0;
       }
       let n = 0;
+      let skippingAlt = false;
       for (const t of lead ? [lead, ...toks] : toks) {
         const at = abs(t);
-        if (at !== null && ply !== null && at !== ply + 1) break;
+        if (skippingAlt) {
+          if (at !== null && ply !== null && at === ply + 1) {
+            skippingAlt = false;
+          } else {
+            continue;
+          }
+        }
+        if (at !== null && ply !== null && at !== ply + 1) {
+          if (n >= 1 && at === ply) {
+            // Immediate inline alternative after the move just played (e.g. "7.Be3 7.Bg5?! Qxg5 ... 7...a6"):
+            // skip the alternative moves until the mainline resumes at `ply + 1`.
+            skippingAlt = true;
+            continue;
+          }
+          break;
+        }
         const m = sanIn(pos, t.san);
         if (!m) break;
         pos.makeMove(m);
@@ -3165,48 +3215,55 @@ class Builder {
       let settled: boolean | 'text' = false;
       if (this.lazy) {
         const savedNum = t.num;
-        // Dropped-tens-digit typo on the first numbered move of a custom FEN diagram
-        // (e.g. "7...Qc4" followed by "18.Nd5 ... 17...Rfe8", or "1..." followed by "12. 13. 14.")
-        if (t.num !== null && t.num >= 1 && t.num <= 9 && !t.san.endsWith('#')) {
-          const followNums: number[] = [];
-          let bDepth = 0;
-          for (let k = i + 1; k < toks.length && followNums.length < 6; k++) {
-            const q = toks[k];
-            if (q.k === 'open') bDepth++;
-            else if (q.k === 'close') bDepth = Math.max(0, bDepth - 1);
-            else if (bDepth === 0 && q.k === 'move' && q.num !== null) followNums.push(q.num);
-          }
-          if (followNums.length < 6) {
-            for (const u of [...this.upcoming, ...this.nextParas]) {
-              if (u.diagram || u.heading || followNums.length >= 6) break;
-              let uDepth = 0;
-              for (const q of upcomingTokens(u, this.bare)) {
-                if (q.k === 'open') uDepth++;
-                else if (q.k === 'close') uDepth = Math.max(0, uDepth - 1);
-                else if (uDepth === 0 && q.k === 'move' && q.num !== null) {
-                  followNums.push(q.num);
-                  if (followNums.length >= 6) break;
+        const nextIdx = toks.findIndex((q, k) => k > i && numbered(q));
+        const nextNum = nextIdx >= 0 ? (toks[nextIdx] as Extract<Token, { k: 'move' }>) : [...this.upcoming, ...this.nextParas].map((u) => upcomingTokens(u, this.bare).find(numbered)).find(Boolean);
+        // Protect lazyFen from threat/prose sentences right under a diagram
+        // (e.g. "Now Black threatens to trade his bad bishop by Bg5. 12.Qd2 Be6 13.Nc3" or "Now the threat is 11...Nc4." + "A. 11.Bd4"):
+        // keep the threat move as root prose so the real numbered continuation settles the true side-to-move.
+        if (nextNum && isDiagramThreatMove(pending)) {
+          settled = 'text';
+        } else {
+          // Dropped-tens-digit typo on the first numbered move of a custom FEN diagram
+          // (e.g. "7...Qc4" followed by "18.Nd5 ... 17...Rfe8", or "1..." followed by "12. 13. 14.")
+          if (t.num !== null && t.num >= 1 && t.num <= 9 && !t.san.endsWith('#')) {
+            const followNums: number[] = [];
+            let bDepth = 0;
+            for (let k = i + 1; k < toks.length && followNums.length < 6; k++) {
+              const q = toks[k];
+              if (q.k === 'open') bDepth++;
+              else if (q.k === 'close') bDepth = Math.max(0, bDepth - 1);
+              else if (bDepth === 0 && q.k === 'move' && q.num !== null) followNums.push(q.num);
+            }
+            if (followNums.length < 6) {
+              for (const u of [...this.upcoming, ...this.nextParas]) {
+                if (u.diagram || u.heading || followNums.length >= 6) break;
+                let uDepth = 0;
+                for (const q of upcomingTokens(u, this.bare)) {
+                  if (q.k === 'open') uDepth++;
+                  else if (q.k === 'close') uDepth = Math.max(0, uDepth - 1);
+                  else if (uDepth === 0 && q.k === 'move' && q.num !== null) {
+                    followNums.push(q.num);
+                    if (followNums.length >= 6) break;
+                  }
+                }
+              }
+            }
+            const hasNormalNext = followNums.some((n) => n >= t.num! + 1 && n <= t.num! + 3);
+            if (!hasNormalNext && followNums.length >= 2) {
+              for (const shift of [10, 20, 30]) {
+                const cand = t.num + shift;
+                const hits = followNums.filter((n) => n >= cand && n <= cand + 4).length;
+                if (hits >= 2) {
+                  t.num = cand;
+                  break;
                 }
               }
             }
           }
-          const hasNormalNext = followNums.some((n) => n >= t.num! + 1 && n <= t.num! + 3);
-          if (!hasNormalNext && followNums.length >= 2) {
-            for (const shift of [10, 20, 30]) {
-              const cand = t.num + shift;
-              const hits = followNums.filter((n) => n >= cand && n <= cand + 4).length;
-              if (hits >= 2) {
-                t.num = cand;
-                break;
-              }
-            }
-          }
+          const adjacent = nextIdx >= 0 && toks.slice(i + 1, nextIdx).every((q) => q.k === 'text' && /^[\s!?….,\u2013\u2014-]*$/.test(q.raw));
+          settled = this.settle(t, nextNum, adjacent);
+          if (!settled) t.num = savedNum;
         }
-        const nextIdx = toks.findIndex((q, k) => k > i && numbered(q));
-        const nextNum = nextIdx >= 0 ? (toks[nextIdx] as Extract<Token, { k: 'move' }>) : [...this.upcoming, ...this.nextParas].map((u) => upcomingTokens(u, this.bare).find(numbered)).find(Boolean);
-        const adjacent = nextIdx >= 0 && toks.slice(i + 1, nextIdx).every((q) => q.k === 'text' && /^[\s!?….,–—-]*$/.test(q.raw));
-        settled = this.settle(t, nextNum, adjacent);
-        if (!settled) t.num = savedNum;
       }
       if (settled === 'text') {
         stack.length = 0;
@@ -4130,6 +4187,41 @@ function pieceAndPawnDiff(a: string, b: string): { pieceDiff: number; pawnDiff: 
     else pieceDiff++;
   }
   return { pieceDiff, pawnDiff };
+}
+
+/**
+ * Compares a tree placement against an OCR diagram placement over 64 squares:
+ * - `missing`: piece in `treePlacement` missing (empty) in `diagPlacement`
+ * - `extra`: empty square in `treePlacement` occupied in `diagPlacement`
+ * - `wrong`: different piece on the same occupied square
+ */
+export function subsetBoardDiff(treePlacement: string, diagPlacement: string): { missing: number; extra: number; wrong: number } {
+  const expand = (pl: string) => pl.replace(/\d/g, (n) => '.'.repeat(Number(n))).replace(/\//g, '');
+  const xa = expand(treePlacement);
+  const xb = expand(diagPlacement);
+  if (xa.length !== 64 || xb.length !== 64) return { missing: 0, extra: 0, wrong: 64 };
+  let missing = 0;
+  let extra = 0;
+  let wrong = 0;
+  for (let i = 0; i < 64; i++) {
+    if (xa[i] === xb[i]) continue;
+    if (xb[i] === '.') missing++;
+    else if (xa[i] === '.') extra++;
+    else wrong++;
+  }
+  return { missing, extra, wrong };
+}
+
+const DIAGRAM_THREAT_PREV_RE =
+  /(?:\b(?:threatens?(?:\s+to\s+[^.!?]{0,45})?|threat\s+(?:is|of)|intending|aiming\s+(?:at|for)|idea\s+(?:of|is)|plan\s+(?:is|of)|by|with(?:\s+the)?\s+(?:threat|idea|plan)\s+of)\s*)$/i;
+
+/** True when a move immediately under a diagram is introduced as a prose threat/plan in the current sentence. */
+function isDiagramThreatMove(beforeText: string): boolean {
+  const clause = beforeText.replace(/^[\s\S]*?[.!?]\s+/, '');
+  return (
+    DIAGRAM_THREAT_PREV_RE.test(clause) ||
+    /\b(?:threatens?|threat\s+is|intending|aiming\s+(?:at|for)|idea\s+(?:of|is)|plan\s+(?:is|of))\b[^.!?]{0,55}\bby\s*$/i.test(clause)
+  );
 }
 
 /** True when a middlegame/opening placement (>= 20 pieces) has 1 'Q' on ranks 7-8 and 1 'q' on ranks 1-2. */
@@ -6376,6 +6468,20 @@ const boardDiff = (a: Int8Array, b: Int8Array): number => {
   for (const s of SQUARES) if (a[s] !== b[s]) d++;
   return d;
 };
+const subsetIntBoardDiff = (treeBoard: Int8Array, diagBoard: Int8Array): { missing: number; extra: number; wrong: number } => {
+  let missing = 0;
+  let extra = 0;
+  let wrong = 0;
+  for (const s of SQUARES) {
+    const a = treeBoard[s];
+    const b = diagBoard[s];
+    if (a === b) continue;
+    if (b === 0) missing++;
+    else if (a === 0) extra++;
+    else wrong++;
+  }
+  return { missing, extra, wrong };
+};
 
 /** Joins fragments of the same group (chapter or game) when a fragment's start position exists in or is reachable (within 3-4 plies) from another. */
 function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; clearIntro?: boolean; playerGroup?: boolean; theoryGroup?: boolean } = {}): number {
@@ -6614,12 +6720,23 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     const maxCheck = opts.theoryGroup ? Math.min(6, gMain.length) : Math.min(3, gMain.length);
     const minRequired = opts.theoryGroup ? (gMain.length === 1 ? 1 : 2) : Math.min(3, gMain.length);
     const maxDiff = opts.theoryGroup && gMain.length === 1 ? 2 : 4;
-    const matches: Array<{ n: GameNode; owner: Game; diff: number; run: number }> = [];
+    const matches: Array<{ n: GameNode; owner: Game; diff: number; contradictions: number; run: number }> = [];
     for (const { n, owner, board, side, absPly } of pool) {
       if (owner === g || gone.has(owner) || (onlyStdOwner && !owner.isStandardStart)) continue;
       if (side !== gSide || absPly !== gStartPly) continue;
       const d = boardDiff(board, want.board);
-      if (d > maxDiff) continue;
+      let contradictions = 0;
+      if (d > maxDiff) {
+        if (!opts.theoryGroup || gMain.length < 2) continue;
+        const sub = subsetIntBoardDiff(board, want.board);
+        const cleanSub = sub.extra === 0 && sub.wrong === 0 && sub.missing >= 1 && sub.missing <= 8;
+        const nearSub = sub.extra + sub.wrong <= 1 && sub.missing >= 1 && sub.missing <= 6;
+        if (!cleanSub && !nearSub) continue;
+        contradictions = sub.extra + sub.wrong;
+      } else if (opts.theoryGroup) {
+        const sub = subsetIntBoardDiff(board, want.board);
+        contradictions = sub.extra + sub.wrong;
+      }
       let pos: Position;
       try {
         pos = Position.fromFen(n.fen);
@@ -6633,17 +6750,20 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
         pos.makeMove(mv);
         run++;
       }
-      if (run >= minRequired) matches.push({ n, owner, diff: d, run });
+      if (run >= minRequired) matches.push({ n, owner, diff: d, contradictions, run });
     }
     if (matches.length === 1) return matches[0].n;
     if (matches.length > 1) {
-      matches.sort((a, b) => a.diff - b.diff || b.run - a.run);
+      matches.sort((a, b) =>
+        opts.theoryGroup ? a.contradictions - b.contradictions || a.diff - b.diff || b.run - a.run : a.diff - b.diff || b.run - a.run,
+      );
       const top = matches[0];
+      if (opts.theoryGroup && top.contradictions < matches[1].contradictions) return top.n;
       if (top.diff < matches[1].diff) return top.n;
       if (opts.theoryGroup && top.diff === matches[1].diff && top.run > matches[1].run) return top.n;
       if (opts.theoryGroup) {
         const topPl = top.n.fen.split(' ')[0];
-        const tied = matches.filter((m) => m.diff === top.diff && m.run === top.run);
+        const tied = matches.filter((m) => m.contradictions === top.contradictions && m.diff === top.diff && m.run === top.run);
         if (tied.every((m) => m.owner === top.owner && m.n.fen.split(' ')[0] === topPl)) return top.n;
       }
     }
@@ -7127,6 +7247,23 @@ function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>)
     }
     const liveGs = gs.filter((g) => !gone.has(g));
     if (liveGs.length >= 2) joinGroup(liveGs, gone, { clearIntro: true, theoryGroup: true });
+    // Ensure a standard-start theoryMain tree never lands after custom-FEN fragments opened under the same section
+    const surviving = gs.filter((g) => !gone.has(g));
+    if (surviving.length >= 2) {
+      const idxs = surviving.map((g) => games.indexOf(g)).filter((idx) => idx >= 0);
+      if (idxs.length === surviving.length) {
+        const roundSub = (g: Game): number => {
+          const m = /^\d+\.(\d+)$/.exec((g.headers.Round ?? '').trim());
+          return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER;
+        };
+        const ordered = [...surviving].sort((a, b) => {
+          if (a.isStandardStart !== b.isStandardStart) return a.isStandardStart ? -1 : 1;
+          return roundSub(a) - roundSub(b);
+        });
+        const sortedIdxs = [...idxs].sort((a, b) => a - b);
+        for (let k = 0; k < sortedIdxs.length; k++) games[sortedIdxs[k]] = ordered[k];
+      }
+    }
   }
   if (gone.size) games.splice(0, games.length, ...games.filter((g) => !gone.has(g)));
 }
@@ -8248,9 +8385,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       }
     }
     if (slot !== undefined) {
-      games.splice(slot, 0, ...games.splice(from));
+      const insertAt = Math.max(0, Math.min(slot, games.length));
+      games.splice(insertAt, 0, ...games.splice(from));
       if (builder) slots.delete(builder);
     }
+    if (builder && builder === theoryMainAnchor) theoryMainAnchor = null;
     builder = null;
   };
   // "GAME 12" in the middle of a theory chapter ("A) 6.♘f3 ...", the game, then "B) 6.♗g5"): the chapter
@@ -8259,6 +8398,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   let suspended: Suspended | null = null;
   /** Active standard-start theory tree for the current chapter/subsection, preserved across mid-theory custom-FEN diagrams. */
   let theoryMain: Builder | null = null;
+  /** Original standard-start theory builder whose slot in `games` must remain before any custom-FEN fragments opened under it. */
+  let theoryMainAnchor: Builder | null = null;
   /** `suspended` is a game waiting while a diagram variation is being read (see "detour") */
   let detour = false;
   /** inside numbered full games (`numberedGameHead`), with the theory chapter waiting */
@@ -8849,24 +8990,46 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             }
             if (!next.length) return false;
 
-            // Scan across the first up to 4 non-empty paragraphs for the first paragraph containing a numbered move
+            // Scan across the first up to 4 non-empty paragraphs for the first paragraph containing a non-threat numbered move
             let moveIdx = -1;
-            let firstToks: Token[] = [];
             let firstMv: Extract<Token, { k: 'move' }> | undefined;
-            for (let idx = 0; idx < next.length; idx++) {
-              const stripped = stripLeadLabel(next[idx]);
-              const toks = tokenize(stripped.runs, bare);
-              const mv = toks.find((x): x is Extract<Token, { k: 'move' }> => x.k === 'move' && x.num !== null);
-              if (mv) {
-                moveIdx = idx;
-                firstToks = toks;
-                firstMv = mv;
-                break;
+            const strippedNext = next.map(stripLeadLabel);
+            const nextToksList = strippedNext.map((q) => tokenize(q.runs, bare));
+            const hasLaterNum = (pIdx: number, tIdx: number): boolean => {
+              for (let k = tIdx + 1; k < nextToksList[pIdx].length; k++) {
+                const q = nextToksList[pIdx][k];
+                if (q.k === 'move' && q.num !== null) return true;
               }
+              for (let p2 = pIdx + 1; p2 < nextToksList.length; p2++) {
+                if (nextToksList[p2].some((q) => q.k === 'move' && q.num !== null)) return true;
+              }
+              return false;
+            };
+            for (let idx = 0; idx < nextToksList.length; idx++) {
+              const toks = nextToksList[idx];
+              let beforeTxt = '';
+              for (let ti = 0; ti < toks.length; ti++) {
+                const x = toks[ti];
+                if (x.k === 'text') {
+                  beforeTxt += x.raw;
+                  continue;
+                }
+                if (x.k === 'move' && x.num !== null) {
+                  if (isDiagramThreatMove(beforeTxt) && hasLaterNum(idx, ti)) {
+                    beforeTxt += x.raw;
+                    continue;
+                  }
+                  moveIdx = idx;
+                  firstMv = x;
+                  break;
+                }
+                if (x.k === 'move') beforeTxt += x.raw;
+              }
+              if (firstMv) break;
             }
             if (moveIdx < 0 || !firstMv || firstMv.num === null || (firstMv.num === 1 && !firstMv.black)) return false;
 
-            const moveSlice = next.slice(moveIdx).map(stripLeadLabel);
+            const moveSlice = strippedNext.slice(moveIdx);
             const { tip, diagram } = b.runsAfter(moveSlice, dPlacement, d.turn);
             const wantPly = (firstMv.num - 1) * 2 + (firstMv.black ? 2 : 1) - b.basePly;
             let ancRun = 0;
@@ -8886,22 +9049,43 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               collectAnc(b.cursor);
               for (const rn of b.recentNodesAt(wantPly - 1, 250)) addAnc(rn);
 
-              const seqMoves = firstToks
-                .filter((x): x is Extract<Token, { k: 'move' }> => x.k === 'move')
-                .slice(0, 6);
+              const seqMoves: Array<Extract<Token, { k: 'move' }>> = [];
+              let foundFirst = false;
+              for (let sIdx = moveIdx; sIdx < nextToksList.length && seqMoves.length < 32; sIdx++) {
+                for (const x of nextToksList[sIdx]) {
+                  if (x.k !== 'move') continue;
+                  if (!foundFirst) {
+                    if (x === firstMv) foundFirst = true;
+                    else continue;
+                  }
+                  seqMoves.push(x);
+                  if (seqMoves.length >= 32) break;
+                }
+              }
               for (const anc of ancCandidates) {
                 try {
                   const pTest = Position.fromFen(anc.fen);
                   let curPly = anc.ply + b.basePly;
                   let cnt = 0;
+                  let skippingAlt = false;
                   for (const mvTok of seqMoves) {
                     const tp = mvTok.num === null ? curPly + 1 : (mvTok.num - 1) * 2 + (mvTok.black ? 2 : 1);
-                    if (tp !== curPly + 1) break;
+                    if (skippingAlt) {
+                      if (mvTok.num !== null && tp === curPly + 1) skippingAlt = false;
+                      else continue;
+                    }
+                    if (tp !== curPly + 1) {
+                      if (cnt >= 1 && mvTok.num !== null && tp === curPly) {
+                        skippingAlt = true;
+                        continue;
+                      }
+                      break;
+                    }
                     const mv = sanIn(pTest, mvTok.san);
                     if (!mv) break;
                     pTest.makeMove(mv);
                     curPly = tp;
-                    cnt++;
+                    if (++cnt >= 6) break;
                   }
                   if (cnt > 0) {
                     const apart = squaresApart(at(anc), dPlacement);
@@ -8927,17 +9111,28 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             if (gameRun < 1) return false;
             if (diagram === 0) return true;
             if (gameRun > diagram) return true;
-            // Same position with 1-3 OCR errors in the diagram (strictly <= 2 for image diagrams at mainTip/cursor,
-            // or 1-3 squares with 1-2 OCR missing/misread pieces e.g. missing rook on h8/f8, or 1-3 missing OCR pawns
-            // inside an established non-player theory analysis while preserving the 3-dropped-pawns floating test).
+            // Same position with 1-3 OCR errors in the diagram (strictly <= 2 for image diagrams at mainTip/cursor),
+            // or a pure OCR deletion subset (missing 1-8 pieces/pawns with 0 extra and 0 wrong pieces, e.g. dark pieces
+            // lost on dark squares), while preserving the 3-dropped-pawns floating test.
             const isTheorySection = !withPlayers.has(b);
             const matchedPP = matchedNode ? pieceAndPawnDiff(at(matchedNode), dPlacement) : null;
+            const matchedSub = matchedNode ? subsetBoardDiff(at(matchedNode), dPlacement) : null;
             const bWhite = b.game.headers.White ?? '';
             const isEstablishedTheory =
               /^Part\s+[IVXLC\d]+\b/i.test(bWhite) ||
               /\b(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$/i.test(bWhite) ||
               b.mainTip.ply >= 8 ||
               (matchedNode !== b.mainTip && matchedNode !== b.cursor);
+            const ocrSubsetKeep =
+              matchedNode !== null &&
+              matchedNode !== b.game.root &&
+              matchedSub !== null &&
+              matchedSub.extra === 0 &&
+              matchedSub.wrong === 0 &&
+              matchedSub.missing >= 1 &&
+              matchedSub.missing <= 8 &&
+              (isEstablishedTheory || matchedSub.missing >= 4 || (matchedPP !== null && matchedPP.pieceDiff >= 1));
+            if (ocrSubsetKeep && gameRun >= 1) return true;
             const theoryMissingPiece =
               isTheorySection &&
               matchedNode !== null &&
@@ -9012,8 +9207,10 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             }
             if (!resumes && !theoryMain && !withPlayers.has(b) && !b.exercise && b.game.isStandardStart && b.game.root.children.length > 0) {
               flushProbe();
-              if (!slots.has(b)) slots.set(b, games.length);
+              const prevSlot = slots.get(b);
+              slots.set(b, prevSlot !== undefined ? Math.min(prevSlot, games.length) : games.length);
               theoryMain = b;
+              theoryMainAnchor = b;
               plainBlack = b.game.headers.Black;
               builder = null;
             }

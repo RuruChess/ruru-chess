@@ -2,7 +2,7 @@
 // numbered full games inside a theory chapter, missing piece symbol in image-extracted text, and
 // "W" / "B" to the left of the board.
 import { describe, expect, it } from 'vitest';
-import { canFollow, exerciseHeaders, isValidDiagramPlacement, numberedGameHead, parseBook, swapColors, swapQueenPair, type BookParagraph } from '../src/core/bookparse.ts';
+import { canFollow, exerciseHeaders, isValidDiagramPlacement, numberedGameHead, parseBook, subsetBoardDiff, swapColors, swapQueenPair, type BookParagraph } from '../src/core/bookparse.ts';
 import { annotateDiagrams } from '../src/server/books/diagrams.ts';
 import { dropStrayLabels } from '../src/server/books/pdf.ts';
 
@@ -3095,5 +3095,147 @@ describe('Wave 7: double-check ++, marked player headers, inline/auto-increment 
       opts,
     );
     expect(resNoNull.pgn).not.toContain('--');
+  });
+});
+
+describe('OCR-subset diagrams, threat prose under diagrams, and inline alternatives after diagrams', () => {
+  const opts = { title: 'T', author: '', trusted: () => true, fixed: () => true };
+  const headOn = (text: string, page: number): BookParagraph => ({ ...para(text, false, page), heading: true });
+  const diag = (id: number, placement: string, turn: 'w' | 'b' | null = null, page = 1): BookParagraph => ({
+    page,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs: [],
+    text: '',
+    diagram: { placement, turn, label: null, caption: '', id },
+  });
+  const mainMoves = (g: string) => {
+    let s = moves(g);
+    for (let prev = ''; prev !== s; ) (prev = s), (s = s.replace(/\([^()]*\)/g, ''));
+    return s.replace(/\s+/g, ' ').trim();
+  };
+
+  it('subsetBoardDiff classifies pure OCR missing-piece subsets vs extra/wrong squares', () => {
+    const exact = 'r1bqkbnr/pp3ppp/2np4/1N2p3/4PB2/8/PPP2PPP/RN1QKB1R';
+    // 5 black pieces dropped (h8, a7, g7, d6, e5), 0 extra, 0 wrong
+    const missing5 = 'r1bqkbn1/1p3p1p/2n5/1N6/4PB2/8/PPP2PPP/RN1QKB1R';
+    expect(subsetBoardDiff(exact, missing5)).toEqual({ missing: 5, extra: 0, wrong: 0 });
+    // 1 extra phantom piece on c3
+    const withExtra = 'r1bqkbn1/1p3p1p/2n5/1N6/4PB2/2N5/PPP2PPP/RN1QKB1R';
+    expect(subsetBoardDiff(exact, withExtra)).toEqual({ missing: 5, extra: 1, wrong: 0 });
+    // 1 wrong piece on b5 (black knight instead of white knight)
+    const withWrong = 'r1bqkbn1/1p3p1p/2n5/1n6/4PB2/8/PPP2PPP/RN1QKB1R';
+    expect(subsetBoardDiff(exact, withWrong)).toEqual({ missing: 5, extra: 0, wrong: 1 });
+  });
+
+  it('keeps OCR-subset diagram (5 missing black pieces) unified in theory with immediate inline alternative, preventing Ra6 corruption', () => {
+    // True position after 1.e4 c5 2.Nf3 e6 3.d4 cxd4 4.Nxd4 Nc6 5.Nb5 d6 6.Bf4 e5
+    // OCR diagram drops 5 black pieces (h8, a7, g7, d6, e5): missing=5, extra=0, wrong=0.
+    // On the corrupted diagram a7 is empty, so 7...a6 would become illegal and could turn into 7...Ra6 if split.
+    const ocrSubset5 = 'r1bqkbn1/1p3p1p/2n5/1N6/4PB2/8/PPP2PPP/RN1QKB1R';
+    const runsPara = (runs: Array<{ text: string; main: boolean }>, page: number): BookParagraph => ({
+      page,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs,
+      text: runs.map((r) => r.text).join(''),
+    });
+    const res = parseBook(
+      [
+        headOn('Part 2', 40),
+        para('STEP BY STEP', false, 40),
+        para('1.e4 c5 2.Nf3 e6 3.d4 cxd4 4.Nxd4 Nc6 5.Nb5 d6 6.Bf4 e5', true, 40),
+        diag(1, ocrSubset5, null, 41),
+        runsPara(
+          [
+            { text: '7.Be3 ', main: true },
+            { text: '7.Bg5?! Qxg5 8.Nc7+ Kd8 9.Nxa8 is risky for White. ', main: false },
+            { text: '7...a6 8.N5c3 Nf6', main: true },
+          ],
+          41,
+        ),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(1);
+    expect(gs[0]).not.toContain('[FEN ');
+    expect(gs[0]).not.toContain('Ra6');
+    expect(mainMoves(gs[0])).toContain('6. Bf4 e5 7. Be3 7... a6 8. N5c3 Nf6');
+    expect(moves(gs[0])).toContain('7. Bg5');
+
+    // Even in plain OCR without bold formatting, the OCR-subset diagram stays unified with 7...a6 (never splits or turns into Ra6)
+    const resPlain = parseBook(
+      [
+        headOn('Part 2', 40),
+        para('STEP BY STEP', false, 40),
+        para('1.e4 c5 2.Nf3 e6 3.d4 cxd4 4.Nxd4 Nc6 5.Nb5 d6 6.Bf4 e5', false, 40),
+        diag(1, ocrSubset5, null, 41),
+        para('7.Be3 7.Bg5?! Qxg5 8.Nc7+ Kd8 9.Nxa8 7...a6 8.N5c3 Nf6', false, 41),
+      ],
+      opts,
+    );
+    const gsPlain = games(resPlain.pgn);
+    expect(gsPlain).toHaveLength(1);
+    expect(gsPlain[0]).not.toContain('[FEN ');
+    expect(gsPlain[0]).not.toContain('Ra6');
+    expect(moves(gsPlain[0])).toContain('a6 8. N5c3 Nf6');
+  });
+
+  it('keeps lazyFen turn intact when prose under a diagram mentions a threat move ("by Bg5." / "threat is 11...Nc4.")', () => {
+    // Case 1: Black can legally play Bg5, but prose only mentions the threat before White's 12.Qd2 Be6 13.Nd5
+    const pos1 = 'r1bq1rk1/pp2bppp/2np4/4p3/4P3/2N1BP2/PPP3PP/2KQ1B1R';
+    const res1 = parseBook(
+      [
+        headOn('Chapter 1', 10),
+        diag(2, pos1, null, 10),
+        para('Now Black threatens to trade his bad bishop by Bg5. 12.Qd2 Be6 13.Nd5', true, 10),
+      ],
+      opts,
+    );
+    const gs1 = games(res1.pgn);
+    expect(gs1).toHaveLength(1);
+    expect(gs1[0]).toContain(`[FEN "${pos1} w`);
+    expect(mainMoves(gs1[0])).toContain('12. Qd2 Be6 13. Nd5');
+    expect(gs1[0]).toContain('by Bg5.');
+
+    // Case 2: Standalone threat paragraph "Now the threat is 11...Nc4." before "A. 11.Bd4 Be6 12.Nc3"
+    const pos2 = 'r1bq1rk1/pp2bppp/3p4/n3p3/4P3/4BP2/PPP1N1PP/2KQ1B1R';
+    const res2 = parseBook(
+      [
+        headOn('Chapter 2', 12),
+        diag(3, pos2, null, 12),
+        para('Now the threat is 11...Nc4.', false, 12),
+        para('A. 11.Bd4 Be6 12.Nc3', true, 12),
+      ],
+      opts,
+    );
+    const gs2 = games(res2.pgn);
+    expect(gs2).toHaveLength(1);
+    expect(gs2[0]).toContain(`[FEN "${pos2} w`);
+    expect(mainMoves(gs2[0])).toContain('11. Bd4 Be6 12. Nc3');
+    expect(gs2[0]).toContain('Now the threat is 11...Nc4.');
+  });
+
+  it('keeps standard-start theoryMain ordered before unrelated custom-FEN fragments in the same section', () => {
+    const unrelatedEndgame = '6k1/5ppp/8/8/8/8/5PPP/3R2K1';
+    const res = parseBook(
+      [
+        headOn('Part 2', 50),
+        para('STEP BY STEP', false, 50),
+        para('1.e4 c5 2.Nf3 e6 3.d4 cxd4 4.Nxd4 Nc6 5.Nc3 d6', true, 50),
+        diag(4, unrelatedEndgame, 'w', 51),
+        para('35.Rd8#', true, 51),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs.length).toBeGreaterThanOrEqual(2);
+    const mainIdx = gs.findIndex((g) => !g.includes('[FEN ') && mainMoves(g).includes('1. e4 c5'));
+    const fenIdx = gs.findIndex((g) => g.includes(`[FEN "${unrelatedEndgame}`));
+    expect(mainIdx).toBeGreaterThanOrEqual(0);
+    expect(fenIdx).toBeGreaterThan(mainIdx);
   });
 });

@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FlipVertical2, FilePlus2, Save, Grid3x3, Pencil, ClipboardPaste,
+  BookOpen, ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FlipVertical2, FilePlus2, Save, Grid3x3, Pencil, ClipboardPaste,
   Cpu, GraduationCap, Bot, Undo2, Redo2, MoreHorizontal, SkipBack, SkipForward, LayoutPanelLeft, PanelBottom, Radio,
   ChevronDown, ChevronUp, Database, EyeOff, Highlighter, List, MoveUpRight, Plus, Tv, FileText, RefreshCw, ScanSearch, Target, Timer,
 } from 'lucide-react';
@@ -15,6 +15,7 @@ import type { OwlEmoteId } from '../../core/emotes.ts';
 import { soundConfig } from '../sounds.ts';
 import { VideoEmbed } from '../components/VideoEmbed.tsx';
 import { PdfPanel } from '../books/PdfPanel.tsx';
+import { BookNotationView } from '../books/BookNotationView.tsx';
 import { ScreenSnipBoardButton, useRegisterBoardSnip } from '../components/ScreenSnip.tsx';
 import { withEvent } from '../books/studyDb.ts';
 import { useSocial } from '../social/social.ts';
@@ -177,6 +178,9 @@ export function BoardWindow({
   const [videoId, setVideoId] = useState<string | null>(null);
   /** PDF book in a column left of the board (mutually exclusive with video: opening one closes the other) */
   const [pdfOpen, setPdfOpen] = useState(Boolean(tab.pdf));
+  /** Book View: clean book-page reading layout inside the notation column (default false; auto-on for text-only BookKind === 'text' chapters) */
+  const [bookView, setBookView] = useState(false);
+  const bookAutoKeyRef = useRef<string>('');
   /** live game from the host (when joined as a guest in shared analysis over Watch Live) */
   const [remoteLive, setRemoteLive] = useState<ShareLiveInfo | null>(null);
   const [shareEmote, setShareEmote] = useState<ShareEmote | null>(null);
@@ -419,6 +423,11 @@ export function BoardWindow({
             togglePane('symbols');
           },
         },
+        {
+          label: L('Προβολή Βιβλίου', 'Book View'),
+          checked: bookView,
+          onClick: () => setBookView((v) => !v),
+        },
         { separator: true, label: '' },
         {
           label: L('Βέλη μηχανής στη σκακιέρα', 'Engine arrows on board'),
@@ -623,7 +632,7 @@ export function BoardWindow({
    */
   const startExercise = () => {
     const g = ctrl.game;
-    if (!g.headers.Exercise) return;
+    if (!g.headers.Exercise && g.headers.BookKind !== 'exercise') return;
     ctrl.goTo(g.root);
     setPlay(null);
     setOrientation(Position.fromFen(g.root.fen).turn === 0 ? 'white' : 'black');
@@ -962,6 +971,44 @@ export function BoardWindow({
       reportError(e);
     }
   };
+
+  const navigateBookGame = useCallback(
+    async (nextGameId: number) => {
+      if (!source || !confirmDiscard()) return;
+      try {
+        const g = await api.get<{ pgn: string }>(`/api/db/${source.dbId}/game/${nextGameId}`);
+        const err = ctrl.loadPgn(g.pgn);
+        if (err) toast(err, 'error');
+        setSource({ ...source, gameId: nextGameId });
+        setTraining(null);
+        setPlay(null);
+        startExercise();
+        setBookView(true);
+      } catch (e) {
+        reportError(e);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [source, ctrl, toast],
+  );
+
+  const reloadCurrentFromDb = useCallback(async () => {
+    if (!source) return;
+    try {
+      const g = await api.get<{ pgn: string }>(`/api/db/${source.dbId}/game/${source.gameId}`);
+      const prevPly = ctrl.node.ply;
+      const err = ctrl.loadPgn(g.pgn);
+      if (err) toast(err, 'error');
+      if (prevPly > 0) {
+        let n = ctrl.game.root;
+        for (let i = 0; i < prevPly && n.children.length; i++) n = n.children[0];
+        ctrl.goTo(n);
+      }
+      void useApp.getState().refreshLibrary();
+    } catch (e) {
+      reportError(e);
+    }
+  }, [source, ctrl, toast]);
 
   const copyText = async (text: string, what: string) => {
     try {
@@ -1391,6 +1438,22 @@ export function BoardWindow({
             : 'black'
           : 'both';
 
+  const isBookDb = Boolean(source && library.find((d) => d.id === source.dbId)?.origin === 'book');
+  const hasAnyComments = useMemo(() => {
+    const walk = (n: GameNode): boolean => Boolean(n.comment.trim() || n.preComment.trim()) || n.children.some(walk);
+    return walk(ctrl.game.root);
+  }, [ctrl, ctrl.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isBookGame = Boolean(isBookDb || h.BookKind || h.BookOrder || h.BookChapter);
+  const showBookToggle = isBookGame || hasAnyComments;
+  const isTextOnlyChapter = h.BookKind === 'text' && !ctrl.game.root.children.length;
+  useEffect(() => {
+    if (!loaded) return;
+    const key = `${source?.dbId ?? ''}:${source?.gameId ?? ''}:${h.BookKind ?? ''}:${ctrl.game.root.children.length}`;
+    if (bookAutoKeyRef.current === key) return;
+    bookAutoKeyRef.current = key;
+    if (isTextOnlyChapter) setBookView(true);
+  }, [loaded, source?.dbId, source?.gameId, h.BookKind, isTextOnlyChapter, ctrl.game.root.children.length]);
+
   const meta = [h.Event, h.Site, h.Date?.replace(/\.\?\?/g, ''), h.Round && h.Round !== '?' ? `${L('γύρος', 'rd')} ${h.Round}` : '']
     .filter((x) => x && x !== '?' && x !== '????')
     .join(' · ');
@@ -1403,6 +1466,24 @@ export function BoardWindow({
           <EyeOff size={18} aria-hidden />
           <span>{L('Ο οικοδεσπότης έχει κρύψει την παρτιτούρα (μόνο σκακιέρα).', 'The host has hidden the notation (board only).')}</span>
         </div>
+      ) : bookView && (!noMoves || isBookGame) ? (
+        <BookNotationView
+          ctrl={ctrl}
+          style={style}
+          dbId={source?.dbId}
+          gameId={source?.gameId}
+          isBookDb={isBookDb}
+          hideFuture={Boolean(training || practice)}
+          isExerciseMode={Boolean(training)}
+          onToggleExerciseMode={() => {
+            if (training) setTraining(null);
+            else startExercise();
+          }}
+          onMoveContext={moveMenu}
+          onEditComment={(n, before) => setDialog({ kind: 'comment', node: n, before })}
+          onNavigateGame={source && isBookDb ? navigateBookGame : undefined}
+          onTranslated={source ? reloadCurrentFromDb : undefined}
+        />
       ) : noMoves ? (
         <div className="bw-empty">
           <div className="bw-empty-ic">
@@ -1452,13 +1533,35 @@ export function BoardWindow({
   );
   const panelTabs = (
     <div className="bw-ptabs">
-      {layout.mode !== 'moves' && (
+      {layout.mode !== 'moves' ? (
         <div className="kb-sgc">
           {tabBtn('engine', <Cpu size={15} />, L('Μηχανή', 'Engine'))}
           {tabBtn('tree', <Database size={15} />, L('Αναφορά', 'Reference'))}
           {tabBtn('review', <ScanSearch size={15} />, L('Πλήρης ανάλυση', 'Full analysis'))}
           {tabBtn('symbols', <Highlighter size={15} />, L('Σύμβολα & γραφικά', 'Symbols & graphics'))}
+          {showBookToggle && (
+            <button
+              aria-pressed={bookView}
+              title={L('Προβολή Βιβλίου: καθαρή ανάγνωση κειμένου, κινήσεων και βαριάντων', 'Book View: clean reading of text, moves, and variations')}
+              onClick={() => setBookView((v) => !v)}
+            >
+              <BookOpen size={15} />
+              {L('Βιβλίο', 'Book')}
+            </button>
+          )}
         </div>
+      ) : (
+        showBookToggle && (
+          <button
+            className={`bw-tb${bookView ? ' on' : ''}`}
+            aria-pressed={bookView}
+            title={L('Προβολή Βιβλίου: καθαρή ανάγνωση κειμένου, κινήσεων και βαριάντων', 'Book View: clean reading of text, moves, and variations')}
+            onClick={() => setBookView((v) => !v)}
+          >
+            <BookOpen size={15} />
+            <span>{L('Βιβλίο', 'Book')}</span>
+          </button>
+        )
       )}
       <span className="spacer" />
       <button
