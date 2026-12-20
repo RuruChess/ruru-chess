@@ -7,20 +7,33 @@
  */
 import { sanitizePdfHeader, type BookParagraph, type BookWarning } from '../../core/bookparse.ts';
 import {
+  buildRewindCandidates,
   buildSolutionParagraphIndex,
   collectTranslatableSlots,
+  extractMetadataFromRootComment,
+  extractPlayerSurname,
+  filterAndClusterBookWarnings,
+  findBestGameAndPlyAnchor,
+  findSplitGamePairs,
   findUnscrambledDiagramTargets,
   findUnsolvedExercises,
+  findVisionRecoveryCandidates,
   langDisplayName,
   moveTreeSignature,
+  parseBookMetadataJson,
   parseExerciseMatchesJson,
+  parseGameBridgesJson,
   parseMoveRepairsJson,
   parsePageUnscrambleJson,
   parseTranslationsJson,
+  parseVisionFenJson,
+  placementDiffSquares,
   shouldSkipSameLanguageTranslation,
+  verifyAndApplyVisionFen,
   verifyAndAttachExerciseSolution,
   verifyAndAttachRepairedMoves,
   verifyAndAttachUnscrambledDiagram,
+  verifyAndStitchGameParts,
   type BookAiStats,
   type BookEntryKind,
 } from '../../core/assistant/bookAi.ts';
@@ -29,12 +42,13 @@ import { decodeGame, encodeGame } from '../../core/codec.ts';
 import type { Game } from '../../core/game.ts';
 import type { AppLang } from '../../core/lang.ts';
 import { writeGame } from '../../core/pgn.ts';
+import { PositionIndex } from '../db/posindex.ts';
 import { GF_DELETED } from '../db/store.ts';
 import type { Library } from '../library.ts';
 import type { AssistantConfigStore } from './config.ts';
-import { callLlmProvider } from './providers.ts';
+import { callLlmProvider, type LlmImagePart } from './providers.ts';
 
-export type BookAiStage = 'exercises' | 'repairs' | 'translating';
+export type BookAiStage = 'exercises' | 'vision' | 'repairs' | 'translating';
 
 export interface BookAiProgress {
   stage: BookAiStage;
@@ -81,7 +95,7 @@ async function callJsonBatch(
   configStore: AssistantConfigStore,
   systemPrompt: string,
   userPayload: string,
-  opts: { maxTokens?: number; timeoutMs?: number; signal?: AbortSignal } = {},
+  opts: { maxTokens?: number; timeoutMs?: number; signal?: AbortSignal; images?: LlmImagePart[] } = {},
 ): Promise<string> {
   const cfg = configStore.getResolved();
   const runOnce = async () => {
@@ -94,7 +108,7 @@ async function callJsonBatch(
       apiKey: cfg.apiKey,
       messages: [
         { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPayload },
+        { role: 'user', content: userPayload, ...(opts.images?.length ? { images: opts.images } : {}) },
       ],
       temperature: 0.15,
       maxTokens: opts.maxTokens ?? 1400,
@@ -116,6 +130,193 @@ async function callJsonBatch(
   }
 }
 
+function bestIndexedRefDbId(lib: Library): string | null {
+  try {
+    const all = lib.list().filter((d) => !d.busy && d.games > 0);
+    const indexed = all
+      .filter((d) => PositionIndex.exists(d.file.replace(/\.[^.]+$/, '')))
+      .sort((a, b) => b.games - a.games);
+    if (indexed.length) return indexed[0].id;
+    const fallback = all.filter((d) => d.origin !== 'book').sort((a, b) => b.games - a.games);
+    return fallback[0]?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function renumberBookOrder(games: Game[]): void {
+  for (let i = 0; i < games.length; i++) {
+    if (games[i].headers.BookOrder !== undefined) {
+      games[i].headers.BookOrder = String(i + 1);
+    }
+  }
+}
+
+function tryStitchViaRefGame(
+  p1: Game,
+  p2: Game,
+  refGame: Game,
+  tailKeyToRewind: Map<string, number>,
+  targetPl: string,
+  maxLookahead = 20,
+): boolean {
+  const refMain = [refGame.root, ...refGame.mainline()];
+  let bestMatchIdx = -1;
+  let bestRewind = Infinity;
+
+  // Find the deepest node of p1's tail (smallest rewindPlies) that appears in refGame
+  for (let idx = 0; idx < refMain.length; idx++) {
+    const k = refMain[idx].fen.split(' ').slice(0, 2).join(' ');
+    const rw = tailKeyToRewind.get(k);
+    if (rw !== undefined && rw < bestRewind) {
+      bestRewind = rw;
+      bestMatchIdx = idx;
+      if (rw === 0) break;
+    }
+  }
+  if (bestMatchIdx < 0) return false;
+
+  const maxEnd = Math.min(refMain.length - 1, bestMatchIdx + maxLookahead);
+  for (let k = bestMatchIdx; k <= maxEnd; k++) {
+    const curPl = refMain[k].fen.split(' ')[0];
+    if (placementDiffSquares(curPl, targetPl) <= 1) {
+      const bridgeInts = refMain.slice(bestMatchIdx + 1, k + 1).map((n) => n.move);
+      if (verifyAndStitchGameParts(p1, p2, bridgeInts, { rewindPlies: bestRewind }).stitched) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Layer 2 (Local Reference DB, 0 tokens, < 0.1s):
+ * Reconnect split annotated game parts (`Round N` + `Round N.2`/`N.3`) even when OCR drifted 1-3 moves at the end of Part 1:
+ * (0) Instant exact 0-bridge match;
+ * (a) Fast Player-Surname Lookup (`db.search({ white, black })`, max 30 games, rewind 0..8, lookahead 0..20 half-moves);
+ * (b) PositionIndex Rewind Lookup fallback (`rewind = 0..6`, max 30 games/ply, lookahead 0..20 half-moves);
+ * (c) Direct 0-bridge rewind fallback (`rewind = 1..6`, no ref DB needed).
+ */
+export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number {
+  let totalMerged = 0;
+  const refId = lib ? bestIndexedRefDbId(lib) : null;
+  let refHandle: { db: ReturnType<Library['handle']>['db']; index: PositionIndex | null } | null = null;
+  if (lib && refId) {
+    try {
+      refHandle = lib.handle(refId);
+    } catch {
+      refHandle = null;
+    }
+  }
+
+  // Up to 3 passes so 3-part games (4 + 4.2 + 4.3) chain cleanly
+  for (let pass = 0; pass < 3; pass++) {
+    const pairs = findSplitGamePairs(games);
+    if (!pairs.length) break;
+
+    const gone = new Set<Game>();
+    for (const pair of pairs) {
+      const p1 = games[pair.part1Idx];
+      const p2 = games[pair.part2Idx];
+      if (!p1 || !p2 || gone.has(p1) || gone.has(p2)) continue;
+
+      // (0) Instant exact 0-bridge check first (0 DB I/O)
+      if (verifyAndStitchGameParts(p1, p2, [], { rewindPlies: 0 }).stitched) {
+        gone.add(p2);
+        totalMerged++;
+        continue;
+      }
+
+      const p1Main = [p1.root, ...p1.mainline()];
+      const maxTailRewind = Math.min(8, p1Main.length - 1);
+      const tailKeyToRewind = new Map<string, number>();
+      for (let rw = 0; rw <= maxTailRewind; rw++) {
+        const node = p1Main[p1Main.length - 1 - rw];
+        const key = node.fen.split(' ').slice(0, 2).join(' ');
+        if (!tailKeyToRewind.has(key)) tailKeyToRewind.set(key, rw);
+      }
+
+      const targetPl = pair.part2StartFen.split(' ')[0];
+      const seenGids = new Set<number>();
+      let stitched = false;
+
+      // (a) Fast Player-Surname Lookup (<1ms via players dictionary index, up to 30 candidates)
+      if (refHandle?.db && typeof refHandle.db.search === 'function') {
+        const wSur = extractPlayerSurname(p1.headers.White);
+        const bSur = extractPlayerSurname(p1.headers.Black);
+        if (wSur.length >= 3 && bSur.length >= 3) {
+          let ids = refHandle.db.search({ white: wSur, black: bSur });
+          if (!ids.length) {
+            ids = refHandle.db.search({ white: `*${wSur}*`, black: `*${bSur}*` });
+          }
+          const lim = Math.min(30, ids.length);
+          for (let i = 0; i < lim; i++) {
+            const gid = ids[i];
+            if (seenGids.has(gid)) continue;
+            seenGids.add(gid);
+            const stored = refHandle.db.getGame(gid);
+            if (!stored) continue;
+            const refGame = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
+            if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 20)) {
+              gone.add(p2);
+              totalMerged++;
+              stitched = true;
+              break;
+            }
+          }
+        }
+      }
+      if (stitched) continue;
+
+      // (b) PositionIndex Rewind Lookup fallback (rewind = 0..6, up to 30 candidate games per ply)
+      if (refHandle?.index && refHandle?.db) {
+        const maxPosRewind = Math.min(6, p1Main.length - 1);
+        for (let rw = 0; rw <= maxPosRewind && !stitched; rw++) {
+          const anchorNode = p1Main[p1Main.length - 1 - rw];
+          let anchorPos: Position;
+          try {
+            anchorPos = Position.fromFen(anchorNode.fen);
+          } catch {
+            continue;
+          }
+          const { ids } = refHandle.index.gameIds(anchorPos.hashHi, anchorPos.hashLo, 30);
+          for (const gid of ids) {
+            if (seenGids.has(gid)) continue;
+            seenGids.add(gid);
+            const stored = refHandle.db.getGame(gid);
+            if (!stored) continue;
+            const refGame = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
+            if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 20)) {
+              gone.add(p2);
+              totalMerged++;
+              stitched = true;
+              break;
+            }
+          }
+        }
+      }
+      if (stitched) continue;
+
+      // (c) Direct 0-bridge rewind fallback (catches Part 1 drifting 1..6 plies past Part 2's diagram without ref DB)
+      const maxDirectRewind = Math.min(6, p1Main.length - 1);
+      for (let rw = 1; rw <= maxDirectRewind; rw++) {
+        if (verifyAndStitchGameParts(p1, p2, [], { rewindPlies: rw }).stitched) {
+          gone.add(p2);
+          totalMerged++;
+          break;
+        }
+      }
+    }
+
+    if (!gone.size) break;
+    const kept = games.filter((g) => !gone.has(g));
+    games.splice(0, games.length, ...kept);
+    renumberBookOrder(games);
+  }
+
+  return totalMerged;
+}
+
 /**
  * Optional 3-stage AI enhancement over an already-parsed book (`games`, `paragraphs`, `warnings`).
  * Mutates `games` in place ONLY for board-verified additions and move-identical translations.
@@ -127,6 +328,9 @@ export async function enhanceBookWithAi(
     paragraphs: BookParagraph[];
     warnings: BookWarning[];
     consumedIndices?: Set<number>;
+    boardPngs?: Map<number, Buffer>;
+    lib?: Library;
+    extractTitle?: boolean;
     enhance?: boolean;
     translateTo?: AppLang | '';
     onProgress?: (p: BookAiProgress) => void;
@@ -135,11 +339,61 @@ export async function enhanceBookWithAi(
 ): Promise<BookAiStats> {
   const stats: BookAiStats = {
     aiSolvedExercises: 0,
+    aiVisionDiagrams: 0,
     aiRepairedMoves: 0,
     aiTranslatedComments: 0,
+    mergedParts: 0,
   };
+
+  // Deterministic 0-token root Site/Date extraction + Layer 2 Local Ref DB split-game stitching
+  for (const g of opts.games) extractMetadataFromRootComment(g);
+  stats.mergedParts += stitchSplitGamesWithRefDb(opts.games, opts.lib);
+
   if (!configStore.isReady()) return stats;
-  if (!opts.enhance && !opts.translateTo) return stats;
+  if (!opts.enhance && !opts.translateTo && !opts.extractTitle) return stats;
+
+  // -------------------------------------------------------------------------
+  // Stage 0: Fast 1-shot AI Book Title & Author detection from first 2-3 pages
+  // -------------------------------------------------------------------------
+  if (opts.extractTitle && opts.paragraphs.length > 0) {
+    const frontChunks: string[] = [];
+    let totalChars = 0;
+    for (const p of opts.paragraphs) {
+      if (p.page > 3) break;
+      if (p.diagram) continue;
+      const t = sanitizePdfHeader(p.text).replace(/\s+/g, ' ').trim();
+      if (!t || t.length < 2) continue;
+      if (totalChars + t.length > 1500) {
+        frontChunks.push(t.slice(0, Math.max(0, 1500 - totalChars)));
+        break;
+      }
+      frontChunks.push(t);
+      totalChars += t.length + 1;
+    }
+    const frontText = frontChunks.join('\n').trim();
+    if (frontText.length >= 20) {
+      try {
+        const metaSystem = [
+          'You extract the clean chess book title and author name from the opening 2-3 pages of a PDF/EPUB.',
+          'OUTPUT FORMAT: Return STRICT JSON ONLY: {"title":"Clean Book Title","author":"Author Name"}',
+          'RULES:',
+          '- Return only the genuine book title and author clearly present in the provided text.',
+          '- Omit website names, scan tags, edition clutter, or filenames.',
+          '- If the author is not clear, omit "author" or leave it empty.',
+        ].join('\n');
+        const raw = await callJsonBatch(configStore, metaSystem, JSON.stringify({ openingPages: frontText }), {
+          maxTokens: 200,
+          timeoutMs: 18_000,
+          signal: opts.signal,
+        });
+        const meta = parseBookMetadataJson(raw);
+        if (meta?.title) stats.detectedTitle = meta.title;
+        if (meta?.author) stats.detectedAuthor = meta.author;
+      } catch (err) {
+        if ((err as Error).name === 'AbortError' && opts.signal?.aborted) throw err;
+      }
+    }
+  }
 
   // -------------------------------------------------------------------------
   // Stage 1: Cross-Page Exercise-Solution Matching (Board-Verified)
@@ -258,36 +512,178 @@ export async function enhanceBookWithAi(
     }
 
     // -----------------------------------------------------------------------
-    // Stage 2: Unplaced / OCR Move Repair (Board-Verified with Position.parseSan)
+    // Stage 1c: Vision AI Fallback ONLY for broken/unverified image diagrams (max 20)
     // -----------------------------------------------------------------------
-    const actionableWarnings = opts.warnings.slice(0, 18);
-    if (actionableWarnings.length > 0 && opts.games.length > 0) {
-      // Build compact anchor candidates (non-empty games with their last mainline FEN + legal moves sample)
-      const anchors = opts.games
-        .map((g, gameIdx) => {
-          const main = g.mainline();
-          const last = main[main.length - 1] ?? g.root;
-          let legalSample: string[] = [];
-          try {
-            const p = Position.fromFen(last.fen);
-            legalSample = p.legalMoves().slice(0, 32).map((mv) => p.san(mv));
-          } catch {
-            // ignore
-          }
-          return { gameIdx, fen: last.fen, title: g.headers.BookChapter || g.headers.White || '', legalSample };
-        })
-        .filter((a) => a.legalSample.length > 0);
-
-      if (anchors.length > 0) {
-        const BATCH = 6;
-        const totalBatches = Math.ceil(actionableWarnings.length / BATCH);
-        const repairSystem = [
-          'You repair obvious OCR or typographical glitches in chess book move notation (such as "l.e4" -> "1. e4", "O-0" -> "O-O", "0-0" -> "O-O", "Nxfb" -> "Nxf6", or split tokens).',
-          'OUTPUT FORMAT: Return STRICT JSON ONLY: {"repairs":[{"warningIdx":0,"repairedText":"12. Nf3 O-O"}]}',
+    if (opts.boardPngs && opts.boardPngs.size > 0) {
+      const visionCandidates = findVisionRecoveryCandidates(
+        opts.games,
+        opts.paragraphs,
+        opts.warnings,
+        opts.boardPngs,
+        20,
+      );
+      if (visionCandidates.length > 0) {
+        const visionSystem = [
+          'You read a cropped chess book board diagram image and fix any piece recognition errors from the local OCR/CNN.',
+          'OUTPUT FORMAT: Return STRICT JSON ONLY: {"placement":"8/5k2/8/8/8/8/5PPP/3R2K1","turn":"w"}',
           'STRICT RULES:',
-          '- ONLY fix typographical / OCR errors clearly present in the warning text so the moves become valid standard SAN from the anchor FEN.',
-          '- NEVER invent moves that are not implied by the source text.',
-          '- If a warning cannot be cleanly repaired from the given position, omit it.',
+          '- Read the board from rank 8 (top) down to rank 1 (bottom), files a to h (left to right).',
+          '- Uppercase = White pieces (PNBRQK), lowercase = Black pieces (pnbrqk), digits 1-8 = consecutive empty squares.',
+          '- There MUST be exactly one White king (K) and one Black king (k), and no pawns on rank 1 or rank 8.',
+          '- Use the provided currentFen and candidateMoveText ONLY as hints to spot 1-2 misread pieces; always trust the visual image.',
+        ].join('\n');
+
+        for (let vi = 0; vi < visionCandidates.length; vi++) {
+          if (opts.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+          opts.onProgress?.({ stage: 'vision', done: vi, total: visionCandidates.length });
+          if (vi > 0) await sleepMs(140, opts.signal);
+
+          const cand = visionCandidates[vi];
+          const pngBuf = opts.boardPngs.get(cand.diagramId);
+          if (!pngBuf) continue;
+
+          const payload = JSON.stringify({
+            title: cand.title,
+            page: cand.page,
+            currentFen: cand.currentFen,
+            ...(cand.candidateMoveText ? { candidateMoveText: cand.candidateMoveText } : {}),
+          });
+
+          try {
+            const raw = await callJsonBatch(configStore, visionSystem, payload, {
+              maxTokens: 350,
+              timeoutMs: 25_000,
+              signal: opts.signal,
+              images: [{ mimeType: 'image/png', dataBase64: pngBuf.toString('base64') }],
+            });
+            const parsed = parseVisionFenJson(raw);
+            if (!parsed) continue;
+            const targetGame = opts.games[cand.gameIdx];
+            if (!targetGame) continue;
+            const verified = verifyAndApplyVisionFen(targetGame, parsed, cand.candidateParagraphs);
+            if (verified.applied) {
+              stats.aiVisionDiagrams++;
+              if (verified.placedMoves > 0) stats.aiRepairedMoves += verified.placedMoves;
+            }
+          } catch (err) {
+            if ((err as Error).name === 'AbortError' && opts.signal?.aborted) throw err;
+            // Graceful fallback: text-only model rejected image payload with HTTP 400 -> skip rest of Vision stage cleanly
+            if (/HTTP 400|image|vision|multimodal|not support/i.test((err as Error).message)) {
+              break;
+            }
+          }
+        }
+        opts.onProgress?.({ stage: 'vision', done: visionCandidates.length, total: visionCandidates.length });
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Stage 1d (Layer 3): AI Bridge Recovery for any split games still unmerged after Layers 1 & 2
+    // -----------------------------------------------------------------------
+    const remainingSplits = findSplitGamePairs(opts.games).slice(0, 24);
+    if (remainingSplits.length > 0) {
+      const placementPage = new Map<string, number>();
+      for (const p of opts.paragraphs) {
+        if (p.diagram?.placement && !placementPage.has(p.diagram.placement)) {
+          placementPage.set(p.diagram.placement, p.page);
+        }
+      }
+      const BATCH = 6;
+      const totalBatches = Math.ceil(remainingSplits.length / BATCH);
+      const bridgeSystem = [
+        'You reconnect split annotated chess game fragments (Part 1 ended early or drifted 1-4 plies due to OCR/variation bleed, Part 2 starts from a later diagram position).',
+        'OUTPUT FORMAT: Return STRICT JSON ONLY: {"bridges":[{"part2Idx":5,"rewindPlies":2,"bridgeMoves":"13. Bg3 Ng4 14. Be2 Nxf2"}]}',
+        'STRICT RULES:',
+        '- Choose the best starting anchor from `rewindCandidates` (`rewindPlies` = 0..4; use 0 if Part 1 did not drift, or 1..4 if the last moves of Part 1 were an OCR misread/sideline).',
+        '- Provide the exact legal chess moves (`bridgeMoves`, standard SAN) connecting that anchor FEN to `part2StartFen`, using `betweenText` as your primary evidence.',
+        '- Every move will be replayed strictly on a chess board and MUST reach `part2StartFen` (or within 1 OCR square with legal Part 2 continuation).',
+        '- If the fragments cannot be connected cleanly, omit that `part2Idx`.',
+      ].join('\n');
+
+      const stitchedPart2Games = new Set<Game>();
+      for (let bi = 0; bi < totalBatches; bi++) {
+        if (opts.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        opts.onProgress?.({ stage: 'repairs', done: bi, total: totalBatches });
+        if (bi > 0) await sleepMs(120, opts.signal);
+
+        const slice = remainingSplits.slice(bi * BATCH, (bi + 1) * BATCH);
+        const batchPayload = slice.map((pair) => {
+          const p1 = opts.games[pair.part1Idx];
+          const p2Pl = pair.part2StartFen.split(' ')[0];
+          const p2Page = placementPage.get(p2Pl) ?? 0;
+          const betweenText = p2Page
+            ? opts.paragraphs
+                .filter((p) => !p.diagram && p.page >= p2Page - 1 && p.page <= p2Page)
+                .map((p) => p.text.replace(/\s+/g, ' ').trim())
+                .filter(Boolean)
+                .join(' ')
+                .slice(0, 600)
+            : '';
+          return {
+            part2Idx: pair.part2Idx,
+            part1EndFen: pair.part1EndFen,
+            part1LastMoves: pair.part1LastMoves,
+            rewindCandidates: p1 ? buildRewindCandidates(p1, 4) : [],
+            part2StartFen: pair.part2StartFen,
+            part2FirstMoves: pair.part2FirstMoves,
+            ...(betweenText ? { betweenText } : {}),
+          };
+        });
+
+        try {
+          const raw = await callJsonBatch(configStore, bridgeSystem, JSON.stringify({ pairs: batchPayload }), {
+            maxTokens: 900,
+            signal: opts.signal,
+          });
+          const bridges = parseGameBridgesJson(raw);
+          for (const b of bridges) {
+            const pair = slice.find((x) => x.part2Idx === b.part2Idx);
+            if (!pair) continue;
+            const p1 = opts.games[pair.part1Idx];
+            const p2 = opts.games[pair.part2Idx];
+            if (!p1 || !p2 || stitchedPart2Games.has(p1) || stitchedPart2Games.has(p2)) continue;
+            const res = verifyAndStitchGameParts(p1, p2, b.bridgeMoves, { rewindPlies: b.rewindPlies });
+            if (res.stitched) {
+              stitchedPart2Games.add(p2);
+              stats.mergedParts++;
+            }
+          }
+        } catch (err) {
+          if ((err as Error).name === 'AbortError' && opts.signal?.aborted) throw err;
+        }
+      }
+
+      if (stitchedPart2Games.size > 0) {
+        const kept = opts.games.filter((g) => !stitchedPart2Games.has(g));
+        opts.games.splice(0, opts.games.length, ...kept);
+        renumberBookOrder(opts.games);
+      }
+      opts.onProgress?.({ stage: 'repairs', done: totalBatches, total: totalBatches });
+    }
+
+    // -----------------------------------------------------------------------
+    // Stage 2: Smart Warning Clustering, PUA Figurine Recovery & Exact Ply-Anchored Move Repair
+    // -----------------------------------------------------------------------
+    const clusteredWarnings = filterAndClusterBookWarnings(opts.warnings, 36);
+    if (clusteredWarnings.length > 0 && opts.games.length > 0) {
+      const anchored = clusteredWarnings
+        .map((cluster) => {
+          const anchor = findBestGameAndPlyAnchor(opts.games, opts.paragraphs, cluster);
+          return anchor ? { cluster, anchor } : null;
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      if (anchored.length > 0) {
+        const BATCH = 6;
+        const totalBatches = Math.ceil(anchored.length / BATCH);
+        const repairSystem = [
+          'You repair broken chess move sequences from PDF/OCR warnings, including missing PDF figurine piece letters (Private-Use-Area glyphs like "\\uE000" or missing K/Q/R/B/N before squares like "40...xf4+" or "41.g6") and OCR typos ("l.e4" -> "1. e4", "O-0" -> "O-O", "Nxfb" -> "Nxf6").',
+          'OUTPUT FORMAT: Return STRICT JSON ONLY: {"repairs":[{"warningIdx":0,"repairedText":"34. Be4 Nf6 35. Bxb7"}]}',
+          'STRICT RULES:',
+          '- Every move in repairedText MUST start cleanly from the exact `anchorFen` and use ONLY legal moves matching the provided `legalMoves` and subsequent board positions.',
+          '- When `hasPuaGlyphs` is true, decode the missing piece letters (K, Q, R, B, N) using `legalMoves` at `anchorFen` and the raw snippet.',
+          '- NEVER invent moves that are not implied by the source warning text.',
+          '- If a warning is just prose commentary or cannot be cleanly repaired from `anchorFen`, omit it.',
         ].join('\n');
 
         for (let bi = 0; bi < totalBatches; bi++) {
@@ -295,22 +691,21 @@ export async function enhanceBookWithAi(
           opts.onProgress?.({ stage: 'repairs', done: bi, total: totalBatches });
           if (bi > 0) await sleepMs(120, opts.signal);
 
-          const batchItems = actionableWarnings.slice(bi * BATCH, (bi + 1) * BATCH).map((w, localIdx) => {
-            const warningIdx = bi * BATCH + localIdx;
-            const nearAnchor = anchors[Math.min(anchors.length - 1, Math.floor((warningIdx / Math.max(1, actionableWarnings.length)) * anchors.length))];
-            return {
-              warningIdx,
-              page: w.page,
-              text: w.text.slice(0, 220),
-              anchorGameIdx: nearAnchor.gameIdx,
-              anchorFen: nearAnchor.fen,
-              legalMoves: nearAnchor.legalSample,
-            };
-          });
+          const batchItems = anchored.slice(bi * BATCH, (bi + 1) * BATCH).map(({ cluster, anchor }) => ({
+            warningIdx: cluster.clusterIdx,
+            page: cluster.page,
+            rawText: cluster.text,
+            hasPuaGlyphs: cluster.hasPuaGlyphs,
+            moveNumber: cluster.moveNumber ?? null,
+            anchorGameIdx: anchor.gameIdx,
+            anchorMoveLabel: anchor.anchorMoveLabel,
+            anchorFen: anchor.anchorFen,
+            legalMoves: anchor.legalMoves,
+          }));
 
           try {
             const raw = await callJsonBatch(configStore, repairSystem, JSON.stringify({ warnings: batchItems }), {
-              maxTokens: 900,
+              maxTokens: 1100,
               signal: opts.signal,
             });
             const suggestions = parseMoveRepairsJson(raw);

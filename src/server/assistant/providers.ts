@@ -20,11 +20,57 @@ export interface LlmToolCall {
   arguments: Record<string, unknown>;
 }
 
+export interface LlmImagePart {
+  mimeType: string;
+  dataBase64: string;
+}
+
 export type LlmTurnMessage =
   | { role: 'system'; content: string }
-  | { role: 'user'; content: string }
+  | { role: 'user'; content: string; images?: LlmImagePart[] }
   | { role: 'assistant'; content: string; toolCalls?: LlmToolCall[]; rawGeminiParts?: Array<Record<string, unknown>> }
   | { role: 'tool'; toolCallId: string; name: string; content: string };
+
+/** Build Gemini user turn parts (`text` + optional `inlineData` images). */
+export function buildGeminiUserParts(content: string, images?: LlmImagePart[]): Array<Record<string, unknown>> {
+  const parts: Array<Record<string, unknown>> = [];
+  if (content) parts.push({ text: content });
+  if (images?.length) {
+    for (const img of images) {
+      if (!img.dataBase64) continue;
+      parts.push({ inlineData: { mimeType: img.mimeType || 'image/png', data: img.dataBase64 } });
+    }
+  }
+  return parts.length ? parts : [{ text: '' }];
+}
+
+/** Build OpenAI-compatible user message content (string for text-only, multimodal array when images are present). */
+export function buildOpenAiUserContent(content: string, images?: LlmImagePart[]): string | Array<Record<string, unknown>> {
+  const valid = (images ?? []).filter((img) => Boolean(img.dataBase64));
+  if (!valid.length) return content;
+  const parts: Array<Record<string, unknown>> = [{ type: 'text', text: content }];
+  for (const img of valid) {
+    const mime = img.mimeType || 'image/png';
+    parts.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${img.dataBase64}` } });
+  }
+  return parts;
+}
+
+/** Build Anthropic Claude user content blocks (`text` + optional `base64` image blocks). */
+export function buildAnthropicUserBlocks(content: string, images?: LlmImagePart[]): Array<Record<string, unknown>> {
+  const blocks: Array<Record<string, unknown>> = [];
+  if (images?.length) {
+    for (const img of images) {
+      if (!img.dataBase64) continue;
+      blocks.push({
+        type: 'image',
+        source: { type: 'base64', media_type: img.mimeType || 'image/png', data: img.dataBase64 },
+      });
+    }
+  }
+  blocks.push({ type: 'text', text: content });
+  return blocks;
+}
 
 export interface LlmCallOptions {
   provider: AssistantProviderId;
@@ -112,7 +158,7 @@ async function callGemini(opts: LlmCallOptions): Promise<LlmCallResult> {
     if (m.role === 'system') {
       systemParts.push({ text: m.content });
     } else if (m.role === 'user') {
-      contents.push({ role: 'user', parts: [{ text: m.content }] });
+      contents.push({ role: 'user', parts: buildGeminiUserParts(m.content, m.images) });
     } else if (m.role === 'assistant') {
       if (m.rawGeminiParts?.length) {
         // Send verbatim Gemini model turn parts back so thoughtSignature is preserved untouched (no synthetic signatures)
@@ -217,8 +263,10 @@ async function callOpenAiCompatible(opts: LlmCallOptions): Promise<LlmCallResult
 
   const messages: Array<Record<string, unknown>> = [];
   for (const m of opts.messages) {
-    if (m.role === 'system' || m.role === 'user') {
-      messages.push({ role: m.role, content: m.content });
+    if (m.role === 'system') {
+      messages.push({ role: 'system', content: m.content });
+    } else if (m.role === 'user') {
+      messages.push({ role: 'user', content: buildOpenAiUserContent(m.content, m.images) });
     } else if (m.role === 'assistant') {
       const entry: Record<string, unknown> = { role: 'assistant', content: m.content || null };
       if (m.toolCalls?.length) {
@@ -298,7 +346,7 @@ async function callAnthropic(opts: LlmCallOptions): Promise<LlmCallResult> {
     if (m.role === 'system') {
       systemParts.push(m.content);
     } else if (m.role === 'user') {
-      messages.push({ role: 'user', content: [{ type: 'text', text: m.content }] });
+      messages.push({ role: 'user', content: buildAnthropicUserBlocks(m.content, m.images) });
     } else if (m.role === 'assistant') {
       const blocks: Array<Record<string, unknown>> = [];
       if (m.content) blocks.push({ type: 'text', text: m.content });

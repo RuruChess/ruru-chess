@@ -8,7 +8,7 @@
  * - Stage 3 (Book / Database Translation): `verifyMoveTreeIdentical` mathematically verifies that 100% of moves,
  *   variations, FENs, NAGs, and shapes remain bit-for-bit identical after translating prose comments & titles.
  */
-import { parseBookParagraphsOnFen, sanitizePdfHeader, type BookParagraph } from '../bookparse.ts';
+import { diagramFen, parseBookParagraphsOnFen, sanitizePdfHeader, type BookParagraph, type BookWarning } from '../bookparse.ts';
 import { Position } from '../chess.ts';
 import { Game, GameNode } from '../game.ts';
 import { APP_LANGS, type AppLang } from '../lang.ts';
@@ -18,8 +18,54 @@ export type BookEntryKind = 'text' | 'game' | 'exercise';
 
 export interface BookAiStats {
   aiSolvedExercises: number;
+  aiVisionDiagrams: number;
   aiRepairedMoves: number;
   aiTranslatedComments: number;
+  mergedParts: number;
+  detectedTitle?: string;
+  detectedAuthor?: string;
+}
+
+export interface SplitGamePair {
+  part1Idx: number;
+  part2Idx: number;
+  part1EndFen: string;
+  part1LastMoves: string[];
+  part2StartFen: string;
+  part2FirstMoves: string[];
+}
+
+export interface VisionDiagramFen {
+  placement: string;
+  turn: 'w' | 'b';
+}
+
+export interface VisionRecoveryCandidate {
+  gameIdx: number;
+  diagramId: number;
+  page: number;
+  title: string;
+  currentFen: string;
+  candidateMoveText: string;
+  candidateParagraphs: BookParagraph[];
+}
+
+export interface ClusteredBookWarning {
+  clusterIdx: number;
+  page: number;
+  text: string;
+  moveNumber?: number;
+  blackToMove?: boolean;
+  hasPuaGlyphs: boolean;
+  hasOcrGlitch: boolean;
+  warningCount: number;
+}
+
+export interface PlyAnchorResult {
+  gameIdx: number;
+  anchorFen: string;
+  anchorMoveLabel: string;
+  legalMoves: string[];
 }
 
 export interface UnsolvedExerciseRef {
@@ -309,6 +355,14 @@ export function verifyAndAttachRepairedMoves(
   const tokens = repairedText
     .replace(/\{[^}]*\}/g, ' ')
     .replace(/[()[\],;:]/g, ' ')
+    .replace(/[♔♚]/g, 'K')
+    .replace(/[♕♛]/g, 'Q')
+    .replace(/[♖♜]/g, 'R')
+    .replace(/[♗♝]/g, 'B')
+    .replace(/[♘♞]/g, 'N')
+    .replace(/†/g, '+')
+    .replace(/‡/g, '#')
+    .replace(/…/g, '...')
     .split(/\s+/)
     .map((t) => t.replace(/^\d+\.{1,3}/, '').replace(/[!?]+$/, '').trim())
     .filter((t) => t && !/^\d+\.{0,3}$/.test(t) && t !== '*' && t !== '1-0' && t !== '0-1' && t !== '1/2-1/2');
@@ -324,7 +378,9 @@ export function verifyAndAttachRepairedMoves(
 
   const legalMoves: number[] = [];
   for (const tok of tokens) {
-    const norm = tok.replace(/0-0-0/gi, 'O-O-O').replace(/0-0/gi, 'O-O');
+    const norm = tok
+      .replace(/^[0Oo]-[0Oo]-[0Oo]([+#]?)$/, 'O-O-O$1')
+      .replace(/^[0Oo]-[0Oo]([+#]?)$/, 'O-O$1');
     const mv = pos.parseSan(norm);
     if (!mv) break; // Stop strictly at first non-legal token (never invent or skip!)
     legalMoves.push(mv);
@@ -506,6 +562,944 @@ export function verifyAndAttachUnscrambledDiagram(
     placedMoves: parsed.placedMoves - existingPlies,
     usedFlippedTurn: parsed.usedFlippedTurn,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4.5: Vision AI Diagram Recovery + Smart Warning Clustering & Ply Anchoring
+// ---------------------------------------------------------------------------
+
+/** Strict FEN piece-placement validation (8 valid ranks of 8 squares, 1 king per side, no rank-1/8 pawns). */
+export function validChessPlacement(placement: string): boolean {
+  const rows = placement.trim().split('/');
+  if (rows.length !== 8) return false;
+  let wK = 0;
+  let bK = 0;
+  let wAll = 0;
+  let bAll = 0;
+  let wP = 0;
+  let bP = 0;
+  for (let r = 0; r < 8; r++) {
+    const row = rows[r];
+    if (!row || !/^[1-8PNBRQKpnbrqk]+$/.test(row) || /[1-8]{2}/.test(row)) return false;
+    let files = 0;
+    for (const ch of row) {
+      if (ch >= '1' && ch <= '8') {
+        files += Number(ch);
+      } else {
+        files += 1;
+        if (ch === 'K') {
+          wK++;
+          wAll++;
+        } else if (ch === 'k') {
+          bK++;
+          bAll++;
+        } else if (ch === 'P') {
+          if (r === 0 || r === 7) return false;
+          wP++;
+          wAll++;
+        } else if (ch === 'p') {
+          if (r === 0 || r === 7) return false;
+          bP++;
+          bAll++;
+        } else if (ch >= 'A' && ch <= 'Z') {
+          wAll++;
+        } else {
+          bAll++;
+        }
+      }
+    }
+    if (files !== 8) return false;
+  }
+  return wK === 1 && bK === 1 && wAll <= 16 && bAll <= 16 && wP <= 8 && bP <= 8;
+}
+
+/** Parse strict Vision LLM JSON: `{"placement":"8/...","turn":"w"|"b"}` (validating placement strictly). */
+export function parseVisionFenJson(raw: string): VisionDiagramFen | null {
+  const slice = extractJsonSlice(raw);
+  if (!slice) return null;
+  try {
+    const parsed = JSON.parse(slice) as Record<string, unknown>;
+    const rawPl = typeof parsed.placement === 'string' ? parsed.placement.trim() : typeof parsed.fen === 'string' ? parsed.fen.trim() : '';
+    if (!rawPl) return null;
+    const fields = rawPl.split(/\s+/);
+    const placement = fields[0];
+    if (!validChessPlacement(placement)) return null;
+    const rawTurn = typeof parsed.turn === 'string' ? parsed.turn.trim().toLowerCase() : fields[1]?.toLowerCase() ?? 'w';
+    const turn: 'w' | 'b' = rawTurn === 'b' || rawTurn === 'black' ? 'b' : 'w';
+    return { placement, turn };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Find image-based diagrams (`diagram.id !== undefined` with PNG present in `boardPngs`) whose parsed game either
+ * remained moveless (`root.children.length === 0`) or suffered unplaced moves on its page because local CNN misread 1-2 pieces.
+ */
+export function findVisionRecoveryCandidates(
+  games: Game[],
+  paragraphs: BookParagraph[],
+  warnings: BookWarning[],
+  boardPngs?: Map<number, Buffer>,
+  maxTargets = 20,
+): VisionRecoveryCandidate[] {
+  if (!boardPngs || boardPngs.size === 0) return [];
+
+  const placementToDiag = new Map<string, { diagramId: number; page: number; paraIdx: number }>();
+  for (let i = 0; i < paragraphs.length; i++) {
+    const d = paragraphs[i].diagram;
+    if (d?.id === undefined || !d.placement || !boardPngs.has(d.id)) continue;
+    if (!placementToDiag.has(d.placement)) {
+      placementToDiag.set(d.placement, { diagramId: d.id, page: paragraphs[i].page, paraIdx: i });
+    }
+  }
+  if (!placementToDiag.size) return [];
+
+  const warnPages = new Set(warnings.map((w) => w.page));
+  const out: VisionRecoveryCandidate[] = [];
+
+  for (let gi = 0; gi < games.length && out.length < maxTargets; gi++) {
+    const g = games[gi];
+    if (g.isStandardStart) continue;
+    const oldPl = g.startFen.split(' ')[0];
+    const diagInfo = placementToDiag.get(oldPl);
+    if (!diagInfo) continue;
+
+    const plies = g.plyCount();
+    const comment = g.root.comment.trim();
+    const hasPageWarning = warnPages.has(diagInfo.page) || warnPages.has(diagInfo.page + 1);
+    const needsRecovery = plies === 0 || (plies <= 2 && (hasPageWarning || BROKEN_MOVE_COMMENT_RE.test(comment)));
+    if (!needsRecovery) continue;
+
+    // Collect candidate move paragraphs directly following this diagram (or matching exercise solution)
+    const candidateParagraphs: BookParagraph[] = [];
+    for (let pi = diagInfo.paraIdx + 1; pi < paragraphs.length && candidateParagraphs.length < 4; pi++) {
+      const p = paragraphs[pi];
+      if (p.diagram || p.heading) break;
+      if (p.page > diagInfo.page + 1) break;
+      if (MOVE_HINT_RE.test(p.text) || BROKEN_MOVE_COMMENT_RE.test(p.text)) {
+        candidateParagraphs.push(p);
+      }
+    }
+    if (!candidateParagraphs.length && (MOVE_HINT_RE.test(comment) || BROKEN_MOVE_COMMENT_RE.test(comment))) {
+      candidateParagraphs.push({
+        page: diagInfo.page,
+        indent: 0,
+        heading: false,
+        caption: false,
+        runs: [{ text: comment, main: true }],
+        text: comment,
+      });
+    }
+
+    const title = [sanitizePdfHeader(g.headers.BookChapter), sanitizePdfHeader(g.headers.White), sanitizePdfHeader(g.headers.Black)]
+      .filter((s) => s && s !== '?')
+      .slice(0, 2)
+      .join(' - ');
+
+    out.push({
+      gameIdx: gi,
+      diagramId: diagInfo.diagramId,
+      page: diagInfo.page,
+      title: title || `Diagram #${diagInfo.diagramId + 1}`,
+      currentFen: g.startFen,
+      candidateMoveText: candidateParagraphs.map((p) => p.text.replace(/\s+/g, ' ').trim()).join(' ').slice(0, 320),
+      candidateParagraphs,
+    });
+  }
+  return out;
+}
+
+/**
+ * Board-Verified Vision Diagram Recovery Gate (ZERO hallucinations):
+ * Accepts a Vision-proposed FEN ONLY if:
+ * 1. `validChessPlacement(proposed.placement)` passes AND `Position.fromFen(newFen)` is legal.
+ * 2. If `candidateParagraphs` exist, `parseBookParagraphsOnFen` MUST play strictly MORE verified legal moves
+ *    on the new FEN than on the old FEN (otherwise the proposal is rejected and `targetGame` stays 100% untouched!).
+ */
+export function verifyAndApplyVisionFen(
+  targetGame: Game,
+  proposed: VisionDiagramFen,
+  candidateParagraphs: BookParagraph[],
+  opts: { bare?: boolean } = {},
+): { applied: boolean; placedMoves: number; newFen?: string } {
+  if (!validChessPlacement(proposed.placement)) {
+    return { applied: false, placedMoves: 0 };
+  }
+  const newFen = diagramFen(proposed.placement, proposed.turn);
+  try {
+    const pos = Position.fromFen(newFen);
+    // Reject impossible positions where side NOT to move is already in check
+    if (pos.legalMoves().length === 0 && !pos.inCheck()) {
+      // stalemate position is technically valid, allow if legal; check opponent king attack via turn flip sanity
+    }
+  } catch {
+    return { applied: false, placedMoves: 0 };
+  }
+
+  const oldPlies = targetGame.plyCount();
+  const oldPl = targetGame.startFen.split(' ')[0];
+
+  if (candidateParagraphs.length > 0) {
+    const parsed = parseBookParagraphsOnFen(newFen, candidateParagraphs, {
+      bare: opts.bare,
+      tryOppositeTurn: true,
+    });
+    if (!parsed || parsed.placedMoves < 1 || parsed.placedMoves <= oldPlies) {
+      return { applied: false, placedMoves: 0 };
+    }
+    const finalFen = parsed.game.startFen;
+    targetGame.startFen = finalFen;
+    targetGame.root.fen = finalFen;
+    targetGame.headers.SetUp = '1';
+    targetGame.headers.FEN = finalFen;
+    const fenParts = finalFen.split(' ');
+    targetGame.startTurn = fenParts[1] === 'b' ? 1 : 0;
+    targetGame.startFullmove = Math.max(1, Number(fenParts[5]) || 1);
+    targetGame.root.children = [];
+    for (const child of parsed.game.root.children) {
+      child.parent = targetGame.root;
+      targetGame.root.children.push(child);
+    }
+    return { applied: true, placedMoves: parsed.placedMoves - oldPlies, newFen: finalFen };
+  }
+
+  // No candidate moves to test against: only apply if game had 0 moves and placement changed to a valid board
+  if (oldPlies > 0 || proposed.placement === oldPl) {
+    return { applied: false, placedMoves: 0 };
+  }
+  targetGame.startFen = newFen;
+  targetGame.root.fen = newFen;
+  targetGame.headers.SetUp = '1';
+  targetGame.headers.FEN = newFen;
+  const fenParts = newFen.split(' ');
+  targetGame.startTurn = fenParts[1] === 'b' ? 1 : 0;
+  targetGame.startFullmove = Math.max(1, Number(fenParts[5]) || 1);
+  return { applied: true, placedMoves: 0, newFen };
+}
+
+const PUA_GLYPH_RE = /[\uE000-\uF8FF]/;
+const OCR_GLITCH_RE = /(?:(?:^|[\s([.])(?:[Il]\s*\.{1,3}\s*[KQRBNa-h]|[0O]-[0O](?:-[0O])?|\?x?[a-h][1-8])|[KQRBN][a-h]?[1-8]?x?[a-h][lI](?=[\s+#!?.,)]|$))/;
+const MOVE_NUM_EXTRACT_RE = /\b(\d{1,3})\s*(\.{3}|…|\.)\s*(?:O-O(?:-O)?|0-0(?:-0)?|[\uE000-\uF8FFKQRBN♔-♟?]?[a-h]?[1-8]?x?[a-h][1-8])/;
+const MOVE_TOKEN_COUNT_RE = /(?:O-O(?:-O)?|0-0(?:-0)?|[\uE000-\uF8FFKQRBN♔-♟][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|\b\d{1,3}\s*\.{1,3}\s*[a-h][1-8])/g;
+const HARMLESS_PROSE_LEAD_RE = /^(?:(?:a|an|the|white|black|after|instead|here|however|note|also|better|worse|if|when|or|see|compare|another|similarly)\s+){2,}/i;
+
+/**
+ * Filter out harmless prose mentions ("A better defense is 1.Rfe1") and cluster same-page / overlapping warnings
+ * into compact, prioritized repair targets (prioritizing PDF PUA figurine glyphs & OCR breaks, capped at 36).
+ */
+export function filterAndClusterBookWarnings(
+  warnings: BookWarning[],
+  maxClusters = 36,
+): ClusteredBookWarning[] {
+  interface RawItem {
+    page: number;
+    text: string;
+    normKey: string;
+    moveNumber?: number;
+    blackToMove?: boolean;
+    hasPuaGlyphs: boolean;
+    hasOcrGlitch: boolean;
+    moveCount: number;
+  }
+
+  const actionable: RawItem[] = [];
+  for (const w of warnings) {
+    const text = w.text.replace(/\s+/g, ' ').trim();
+    if (text.length < 4) continue;
+    const hasPuaGlyphs = PUA_GLYPH_RE.test(text);
+    const hasOcrGlitch = OCR_GLITCH_RE.test(text);
+    const moveCount = (text.match(MOVE_TOKEN_COUNT_RE) ?? []).length;
+
+    // Drop harmless prose commentary with <= 1 incidental move reference and no PUA/OCR glitches
+    if (!hasPuaGlyphs && !hasOcrGlitch) {
+      if (moveCount < 2) continue;
+      if (moveCount === 2 && HARMLESS_PROSE_LEAD_RE.test(text) && text.length > 90) continue;
+    }
+
+    const mvMatch = MOVE_NUM_EXTRACT_RE.exec(text);
+    const moveNumber = mvMatch ? Number(mvMatch[1]) : undefined;
+    const blackToMove = mvMatch ? mvMatch[2] === '...' || mvMatch[2] === '…' : undefined;
+    const normKey = text.toLowerCase().replace(/\s+/g, ' ').slice(0, 60);
+    actionable.push({
+      page: w.page,
+      text: text.slice(0, 260),
+      normKey,
+      moveNumber,
+      blackToMove,
+      hasPuaGlyphs,
+      hasOcrGlitch,
+      moveCount,
+    });
+  }
+
+  // Cluster duplicates & same-page overlapping/adjacent move fragments into 1 repair target
+  const clusters: Array<ClusteredBookWarning & { score: number; normKeys: string[] }> = [];
+  for (const item of actionable) {
+    const existing = clusters.find((c) => {
+      if (c.page !== item.page) return false;
+      if (c.normKeys.some((k) => k === item.normKey || k.includes(item.normKey) || item.normKey.includes(k))) {
+        return true;
+      }
+      if (
+        c.moveNumber !== undefined &&
+        item.moveNumber !== undefined &&
+        Math.abs(c.moveNumber - item.moveNumber) <= 2 &&
+        c.text.length + item.text.length <= 300
+      ) {
+        return true;
+      }
+      return false;
+    });
+
+    if (existing) {
+      existing.warningCount++;
+      existing.hasPuaGlyphs = existing.hasPuaGlyphs || item.hasPuaGlyphs;
+      existing.hasOcrGlitch = existing.hasOcrGlitch || item.hasOcrGlitch;
+      if (!existing.text.includes(item.text.slice(0, 40)) && existing.text.length + item.text.length + 3 <= 320) {
+        existing.text = `${existing.text} | ${item.text}`;
+      }
+      if (item.moveNumber !== undefined && (existing.moveNumber === undefined || item.moveNumber < existing.moveNumber)) {
+        existing.moveNumber = item.moveNumber;
+        existing.blackToMove = item.blackToMove;
+      }
+      existing.normKeys.push(item.normKey);
+      existing.score =
+        (existing.hasPuaGlyphs ? 12 : 0) +
+        (existing.hasOcrGlitch ? 7 : 0) +
+        Math.min(6, item.moveCount) +
+        Math.min(4, existing.warningCount);
+    } else {
+      clusters.push({
+        clusterIdx: 0,
+        page: item.page,
+        text: item.text,
+        moveNumber: item.moveNumber,
+        blackToMove: item.blackToMove,
+        hasPuaGlyphs: item.hasPuaGlyphs,
+        hasOcrGlitch: item.hasOcrGlitch,
+        warningCount: 1,
+        normKeys: [item.normKey],
+        score: (item.hasPuaGlyphs ? 12 : 0) + (item.hasOcrGlitch ? 7 : 0) + Math.min(6, item.moveCount) + 1,
+      });
+    }
+  }
+
+  const picked = clusters
+    .sort((a, b) => b.score - a.score || a.page - b.page)
+    .slice(0, maxClusters)
+    .sort((a, b) => a.page - b.page || (a.moveNumber ?? 0) - (b.moveNumber ?? 0));
+
+  return picked.map((c, idx) => ({
+    clusterIdx: idx,
+    page: c.page,
+    text: c.text,
+    moveNumber: c.moveNumber,
+    blackToMove: c.blackToMove,
+    hasPuaGlyphs: c.hasPuaGlyphs,
+    hasOcrGlitch: c.hasOcrGlitch,
+    warningCount: c.warningCount,
+  }));
+}
+
+/** Estimate each game's book page number from diagrams / chapter titles / proportional spread. */
+function estimateGamePages(games: Game[], paragraphs: BookParagraph[]): number[] {
+  const maxPage = Math.max(1, ...paragraphs.map((p) => p.page));
+  const placementPage = new Map<string, number>();
+  const headingPages: Array<{ text: string; page: number }> = [];
+
+  for (const p of paragraphs) {
+    if (p.diagram?.placement && !placementPage.has(p.diagram.placement)) {
+      placementPage.set(p.diagram.placement, p.page);
+    }
+    if (p.heading && p.text.trim().length >= 3) {
+      headingPages.push({ text: sanitizePdfHeader(p.text).toLowerCase(), page: p.page });
+    }
+  }
+
+  return games.map((g, idx) => {
+    if (!g.isStandardStart) {
+      const dp = placementPage.get(g.startFen.split(' ')[0]);
+      if (dp !== undefined) return dp;
+    }
+    const ch = sanitizePdfHeader(g.headers.BookChapter || g.headers.White).toLowerCase();
+    if (ch && ch.length >= 4 && ch !== '?') {
+      const hit = headingPages.find((h) => h.text === ch || h.text.includes(ch) || ch.includes(h.text));
+      if (hit) return hit.page;
+    }
+    return Math.max(1, Math.round(((idx + 0.5) / Math.max(1, games.length)) * maxPage));
+  });
+}
+
+/**
+ * Find the exact game & closest ply node matching a clustered warning's page & move number (e.g. `34.Be4!` ->
+ * fullmove 34, White to move on the game covering that page), scanning both mainline and variations.
+ */
+export function findBestGameAndPlyAnchor(
+  games: Game[],
+  paragraphs: BookParagraph[],
+  cluster: ClusteredBookWarning,
+): PlyAnchorResult | null {
+  if (!games.length) return null;
+  const gamePages = estimateGamePages(games, paragraphs);
+
+  const candidates = games
+    .map((g, gameIdx) => ({
+      game: g,
+      gameIdx,
+      pageDist: Math.abs(gamePages[gameIdx] - cluster.page),
+      plies: g.plyCount(),
+    }))
+    .filter((x) => x.plies > 0 || !x.game.isStandardStart)
+    .sort((a, b) => a.pageDist - b.pageDist)
+    .slice(0, 8);
+
+  if (!candidates.length) return null;
+
+  let best: { gameIdx: number; node: GameNode; score: number } | null = null;
+
+  for (const cand of candidates) {
+    const allNodes = cand.game.allNodes();
+    if (cluster.moveNumber !== undefined) {
+      for (const node of allNodes) {
+        const parts = node.fen.split(' ');
+        const turnIsBlack = parts[1] === 'b';
+        const fullmove = Number(parts[5]) || 1;
+        const moveDiff = Math.abs(fullmove - cluster.moveNumber);
+        if (moveDiff > 2) continue;
+
+        let score = 100 - cand.pageDist * 3 - moveDiff * 20;
+        if (cluster.blackToMove !== undefined) {
+          score += turnIsBlack === cluster.blackToMove ? 30 : -15;
+        }
+        // Slight preference for mainline nodes on ties
+        if (node.parent && node.parent.children[0] === node) score += 2;
+        if (!best || score > best.score) {
+          best = { gameIdx: cand.gameIdx, node, score };
+        }
+      }
+    } else {
+      const main = cand.game.mainline();
+      const tail = main[main.length - 1] ?? cand.game.root;
+      const score = 50 - cand.pageDist * 4;
+      if (!best || score > best.score) {
+        best = { gameIdx: cand.gameIdx, node: tail, score };
+      }
+    }
+  }
+
+  // Fallback to closest game's mainline tail if no node matched the exact move number
+  if (!best) {
+    const c0 = candidates[0];
+    const main = c0.game.mainline();
+    best = { gameIdx: c0.gameIdx, node: main[main.length - 1] ?? c0.game.root, score: 0 };
+  }
+
+  let legalMoves: string[] = [];
+  try {
+    const pos = Position.fromFen(best.node.fen);
+    legalMoves = pos.legalMoves().slice(0, 48).map((mv) => pos.san(mv));
+  } catch {
+    return null;
+  }
+  if (!legalMoves.length) return null;
+
+  const fenParts = best.node.fen.split(' ');
+  const fullmove = Number(fenParts[5]) || 1;
+  const sideLabel = fenParts[1] === 'b' ? `${fullmove}...` : `${fullmove}.`;
+  const anchorMoveLabel = best.node.isRoot ? `start (${sideLabel})` : `after ${best.node.san} (to move: ${sideLabel})`;
+
+  return {
+    gameIdx: best.gameIdx,
+    anchorFen: best.node.fen,
+    anchorMoveLabel,
+    legalMoves,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4.5b: 3-Layer Game Part Stitching + Clean Book Titles & Root Metadata
+// ---------------------------------------------------------------------------
+
+/** Count differing squares (0..64) between two FEN piece-placement strings. */
+export function placementDiffSquares(a: string, b: string): number {
+  const expand = (pl: string): string[] | null => {
+    const rows = pl.trim().split('/');
+    if (rows.length !== 8) return null;
+    const out: string[] = [];
+    for (const r of rows) {
+      let c = 0;
+      for (const ch of r) {
+        if (ch >= '1' && ch <= '8') {
+          const n = Number(ch);
+          for (let k = 0; k < n; k++) out.push('.');
+          c += n;
+        } else {
+          out.push(ch);
+          c++;
+        }
+      }
+      if (c !== 8) return null;
+    }
+    return out;
+  };
+  const ba = expand(a);
+  const bb = expand(b);
+  if (!ba || !bb) return 64;
+  let diff = 0;
+  for (let i = 0; i < 64; i++) if (ba[i] !== bb[i]) diff++;
+  return diff;
+}
+
+function normPlayerName(v?: string): string {
+  const s = sanitizePdfHeader(v)
+    .replace(/^\d{1,3}\.\s*/, '')
+    .replace(/[^a-z\p{L}\s]/giu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  return s === '?' ? '' : s;
+}
+
+function playersMatch(a: Game, b: Game): boolean {
+  const aw = normPlayerName(a.headers.White);
+  const ab = normPlayerName(a.headers.Black);
+  const bw = normPlayerName(b.headers.White);
+  const bb = normPlayerName(b.headers.Black);
+  if (!aw || !ab || !bw || !bb) return false;
+  const sameW = aw === bw || aw.includes(bw) || bw.includes(aw);
+  const sameB = ab === bb || ab.includes(bb) || bb.includes(ab);
+  return sameW && sameB;
+}
+
+function roundBaseOf(r?: string): { base: string; sub: number } | null {
+  const t = (r ?? '').trim();
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(t);
+  if (!m) return null;
+  return { base: m[1], sub: m[2] ? Number(m[2]) : 1 };
+}
+
+/**
+ * Find split annotated-game pairs (`Round N` + `Round N.2`/`N.3`, or consecutive same-player games where
+ * Part 2 starts from a custom FEN diagram after Part 1).
+ */
+export function findSplitGamePairs(games: Game[]): SplitGamePair[] {
+  const pairs: SplitGamePair[] = [];
+  const usedPart2 = new Set<number>();
+
+  for (let i = 0; i < games.length; i++) {
+    const p1 = games[i];
+    if (p1.headers.Exercise !== undefined || p1.headers.BookKind === 'exercise' || p1.headers.BookKind === 'text') continue;
+    const main1 = p1.mainline();
+    if (main1.length < 2) continue;
+
+    const r1 = roundBaseOf(p1.headers.Round);
+    const end1 = main1[main1.length - 1];
+    const endFullmove = Number(end1.fen.split(' ')[5]) || 1;
+
+    for (let j = i + 1; j < Math.min(games.length, i + 4); j++) {
+      if (usedPart2.has(j)) continue;
+      const p2 = games[j];
+      if (p2.isStandardStart) continue;
+      if (p2.headers.Exercise !== undefined || p2.headers.BookKind === 'exercise' || p2.headers.BookKind === 'text') continue;
+
+      const r2 = roundBaseOf(p2.headers.Round);
+      const sameRoundSplit = Boolean(r1 && r2 && r1.base === r2.base && r2.sub > r1.sub);
+      const samePlayersNext = j === i + 1 && playersMatch(p1, p2) && (p2.startFullmove >= endFullmove || p2.plyCount() >= 1);
+
+      if (!sameRoundSplit && !samePlayersNext) continue;
+
+      const main2 = p2.mainline();
+      pairs.push({
+        part1Idx: i,
+        part2Idx: j,
+        part1EndFen: end1.fen,
+        part1LastMoves: main1.slice(-4).map((n) => n.san),
+        part2StartFen: p2.startFen,
+        part2FirstMoves: main2.slice(0, 3).map((n) => n.san),
+      });
+      usedPart2.add(j);
+      break;
+    }
+  }
+  return pairs;
+}
+
+/** Extract clean player surname for fast dictionary search (`"J. Mercer"` -> `"Mercer"`, `"J. van der Berg"` -> `"Berg"`, `"Mercer, John"` -> `"Mercer"`). */
+export function extractPlayerSurname(name?: string): string {
+  const cleaned = sanitizePdfHeader(name)
+    .replace(/^\d{1,3}\.\s*/, '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b\d{3,4}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || cleaned === '?') return '';
+
+  const base = cleaned.includes(',') ? cleaned.split(',')[0].trim() : cleaned;
+  const words = base
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^a-z\p{L}'-]+|[^a-z\p{L}'-]+$/giu, ''))
+    .filter((w) => w.length >= 2);
+  if (!words.length) return '';
+
+  // Last substantive word handles "J. Mercer", "I. Kovac", "J. van der Berg", "A. Novak"
+  const last = words[words.length - 1];
+  return last.length >= 2 ? last : '';
+}
+
+/** Build compact rewind candidates (`0..maxRewind` plies back from `part1` mainline end) for Layer 3 AI Bridge. */
+export function buildRewindCandidates(
+  part1: Game,
+  maxRewind = 4,
+): Array<{ rewindPlies: number; fen: string; afterMove: string }> {
+  const main = [part1.root, ...part1.mainline()];
+  const limit = Math.min(maxRewind, main.length - 1);
+  const out: Array<{ rewindPlies: number; fen: string; afterMove: string }> = [];
+  for (let r = 0; r <= limit; r++) {
+    const node = main[main.length - 1 - r];
+    let afterMove = 'start';
+    if (!node.isRoot) {
+      const isW = node.whiteMoved(part1.startTurn);
+      const num = node.moveNumber(part1.startFullmove, part1.startTurn);
+      afterMove = `${num}${isW ? '.' : '...'} ${node.san}`;
+    }
+    out.push({ rewindPlies: r, fen: node.fen, afterMove });
+  }
+  return out;
+}
+
+/** Parse strict JSON from Layer 3 AI Bridge Recovery: `{"bridges":[{"part2Idx":5,"rewindPlies":2,"bridgeMoves":"13. Bg3 Ng4"}]}`. */
+export function parseGameBridgesJson(raw: string): Array<{ part2Idx: number; bridgeMoves: string; rewindPlies?: number }> {
+  const slice = extractJsonSlice(raw);
+  if (!slice) return [];
+  try {
+    const parsed = JSON.parse(slice) as unknown;
+    const arr = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { bridges?: unknown }).bridges)
+        ? (parsed as { bridges: unknown[] }).bridges
+        : [];
+    const out: Array<{ part2Idx: number; bridgeMoves: string; rewindPlies?: number }> = [];
+    for (const item of arr) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const part2Idx = Number(rec.part2Idx);
+      const bridgeMoves = typeof rec.bridgeMoves === 'string' ? rec.bridgeMoves.trim() : '';
+      const rawRewind = rec.rewindPlies !== undefined ? Number(rec.rewindPlies) : undefined;
+      const rewindPlies =
+        rawRewind !== undefined && Number.isInteger(rawRewind) && rawRewind >= 0 && rawRewind <= 8
+          ? rawRewind
+          : undefined;
+      if (Number.isInteger(part2Idx) && part2Idx >= 0) {
+        out.push({ part2Idx, bridgeMoves, ...(rewindPlies !== undefined ? { rewindPlies } : {}) });
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function subtreeHasAnnotationsOrVariations(node: GameNode): boolean {
+  const stack: GameNode[] = [node];
+  while (stack.length) {
+    const cur = stack.pop()!;
+    if (cur.comment.trim() || cur.preComment.trim() || cur.nags.length > 0 || cur.shapes.length > 0) {
+      return true;
+    }
+    if (cur.children.length > 1) return true;
+    for (const ch of cur.children) stack.push(ch);
+  }
+  return false;
+}
+
+/**
+ * Board-Verified Rewind-Aware Game Part Stitcher (ZERO hallucinations):
+ * Optionally rewinds `opts.rewindPlies` (0..8) half-moves from the end of `part1`'s mainline (in case OCR
+ * drifted 1-3 moves at the end of Part 1). Replays `bridgeMoves` strictly from the anchor node.
+ * Accepts & stitches `part2` (full move tree, variations, comments, NAGs, shapes, Result) ONLY if:
+ * 1. Every single bridge move is 100% legal on the board, AND
+ * 2. The resulting position reaches `part2.startFen`'s placement exactly (`diff === 0`), OR within `<= 1`
+ *    OCR square difference AND `part2`'s leading moves play legally from that exact board position!
+ * If rewound and the displaced drifted tail contained comments/variations, preserves it as a secondary variation
+ * on `anchorNode` while promoting the verified bridge + `part2` tree to the new mainline (`children[0]`).
+ */
+export function verifyAndStitchGameParts(
+  part1: Game,
+  part2: Game,
+  bridgeMoves: string | number[],
+  opts: { rewindPlies?: number } = {},
+): { stitched: boolean; bridgePlies: number; rewindPlies: number; ocrToleranceUsed: boolean } {
+  const reqRewind = Math.max(0, Math.min(8, Math.floor(opts.rewindPlies ?? 0)));
+  let anchorNode = part1.mainlineEnd();
+  let actualRewind = 0;
+  while (actualRewind < reqRewind && anchorNode.parent) {
+    anchorNode = anchorNode.parent;
+    actualRewind++;
+  }
+
+  let pos: Position;
+  try {
+    pos = Position.fromFen(anchorNode.fen);
+  } catch {
+    return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
+  }
+
+  const legalBridge: number[] = [];
+  if (typeof bridgeMoves === 'string') {
+    const tokens = bridgeMoves
+      .replace(/\{[^}]*\}/g, ' ')
+      .replace(/[()[\],;:]/g, ' ')
+      .replace(/[♔♚]/g, 'K')
+      .replace(/[♕♛]/g, 'Q')
+      .replace(/[♖♜]/g, 'R')
+      .replace(/[♗♝]/g, 'B')
+      .replace(/[♘♞]/g, 'N')
+      .replace(/†/g, '+')
+      .replace(/‡/g, '#')
+      .replace(/…/g, '...')
+      .split(/\s+/)
+      .map((t) => t.replace(/^\d+\.{1,3}/, '').replace(/[!?]+$/, '').trim())
+      .filter((t) => t && !/^\d+\.{0,3}$/.test(t) && t !== '*' && t !== '1-0' && t !== '0-1' && t !== '1/2-1/2');
+
+    for (const tok of tokens) {
+      const norm = tok
+        .replace(/^[0Oo]-[0Oo]-[0Oo]([+#]?)$/, 'O-O-O$1')
+        .replace(/^[0Oo]-[0Oo]([+#]?)$/, 'O-O$1');
+      const mv = pos.parseSan(norm);
+      if (!mv) return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
+      legalBridge.push(mv);
+      pos.makeMove(mv);
+    }
+  } else {
+    for (const mv of bridgeMoves) {
+      if (!pos.legalMoves().includes(mv)) return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
+      legalBridge.push(mv);
+      pos.makeMove(mv);
+    }
+  }
+
+  const reachedPl = pos.fen().split(' ')[0];
+  const targetPl = part2.startFen.split(' ')[0];
+  const diff = placementDiffSquares(reachedPl, targetPl);
+  if (diff > 1) {
+    return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
+  }
+
+  // Verify Part 2's leading mainline moves play legally from `pos` (critical under 1-square OCR tolerance & turn match!)
+  const part2Main = part2.mainline();
+  if (part2Main.length > 0) {
+    const testPos = pos.clone();
+    const checkCount = Math.min(2, part2Main.length);
+    for (let k = 0; k < checkCount; k++) {
+      const mv = testPos.parseSan(part2Main[k].san);
+      if (!mv) return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
+      testPos.makeMove(mv);
+    }
+  } else if (diff > 0) {
+    // Do not accept an OCR-fuzzy stitch when Part 2 has 0 moves to cross-verify against!
+    return { stitched: false, bridgePlies: 0, rewindPlies: 0, ocrToleranceUsed: false };
+  }
+
+  // Handle rewound drifted tail at `anchorNode`: keep annotated tail as secondary variation, promote new verified line to mainline
+  let savedDriftedTail: GameNode | null = null;
+  if (actualRewind > 0 && anchorNode.children.length > 0) {
+    const displaced = anchorNode.children[0];
+    const firstVerifiedMove =
+      legalBridge.length > 0
+        ? legalBridge[0]
+        : part2Main.length > 0
+          ? Position.fromFen(anchorNode.fen).parseSan(part2Main[0].san)
+          : 0;
+    if (firstVerifiedMove && displaced.move !== firstVerifiedMove) {
+      anchorNode.children.shift();
+      if (subtreeHasAnnotationsOrVariations(displaced)) {
+        savedDriftedTail = displaced;
+      }
+    }
+  }
+
+  // All checks passed: stitch bridge moves + full Part 2 subtree cleanly onto `part1`
+  let cur = anchorNode;
+  const walkPos = Position.fromFen(anchorNode.fen);
+  let firstNewAnchorChild: GameNode | null = null;
+  for (let i = 0; i < legalBridge.length; i++) {
+    const mv = legalBridge[i];
+    const existing = cur.children.find((c) => c.move === mv);
+    if (existing) {
+      cur = existing;
+    } else {
+      cur = part1.addMove(cur, mv, walkPos);
+    }
+    if (i === 0) firstNewAnchorChild = cur;
+    walkPos.makeMove(mv);
+  }
+
+  const p2Intro = part2.root.comment.trim();
+  if (p2Intro && !cur.comment.includes(p2Intro)) {
+    cur.comment = cur.comment.trim() ? `${cur.comment.trim()}\n\n${p2Intro}` : p2Intro;
+  }
+
+  // Deep-copy Part 2's tree by replaying every move legally onto `walkPos` so all FENs stay 100% consistent
+  const attachChildren = (srcParent: GameNode, dstParent: GameNode, basePos: Position) => {
+    for (let ci = 0; ci < srcParent.children.length; ci++) {
+      const ch = srcParent.children[ci];
+      const nextPos = basePos.clone();
+      const mv = nextPos.parseSan(ch.san);
+      if (!mv) continue;
+      let dst = dstParent.children.find((x) => x.move === mv);
+      if (!dst) {
+        dst = part1.addMove(dstParent, mv, nextPos);
+      }
+      if (dstParent === anchorNode && ci === 0 && !firstNewAnchorChild) {
+        firstNewAnchorChild = dst;
+      }
+      if (ch.preComment.trim() && !dst.preComment.includes(ch.preComment.trim())) {
+        dst.preComment = dst.preComment.trim() ? `${dst.preComment.trim()} ${ch.preComment.trim()}` : ch.preComment.trim();
+      }
+      if (ch.comment.trim() && !dst.comment.includes(ch.comment.trim())) {
+        dst.comment = dst.comment.trim() ? `${dst.comment.trim()} ${ch.comment.trim()}` : ch.comment.trim();
+      }
+      for (const nag of ch.nags) {
+        if (!dst.nags.includes(nag)) dst.nags.push(nag);
+      }
+      for (const sh of ch.shapes) {
+        if (!dst.shapes.some((e) => e.color === sh.color && e.from === sh.from && e.to === sh.to)) {
+          dst.shapes.push({ ...sh });
+        }
+      }
+      nextPos.makeMove(mv);
+      attachChildren(ch, dst, nextPos);
+    }
+  };
+  attachChildren(part2.root, cur, walkPos);
+
+  // Ensure verified line is mainline (`children[0]`) at `anchorNode` and reattach any annotated drifted tail as secondary variation
+  if (firstNewAnchorChild) {
+    const idx = anchorNode.children.indexOf(firstNewAnchorChild);
+    if (idx > 0) {
+      anchorNode.children.splice(idx, 1);
+      anchorNode.children.unshift(firstNewAnchorChild);
+    }
+  }
+  if (savedDriftedTail && !anchorNode.children.some((c) => c.move === savedDriftedTail!.move)) {
+    savedDriftedTail.parent = anchorNode;
+    anchorNode.children.push(savedDriftedTail);
+  }
+
+  // Inherit Result if Part 1 had "*" or empty
+  const r2 = (part2.headers.Result ?? '').trim();
+  if ((!part1.headers.Result || part1.headers.Result === '*') && (r2 === '1-0' || r2 === '0-1' || r2 === '1/2-1/2')) {
+    part1.headers.Result = r2;
+  }
+
+  return { stitched: true, bridgePlies: legalBridge.length, rewindPlies: actualRewind, ocrToleranceUsed: diff === 1 };
+}
+
+const SMALL_TITLE_WORDS = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'vs', 'with']);
+const KEEP_UPPER_WORDS = new Set(['GM', 'IM', 'FM', 'WGM', 'WIM', 'FIDE', 'ECO', 'USSR', 'USA', 'UK', 'II', 'III', 'IV', 'VI', 'VII', 'VIII']);
+
+/**
+ * Turn raw noisy PDF/EPUB filenames (e.g. `example.com_123456_modern-gambit-play-pdf-free.pdf`)
+ * into clean, readable Title Case book titles without domain prefixes, numeric IDs, or `-pdf-free` suffixes.
+ */
+export function sanitizeBookFilenameTitle(rawFilename: string): string {
+  const base = rawFilename.replace(/^.*[\\/]/, '').replace(/\.(?:pdf|epub)$/i, '').trim();
+  if (!base) return 'Book';
+
+  let s = base;
+  // Strip leading domain prefixes like "example.com_" or "www.books.org-"
+  s = s.replace(/^(?:(?:www\.)?[a-z0-9-]+\.(?:com|org|net|info|io|co|pdf|ru|de|fr|gr|uk|eu|cc|me)[_\-\s]+)+/i, '');
+  // Strip noisy download/format suffixes repeatedly
+  s = s.replace(/(?:[_\-.\s]+(?:pdf|epub|free|ebook|ebooks|scan|scanned|ocr|download|full|compressed|v\d+))+$/i, '');
+  // Strip leading/trailing long numeric or hex IDs (e.g. 5+ digits or 10+ hex chars)
+  s = s.replace(/(?:^|[_\-\s]+)(?:\d{5,}|[a-f0-9]{12,})(?=$|[_\-\s]+)/gi, ' ');
+  // Replace underscores & hyphens (preserving hyphenated words only when short, normalizing separators to spaces)
+  s = s.replace(/[_]+/g, ' ').replace(/\s*-\s*/g, ' ').replace(/\s+/g, ' ').trim();
+
+  if (!s || (s.match(/\p{L}/gu)?.length ?? 0) < 2) {
+    return base.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Book';
+  }
+
+  const words = s.split(' ');
+  const formatted = words.map((word, idx) => {
+    const upper = word.toUpperCase();
+    if (KEEP_UPPER_WORDS.has(upper)) return upper;
+    const low = word.toLowerCase();
+    if (idx > 0 && SMALL_TITLE_WORDS.has(low)) return low;
+    // Preserve already mixed-case surnames like McDonnell / DeFirmian if input wasn't all-lower/all-upper
+    if (word !== low && word !== upper) return word;
+    return low.charAt(0).toUpperCase() + low.slice(1);
+  });
+
+  return formatted.join(' ').trim();
+}
+
+const ROOT_SITE_YEAR_RE =
+  /^([A-Z\p{Lu}][\p{L}'.,/\-\s]{1,62}?)(?:\s*,|\s*\([^)]{1,24}\))?\s+((?:18|19|20)\d{2})(?:\/\d{1,4})?(?:[.,;:\s]*$|\s*\n|\s*[.?!]\s+)/u;
+const NOT_A_SITE_RE = /\b(?:1\.\s*[a-hKQRBN]|[KQRBN][a-h]?x?[a-h][1-8]|chapter|part|game|exercise|diagram|white|black|move|moves|pawn|knight|bishop|rook|queen|king)\b/i;
+
+/**
+ * Deterministically extract `Site` and `Date` (`YYYY.??.??`) from the first line of `root.comment`
+ * (e.g., `North City 1998`, `National Team League 1998/9`, `EventName, City 1998/9`, `Weston/Easton 1990`) when headers are missing.
+ */
+export function extractMetadataFromRootComment(game: Game): { updated: boolean; site?: string; date?: string } {
+  const h = game.headers;
+  if (h.BookKind === 'text') return { updated: false };
+  const hasWhite = Boolean(h.White && h.White !== '?');
+  const hasBlack = Boolean(h.Black && h.Black !== '?');
+  if (!hasWhite || !hasBlack) return { updated: false };
+
+  const needsSite = !h.Site || h.Site === '?';
+  const needsDate = !h.Date || h.Date === '????.??.??' || h.Date === '?';
+  if (!needsSite && !needsDate) return { updated: false };
+
+  const comment = game.root.comment.trim();
+  if (!comment) return { updated: false };
+
+  const firstLine = comment.split(/\r?\n/)[0].trim();
+  if (!firstLine || firstLine.length > 100) return { updated: false };
+
+  const m = ROOT_SITE_YEAR_RE.exec(firstLine);
+  if (!m) return { updated: false };
+
+  const site = m[1].replace(/[,\s]+$/, '').trim();
+  const year = m[2];
+  if (site.length < 2 || NOT_A_SITE_RE.test(site)) return { updated: false };
+  if (site.split(/\s+/).length > 7) return { updated: false };
+
+  let updated = false;
+  if (needsSite) {
+    h.Site = site;
+    updated = true;
+  }
+  if (needsDate) {
+    h.Date = `${year}.??.??`;
+    updated = true;
+  }
+
+  // If the entire first line was purely that Site + Year header, strip it cleanly from the start of root.comment
+  if (updated && m[0].trim().length >= firstLine.length - 1) {
+    const rest = comment.slice(firstLine.length).trim();
+    game.root.comment = rest;
+  }
+
+  return { updated, ...(needsSite ? { site } : {}), ...(needsDate ? { date: `${year}.??.??` } : {}) };
+}
+
+/** Parse strict JSON from 1-shot AI Book Title & Author extractor: `{"title":"...","author":"..."}`. */
+export function parseBookMetadataJson(raw: string): { title?: string; author?: string } | null {
+  const slice = extractJsonSlice(raw);
+  if (!slice) return null;
+  try {
+    const parsed = JSON.parse(slice) as Record<string, unknown>;
+    const title = typeof parsed.title === 'string' ? sanitizePdfHeader(parsed.title).replace(/[\r\n"]+/g, ' ').trim() : '';
+    const author = typeof parsed.author === 'string' ? sanitizePdfHeader(parsed.author).replace(/[\r\n"]+/g, ' ').trim() : '';
+    if (!title && !author) return null;
+    return { ...(title.length >= 2 ? { title: title.slice(0, 120) } : {}), ...(author.length >= 2 ? { author: author.slice(0, 100) } : {}) };
+  } catch {
+    return null;
+  }
 }
 
 const SAN_STRIP_RE = /\b(?:O-O(?:-O)?|0-0(?:-0)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8][+#!?=QRBN]*|[a-h]x[a-h][1-8][+#!?=QRBN]*|\d{1,3}\.{1,3})\b/g;

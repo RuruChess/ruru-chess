@@ -16,9 +16,9 @@ import { pipeline } from 'node:stream/promises';
 import { HANDLED, type Req, type Router } from '../http.ts';
 import { HttpError, type Library } from '../library.ts';
 import { diagramFen, type BookParagraph, type BookStats, type BookWarning } from '../../core/bookparse.ts';
-import type { BookAiStats } from '../../core/assistant/bookAi.ts';
+import { extractMetadataFromRootComment, sanitizeBookFilenameTitle, type BookAiStats } from '../../core/assistant/bookAi.ts';
 import { isAppLang, type AppLang } from '../../core/lang.ts';
-import { enhanceBookWithAi, type BookAiStage } from '../assistant/bookAi.ts';
+import { enhanceBookWithAi, stitchSplitGamesWithRefDb, type BookAiStage } from '../assistant/bookAi.ts';
 import type { AssistantConfigStore } from '../assistant/config.ts';
 import { bookVerdict, textWarning, type BookVerdict, type TextScan } from '../../core/bookquality.ts';
 import { Position } from '../../core/chess.ts';
@@ -318,10 +318,13 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
           }
         };
         const epub = isEpub(src);
-        const read = { signal: j.abort.signal, onPage: progress('reading'), onOcr: progress('ocr'), onText };
+        const read = { signal: j.abort.signal, onPage: progress('reading'), onOcr: progress('ocr'), onText, keepBoardPngs: Boolean(o.aiEnhance) };
         const book: EpubBook = await (epub ? readEpubBook(src, read) : readPdfBook(src, read)).finally(() => temp && fs.rmSync(src, { force: true }));
         j.status = 'parsing';
-        j.title ||= book.title || path.basename(file, path.extname(file));
+        const userTypedTitle = Boolean(o.title);
+        const embeddedTitle = book.title && !/\.(?:pdf|epub)$/i.test(book.title.trim()) ? book.title.trim() : '';
+        const initialTitle = o.title || embeddedTitle || sanitizeBookFilenameTitle(file);
+        j.title = initialTitle;
         emit(j);
         // diagram images: refine recognition using text context, in two to three passes (fullBook preserves text chapters + BookOrder/BookChapter/BookKind)
         const res = parseWithBoards(book.paragraphs, book.boards, {
@@ -347,42 +350,82 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
         }
         if (j.abort.signal.aborted) throw new Error('cancelled');
 
-        // Optional verified AI Book Enhancer (exercises cross-page pairing, OCR repairs, move-safe translation)
-        if ((o.aiEnhance || o.aiTranslate) && assistantConfig?.isReady()) {
-          j.status = 'ai';
-          j.aiStage = o.aiEnhance ? 'exercises' : 'translating';
-          j.aiDone = 0;
-          j.aiTotal = 1;
-          emit(j);
-          const aiStats = await enhanceBookWithAi(assistantConfig, {
-            games: res.games,
-            paragraphs: book.paragraphs,
-            warnings: res.warnings,
-            consumedIndices: res.consumedIndices,
-            enhance: o.aiEnhance,
-            translateTo: o.aiTranslate,
-            signal: j.abort.signal,
-            onProgress: (p) => {
-              j.status = 'ai';
-              j.aiStage = p.stage;
-              j.aiDone = p.done;
-              j.aiTotal = p.total;
-              emit(j);
-            },
-          });
-          j.aiStats = aiStats;
-          if (aiStats.aiSolvedExercises > 0) {
-            res.stats.solved = res.games.filter((g) => (g.headers.Exercise || g.headers.BookKind === 'exercise') && g.root.children.length > 0).length;
-            res.stats.aiSolvedExercises = aiStats.aiSolvedExercises;
+        // Optional verified AI Book Enhancer + 0-token Ref DB split-game stitching & root Site/Date cleanup
+        try {
+          let pgnDirty = false;
+          if ((o.aiEnhance || o.aiTranslate) && assistantConfig?.isReady()) {
+            j.status = 'ai';
+            j.aiStage = o.aiEnhance ? 'exercises' : 'translating';
+            j.aiDone = 0;
+            j.aiTotal = 1;
+            emit(j);
+            const aiStats = await enhanceBookWithAi(assistantConfig, {
+              games: res.games,
+              paragraphs: book.paragraphs,
+              warnings: res.warnings,
+              consumedIndices: res.consumedIndices,
+              boardPngs: book.boardPngs,
+              lib,
+              extractTitle: o.aiEnhance && !userTypedTitle,
+              enhance: o.aiEnhance,
+              translateTo: o.aiTranslate,
+              signal: j.abort.signal,
+              onProgress: (p) => {
+                j.status = 'ai';
+                j.aiStage = p.stage;
+                j.aiDone = p.done;
+                j.aiTotal = p.total;
+                emit(j);
+              },
+            });
+            j.aiStats = aiStats;
+            if (!userTypedTitle && aiStats.detectedTitle) {
+              const oldTitleLow = j.title.trim().toLowerCase();
+              j.title = aiStats.detectedTitle;
+              for (const g of res.games) {
+                if (!g.headers.Event || g.headers.Event === '?' || g.headers.Event.trim().toLowerCase() === oldTitleLow) {
+                  g.headers.Event = aiStats.detectedTitle;
+                }
+              }
+            }
+            if (aiStats.aiSolvedExercises > 0) {
+              res.stats.solved = res.games.filter((g) => (g.headers.Exercise || g.headers.BookKind === 'exercise') && g.root.children.length > 0).length;
+              res.stats.aiSolvedExercises = aiStats.aiSolvedExercises;
+            }
+            if (aiStats.aiVisionDiagrams > 0) {
+              res.stats.aiVisionDiagrams = aiStats.aiVisionDiagrams;
+              res.stats.solved = res.games.filter((g) => (g.headers.Exercise || g.headers.BookKind === 'exercise') && g.root.children.length > 0).length;
+            }
+            if (aiStats.aiRepairedMoves > 0) {
+              res.stats.moves += aiStats.aiRepairedMoves;
+              res.stats.aiRepairedMoves = aiStats.aiRepairedMoves;
+            }
+            if (aiStats.mergedParts > 0) {
+              res.stats.mergedParts = (res.stats.mergedParts ?? 0) + aiStats.mergedParts;
+              res.stats.games = res.games.length;
+            }
+            if (aiStats.aiTranslatedComments > 0) {
+              res.stats.aiTranslatedComments = aiStats.aiTranslatedComments;
+            }
+            pgnDirty = true;
+          } else {
+            // Even without AI enabled: run 0-token Site/Date root extraction & Layer 2 local Reference DB stitching
+            for (const g of res.games) {
+              if (extractMetadataFromRootComment(g).updated) pgnDirty = true;
+            }
+            const refMerged = stitchSplitGamesWithRefDb(res.games, lib);
+            if (refMerged > 0) {
+              res.stats.mergedParts = (res.stats.mergedParts ?? 0) + refMerged;
+              res.stats.games = res.games.length;
+              pgnDirty = true;
+            }
           }
-          if (aiStats.aiRepairedMoves > 0) {
-            res.stats.moves += aiStats.aiRepairedMoves;
-            res.stats.aiRepairedMoves = aiStats.aiRepairedMoves;
+          if (pgnDirty) {
+            res.pgn = res.games.map((g) => writeGame(g)).join('\n\n') + '\n';
           }
-          if (aiStats.aiTranslatedComments > 0) {
-            res.stats.aiTranslatedComments = aiStats.aiTranslatedComments;
-          }
-          res.pgn = res.games.map((g) => writeGame(g)).join('\n\n') + '\n';
+        } finally {
+          // Always free temporary cropped board PNGs immediately after import finishes (0 lingering RAM)
+          book.boardPngs?.clear();
         }
         if (j.abort.signal.aborted) throw new Error('cancelled');
         j.stats = res.stats;

@@ -23,7 +23,7 @@ import { findPpocr, PpOcr, type PpPack } from './ppocr.ts';
 import type { Rect } from './layout.ts';
 import { findDiagramNet, readDiagrams } from './diagramnet.ts';
 import { retext } from './retext.ts';
-import { findVlm, VlmOcr, type VlmPack } from './vlm.ts';
+import { findVlm, grayPng, VlmOcr, type VlmPack } from './vlm.ts';
 import { placements, readBoards, type BookBoards } from './pieces.ts';
 import { symbolOf } from './symbols.ts';
 import { boardCells, findBoards, readBmp, resize, turnMark, writeBmp, type BoardBox, type Cell, type Gray } from './vision.ts';
@@ -84,6 +84,8 @@ export interface PdfBook {
   ocrPages: number;
   /** diagram images (indexed by `diagram.id`), for text-based correction */
   boards: BookBoards | null;
+  /** optional lightweight <=256px grayscale PNGs per image diagram id (only kept when `keepBoardPngs: true` for Vision AI fallback) */
+  boardPngs?: Map<number, Buffer>;
 }
 
 export interface ReadOptions {
@@ -114,6 +116,25 @@ export interface ReadOptions {
   asScan?: boolean;
   /** diagram position recognizer package (`diagramnet.ts`, path to `recognize.js`): defaults to whichever is installed, `null` for none */
   diagramNet?: string | null;
+  /** retain compact <=256px grayscale PNGs of extracted image diagrams for optional Vision AI fallback (cleared after import) */
+  keepBoardPngs?: boolean;
+}
+
+/** Encode cropped grayscale board images as compact <=256px PNGs indexed by `diagram.id`. */
+export function encodeBoardPngs(crops?: Array<Gray | null>, maxSide = 256): Map<number, Buffer> | undefined {
+  if (!crops?.length) return undefined;
+  const out = new Map<number, Buffer>();
+  for (let i = 0; i < crops.length; i++) {
+    const g = crops[i];
+    if (!g || g.w < 16 || g.h < 16) continue;
+    const scale = Math.min(1, maxSide / Math.max(g.w, g.h));
+    const small =
+      scale < 0.98
+        ? resize(g, Math.max(16, Math.round(g.w * scale)), Math.max(16, Math.round(g.h * scale)))
+        : g;
+    out.set(i, grayPng(small));
+  }
+  return out.size ? out : undefined;
 }
 
 const MOVE_RE = /^(?:\d{1,3}\.(?:\.\.|…)?)?(?:O-O(?:-O)?|0-0(?:-0)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=?[QRBN])?)[+#]?[!?]*$/;
@@ -1083,16 +1104,16 @@ async function finishBoards(
 }
 
 /** Reads all pages into lines. */
-export async function readPdfLines(file: string, opts: ReadOptions = {}): Promise<{ title: string; author: string; pages: number; lines: Line[]; ocrPages: number; boards: BookBoards | null }> {
+export async function readPdfLines(file: string, opts: ReadOptions = {}): Promise<{ title: string; author: string; pages: number; lines: Line[]; ocrPages: number; boards: BookBoards | null; boardPngs?: Map<number, Buffer> }> {
   const { signal, onPage, onOcr } = opts;
   const images = opts.images !== false;
   const lib = await loadPdfjs();
   const task = openDocument(lib, file);
   const byPage = new Map<number, Line[]>();
   const cells: Cell[][] = [];
-  // with the diagram pack: the snip of each image board (same position as `cells`)
+  // with the diagram pack or Vision AI fallback: the snip of each image board (same position as `cells`)
   const net = images ? (opts.diagramNet === undefined ? findDiagramNet() : opts.diagramNet) : null;
-  const crops: Array<Gray | null> | undefined = net ? [] : undefined;
+  const crops: Array<Gray | null> | undefined = net || opts.keepBoardPngs ? [] : undefined;
   // evaluation symbols as small inline images (±, ⩲…): probe on the first pages
   // with text, and if present, across the whole book (each page's command list is costly, ~7″ for 300 pages)
   let symbolPages: 'probe' | 'yes' | 'no' = 'probe';
@@ -1514,7 +1535,8 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
     }
     const lines = [...byPage.keys()].sort((a, b) => a - b).flatMap((p) => byPage.get(p)!);
     const boards = await finishBoards(lines, cells, net, crops, signal, ocrPageSet);
-    return { title: meta?.Title?.trim() ?? '', author: meta?.Author?.trim() ?? '', pages: doc.numPages, lines, ocrPages, boards };
+    const boardPngs = opts.keepBoardPngs ? encodeBoardPngs(crops) : undefined;
+    return { title: meta?.Title?.trim() ?? '', author: meta?.Author?.trim() ?? '', pages: doc.numPages, lines, ocrPages, boards, ...(boardPngs ? { boardPngs } : {}) };
   } finally {
     await task.destroy();
   }
@@ -3044,9 +3066,9 @@ export function normalizePdfNotation(paragraphs: Paragraph[]): Paragraph[] {
 
 /** The entire book split into paragraphs. */
 export async function readPdfBook(file: string, opts: ReadOptions = {}): Promise<PdfBook> {
-  const { title, author, pages, lines, ocrPages, boards } = await readPdfLines(file, opts);
+  const { title, author, pages, lines, ocrPages, boards, boardPngs } = await readPdfLines(file, opts);
   const fonts = fontRoles(lines);
-  return { title, author, pages, paragraphs: normalizePdfNotation(toParagraphs(lines, fonts)), fonts, ocrPages, boards };
+  return { title, author, pages, paragraphs: normalizePdfNotation(toParagraphs(lines, fonts)), fonts, ocrPages, boards, ...(boardPngs ? { boardPngs } : {}) };
 }
 
 /** A rectangle on a page ("Snip"): in fractions of the displayed page, 0-1 from top-left. */

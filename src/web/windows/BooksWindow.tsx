@@ -37,8 +37,10 @@ interface BookStats {
   ocrPages?: number;
   textSections?: number;
   aiSolvedExercises?: number;
+  aiVisionDiagrams?: number;
   aiRepairedMoves?: number;
   aiTranslatedComments?: number;
+  mergedParts?: number;
 }
 
 interface BookImport {
@@ -48,10 +50,10 @@ interface BookImport {
   status: 'reading' | 'ocr' | 'parsing' | 'ai' | 'importing' | 'done' | 'error' | 'cancelled';
   page: number;
   pages: number;
-  aiStage?: 'exercises' | 'repairs' | 'translating';
+  aiStage?: 'exercises' | 'vision' | 'repairs' | 'translating';
   aiDone?: number;
   aiTotal?: number;
-  aiStats?: { aiSolvedExercises: number; aiRepairedMoves: number; aiTranslatedComments: number };
+  aiStats?: { aiSolvedExercises: number; aiVisionDiagrams: number; aiRepairedMoves: number; aiTranslatedComments: number; mergedParts?: number };
   error?: string;
   errorCode?: string;
   stats?: BookStats;
@@ -624,9 +626,11 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
     label =
       j.aiStage === 'exercises'
         ? L('Βελτίωση με AI: ζευγάρωμα ασκήσεων και λύσεων…', 'AI enhancement: pairing exercises and solutions…')
-        : j.aiStage === 'repairs'
-          ? L('Βελτίωση με AI: επαληθευμένη επισκευή κινήσεων OCR…', 'AI enhancement: verified OCR move repairs…')
-          : L('Βελτίωση με AI: μετάφραση σχολίων και τίτλων…', 'AI enhancement: translating comments and titles…');
+        : j.aiStage === 'vision'
+          ? L('Βελτίωση με AI: επαλήθευση διαγραμμάτων εικόνας (Vision)…', 'AI enhancement: Vision image diagram recovery…')
+          : j.aiStage === 'repairs'
+            ? L('Βελτίωση με AI: επαληθευμένη επισκευή κινήσεων OCR…', 'AI enhancement: verified OCR move repairs…')
+            : L('Βελτίωση με AI: μετάφραση σχολίων και τίτλων…', 'AI enhancement: translating comments and titles…');
   } else if (importing) {
     value = libJob && st ? libJob.progress.games / Math.max(1, st.games) : 0;
     label = L(`Αποθήκευση στη βάση: ${fmtNum(libJob?.progress.games ?? 0)} από ${fmtNum(st?.games ?? 0)} παρτίδες`, `Saving to the database: ${fmtNum(libJob?.progress.games ?? 0)} of ${fmtNum(st?.games ?? 0)} games`);
@@ -651,6 +655,8 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
         ...(st.ocrPages ? ([[st.ocrPages, L('σελίδες με OCR', 'pages read with OCR')]] as Array<[number, string]>) : []),
         ...(st.textSections ? ([[st.textSections, L('ενότητες κειμένου', 'text sections')]] as Array<[number, string]>) : []),
         ...(st.aiSolvedExercises ? ([[st.aiSolvedExercises, L('ασκήσεις λύθηκαν με AI', 'exercises solved with AI')]] as Array<[number, string]>) : []),
+        ...(st.mergedParts ? ([[st.mergedParts, L('κομμένες παρτίδες ενώθηκαν', 'split games merged')]] as Array<[number, string]>) : []),
+        ...(st.aiVisionDiagrams ? ([[st.aiVisionDiagrams, L('διαγράμματα ανακτήθηκαν με Vision AI', 'diagrams recovered with Vision AI')]] as Array<[number, string]>) : []),
         ...(st.aiRepairedMoves ? ([[st.aiRepairedMoves, L('κινήσεις διορθώθηκαν με AI', 'moves repaired with AI')]] as Array<[number, string]>) : []),
         ...(st.aiTranslatedComments ? ([[st.aiTranslatedComments, L('μεταφρασμένα σχόλια AI', 'AI translated comments')]] as Array<[number, string]>) : []),
         ...(st.arrows + st.circles > 0

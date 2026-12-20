@@ -3,40 +3,66 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseBook, sanitizePdfHeader, type BookDiagram, type BookParagraph } from '../../src/core/bookparse.ts';
-import { START_FEN } from '../../src/core/chess.ts';
+import { Position, START_FEN } from '../../src/core/chess.ts';
 import { decodeGame, encodeGame } from '../../src/core/codec.ts';
 import { Game } from '../../src/core/game.ts';
 import { parseGames, writeGame } from '../../src/core/pgn.ts';
 import {
+  buildRewindCandidates,
   buildSolutionParagraphIndex,
   collectTranslatableSlots,
   detectTextLanguage,
+  extractMetadataFromRootComment,
+  extractPlayerSurname,
+  filterAndClusterBookWarnings,
+  findBestGameAndPlyAnchor,
+  findSplitGamePairs,
   findUnscrambledDiagramTargets,
   findUnsolvedExercises,
+  findVisionRecoveryCandidates,
   moveTreeSignature,
+  parseBookMetadataJson,
   parseExerciseMatchesJson,
+  parseGameBridgesJson,
   parseMoveRepairsJson,
   parsePageUnscrambleJson,
   parseTranslationsJson,
+  parseVisionFenJson,
+  placementDiffSquares,
+  sanitizeBookFilenameTitle,
   shouldSkipSameLanguageTranslation,
+  validChessPlacement,
+  verifyAndApplyVisionFen,
   verifyAndAttachExerciseSolution,
   verifyAndAttachRepairedMoves,
   verifyAndAttachUnscrambledDiagram,
+  verifyAndStitchGameParts,
   verifyMoveTreeIdentical,
 } from '../../src/core/assistant/bookAi.ts';
 import {
   enhanceBookWithAi,
   getBookReaderToc,
+  stitchSplitGamesWithRefDb,
   translateDatabaseComments,
   translateGamesCommentsInPlace,
 } from '../../src/server/assistant/bookAi.ts';
 import { AssistantConfigStore } from '../../src/server/assistant/config.ts';
+import {
+  buildAnthropicUserBlocks,
+  buildGeminiUserParts,
+  buildOpenAiUserContent,
+  callLlmProvider,
+} from '../../src/server/assistant/providers.ts';
 import { createToolRegistry, type AssistantServices, type ToolRunContext } from '../../src/server/assistant/registry.ts';
+import { encodeBoardPngs } from '../../src/server/books/pdf.ts';
+import { rebuildIndex } from '../../src/server/db/importer.ts';
+import { PositionIndex } from '../../src/server/db/posindex.ts';
 import { GameDatabase } from '../../src/server/db/store.ts';
 import type { Library } from '../../src/server/library.ts';
 
 const tempDirs: string[] = [];
 const openDbs: GameDatabase[] = [];
+const openIndexes: PositionIndex[] = [];
 
 const para = (text: string, page = 1, main = false): BookParagraph => ({
   page,
@@ -103,6 +129,13 @@ function makeDbFacade(db: GameDatabase, dbId = 'book-db-1', name = 'Synthetic Ch
 
 afterEach(() => {
   vi.restoreAllMocks();
+  while (openIndexes.length) {
+    try {
+      openIndexes.pop()!.close();
+    } catch {
+      // ignore close error
+    }
+  }
   while (openDbs.length) {
     try {
       openDbs.pop()!.close();
@@ -415,7 +448,7 @@ describe('Phase 4 End-to-End: 3-stage enhanceBookWithAi, translateDatabaseCommen
         content = JSON.stringify({
           matches: [{ exerciseIdx: 1, solutionParaStart: 3, solutionParaEnd: 3 }],
         });
-      } else if (sys.includes('repair obvious OCR')) {
+      } else if (sys.includes('repair broken chess move sequences')) {
         content = JSON.stringify({
           repairs: [{ warningIdx: 0, repairedText: '3. Bb5 a6 4. Ba4' }],
         });
@@ -719,5 +752,631 @@ describe('Phase 4 Live-Test Polish: PUA cleanup, strict fullBook filter, Exercis
     expect(tool).toBeDefined();
     const props = (tool!.schema.parameters as { properties?: Record<string, { description?: string }> }).properties;
     expect(props?.depthMode?.description).toContain('standard');
+  });
+});
+
+describe('Phase 4.5: Multimodal Vision, Vision Diagram Recovery, Smart Warning Clustering & Exact Ply Anchoring', () => {
+  it('builds multimodal image payloads cleanly for Gemini, OpenAI-compatible, and Anthropic providers', async () => {
+    const sampleImg = { mimeType: 'image/png', dataBase64: 'iVBORw0KGgo=' };
+
+    // Direct payload builders
+    expect(buildGeminiUserParts('Read board', [sampleImg])).toEqual([
+      { text: 'Read board' },
+      { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } },
+    ]);
+    expect(buildOpenAiUserContent('Read board', [sampleImg])).toEqual([
+      { type: 'text', text: 'Read board' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+    ]);
+    expect(buildOpenAiUserContent('Plain text only')).toBe('Plain text only');
+    expect(buildAnthropicUserBlocks('Read board', [sampleImg])).toEqual([
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+      { type: 'text', text: 'Read board' },
+    ]);
+
+    // Wire-level verification through callLlmProvider
+    const sentBodies: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      sentBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      const u = String(url);
+      if (u.includes('generativelanguage')) {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"ok":1}' }] } }] }), { status: 200 });
+      }
+      if (u.includes('anthropic')) {
+        return new Response(JSON.stringify({ content: [{ type: 'text', text: '{"ok":2}' }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '{"ok":3}' } }] }), { status: 200 });
+    });
+
+    await callLlmProvider({
+      provider: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+      baseUrl: 'https://generativelanguage.googleapis.com',
+      apiKey: 'dummy-gemini-token',
+      messages: [{ role: 'user', content: 'Diagram', images: [sampleImg] }],
+    });
+    await callLlmProvider({
+      provider: 'anthropic',
+      model: 'claude-3-5-haiku-latest',
+      baseUrl: 'https://api.anthropic.com',
+      apiKey: 'dummy-anthropic-token',
+      messages: [{ role: 'user', content: 'Diagram', images: [sampleImg] }],
+    });
+    await callLlmProvider({
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'dummy-openai-token',
+      messages: [{ role: 'user', content: 'Diagram', images: [sampleImg] }],
+    });
+
+    expect(sentBodies).toHaveLength(3);
+    const gemContents = sentBodies[0].contents as Array<{ parts: Array<Record<string, unknown>> }>;
+    expect(gemContents[0].parts[1]).toEqual({ inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } });
+    const antMsgs = sentBodies[1].messages as Array<{ content: Array<Record<string, unknown>> }>;
+    expect(antMsgs[0].content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } });
+    const oaiMsgs = sentBodies[2].messages as Array<{ content: Array<Record<string, unknown>> }>;
+    expect(oaiMsgs[0].content[1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } });
+  });
+
+  it('validates Vision FEN strictly, recovers misread image diagrams, rejects bad FENs, and skips HTTP 400 gracefully', async () => {
+    // Placement validity checks
+    expect(validChessPlacement('6k1/5ppp/8/8/8/8/5PPP/3R2K1')).toBe(true);
+    expect(validChessPlacement('6k1/5ppp/8/8/8/8/5PPP/3R4')).toBe(false); // missing white king
+    expect(validChessPlacement('6k1/5ppp/8/8/8/8/5PPP/3RK1K1')).toBe(false); // 2 white kings
+    expect(validChessPlacement('P5k1/5ppp/8/8/8/8/5PPP/3R2K1')).toBe(false); // pawn on rank 8
+    expect(validChessPlacement('6k1/5pp/8/8/8/8/5PPP/3R2K1')).toBe(false); // rank length != 8
+
+    expect(parseVisionFenJson('{"placement":"6k1/5ppp/8/8/8/8/5PPP/3R2K1","turn":"w"}')).toEqual({
+      placement: '6k1/5ppp/8/8/8/8/5PPP/3R2K1',
+      turn: 'w',
+    });
+    expect(parseVisionFenJson('{"placement":"6k1/5ppp/8/8/8/8/5PPP/8","turn":"w"}')).toBeNull();
+
+    // Compact <=256px grayscale PNG encoding helper
+    const px = new Uint8Array(320 * 320).fill(180);
+    const pngMap = encodeBoardPngs([{ w: 320, h: 320, px }], 256);
+    expect(pngMap?.has(0)).toBe(true);
+    const pngBuf = pngMap!.get(0)!;
+    expect(pngBuf.subarray(0, 4).toString('hex')).toBe('89504e47'); // valid PNG header
+
+    // Local CNN misread White rook on d1 as a knight ("3N2K1"), so 1. Rd8# couldn't play
+    const brokenEx = new Game('6k1/5ppp/8/8/8/8/5PPP/3N2K1 w - - 0 1');
+    brokenEx.headers = { BookOrder: '1', BookChapter: 'Exercise 1', BookKind: 'exercise', Exercise: '1', White: 'Ex 1', Black: '?' };
+    const solPara = para('1. Rd8# checkmate on the back rank.', 5);
+    const paras: BookParagraph[] = [
+      diagramPara({ id: 0, placement: '6k1/5ppp/8/8/8/8/5PPP/3N2K1', turn: 'w' }, 5),
+      solPara,
+    ];
+
+    // Wrong Vision FEN (still no rook on d1) must be strictly rejected!
+    const badRes = verifyAndApplyVisionFen(brokenEx, { placement: '6k1/5ppp/8/8/8/8/5PPP/3B2K1', turn: 'w' }, [solPara]);
+    expect(badRes.applied).toBe(false);
+    expect(brokenEx.startFen).toContain('3N2K1');
+    expect(brokenEx.root.children.length).toBe(0);
+
+    // End-to-end enhanceBookWithAi Stage 1c recovers the board via Vision LLM + verifies 1. Rd8#
+    const dir = makeTempDir();
+    const store = makeReadyConfigStore(dir);
+    const candidates = findVisionRecoveryCandidates([brokenEx], paras, [], pngMap);
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].diagramId).toBe(0);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ content: unknown }> };
+      const sys = String(body.messages?.[0]?.content ?? '');
+      if (sys.includes('cropped chess book board diagram image')) {
+        // Confirm image was actually sent in multimodal payload
+        expect(Array.isArray(body.messages?.[1]?.content)).toBe(true);
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { role: 'assistant', content: '{"placement":"6k1/5ppp/8/8/8/8/5PPP/3R2K1","turn":"w"}' } }],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '{}' } }] }), { status: 200 });
+    });
+
+    const stats = await enhanceBookWithAi(store, {
+      games: [brokenEx],
+      paragraphs: paras,
+      warnings: [],
+      consumedIndices: new Set([1]),
+      boardPngs: pngMap,
+      enhance: true,
+    });
+    expect(stats.aiVisionDiagrams).toBe(1);
+    expect(stats.aiRepairedMoves).toBe(1);
+    expect(brokenEx.startFen).toContain('3R2K1');
+    expect(brokenEx.mainline().map((n) => n.san)).toEqual(['Rd8#']);
+
+    // Text-only model rejecting images with HTTP 400 -> graceful skip (does NOT throw!)
+    const brokenEx2 = new Game('6k1/5ppp/8/8/8/8/5PPP/3N2K1 w - - 0 1');
+    brokenEx2.headers = { BookKind: 'exercise', Exercise: '2' };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: 'Image inputs are not supported by this model' } }), { status: 400 }),
+    );
+    const skipStats = await enhanceBookWithAi(store, {
+      games: [brokenEx2],
+      paragraphs: paras,
+      warnings: [],
+      consumedIndices: new Set([1]),
+      boardPngs: pngMap,
+      enhance: true,
+    });
+    expect(skipStats.aiVisionDiagrams).toBe(0);
+    expect(brokenEx2.startFen).toContain('3N2K1');
+  });
+
+  it('filters harmless prose, clusters same-page warnings, prioritizes PUA figurines, and anchors repairs at the exact ply', async () => {
+    const rawWarnings = [
+      // Harmless 1-move prose mention: must be filtered out!
+      { page: 4, text: 'A better defense is 1.Rfe1' },
+      { page: 4, text: 'White threatens 12.Nd5 in this structure.' },
+      // 3 overlapping / adjacent warnings on page 12: must cluster into 1 target!
+      { page: 12, text: '3. Bc4 Nf6 4. d3 Bc5' },
+      { page: 12, text: '3. Bc4 Nf6 4. d3' },
+      { page: 12, text: '4. d3 Bc5 5. O-O' },
+      // High-priority PUA figurine warning (lost piece letter before c4 / f6)
+      { page: 8, text: '3. \uE004c4 \uE005f6 4. d3' },
+    ];
+
+    const clusters = filterAndClusterBookWarnings(rawWarnings, 36);
+    expect(clusters.some((c) => c.text.includes('A better defense'))).toBe(false);
+    expect(clusters.some((c) => c.text.includes('White threatens'))).toBe(false);
+    // Page 12 collapsed from 3 warnings into 1 cluster, plus Page 8 PUA cluster = 2 total
+    expect(clusters).toHaveLength(2);
+    const puaCluster = clusters.find((c) => c.page === 8)!;
+    expect(puaCluster.hasPuaGlyphs).toBe(true);
+    expect(puaCluster.moveNumber).toBe(3);
+    expect(puaCluster.blackToMove).toBe(false);
+
+    // Exact ply anchoring on a 5-move game: move 3 warning MUST anchor after 2... Nc6 (NOT at move 5!)
+    const fullGame = parseFirstGame('[BookOrder "1"]\n[BookChapter "Italian Study"]\n[BookKind "game"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O *');
+    const paras: BookParagraph[] = [heading('Italian Study', 8)];
+    const anchor = findBestGameAndPlyAnchor([fullGame], paras, puaCluster);
+    expect(anchor).not.toBeNull();
+    expect(anchor!.gameIdx).toBe(0);
+    // Exact FEN after 1. e4 e5 2. Nf3 Nc6 has fullmove 3 and White to move!
+    expect(anchor!.anchorFen).toBe(fullGame.mainline()[3].fen);
+    expect(anchor!.legalMoves).toContain('Bc4');
+    expect(anchor!.anchorMoveLabel).toContain('Nc6');
+
+    // End-to-end Stage 2 decodes the PUA figurine warning and attaches verified variation right at move 3!
+    const dir = makeTempDir();
+    const store = makeReadyConfigStore(dir);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ content: string }> };
+      const usr = JSON.parse(body.messages?.[1]?.content ?? '{}') as { warnings?: Array<{ warningIdx: number; hasPuaGlyphs?: boolean }> };
+      const w0 = usr.warnings?.[0];
+      expect(w0?.hasPuaGlyphs).toBe(true);
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: JSON.stringify({ repairs: [{ warningIdx: w0?.warningIdx ?? 0, repairedText: '3. Bc4 Nf6 4. d3' }] }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+
+    const stats = await enhanceBookWithAi(store, {
+      games: [fullGame],
+      paragraphs: paras,
+      warnings: [{ page: 8, text: '3. \uE004c4 \uE005f6 4. d3' }],
+      enhance: true,
+    });
+    expect(stats.aiRepairedMoves).toBe(3);
+    const afterNc6 = fullGame.mainline()[3];
+    expect(afterNc6.children.map((c) => c.san)).toEqual(['Bb5', 'Bc4']);
+    expect(afterNc6.children[1].children[0].san).toBe('Nf6');
+    expect(afterNc6.children[1].children[0].children[0].san).toBe('d3');
+  });
+});
+
+describe('Phase 4.5b: 3-Layer Game Part Stitching & Clean Book Titles/Headers', () => {
+  it('sanitizes raw noisy PDF/EPUB filenames into clean Title Case book titles', () => {
+    expect(sanitizeBookFilenameTitle('example.com_987654_modern-gambit-play-pdf-free.pdf')).toBe('Modern Gambit Play');
+    expect(sanitizeBookFilenameTitle('www.books.org-12345678-king_safety_in_the_middlegame_ocr_free.epub')).toBe(
+      'King Safety in the Middlegame',
+    );
+    expect(sanitizeBookFilenameTitle('gm_endgame_strategy_fide_pdf.pdf')).toBe('GM Endgame Strategy FIDE');
+    expect(sanitizeBookFilenameTitle('C:\\Downloads\\practical-pawn-structures.pdf')).toBe('Practical Pawn Structures');
+  });
+
+  it('keeps book title out of White for chapter sections and prevents duplicated Black names', () => {
+    const paras: BookParagraph[] = [
+      heading('Preface', 1),
+      para('Introduction to classical attacking patterns and dynamic piece play across open files.', 1),
+      heading('Modern Gambit Play', 2),
+      para('1. e4 e5 2. f4 exf4 3. Nf3 d5 4. exd5 Nf6 5. Bb5+ c6', 2, true),
+    ];
+
+    const res = parseBook(paras, { title: 'My Synthetic Study', author: '', fullBook: true });
+    for (const g of res.games) {
+      // Book title must never sit in White while a chapter name sits in Black
+      expect(g.headers.White === 'My Synthetic Study' && Boolean(g.headers.Black && g.headers.Black !== '?')).toBe(false);
+    }
+    const ch = res.games.find((g) => g.headers.BookChapter === 'Modern Gambit Play');
+    expect(ch).toBeDefined();
+    expect(ch!.headers.White).toBe('Modern Gambit Play');
+    expect(ch!.headers.Black).toBe('');
+    expect(ch!.headers.Event).toBe('My Synthetic Study');
+
+    // Split player game with a later diagram position: Black's name must NEVER be duplicated ("Smith - Jones - Jones")
+    const splitParas: BookParagraph[] = [
+      heading('Game 3', 1),
+      heading('Smith - Jones', 1),
+      para('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7', 1, true),
+      // Diagram from a later position in the game (several moves skipped -> triggers startPart)
+      diagramPara({ placement: 'r1bq1rk1/1pp1bppp/p1np1n2/4p3/B3P3/3P1N2/PPP2PPP/RNBQR1K1', turn: 'w' }, 2),
+      para('8. c3 O-O 9. Nbd2 Re8 10. Nf1 1-0', 2, true),
+    ];
+    const splitRes = parseBook(splitParas, { title: 'Game Collection', author: '', fullBook: true });
+    for (const g of splitRes.games) {
+      expect(g.headers.BookChapter ?? '').not.toMatch(/Jones\s*-\s*Jones/i);
+      expect(g.headers.White ?? '').not.toMatch(/Jones\s*-\s*Jones/i);
+    }
+    expect(splitRes.games.length).toBeGreaterThanOrEqual(2);
+    const part2 = splitRes.games[1];
+    expect(part2.headers.White).toBe('Smith');
+    expect(part2.headers.Black).toBe('Jones');
+    expect(part2.headers.BookChapter).toBe('Smith - Jones (Part 2)');
+  });
+
+  it('stitches split game parts with exact verification, 1-square OCR tolerance, and rejects invalid bridges', () => {
+    // Full line: 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6
+    // Part 1 stops after 3. Bb5 a6
+    const p1 = parseFirstGame(
+      '[Event "Annotated Games"]\n[White "Alpha"]\n[Black "Beta"]\n[Round "3"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *',
+    );
+    // Compute exact FEN after 4. Ba4 Nf6 5. O-O (3 bridge half-moves!)
+    const pos = Position.fromFen(p1.mainlineEnd().fen);
+    for (const san of ['Ba4', 'Nf6', 'O-O']) {
+      const m = pos.parseSan(san)!;
+      pos.makeMove(m);
+    }
+    const p2StartFen = pos.fen();
+    const p2 = parseFirstGame(
+      `[Event "Annotated Games"]\n[White "Alpha"]\n[Black "Beta"]\n[Round "3.2"]\n[SetUp "1"]\n[FEN "${p2StartFen}"]\n[Result "1-0"]\n\n{Diagram commentary.} 5... Be7! (5... Nxe4 {Open variation.}) 6. Re1 b5 7. Bb3 d6 1-0`,
+    );
+
+    const pairs = findSplitGamePairs([p1, p2]);
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0].part1Idx).toBe(0);
+    expect(pairs[0].part2Idx).toBe(1);
+
+    // Invalid bridge moves must be strictly rejected without mutating p1!
+    const bad = verifyAndStitchGameParts(p1, p2, '4. Qh5 Nxh5');
+    expect(bad.stitched).toBe(false);
+    expect(p1.mainline().map((n) => n.san)).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']);
+
+    // Valid bridge moves stitch cleanly, preserving variation, comments, NAGs, and inheriting 1-0!
+    const ok = verifyAndStitchGameParts(p1, p2, '4. Ba4 Nf6 5. O-O');
+    expect(ok).toEqual({ stitched: true, bridgePlies: 3, rewindPlies: 0, ocrToleranceUsed: false });
+    expect(p1.headers.Result).toBe('1-0');
+    expect(p1.mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3', 'd6',
+    ]);
+    // Verify variation 5... Nxe4 and root comment survived intact
+    const afterCastle = p1.mainline()[8];
+    expect(afterCastle.comment).toContain('Diagram commentary.');
+    expect(afterCastle.children.map((c) => c.san)).toEqual(['Be7', 'Nxe4']);
+    expect(afterCastle.children[0].nags).toContain(1);
+
+    // 1-square OCR tolerance test: remove h7 pawn in Part 2's diagram FEN (1 square diff!), Part 2 moves still legal
+    const p1Ocr = parseFirstGame(
+      '[Event "Annotated Games"]\n[White "Gamma"]\n[Black "Delta"]\n[Round "4"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *',
+    );
+    const ocrFen = p2StartFen.replace('1ppp1ppp/', '1ppp1pp1/');
+    expect(placementDiffSquares(p2StartFen.split(' ')[0], ocrFen.split(' ')[0])).toBe(1);
+    const p2Ocr = parseFirstGame(
+      `[Event "Annotated Games"]\n[White "Gamma"]\n[Black "Delta"]\n[Round "4.2"]\n[SetUp "1"]\n[FEN "${ocrFen}"]\n[Result "0-1"]\n\n5... Be7 6. Re1 b5 0-1`,
+    );
+    const ocrRes = verifyAndStitchGameParts(p1Ocr, p2Ocr, '4. Ba4 Nf6 5. O-O');
+    expect(ocrRes).toEqual({ stitched: true, bridgePlies: 3, rewindPlies: 0, ocrToleranceUsed: true });
+    expect(p1Ocr.headers.Result).toBe('0-1');
+    expect(p1Ocr.mainline().slice(-3).map((n) => n.san)).toEqual(['Be7', 'Re1', 'b5']);
+  });
+
+  it('connects split game parts via Layer 2 Local Reference DB (0 LLM tokens) and Layer 3 AI Bridge + Stage 0 Title', async () => {
+    const dir = makeTempDir();
+    const refFile = path.join(dir, 'ref.kbdb');
+    const refBase = refFile.replace(/\.[^.]+$/, '');
+    const refDb = new GameDatabase(refFile, { create: true });
+    openDbs.push(refDb);
+
+    // Insert the complete reference game into the indexed local reference DB
+    const refFull = parseFirstGame(
+      '[Event "Reference Open"]\n[White "Alpha"]\n[Black "Beta"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 1-0',
+    );
+    const enc = encodeGame(refFull);
+    refDb.insertGame({
+      headers: refFull.headers,
+      tokens: enc.tokens,
+      comments: null,
+      plies: refFull.plyCount(),
+      flags: enc.flags,
+      fen: null,
+    });
+    await rebuildIndex(refDb, refBase, { maxPly: 30 });
+    const posIndex = new PositionIndex(refBase);
+    openIndexes.push(posIndex);
+
+    const refLib = {
+      list: () => [{ id: 'ref-1', name: 'Ref DB', file: refFile, kind: 'user' as const, games: 1, created: Date.now() }],
+      handle: () => ({ db: refDb, index: posIndex }),
+    } as unknown as Library;
+
+    const p1 = parseFirstGame(
+      '[BookOrder "1"]\n[Event "Study"]\n[White "Alpha"]\n[Black "Beta"]\n[Round "3"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *',
+    );
+    const midPos = Position.fromFen(p1.mainlineEnd().fen);
+    for (const s of ['Ba4', 'Nf6', 'O-O', 'Be7']) midPos.makeMove(midPos.parseSan(s)!);
+    const p2 = parseFirstGame(
+      `[BookOrder "2"]\n[Event "Study"]\n[White "Alpha"]\n[Black "Beta"]\n[Round "3.2"]\n[SetUp "1"]\n[FEN "${midPos.fen()}"]\n[Result "1-0"]\n\n6. Re1 b5 7. Bb3 d6 1-0`,
+    );
+
+    const gamesLayer2 = [p1, p2];
+    const mergedRef = stitchSplitGamesWithRefDb(gamesLayer2, refLib);
+    expect(mergedRef).toBe(1);
+    expect(gamesLayer2).toHaveLength(1);
+    expect(gamesLayer2[0].headers.Result).toBe('1-0');
+    expect(gamesLayer2[0].mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3', 'd6',
+    ]);
+
+    // Layer 3 (AI Bridge Recovery) + Stage 0 (1-shot AI Book Title/Author) when no ref DB matches
+    const store = makeReadyConfigStore(dir);
+    const aiP1 = parseFirstGame(
+      '[BookOrder "1"]\n[Event "raw_file_123"]\n[White "Gamma"]\n[Black "Delta"]\n[Round "5"]\n[Result "*"]\n\n1. d4 d5 2. c4 e6 *',
+    );
+    const aiMid = Position.fromFen(aiP1.mainlineEnd().fen);
+    for (const s of ['Nc3', 'Nf6']) aiMid.makeMove(aiMid.parseSan(s)!);
+    const aiP2 = parseFirstGame(
+      `[BookOrder "2"]\n[Event "raw_file_123"]\n[White "Gamma"]\n[Black "Delta"]\n[Round "5.2"]\n[SetUp "1"]\n[FEN "${aiMid.fen()}"]\n[Result "1/2-1/2"]\n\n4. Bg5 Be7 1/2-1/2`,
+    );
+
+    expect(parseGameBridgesJson('{"bridges":[{"part2Idx":1,"bridgeMoves":"3. Nc3 Nf6"}]}')).toEqual([
+      { part2Idx: 1, bridgeMoves: '3. Nc3 Nf6' },
+    ]);
+    expect(parseBookMetadataJson('{"title":"Classical Queen Structures","author":"Alexei Petrov"}')).toEqual({
+      title: 'Classical Queen Structures',
+      author: 'Alexei Petrov',
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ content: string }> };
+      const sys = body.messages?.[0]?.content ?? '';
+      let content = '{}';
+      if (sys.includes('extract the clean chess book title')) {
+        content = JSON.stringify({ title: 'Classical Queen Structures', author: 'Alexei Petrov' });
+      } else if (sys.includes('reconnect split annotated chess game fragments')) {
+        content = JSON.stringify({ bridges: [{ part2Idx: 1, bridgeMoves: '3. Nc3 Nf6' }] });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] }), { status: 200 });
+    });
+
+    const aiGames = [aiP1, aiP2];
+    const aiStats = await enhanceBookWithAi(store, {
+      games: aiGames,
+      paragraphs: [
+        heading('Classical Queen Structures', 1),
+        para('By Alexei Petrov. A synthetic collection of annotated middlegame studies.', 1),
+        para('3. Nc3 Nf6 reaches the main tabiya.', 4),
+      ],
+      warnings: [],
+      extractTitle: true,
+      enhance: true,
+    });
+    expect(aiStats.detectedTitle).toBe('Classical Queen Structures');
+    expect(aiStats.detectedAuthor).toBe('Alexei Petrov');
+    expect(aiStats.mergedParts).toBe(1);
+    expect(aiGames).toHaveLength(1);
+    expect(aiGames[0].headers.Result).toBe('1/2-1/2');
+    expect(aiGames[0].mainline().map((n) => n.san)).toEqual(['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'Bg5', 'Be7']);
+  });
+
+  it('deterministically extracts Site and Date from the first line of root.comment', () => {
+    const g1 = parseFirstGame(
+      '[Event "Book"]\n[White "Alpha"]\n[Black "Beta"]\n[Site "?"]\n[Date "????.??.??"]\n\n{North City 1998\n\nSharp tactical battle from the start.} 1. e4 c5 *',
+    );
+    const r1 = extractMetadataFromRootComment(g1);
+    expect(r1).toEqual({ updated: true, site: 'North City', date: '1998.??.??' });
+    expect(g1.headers.Site).toBe('North City');
+    expect(g1.headers.Date).toBe('1998.??.??');
+    expect(g1.root.comment).toBe('Sharp tactical battle from the start.');
+
+    const g2 = parseFirstGame(
+      '[Event "Book"]\n[White "Gamma"]\n[Black "Delta"]\n[Site "?"]\n[Date "????.??.??"]\n\n{Weston/Easton 1990} 1. d4 Nf6 *',
+    );
+    const r2 = extractMetadataFromRootComment(g2);
+    expect(r2).toEqual({ updated: true, site: 'Weston/Easton', date: '1990.??.??' });
+    expect(g2.headers.Site).toBe('Weston/Easton');
+    expect(g2.headers.Date).toBe('1990.??.??');
+    expect(g2.root.comment).toBe('');
+
+    // Must not falsely parse chess prose or text chapters
+    const g3 = parseFirstGame(
+      '[Event "Book"]\n[White "Alpha"]\n[Black "Beta"]\n[Site "?"]\n[Date "????.??.??"]\n\n{Chapter 1 introduces the pawn structure of 1995.} 1. e4 e5 *',
+    );
+    expect(extractMetadataFromRootComment(g3).updated).toBe(false);
+    expect(g3.headers.Site).toBe('?');
+
+    // Season dates like "1998/9" and "EventName, City 1998/9"
+    const g4 = parseFirstGame(
+      '[Event "Book"]\n[White "Alpha"]\n[Black "Beta"]\n[Site "?"]\n[Date "????.??.??"]\n\n{National Team League 1998/9\n\nCritical attacking example.} 1. e4 e5 *',
+    );
+    expect(extractMetadataFromRootComment(g4)).toEqual({
+      updated: true,
+      site: 'National Team League',
+      date: '1998.??.??',
+    });
+    expect(g4.headers.Site).toBe('National Team League');
+    expect(g4.headers.Date).toBe('1998.??.??');
+    expect(g4.root.comment).toBe('Critical attacking example.');
+
+    const g5 = parseFirstGame(
+      '[Event "Book"]\n[White "Gamma"]\n[Black "Delta"]\n[Site "?"]\n[Date "????.??.??"]\n\n{Spring Open, Riverport 1998/9} 1. d4 d5 *',
+    );
+    expect(extractMetadataFromRootComment(g5)).toEqual({
+      updated: true,
+      site: 'Spring Open, Riverport',
+      date: '1998.??.??',
+    });
+    expect(g5.root.comment).toBe('');
+  });
+
+  it('rewinds drifted OCR tail preserving annotated lines as secondary variation, finds surname matches fast, and supports AI rewindPlies', async () => {
+    // 1. Surname extraction
+    expect(extractPlayerSurname('J. Mercer')).toBe('Mercer');
+    expect(extractPlayerSurname('I. Kovac')).toBe('Kovac');
+    expect(extractPlayerSurname('J. van der Berg')).toBe('Berg');
+    expect(extractPlayerSurname('Mercer, John')).toBe('Mercer');
+
+    // 2. Direct rewind stitch: Part 1 drifted at move 6 (6. Qe2 {Side line note.} b5) while actual game played 6. Re1 b5 7. Bb3
+    const drifted1 = parseFirstGame(
+      '[Event "Study"]\n[White "J. Mercer"]\n[Black "I. Kovac"]\n[Round "9"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Qe2 {Interesting side line note.} b5 *',
+    );
+    const realPos = Position.fromFen(drifted1.mainline()[9].fen); // after 5... Be7
+    for (const s of ['Re1', 'b5', 'Bb3']) realPos.makeMove(realPos.parseSan(s)!);
+    const part2 = parseFirstGame(
+      `[Event "Study"]\n[White "J. Mercer"]\n[Black "I. Kovac"]\n[Round "9.2"]\n[SetUp "1"]\n[FEN "${realPos.fen()}"]\n[Result "1-0"]\n\n7... d6 8. c3 O-O 1-0`,
+    );
+
+    const rwRes = verifyAndStitchGameParts(drifted1, part2, '6. Re1 b5 7. Bb3', { rewindPlies: 2 });
+    expect(rwRes).toEqual({ stitched: true, bridgePlies: 3, rewindPlies: 2, ocrToleranceUsed: false });
+    expect(drifted1.headers.Result).toBe('1-0');
+    // Verified bridge + Part 2 MUST be the new mainline (children[0])!
+    expect(drifted1.mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O',
+    ]);
+    // Displaced annotated tail MUST be preserved cleanly as a secondary variation (children[1])!
+    const anchorAfterBe7 = drifted1.mainline()[9];
+    expect(anchorAfterBe7.children.map((c) => c.san)).toEqual(['Re1', 'Qe2']);
+    expect(anchorAfterBe7.children[1].comment).toContain('Interesting side line note.');
+    expect(anchorAfterBe7.children[1].children[0].san).toBe('b5');
+
+    // 3. Fast Layer 2 Player-Surname Lookup + Rewind in SQLite ref DB (0 LLM calls, works even with index: null!)
+    const dir = makeTempDir();
+    const refFile = path.join(dir, 'surname-ref.kbdb');
+    const refDb = new GameDatabase(refFile, { create: true });
+    openDbs.push(refDb);
+    const realGame = parseFirstGame(
+      '[Event "Masters"]\n[White "Mercer, John"]\n[Black "Kovac, Ivan"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 1-0',
+    );
+    const enc = encodeGame(realGame);
+    refDb.insertGame({
+      headers: realGame.headers,
+      tokens: enc.tokens,
+      comments: null,
+      plies: realGame.plyCount(),
+      flags: enc.flags,
+      fen: null,
+    });
+    // Also test multi-word particle surname ("van der Berg, Jan")
+    const particleGame = parseFirstGame(
+      '[Event "Masters"]\n[White "van der Berg, Jan"]\n[Black "Kovac, Ivan"]\n[Result "0-1"]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 0-1',
+    );
+    const encW = encodeGame(particleGame);
+    refDb.insertGame({
+      headers: particleGame.headers,
+      tokens: encW.tokens,
+      comments: null,
+      plies: particleGame.plyCount(),
+      flags: encW.flags,
+      fen: null,
+    });
+
+    const refLib = {
+      list: () => [{ id: 'ref-sur', name: 'Ref DB', file: refFile, kind: 'user' as const, games: 2, created: Date.now() }],
+      handle: () => ({ db: refDb, index: null }),
+    } as unknown as Library;
+
+    const p1Sur = parseFirstGame(
+      '[BookOrder "1"]\n[White "J. Mercer"]\n[Black "I. Kovac"]\n[Round "10"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Qe2 {Drifted OCR note.} b5 *',
+    );
+    const p2Sur = parseFirstGame(
+      `[BookOrder "2"]\n[White "J. Mercer"]\n[Black "I. Kovac"]\n[Round "10.2"]\n[SetUp "1"]\n[FEN "${realPos.fen()}"]\n[Result "1-0"]\n\n7... d6 8. c3 O-O 1-0`,
+    );
+    const surGames = [p1Sur, p2Sur];
+    const mergedSur = stitchSplitGamesWithRefDb(surGames, refLib);
+    expect(mergedSur).toBe(1);
+    expect(surGames).toHaveLength(1);
+    expect(surGames[0].headers.Result).toBe('1-0');
+    expect(surGames[0].mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O',
+    ]);
+    expect(surGames[0].mainline()[9].children.map((c) => c.san)).toEqual(['Re1', 'Qe2']);
+
+    // Multi-word particle surname fallback (*Berg*) also resolves cleanly!
+    const bergMid = Position.fromFen(START_FEN);
+    for (const s of ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'Bg5']) bergMid.makeMove(bergMid.parseSan(s)!);
+    const p1Berg = parseFirstGame(
+      '[BookOrder "1"]\n[White "J. van der Berg"]\n[Black "I. Kovac"]\n[Round "11"]\n[Result "*"]\n\n1. d4 d5 2. c4 e6 3. Nf3 Nf6 *',
+    );
+    const p2Berg = parseFirstGame(
+      `[BookOrder "2"]\n[White "J. van der Berg"]\n[Black "I. Kovac"]\n[Round "11.2"]\n[SetUp "1"]\n[FEN "${bergMid.fen()}"]\n[Result "0-1"]\n\n4... Be7 5. e3 O-O 0-1`,
+    );
+    const bergList = [p1Berg, p2Berg];
+    expect(stitchSplitGamesWithRefDb(bergList, refLib)).toBe(1);
+    expect(bergList).toHaveLength(1);
+    expect(bergList[0].headers.Result).toBe('0-1');
+
+    // 4. Rewind-aware Layer 3 AI Bridge (sends rewindCandidates, accepts rewindPlies: 2)
+    const store = makeReadyConfigStore(dir);
+    const aiDrift1 = parseFirstGame(
+      '[BookOrder "1"]\n[White "PlayerOne"]\n[Black "PlayerTwo"]\n[Round "12"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Qe2 b5 *',
+    );
+    const aiPart2 = parseFirstGame(
+      `[BookOrder "2"]\n[White "PlayerOne"]\n[Black "PlayerTwo"]\n[Round "12.2"]\n[SetUp "1"]\n[FEN "${realPos.fen()}"]\n[Result "1-0"]\n\n7... d6 8. c3 O-O 1-0`,
+    );
+    expect(buildRewindCandidates(aiDrift1, 4)).toHaveLength(5);
+    expect(parseGameBridgesJson('{"bridges":[{"part2Idx":1,"rewindPlies":2,"bridgeMoves":"6. Re1 b5 7. Bb3"}]}')).toEqual([
+      { part2Idx: 1, rewindPlies: 2, bridgeMoves: '6. Re1 b5 7. Bb3' },
+    ]);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ content: string }> };
+      const usr = JSON.parse(body.messages?.[1]?.content ?? '{}') as { pairs?: Array<{ rewindCandidates?: unknown[] }> };
+      expect(usr.pairs?.[0]?.rewindCandidates?.length).toBe(5);
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: JSON.stringify({
+                  bridges: [{ part2Idx: 1, rewindPlies: 2, bridgeMoves: '6. Re1 b5 7. Bb3' }],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    });
+
+    const aiList = [aiDrift1, aiPart2];
+    const aiRes = await enhanceBookWithAi(store, {
+      games: aiList,
+      paragraphs: [],
+      warnings: [],
+      enhance: true,
+    });
+    expect(aiRes.mergedParts).toBe(1);
+    expect(aiList).toHaveLength(1);
+    expect(aiList[0].headers.Result).toBe('1-0');
+    expect(aiList[0].mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O',
+    ]);
+    // Bare OCR drift (no comment/variation) was cleanly replaced instead of leaving junk variation
+    expect(aiList[0].mainline()[9].children.map((c) => c.san)).toEqual(['Re1']);
   });
 });

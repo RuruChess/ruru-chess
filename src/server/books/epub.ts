@@ -22,7 +22,7 @@ import { DIGITAL_FIG_BASE, type BookDiagram } from '../../core/bookparse.ts';
 import { turnOf } from './diagrams.ts';
 import { findDiagramNet, readDiagrams } from './diagramnet.ts';
 import { decodeImage, imageSize } from './imgdecode.ts';
-import { cropGray, dropStrayLabels, type Paragraph, type PdfBook, type ReadOptions, type Run } from './pdf.ts';
+import { cropGray, dropStrayLabels, encodeBoardPngs, type Paragraph, type PdfBook, type ReadOptions, type Run } from './pdf.ts';
 import { placements, readBoards, type BookBoards } from './pieces.ts';
 import { boardCells, findBoards, resize, type BoardBox, type Cell, type Gray } from './vision.ts';
 
@@ -925,8 +925,8 @@ export async function readEpubBook(file: string, opts: ReadOptions = {}): Promis
       const img = b ? await decodeImage(b) : null;
       found = (img ? boardsOf(img) : []).map(({ img: g, b: x }) => ({
         cells: boardCells(g, x),
-        // (snip for the diagram pack, with 10% padding as in PDFs)
-        crop: net ? cropGray(g, x.x - x.side * 0.1, x.y - x.side * 0.1, x.x + x.side * 1.1, x.y + (x.h ?? x.side) + x.side * 0.1) : null,
+        // (snip for the diagram pack or Vision AI fallback, with 10% padding as in PDFs)
+        crop: net || opts.keepBoardPngs ? cropGray(g, x.x - x.side * 0.1, x.y - x.side * 0.1, x.x + x.side * 1.1, x.y + (x.h ?? x.side) + x.side * 0.1) : null,
       }));
       seen.set(src, found);
     }
@@ -956,7 +956,8 @@ export async function readEpubBook(file: string, opts: ReadOptions = {}): Promis
     for (const p of paragraphs) if (p.diagram?.id !== undefined) p.diagram.placement = pl[p.diagram.id];
     dropStrayLabels(paragraphs.flatMap((p) => (p.diagram ? [p.diagram] : [])));
   }
+  const boardPngs = opts.keepBoardPngs ? encodeBoardPngs(crops) : undefined;
   check();
   const pages = Math.max(1, ...paragraphs.map((p) => p.page));
-  return { title: pkg.title, author: pkg.author, ...(pkg.year ? { year: pkg.year } : {}), pages, paragraphs, fonts: {}, ocrPages: 0, boards };
+  return { title: pkg.title, author: pkg.author, ...(pkg.year ? { year: pkg.year } : {}), pages, paragraphs, fonts: {}, ocrPages: 0, boards, ...(boardPngs ? { boardPngs } : {}) };
 }

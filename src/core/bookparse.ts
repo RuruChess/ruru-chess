@@ -119,8 +119,10 @@ export interface BookStats {
   textSections?: number;
   /** AI Book Enhancer optional counters */
   aiSolvedExercises?: number;
+  aiVisionDiagrams?: number;
   aiRepairedMoves?: number;
   aiTranslatedComments?: number;
+  mergedParts?: number;
 }
 
 export interface BookWarning {
@@ -5884,8 +5886,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   // nor between its start and that one. It is another example, with the section name; the exercises at the end of the
   // chapter all took the players, site and year of the last game before them)
   const startPart = (b: Builder, placement?: string) => {
-    if (!imageText || !withPlayers.has(b)) {
-      start(chapterName(), b.game.headers.Black || '');
+    if (!withPlayers.has(b)) {
+      const ch = chapterName();
+      const rawB = (b.game.headers.Black || '').trim();
+      const dupBlack = rawB && rawB !== '?' && ch.toLowerCase().includes(rawB.toLowerCase());
+      start(ch, dupBlack ? '' : rawB);
       return;
     }
     const origin = partOf.get(b) ?? b;
@@ -5907,7 +5912,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         return;
       }
     }
-    const { White, Black, Site, Date, Event } = b.game.headers;
+    const { White, Black, Site, Date, Event } = origin.game.headers;
     start(White, Black);
     Object.assign(builder!.game.headers, { Site, Date, Event });
     withPlayers.add(builder!);
@@ -5961,6 +5966,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     waitChapterTitle = false;
     chapterTitle = `${pl.white} – ${pl.black}`;
     start(pl.white, pl.black);
+    withPlayers.add(builder!);
     let { site, year } = pl;
     const q = paragraphs[at + 1];
     const s = !site && q && !q.heading && !q.diagram ? SITE_LINE_RE.exec(q.text.replace(/\s+/g, ' ').trim()) : null;
@@ -6495,8 +6501,10 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         lastRealHeadPi = pi;
         continue;
       }
-      if (players) start(players[1], players[2]);
-      else start(chapterName(), exercises ? 'Ασκήσεις' : 'Εισαγωγή', !gameChapter);
+      if (players) {
+        start(players[1], players[2]);
+        withPlayers.add(builder!);
+      } else start(chapterName(), exercises ? 'Ασκήσεις' : 'Εισαγωγή', !gameChapter);
       titleOpen = bare && !players;
       if (!players) {
         headTitle = { kind: 'chapter', pi, text };
@@ -6735,7 +6743,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       if (opts.fullBook && !glyphVotes && p.heading && FRONT_MATTER_RE.test(cleanFront) && !TOC_RE.test(cleanFront)) {
         started = true;
         chapterNo = '';
-        chapterTitle = cleanFront;
+        chapterTitle = '';
         start(cleanFront, '', true);
         continue;
       }
@@ -7005,8 +7013,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     stats.moves -= joinChapters(games);
     stats.games = games.length;
   }
-  if (imageText && !glyphVotes && hasParts) {
+  if (!glyphVotes && hasParts) {
+    const beforeParts = games.length;
     joinGameParts(games, gameGroup);
+    const merged = beforeParts - games.length;
+    if (merged > 0) stats.mergedParts = (stats.mergedParts ?? 0) + merged;
     stats.games = games.length;
   }
   // exercises whose solution is in the theory: the theory continuation from the same position becomes their solution (after
@@ -7086,6 +7097,10 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   }
   if (opts.fullBook && !glyphVotes) {
     let textSections = 0;
+    const bookTitleClean = sanitizePdfHeader(opts.title);
+    const bookTitleLow = bookTitleClean.toLowerCase();
+    const seenPlayerPairs = new Map<string, number>();
+
     for (let idx = 0; idx < games.length; idx++) {
       const g = games[idx];
       const h = g.headers;
@@ -7099,14 +7114,39 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         (!g.isStandardStart && !hasMoves && /exercis|ασκήσ|puzzle|test|quiz|aufgab|problem/i.test(`${h.White ?? ''} ${h.Black ?? ''} ${h.Event ?? ''}`));
       const kind: 'text' | 'game' | 'exercise' = isExercise ? 'exercise' : !hasMoves && g.isStandardStart ? 'text' : 'game';
       if (kind === 'text') textSections++;
-      const w = clean(h.White);
+      let w = clean(h.White);
       const b = clean(h.Black);
-      const bNamed = /^(?:Εισαγωγή|Όλο το κεφάλαιο|Ασκήσεις)$/.test(b) ? '' : b;
+      let bNamed = /^(?:Εισαγωγή|Όλο το κεφάλαιο|Ασκήσεις)$/.test(b) ? '' : b;
       const ev = clean(h.Event);
+
+      // Avoid duplicating Black's name when White already contains "PlayerA - PlayerB" and Black is "PlayerB"
+      if (w && bNamed && w.toLowerCase() !== bNamed.toLowerCase()) {
+        const dupRe = new RegExp(`\\s*[-\\u2013\\u2014]\\s*${bNamed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+        if (dupRe.test(w)) {
+          w = w.replace(dupRe, '').replace(/^\d{1,3}\.\s*/, '').trim();
+          h.White = w;
+          h.Black = bNamed;
+        }
+      }
+
+      // Never put the book title into White when a chapter name exists in Black (for text or intro theory sections)
+      const whiteIsBookTitle = Boolean(bookTitleLow && w.toLowerCase() === bookTitleLow);
+      if (kind !== 'exercise' && ((kind === 'text' && bNamed) || (whiteIsBookTitle && bNamed))) {
+        const chName = whiteIsBookTitle ? bNamed : [w, bNamed].filter(Boolean).join(' · ');
+        h.White = chName;
+        h.Black = '';
+        if (bookTitleClean && (!ev || ev === '?')) h.Event = bookTitleClean;
+        w = chName;
+        bNamed = '';
+      } else if (kind === 'text' && b && !bNamed) {
+        h.Black = '';
+      }
+
       const exNum = clean(h.Exercise);
       const exPlayers = w && bNamed && w !== bNamed ? `${w} - ${bNamed}` : w || bNamed;
       const exHasNum = exNum && exPlayers && new RegExp(`^(?:ex(?:ercise)?\\.?\\s*#?|άσκηση\\s*#?)?\\s*${exNum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:[.\\s:\\-)]|$)`, 'i').test(exPlayers);
-      const chapter =
+
+      let chapter =
         kind === 'exercise'
           ? exNum
             ? exPlayers
@@ -7114,12 +7154,25 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
                 ? exPlayers
                 : `${exNum}. ${exPlayers}`
               : `Exercise ${exNum}`
-            : exPlayers || ev || opts.title || 'Book'
+            : exPlayers || ev || bookTitleClean || 'Book'
           : kind === 'text'
-            ? [w, bNamed].filter(Boolean).join(' · ') || ev || opts.title || 'Book'
+            ? w || ev || bookTitleClean || 'Book'
             : w && bNamed
               ? `${w} - ${bNamed}`
-              : w || bNamed || ev || opts.title || 'Book';
+              : w || bNamed || ev || bookTitleClean || 'Book';
+
+      // Cleanly label any remaining unmerged Part 2/3 of a player game without repeating Black's name
+      if (kind === 'game' && w && bNamed) {
+        const pairKey = `${w.toLowerCase()}|${bNamed.toLowerCase()}`;
+        const prevCount = seenPlayerPairs.get(pairKey) ?? 0;
+        seenPlayerPairs.set(pairKey, prevCount + 1);
+        const rdPart = /^\d+\.(\d+)$/.exec(clean(h.Round));
+        if (prevCount > 0 && (rdPart || !g.isStandardStart)) {
+          const partNo = rdPart ? Number(rdPart[1]) : prevCount + 1;
+          chapter = `${w} - ${bNamed} (Part ${partNo})`;
+        }
+      }
+
       h.BookOrder = String(idx + 1);
       h.BookChapter = chapter;
       h.BookKind = kind;
