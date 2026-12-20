@@ -2,7 +2,7 @@
 // numbered full games inside a theory chapter, missing piece symbol in image-extracted text, and
 // "W" / "B" to the left of the board.
 import { describe, expect, it } from 'vitest';
-import { canFollow, numberedGameHead, parseBook, swapColors, type BookParagraph } from '../src/core/bookparse.ts';
+import { canFollow, numberedGameHead, parseBook, swapColors, swapQueenPair, type BookParagraph } from '../src/core/bookparse.ts';
 import { annotateDiagrams } from '../src/server/books/diagrams.ts';
 import { dropStrayLabels } from '../src/server/books/pdf.ts';
 
@@ -2159,5 +2159,242 @@ describe('Wave 4: inline player headers, fuzzy startPart, deep player promoteLin
     );
     expect(games(resAncOcr.pgn)).toHaveLength(1);
     expect(moves(games(resAncOcr.pgn)[0])).toContain('5. d3 b5 6. Bb3 d6');
+  });
+});
+
+describe('Wave 5: queen color-swap, dropped-tens-digit recovery, and buried mainline rescue', () => {
+  const diag = (id: number, placement: string, turn: 'w' | 'b' | null = null, fen?: string): BookParagraph => ({
+    page: 1,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs: [],
+    text: '',
+    diagram: { id, placement, turn, label: null, caption: '', ...(fen ? { fen } : {}) },
+  });
+  const opts = { title: 'Test Book', author: '', trusted: () => true, fixed: () => true };
+  const mainMoves = (game: string) => {
+    let s = moves(game);
+    while (/\([^()]*\)/.test(s)) s = s.replace(/\([^()]*\)/g, ' ');
+    return s.replace(/\s+/g, ' ').trim();
+  };
+
+  it('swapQueenPair fixes inverted Q <-> q in active diagrams, new excerpts, and joinGroup theory chapters', () => {
+    // 1) Pure helper checks
+    const truePl = 'r1bq1rk1/1pppbppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQR1K1';
+    const swappedPl = 'r1bQ1rk1/1pppbppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBqR1K1';
+    expect(swapQueenPair(swappedPl)).toBe(truePl);
+    expect(swapQueenPair('r1bQ1rk1/1pppbppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQR1K1')).toBeNull(); // two White queens, 0 Black
+
+    // 2) Active builder mid-game diagram with inverted Q <-> q (neither king in check, so swapColors does nothing):
+    // stays unified in 1 game with zero split
+    const resMid = parseBook(
+      [
+        heading('Game 1'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2006'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 O-O', true),
+        diag(30, swappedPl, 'w'),
+        para('7.Qe2 b5 8.Bb3 d6 9.c3', true),
+      ],
+      opts,
+    );
+    expect(games(resMid.pgn)).toHaveLength(1);
+    expect(mainMoves(games(resMid.pgn)[0])).toContain('6. Re1 O-O 7. Qe2 b5 8. Bb3 d6 9. c3');
+
+    // 3) New excerpt startFrom (>= 20 pieces, Q on rank 8, q on rank 1) verified by following queen move 7.Qe2:
+    const resExcerpt = parseBook(
+      [
+        heading('Chapter 1: Middlegame Plans'),
+        diag(31, swappedPl, 'w'),
+        para('7.Qe2 b5 8.Bb3 d6 9.c3 Na5', true),
+      ],
+      opts,
+    );
+    const gsEx = games(resExcerpt.pgn);
+    expect(gsEx).toHaveLength(1);
+    expect(gsEx[0]).toContain(`[FEN "${truePl} w - - 0 7"]`);
+    expect(mainMoves(gsEx[0])).toContain('7. Qe2 b5 8. Bb3 d6 9. c3 Na5');
+
+    // 4) Framed theory chapter joinGroup: fragment diagram has Q <-> q swapped + non-queen moves (so startFrom keeps
+    // it separate), then joinGroup misread() matches swapQueenPair and absorbs it cleanly into the chapter tree
+    const resJoin = parseBook(
+      [
+        { ...heading('Sharp Lines'), page: 1 },
+        { ...heading('Variation Index'), page: 1 },
+        para('1.e4 e5 2.Nf3 Nc6', false, 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 O-O 7.c3 d6', true, 2),
+        { ...heading('Side Position'), page: 2 },
+        { ...diag(32, swappedPl, 'w'), page: 2 },
+        para('7.d4 exd4 8.e5 Nd5', true, 2),
+        { ...heading('Quiet Lines'), page: 3 },
+        { ...heading('Variation Index'), page: 3 },
+        para('1.e4 c5 2.Nf3 d6', false, 3),
+        para('1.e4 c5 2.Nf3 d6 3.d4 cxd4', true, 4),
+        { ...heading('Closed Lines'), page: 5 },
+        { ...heading('Variation Index'), page: 5 },
+        para('1.d4 d5 2.c4 e6', false, 5),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6', true, 6),
+      ],
+      opts,
+    );
+    const ch1Games = games(resJoin.pgn).filter((g) => g.includes('[White "1. Sharp Lines"]'));
+    expect(ch1Games).toHaveLength(1);
+    expect(moves(ch1Games[0])).toContain('7. d4 exd4 8. e5 Nd5');
+  });
+
+  it('recovers dropped-tens-digit typos in custom FEN lazy start ("7...Qc4" -> "17...Qc4", "1..." -> "11...") and active game variations', () => {
+    // 1) Custom FEN lazy start: "7...Qc4" before "18.Nd5 ... 17...Rfe8"
+    const midPl = 'r4rk1/pp2bppp/q1n1pn2/8/3P4/2NBPN2/PP3PPP/R2Q1RK1';
+    const resLazy1 = parseBook(
+      [
+        heading('Chapter 2: Practical Play'),
+        diag(40, midPl, 'b'),
+        para('7...Qc4. Then 18.Nd5 Nxd5 19.Bxc4. Better is 17...Rfe8 18.Re1 Rac8 19.Rc1.', false),
+      ],
+      opts,
+    );
+    const gL1 = games(resLazy1.pgn)[0];
+    expect(gL1).toContain(`[FEN "${midPl} b - - 0 17"]`);
+    expect(mainMoves(gL1)).toContain('17... Qc4 18. Nd5 Nxd5 19. Bxc4');
+    expect(moves(gL1)).toContain('17... Rfe8 18. Re1 Rac8 19. Rc1');
+    expect(resLazy1.warnings).toHaveLength(0);
+
+    // 2) Custom FEN lazy start: "1...c5" before "12.Nf3 Nc6 13.Be2 O-O 14.O-O"
+    const openPl = 'rnbqk2r/ppp1bppp/4pn2/3p4/3P4/2NBP3/PP3PPP/R1BQK1NR';
+    const resLazy2 = parseBook(
+      [
+        heading('Chapter 3: Structure'),
+        diag(41, openPl, 'b'),
+        para('1...c5 12.Nf3 Nc6 13.Be2 O-O 14.O-O', true),
+      ],
+      opts,
+    );
+    const gL2 = games(resLazy2.pgn)[0];
+    expect(gL2).toContain(`[FEN "${openPl} b KQkq - 0 11"]`);
+    expect(mainMoves(gL2)).toContain('11... c5 12. Nf3 Nc6 13. Be2 O-O 14. O-O');
+
+    // 3) Active game variation (non-bold, digital text): "Perhaps he should test 7...Qb6. Then both 18.Nf1 exd4 19.Nxd4 Nxd4 20.Bxd4"
+    const resActive = parseBook(
+      [
+        heading('Game 5'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2007'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6 8.c3 O-O 9.h3 Na5 10.Bc2 c5 11.d4 Qc7 12.Nbd2 cxd4 13.cxd4 Nc6 14.Nb3 a5 15.Be3 a4 16.Nbd2 Bd7 17.Rc1 Qb7', true),
+        para('Perhaps he should test 7...Qb6. Then both 18.Nf1 exd4 19.Nxd4 Nxd4 20.Bxd4 are fine.', false),
+        para('18.d5 Nb4 19.Bb1', true),
+      ],
+      { title: 'Test Book', author: '' },
+    );
+    const gAct = games(resActive.pgn)[0];
+    expect(mainMoves(gAct)).toContain('17. Rc1 Qb7 18. d5 Nb4 19. Bb1');
+    expect(moves(gAct)).toContain('17... Qb6 18. Nf1 exd4 19. Nxd4 Nxd4 20. Bxd4');
+    expect(resActive.warnings).toHaveLength(0);
+  });
+
+  it('rescues buried mainlines after joinGroup, keeps bold moves on mainTip after "(Game 20)", and promotes deep non-player studies', () => {
+    // 1) Post-joinGroup absorb: Part 1 ends with a 2-ply OCR typo (6.d3 b5), Part 2 absorbed at 5...Be7 brings 15 plies + 1-0
+    const afterBe7Ocr1 = 'r1bqk2r/1pppbpp1/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQ1RK1'; // h7 dropped (diff 1 from 5...Be7)
+    const resJoinMain = parseBook(
+      [
+        heading('Game 11'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2005'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.d3 b5', true),
+        diag(50, afterBe7Ocr1, 'w'),
+        para('6.Re1 b5 7.Bb3 d6 8.c3 O-O 9.h3 Na5 10.Bc2 c5 11.d4 Qc7 12.Nbd2 cxd4 13.cxd4 1-0', true),
+      ],
+      opts,
+    );
+    const gsJM = games(resJoinMain.pgn);
+    expect(gsJM).toHaveLength(1);
+    expect(mainMoves(gsJM[0])).toMatch(/5\. O-O Be7 6\. Re1 (?:6\.\.\. )?b5 7\. Bb3 d6.*13\. cxd4 1-0/);
+    expect(moves(gsJM[0])).toContain('(6. d3 b5)');
+
+    // 2) Bold move attachment after inline "(Game 20)" reference: 6 Bc4 must attach to mainTip 5...d6, not 5...e6!
+    const resGameRef = parseBook(
+      [
+        heading('Game 12'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2008'),
+        para('1.e4 c5 2.Nf3 Nc6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 d6', true),
+        {
+          page: 1,
+          indent: 0,
+          heading: false,
+          caption: false,
+          runs: [
+            { text: 'Black also has 5...g6 (Game 19) and ', main: false },
+            { text: '5...e6', main: true },
+            { text: ' (Game 20).', main: false },
+          ],
+          text: 'Black also has 5...g6 (Game 19) and 5...e6 (Game 20).',
+        },
+        para('6.Bc4 Nxd4 7.Qxd4 e6 8.Be3', true),
+      ],
+      { title: 'Test Book', author: '' },
+    );
+    const gRef = games(resGameRef.pgn)[0];
+    expect(mainMoves(gRef)).toContain('5. Nc3 d6 6. Bc4 Nxd4 7. Qxd4 e6 8. Be3');
+
+    // Also non-bold inline "and 5...e6 (Game 20)." in the same paragraph before bold "6.Bc4 Nxd4 7.Qxd4"
+    const resGameRefSamePara = parseBook(
+      [
+        heading('Game 13'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2008'),
+        {
+          page: 1,
+          indent: 0,
+          heading: false,
+          caption: false,
+          runs: [
+            { text: '1.e4 c5 2.Nf3 Nc6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 d6 ', main: true },
+            { text: 'Black also plays 5...e6 (Game 20). ', main: false },
+            { text: '6.Bc4 Nxd4 7.Qxd4 Bd7 8.Be3', main: true },
+          ],
+          text: '1.e4 c5 2.Nf3 Nc6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 d6 Black also plays 5...e6 (Game 20). 6.Bc4 Nxd4 7.Qxd4 Bd7 8.Be3',
+        },
+      ],
+      { title: 'Test Book', author: '' },
+    );
+    expect(mainMoves(games(resGameRefSamePara.pgn)[0])).toContain('5. Nc3 d6 6. Bc4 Nxd4 7. Qxd4 Bd7 8. Be3');
+
+    // 3) reconcileMainline (a): a 26-ply named player branch whose first move mentions "(Game 20)" IS rescued
+    const resLongRef = parseBook(
+      [
+        heading('Game 15'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2009'),
+        para('1.e4 e5 2.Nf3 Nc6', true),
+        para('3.Bc4 Bc5', true),
+        para('3.Bb5 (Game 20) 3...a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6 8.c3 O-O 9.h3 Na5 10.Bc2 c5 11.d4 Qc7 12.Nbd2 cxd4 13.cxd4 Nc6 14.Nb3 a5 15.Be3 a4 1-0', false),
+      ],
+      opts,
+    );
+    expect(mainMoves(games(resLongRef.pgn)[0])).toMatch(/2\. Nf3 Nc6 3\. Bb5 (?:3\.\.\. )?a6.*15\. Be3 a4 1-0/);
+
+    // 4) reconcileMainline (b): non-player study/theory where 2-ply intro sits in children[0] and 16-ply analysis in children[1]
+    const resStudy = parseBook(
+      [
+        heading('Chapter 4: Endgame Study'),
+        para('Let us first consider 1.d4 d5 as an introductory try.', false),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6 8.c3 O-O', false),
+      ],
+      { title: 'Study Book', author: '' },
+    );
+    expect(mainMoves(games(resStudy.pgn)[0])).toMatch(/1\. e4 (?:1\.\.\. )?e5 2\. Nf3 Nc6 3\. Bb5 a6 4\. Ba4 Nf6 5\. O-O Be7 6\. Re1 b5 7\. Bb3 d6 8\. c3 O-O/);
+    expect(moves(games(resStudy.pgn)[0])).toMatch(/\(\s*1\. d4 d5\s*\)/);
+
+    // 5) Negative guard for (b): labeled sections A) and B) must NEVER be reordered
+    const resLabeled = parseBook(
+      [
+        heading('Chapter 5: Labeled Theory'),
+        para('A) 1.d4 d5', false),
+        para('B) 1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6 8.c3 O-O', false),
+      ],
+      { title: 'Theory Book', author: '' },
+    );
+    expect(mainMoves(games(resLabeled.pgn)[0])).toMatch(/^1\. d4 (?:1\.\.\. )?d5 \*$/);
   });
 });

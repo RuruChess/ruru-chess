@@ -1189,14 +1189,15 @@ export function findSplitGamePairs(games: Game[]): SplitGamePair[] {
       const r2 = roundBaseOf(p2.headers.Round);
       const main2 = p2.mainline();
       const moveContinues = p2.startFullmove >= Math.max(1, endFullmove - 4);
+      const customFenDefaultMove = !p2.isStandardStart && p2.startFullmove === 1;
       const sameRoundSplit = Boolean(
         r1 &&
           r2 &&
           r1.base === r2.base &&
           r2.sub > r1.sub &&
-          (moveContinues || (p2.startFullmove === 1 && main2.length > 0)),
+          (moveContinues || customFenDefaultMove),
       );
-      const samePlayersNext = j === i + 1 && p2.startFullmove >= Math.max(2, endFullmove - 2);
+      const samePlayersNext = j === i + 1 && (p2.startFullmove >= Math.max(2, endFullmove - 2) || customFenDefaultMove);
 
       if (!sameRoundSplit && !samePlayersNext) continue;
 
@@ -1446,6 +1447,49 @@ export function extractPlayerSurname(name?: string): string {
   return last.length >= 2 ? last : '';
 }
 
+function foldSurname(raw?: string): string {
+  return extractPlayerSurname(raw)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}]/gu, '');
+}
+
+/** Standard Levenshtein edit distance between two normalized strings. */
+export function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const prev = new Int32Array(b.length + 1);
+  const curr = new Int32Array(b.length + 1);
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev.set(curr);
+  }
+  return prev[b.length];
+}
+
+/**
+ * Fuzzy surname matcher for RefDB transliteration variants (e.g. "Varnishchuk" vs "Varnischuk", "Sokolinyh" vs "Sokolinykh"):
+ * accepts exact match, Levenshtein distance <= 2 (when min length >= 4), or shared prefix >= 4 chars.
+ */
+export function surnamesFuzzyMatch(rawA?: string, rawB?: string): boolean {
+  const a = foldSurname(rawA);
+  const b = foldSurname(rawB);
+  if (!a || !b || Math.min(a.length, b.length) < 3) return false;
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) >= 4 && levenshteinDistance(a, b) <= 2) return true;
+  let pref = 0;
+  const lim = Math.min(a.length, b.length);
+  while (pref < lim && a.charCodeAt(pref) === b.charCodeAt(pref)) pref++;
+  return pref >= 4;
+}
+
 /** Build compact rewind candidates (`0..maxRewind` plies back from `part1` mainline end) for Layer 3 AI Bridge. */
 export function buildRewindCandidates(
   part1: Game,
@@ -1514,8 +1558,8 @@ function subtreeHasAnnotationsOrVariations(node: GameNode): boolean {
 
 /**
  * Board-Verified Rewind-Aware Game Part Stitcher (ZERO hallucinations):
- * Optionally rewinds `opts.rewindPlies` (0..8) half-moves from the end of `part1`'s mainline (in case OCR
- * drifted 1-3 moves at the end of Part 1). Replays `bridgeMoves` strictly from the anchor node.
+ * Optionally rewinds `opts.rewindPlies` (0..12) half-moves from the end of `part1`'s mainline (in case OCR
+ * drifted a few moves at the end of Part 1). Replays `bridgeMoves` strictly from the anchor node.
  * Accepts & stitches `part2` (full move tree, variations, comments, NAGs, shapes, Result) ONLY if:
  * 1. Every single bridge move is 100% legal on the board, AND
  * 2. The resulting position reaches `part2.startFen`'s placement exactly (`diff === 0`), OR within `<= 5`
@@ -1531,7 +1575,7 @@ export function verifyAndStitchGameParts(
   bridgeMoves: string | number[],
   opts: { rewindPlies?: number; refTrustedSingleMove?: boolean; refNextMove?: number } = {},
 ): { stitched: boolean; bridgePlies: number; rewindPlies: number; ocrToleranceUsed: boolean } {
-  const reqRewind = Math.max(0, Math.min(8, Math.floor(opts.rewindPlies ?? 0)));
+  const reqRewind = Math.max(0, Math.min(12, Math.floor(opts.rewindPlies ?? 0)));
   let anchorNode = part1.mainlineEnd();
   let actualRewind = 0;
   while (actualRewind < reqRewind && anchorNode.parent) {

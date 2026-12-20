@@ -22,6 +22,7 @@ import {
   findUnscrambledDiagramTargets,
   findUnsolvedExercises,
   findVisionRecoveryCandidates,
+  levenshteinDistance,
   moveTreeSignature,
   parseBookMetadataJson,
   parseEndnoteLinksJson,
@@ -34,6 +35,7 @@ import {
   placementDiffSquares,
   sanitizeBookFilenameTitle,
   shouldSkipSameLanguageTranslation,
+  surnamesFuzzyMatch,
   validChessPlacement,
   verifyAndApplyVisionFen,
   verifyAndAttachEndnote,
@@ -1835,5 +1837,78 @@ describe('Phase 4.6: Strict Split Pairs, Move-Focused AI Bridge, Exercise Dedup 
     expect(parts).toHaveLength(1);
     expect(parts[0].headers.Result).toBe('1-0');
     expect(parts[0].mainline().map((n) => n.san)).toEqual(fullSans);
+  });
+
+  it('Wave 5: RefDB transliteration 4-char prefix fallback, rewind 10-12 plies, and custom FEN startFullmove=1 split recovery', () => {
+    // 1) Fuzzy surname / Levenshtein helpers
+    expect(levenshteinDistance('varnishchuk', 'varnischuk')).toBe(1);
+    expect(surnamesFuzzyMatch('A. Varnishchuk', 'Varnischuk, Alex')).toBe(true);
+    expect(surnamesFuzzyMatch('B. Sokolinyh', 'Sokolinykh, Boris')).toBe(true);
+    expect(surnamesFuzzyMatch('Mercer', 'Kovac')).toBe(false);
+
+    // 2) findSplitGamePairs includes same-player custom FEN part2 with startFullmove === 1 (both Round N.2 and consecutive Round "?")
+    const fullSans = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O'];
+    const posAfterBe7 = Position.fromFen(START_FEN);
+    for (const s of fullSans.slice(0, 10)) posAfterBe7.makeMove(posAfterBe7.parseSan(s)!);
+    // Custom FEN with startFullmove === 1 ("w - - 0 1")
+    const part2FenW1 = `${posAfterBe7.fen().split(' ')[0]} w kq - 0 1`;
+
+    // Part 1 plays 4 correct plies (1.e4 e5 2.Nf3 Nc6) then drifts 10 wrong plies (requires rewind = 10 > old limit 8!)
+    const p1Drift = parseFirstGame(
+      '[White "A. Varnishchuk"]\n[Black "B. Sokolinyh"]\n[Round "10"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d3 d6 6. O-O O-O 7. h3 h6 *',
+    );
+    const p2Start1 = parseFirstGame(
+      `[White "A. Varnishchuk"]\n[Black "B. Sokolinyh"]\n[Round "10.2"]\n[SetUp "1"]\n[FEN "${part2FenW1}"]\n[Result "1-0"]\n\n1. Re1 b5 2. Bb3 d6 3. c3 O-O 1-0`,
+    );
+    const p2NoRound = parseFirstGame(
+      `[White "A. Varnishchuk"]\n[Black "B. Sokolinyh"]\n[Round "?"]\n[SetUp "1"]\n[FEN "${part2FenW1}"]\n[Result "1-0"]\n\n1. Re1 b5 2. Bb3 d6 3. c3 O-O 1-0`,
+    );
+
+    expect(findSplitGamePairs([p1Drift, p2Start1])).toHaveLength(1);
+    expect(findSplitGamePairs([p1Drift, p2NoRound])).toHaveLength(1);
+
+    // 3) stitchSplitGamesWithRefDb: exact & *sur* search return 0 hits due to transliteration ("Varnishchuk" vs "Varnischuk",
+    // "Sokolinyh" vs "Sokolinykh"), falls back to 4-char prefix ("Varn" / "Soko"), filters out non-matching distractor row,
+    // rewinds 10 plies, and stitches custom FEN w@1 cleanly into 1 full game!
+    const refTrue = parseFirstGame(
+      '[White "Varnischuk, Alex"]\n[Black "Sokolinykh, Boris"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 1-0',
+    );
+    const refOther = parseFirstGame(
+      '[White "Varner, Tom"]\n[Black "Sokolov, Ivan"]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 1-0',
+    );
+    const encTrue = encodeGame(refTrue);
+    const encOther = encodeGame(refOther);
+    const queries: Array<{ white?: string; black?: string }> = [];
+    const fakeLib = {
+      list: () => [{ id: 'refT', name: 'RefT', file: 'refT.kbdb', games: 2, indexed: true, origin: 'pgn' }],
+      handle: () => ({
+        db: {
+          search: (q: { white?: string; black?: string }) => {
+            queries.push(q);
+            if (q.white === 'Varn' && q.black === 'Soko') return [101, 102];
+            return [];
+          },
+          rows: (ids: number[]) =>
+            ids.map((id) =>
+              id === 101
+                ? { id: 101, white: 'Varner, Tom', black: 'Sokolov, Ivan' }
+                : { id: 102, white: 'Varnischuk, Alex', black: 'Sokolinykh, Boris' },
+            ),
+          getGame: (id: number) =>
+            id === 101
+              ? { tokens: encOther.tokens, comments: encOther.comments, fen: START_FEN, headers: refOther.headers }
+              : { tokens: encTrue.tokens, comments: encTrue.comments, fen: START_FEN, headers: refTrue.headers },
+        },
+        index: null,
+      }),
+    } as unknown as Library;
+
+    const list = [p1Drift, p2Start1];
+    const merged = stitchSplitGamesWithRefDb(list, fakeLib);
+    expect(merged).toBe(1);
+    expect(list).toHaveLength(1);
+    expect(list[0].headers.Result).toBe('1-0');
+    expect(list[0].mainline().map((n) => n.san)).toEqual(fullSans);
+    expect(queries.some((q) => q.white === 'Varn' && q.black === 'Soko')).toBe(true);
   });
 });

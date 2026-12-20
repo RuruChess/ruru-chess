@@ -21,6 +21,7 @@ import {
   findUnsolvedExercises,
   findVisionRecoveryCandidates,
   gamesHaveSamePlayers,
+  surnamesFuzzyMatch,
   langDisplayName,
   moveTreeSignature,
   parseBookMetadataJson,
@@ -183,7 +184,10 @@ function tryStitchViaRefGame(
 
   const maxEnd = Math.min(refMain.length - 1, bestMatchIdx + maxLookahead);
   const p2StartPly = (p2.startFullmove - 1) * 2 + (p2.startTurn === BLACK ? 1 : 0);
-  const refPlayersOk = gamesHaveSamePlayers(p1, refGame);
+  const refPlayersOk =
+    gamesHaveSamePlayers(p1, refGame) ||
+    (surnamesFuzzyMatch(p1.headers.White, refGame.headers.White) &&
+      surnamesFuzzyMatch(p1.headers.Black, refGame.headers.Black));
   const candidates: Array<{ k: number; effDiff: number; diff: number; plyDist: number }> = [];
   for (let k = bestMatchIdx; k <= maxEnd; k++) {
     const curPl = refMain[k].fen.split(' ')[0];
@@ -253,7 +257,7 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
       }
 
       const p1Main = [p1.root, ...p1.mainline()];
-      const maxTailRewind = Math.min(8, p1Main.length - 1);
+      const maxTailRewind = Math.min(12, p1Main.length - 1);
       const tailKeyToRewind = new Map<string, number>();
       for (let rw = 0; rw <= maxTailRewind; rw++) {
         const node = p1Main[p1Main.length - 1 - rw];
@@ -265,23 +269,70 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
       const seenGids = new Set<number>();
       let stitched = false;
 
+      const decodeRefWithHeaders = (stored: NonNullable<ReturnType<ReturnType<Library['handle']>['db']['getGame']>>): Game => {
+        const refGame = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
+        if (stored.headers) Object.assign(refGame.headers, stored.headers);
+        else if (stored.row) {
+          refGame.headers.White = stored.row.white;
+          refGame.headers.Black = stored.row.black;
+        }
+        return refGame;
+      };
+
       // (a) Fast Player-Surname Lookup (<1ms via players dictionary index, up to 30 candidates)
       if (refHandle?.db && typeof refHandle.db.search === 'function') {
         const wSur = extractPlayerSurname(p1.headers.White);
         const bSur = extractPlayerSurname(p1.headers.Black);
         if (wSur.length >= 3 && bSur.length >= 3) {
-          let ids = refHandle.db.search({ white: wSur, black: bSur });
+          let ids: ArrayLike<number> = refHandle.db.search({ white: wSur, black: bSur });
           if (!ids.length) {
             ids = refHandle.db.search({ white: `*${wSur}*`, black: `*${bSur}*` });
           }
-          const lim = Math.min(30, ids.length);
-          for (let i = 0; i < lim; i++) {
-            const gid = ids[i];
+          let usedPrefixFallback = false;
+          if (!ids.length && wSur.length >= 5 && bSur.length >= 5) {
+            const wPre = wSur.slice(0, 4);
+            const bPre = bSur.slice(0, 4);
+            ids = refHandle.db.search({ white: wPre, black: bPre });
+            if (!ids.length) {
+              ids = refHandle.db.search({ white: `*${wPre}*`, black: `*${bPre}*` });
+            }
+            usedPrefixFallback = ids.length > 0;
+          } else if (!ids.length && (wSur.length >= 5 || bSur.length >= 5)) {
+            const wPre = wSur.length >= 5 ? wSur.slice(0, 4) : wSur;
+            const bPre = bSur.length >= 5 ? bSur.slice(0, 4) : bSur;
+            ids = refHandle.db.search({ white: wPre, black: bPre });
+            if (!ids.length) {
+              ids = refHandle.db.search({ white: `*${wPre}*`, black: `*${bPre}*` });
+            }
+            usedPrefixFallback = ids.length > 0;
+          }
+
+          let candIds: number[];
+          if (usedPrefixFallback && typeof refHandle.db.rows === 'function') {
+            const sample = Array.from(ids).slice(0, 200);
+            const rows = refHandle.db.rows(sample);
+            candIds = rows
+              .filter((r) => surnamesFuzzyMatch(wSur, r.white) && surnamesFuzzyMatch(bSur, r.black))
+              .slice(0, 30)
+              .map((r) => r.id);
+          } else {
+            candIds = Array.from(ids).slice(0, usedPrefixFallback ? 60 : 30);
+          }
+
+          let tried = 0;
+          for (const gid of candIds) {
+            if (tried >= 30) break;
             if (seenGids.has(gid)) continue;
             seenGids.add(gid);
             const stored = refHandle.db.getGame(gid);
             if (!stored) continue;
-            const refGame = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
+            if (usedPrefixFallback) {
+              const rw = stored.headers?.White ?? stored.row?.white ?? '';
+              const rb = stored.headers?.Black ?? stored.row?.black ?? '';
+              if (rw && rb && (!surnamesFuzzyMatch(wSur, rw) || !surnamesFuzzyMatch(bSur, rb))) continue;
+            }
+            tried++;
+            const refGame = decodeRefWithHeaders(stored);
             if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 30)) {
               gone.add(p2);
               totalMerged++;
@@ -293,9 +344,9 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
       }
       if (stitched) continue;
 
-      // (b) PositionIndex Rewind Lookup fallback (rewind = 0..6, up to 30 candidate games per ply)
+      // (b) PositionIndex Rewind Lookup fallback (rewind = 0..10, up to 30 candidate games per ply)
       if (refHandle?.index && refHandle?.db) {
-        const maxPosRewind = Math.min(6, p1Main.length - 1);
+        const maxPosRewind = Math.min(10, p1Main.length - 1);
         for (let rw = 0; rw <= maxPosRewind && !stitched; rw++) {
           const anchorNode = p1Main[p1Main.length - 1 - rw];
           let anchorPos: Position;
@@ -310,7 +361,7 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
             seenGids.add(gid);
             const stored = refHandle.db.getGame(gid);
             if (!stored) continue;
-            const refGame = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
+            const refGame = decodeRefWithHeaders(stored);
             if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 30)) {
               gone.add(p2);
               totalMerged++;

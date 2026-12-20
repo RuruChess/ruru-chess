@@ -9,7 +9,7 @@
  */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { altsFit, movesFit, parseBook, placementDiff, swapColors, type BookOptions, type BookParagraph, type BookResult, type DiagramEvidence, type ProbeMove } from '../../core/bookparse.ts';
+import { altsFit, movesFit, parseBook, placementDiff, swapColors, swapQueenPair, type BookOptions, type BookParagraph, type BookResult, type DiagramEvidence, type ProbeMove } from '../../core/bookparse.ts';
 import { N, type Cell } from './vision.ts';
 
 type Pt = [number, number];
@@ -699,6 +699,10 @@ export function trustedBoards(r: BookBoards, ev: Map<number, DiagramEvidence>): 
     if (e.positions?.some((p) => placementDiff(p, pl[id]) <= 2)) out.add(id);
     else if (e.moves?.length && movesFit(pl[id], e.turn ?? null, e.moves) >= Math.min(2, e.moves.length)) out.add(id);
     else if (e.moves?.length && altsFit(pl[id], e.moves) >= 2) out.add(id);
+    else if (e.moves?.length) {
+      const qSwapped = swapQueenPair(pl[id]);
+      if (qSwapped && movesFit(qSwapped, e.turn ?? null, e.moves) >= Math.min(2, e.moves.length)) out.add(id);
+    }
   }
   // (exact same position as a confirmed one: an exercise prompt and its solution diagram)
   const sure = new Set([...out].map((id) => pl[id]));
