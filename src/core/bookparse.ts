@@ -6340,16 +6340,21 @@ const boardDiff = (a: Int8Array, b: Int8Array): number => {
 };
 
 /** Joins fragments of the same group (chapter or game) when a fragment's start position exists in or is reachable (within 3-4 plies) from another. */
-function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; clearIntro?: boolean; playerGroup?: boolean } = {}): number {
+function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; clearIntro?: boolean; playerGroup?: boolean; theoryGroup?: boolean } = {}): number {
   const base = gs.find((g) => g.isStandardStart) ?? gs[0];
   const key = (fen: string) => fen.split(' ').slice(0, 2).join(' ');
   const at = new Map<string, GameNode[]>();
-  const pool: Array<{ n: GameNode; owner: Game; board: Int8Array }> = [];
+  const pool: Array<{ n: GameNode; owner: Game; board: Int8Array; side: string; absPly: number }> = [];
+  let poolVersion = 0;
+  let stdPoolVersion = 0;
   const add = (n: GameNode, owner: Game) => {
     const k = key(n.fen);
     at.set(k, [...(at.get(k) ?? []), n]);
     scratch.setFen(n.fen);
-    pool.push({ n, owner, board: scratch.board.slice() });
+    const parts = n.fen.split(' ');
+    const side = parts[1];
+    const absPly = (Math.max(1, Number(parts[5]) || 1) - 1) * 2 + (side === 'b' ? 1 : 0);
+    pool.push({ n, owner, board: scratch.board.slice(), side, absPly });
   };
   const owners = new Map<GameNode, Game>();
   const index = (n: GameNode, owner: Game) => {
@@ -6433,6 +6438,8 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
       }
     }
     gone.add(g);
+    poolVersion++;
+    if (owner.isStandardStart) stdPoolVersion++;
   };
   // from a group node to the target position in up to `depth` plies (each move changes up to 2 squares, castling 4); try
   // the most recent nodes first, as they are closest to the diagram's text
@@ -6485,15 +6492,15 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     }
     return null;
   };
-  // diagram with misread pieces (up to 2 squares diff, or up to 4 squares for player-game detour fragments
-  // verified by >= 2 consecutive legal mainline moves at exact startPly): unique tree position within that diff
-  const misread = (g: Game): GameNode | null => {
+  // diagram with misread pieces (up to 2 squares diff, or up to 4 squares for player-game/theory fragments
+  // verified by consecutive legal mainline moves at exact startPly): unique tree position within that diff
+  const misread = (g: Game, onlyStdOwner = false): GameNode | null => {
     const want = Position.fromFen(g.root.fen);
     const gSide = g.root.fen.split(' ')[1];
     let best: GameNode | null = null;
-    for (const { n, board } of pool) {
+    for (const { n, owner, board } of pool) {
       const d = boardDiff(board, want.board);
-      if (!d || d > 2 || owners.get(n) === g || gone.has(owners.get(n)!) || n.fen.split(' ')[1] !== gSide) continue;
+      if (!d || d > 2 || owner === g || gone.has(owner) || (onlyStdOwner && !owner.isStandardStart) || n.fen.split(' ')[1] !== gSide) continue;
       if (best && best.fen.split(' ')[0] !== n.fen.split(' ')[0]) {
         best = null;
         break;
@@ -6543,8 +6550,8 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
         let qBest: GameNode | null = null;
         let qBestDiff = Infinity;
         let qTie = false;
-        for (const { n, board } of pool) {
-          if (owners.get(n) === g || gone.has(owners.get(n)!) || n.fen.split(' ')[1] !== gSide) continue;
+        for (const { n, owner, board } of pool) {
+          if (owner === g || gone.has(owner) || (onlyStdOwner && !owner.isStandardStart) || n.fen.split(' ')[1] !== gSide) continue;
           const d = boardDiff(board, swappedWant.board);
           if (d > 2) continue;
           if (!leadingFits(n)) continue;
@@ -6559,43 +6566,134 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
         if (qBest && !qTie) return qBest;
       }
     }
-    if (!opts.playerGroup) return null;
-    // Player-game detour absorption: match a unique node in the parent game at the exact startPly (within <= 4 OCR squares)
-    // where >= 2 consecutive leading mainline moves of the detour fragment play 100% legally.
+    if (!opts.playerGroup && !opts.theoryGroup) return null;
+    // Ply-verified detour/theory absorption: match a unique node in the parent pool at the exact startPly
+    // (within <= 4 OCR squares, or <= 2 for 1-move theory fragments) where leading mainline moves play 100% legally.
     const gMain = g.mainline();
-    if (gMain.length < 2) return null;
+    if (opts.playerGroup && gMain.length < 2) return null;
+    if (opts.theoryGroup && gMain.length < 1) return null;
     const gStartPly = (g.startFullmove - 1) * 2 + (gSide === 'b' ? 1 : 0);
-    const checkCount = Math.min(3, gMain.length);
-    const matches: Array<{ n: GameNode; diff: number }> = [];
-    for (const { n, owner, board } of pool) {
-      if (owner === g || gone.has(owner)) continue;
-      const nParts = n.fen.split(' ');
-      if (nParts[1] !== gSide) continue;
-      const nAbsPly = (Math.max(1, Number(nParts[5]) || 1) - 1) * 2 + (nParts[1] === 'b' ? 1 : 0);
-      if (nAbsPly !== gStartPly) continue;
+    const maxCheck = opts.theoryGroup ? Math.min(6, gMain.length) : Math.min(3, gMain.length);
+    const minRequired = opts.theoryGroup ? (gMain.length === 1 ? 1 : 2) : Math.min(3, gMain.length);
+    const maxDiff = opts.theoryGroup && gMain.length === 1 ? 2 : 4;
+    const matches: Array<{ n: GameNode; owner: Game; diff: number; run: number }> = [];
+    for (const { n, owner, board, side, absPly } of pool) {
+      if (owner === g || gone.has(owner) || (onlyStdOwner && !owner.isStandardStart)) continue;
+      if (side !== gSide || absPly !== gStartPly) continue;
       const d = boardDiff(board, want.board);
-      if (d > 4) continue;
+      if (d > maxDiff) continue;
       let pos: Position;
       try {
         pos = Position.fromFen(n.fen);
       } catch {
         continue;
       }
-      let okMoves = true;
-      for (let k = 0; k < checkCount; k++) {
+      let run = 0;
+      for (let k = 0; k < maxCheck; k++) {
         const mv = pos.parseSan(gMain[k].san);
-        if (!mv) {
-          okMoves = false;
-          break;
-        }
+        if (!mv) break;
         pos.makeMove(mv);
+        run++;
       }
-      if (okMoves) matches.push({ n, diff: d });
+      if (run >= minRequired) matches.push({ n, owner, diff: d, run });
     }
     if (matches.length === 1) return matches[0].n;
     if (matches.length > 1) {
-      matches.sort((a, b) => a.diff - b.diff);
-      if (matches[0].diff < matches[1].diff) return matches[0].n;
+      matches.sort((a, b) => a.diff - b.diff || b.run - a.run);
+      const top = matches[0];
+      if (top.diff < matches[1].diff) return top.n;
+      if (opts.theoryGroup && top.diff === matches[1].diff && top.run > matches[1].run) return top.n;
+      if (opts.theoryGroup) {
+        const topPl = top.n.fen.split(' ')[0];
+        const tied = matches.filter((m) => m.diff === top.diff && m.run === top.run);
+        if (tied.every((m) => m.owner === top.owner && m.n.fen.split(' ')[0] === topPl)) return top.n;
+      }
+    }
+    return null;
+  };
+  // Fuzzy 1..2-ply bridge for theory groups: tolerates 1-2 OCR missing pieces/pawns (boardDiff <= 2 at reached target)
+  // when >= 2 consecutive leading mainline moves of the fragment play 100% legally on the reached position.
+  const fuzzyBridge = (g: Game, onlyStdOwner = false): GameNode | null => {
+    if (!opts.theoryGroup || g.isStandardStart) return null;
+    const gMain = g.mainline();
+    if (gMain.length < 2) return null;
+    const want = Position.fromFen(g.root.fen);
+    const gSide = g.root.fen.split(' ')[1];
+    const gStartPly = (g.startFullmove - 1) * 2 + (gSide === 'b' ? 1 : 0);
+    const maxCheck = Math.min(6, gMain.length);
+    const countLegalRun = (fen: string): number => {
+      let p: Position;
+      try {
+        p = Position.fromFen(fen);
+      } catch {
+        return 0;
+      }
+      let run = 0;
+      for (let k = 0; k < maxCheck; k++) {
+        const mv = p.parseSan(gMain[k].san);
+        if (!mv) break;
+        p.makeMove(mv);
+        run++;
+      }
+      return run;
+    };
+    let budget = 2000;
+    for (let depth = 1; depth <= 2; depth++) {
+      const cands: Array<{ n: GameNode; owner: Game; path: number[]; diff: number; run: number; targetPl: string }> = [];
+      for (let i = pool.length - 1; i >= 0 && budget > 0; i--) {
+        const { n, owner, board, side, absPly } = pool[i];
+        if (owner === g || gone.has(owner) || (onlyStdOwner && !owner.isStandardStart)) continue;
+        if (g.startFullmove > 1 && absPly + depth !== gStartPly) continue;
+        if ((depth % 2 === 0) !== (side === gSide)) continue;
+        if (boardDiff(board, want.board) > depth * 2 + 4) continue;
+        const pos = scratch;
+        pos.setFen(n.fen);
+        const path: number[] = [];
+        const go = (d: number): void => {
+          if (budget <= 0) return;
+          const left = boardDiff(pos.board, want.board);
+          if (d === depth) {
+            if (left >= 1 && left <= 2 && pos.turn === want.turn && pos.parseSan(gMain[0].san)) {
+              const targetFen = pos.fen();
+              const run = countLegalRun(targetFen);
+              if (run >= 2) {
+                cands.push({ n, owner, path: [...path], diff: left, run, targetPl: targetFen.split(' ')[0] });
+              }
+            }
+            return;
+          }
+          if (left > (depth - d) * 2 + 4) return;
+          for (const m of pos.legalMoves()) {
+            if (budget <= 0) break;
+            if (depth === 2 && pos.board[m & 0x7f] === want.board[m & 0x7f] && pos.board[(m >> 7) & 0x7f] === want.board[(m >> 7) & 0x7f]) {
+              continue;
+            }
+            budget--;
+            pos.makeMove(m);
+            path.push(m);
+            go(d + 1);
+            pos.unmakeMove();
+            path.pop();
+          }
+        };
+        go(0);
+      }
+      if (!cands.length) continue;
+      cands.sort((a, b) => a.diff - b.diff || b.run - a.run);
+      const best = cands[0];
+      const tied = cands.filter((c) => c.diff === best.diff && c.run === best.run);
+      if (tied.length === 1 || tied.every((c) => c.owner === best.owner && c.targetPl === best.targetPl)) {
+        let x = best.n;
+        for (const m of best.path) {
+          const had = x.children.find((c) => c.move === m);
+          x = had ?? best.owner.addMove(x, m);
+          if (!had) {
+            add(x, best.owner);
+            owners.set(x, best.owner);
+          }
+        }
+        return x;
+      }
     }
     return null;
   };
@@ -6604,6 +6702,11 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
   const left: Game[] = [];
   for (const g of gs) {
     if (g === base) continue;
+    // In theory groups, never blindly merge two independent standard-start analyses: index each as its own root.
+    if (opts.theoryGroup && g.isStandardStart) {
+      index(g.root, g);
+      continue;
+    }
     const n = find(g);
     if (!n) {
       index(g.root, g);
@@ -6613,22 +6716,93 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     absorb(g, n);
     joined++;
   }
-  // (retry remaining ones: their position may have been introduced by a later fragment in the book)
-  for (let again = true; again; ) {
-    again = false;
-    for (const g of left) {
-      const n = gone.has(g) ? null : find(g);
-      if (!n) continue;
-      absorb(g, n);
-      joined++;
-      again = true;
+  if (opts.theoryGroup) {
+    // Iterative theory merge pass: resolves chained splits (#26 -> #25 -> #24 -> #23 -> #19) until convergence.
+    // Memoize failed fragments per poolVersion / stdPoolVersion so large theory books avoid redundant DFS passes.
+    const findFailedAt = new Map<Game, number>();
+    const misreadStdFailedAt = new Map<Game, number>();
+    const misreadAllFailedAt = new Map<Game, number>();
+    const fuzzyStdFailedAt = new Map<Game, number>();
+    const fuzzyAllFailedAt = new Map<Game, number>();
+    let fuzzyNonStdRuns = 0;
+    for (let progress = true; progress; ) {
+      progress = false;
+      for (const g of left) {
+        if (gone.has(g) || findFailedAt.get(g) === poolVersion) continue;
+        const n = find(g);
+        if (!n) {
+          findFailedAt.set(g, poolVersion);
+          continue;
+        }
+        absorb(g, n);
+        joined++;
+        progress = true;
+      }
+      if (progress) continue;
+      const hasOtherNonStd = (g: Game) => left.some((x) => x !== g && !gone.has(x) && x.root.children.length > 0);
+      for (const onlyStd of [true, false]) {
+        const mrCache = onlyStd ? misreadStdFailedAt : misreadAllFailedAt;
+        const mrVer = onlyStd ? stdPoolVersion : poolVersion;
+        for (const g of left) {
+          if (gone.has(g) || mrCache.get(g) === mrVer) continue;
+          if (!onlyStd && !hasOtherNonStd(g)) {
+            mrCache.set(g, mrVer);
+            continue;
+          }
+          const n = misread(g, onlyStd);
+          if (!n) {
+            mrCache.set(g, mrVer);
+            continue;
+          }
+          absorb(g, n, true);
+          joined++;
+          progress = true;
+          break;
+        }
+        if (progress) break;
+        if (!onlyStd && fuzzyNonStdRuns >= 1) continue;
+        const fbCache = onlyStd ? fuzzyStdFailedAt : fuzzyAllFailedAt;
+        const fbVer = onlyStd ? stdPoolVersion : poolVersion;
+        let ranNonStd = false;
+        for (const g of left) {
+          if (gone.has(g) || fbCache.get(g) === fbVer) continue;
+          if (!onlyStd && !hasOtherNonStd(g)) {
+            fbCache.set(g, fbVer);
+            continue;
+          }
+          if (!onlyStd) ranNonStd = true;
+          const n = fuzzyBridge(g, onlyStd);
+          if (!n) {
+            fbCache.set(g, fbVer);
+            continue;
+          }
+          absorb(g, n, true);
+          joined++;
+          progress = true;
+          break;
+        }
+        if (!onlyStd && ranNonStd) fuzzyNonStdRuns++;
+        if (progress) break;
+      }
     }
-  }
-  for (const g of left) {
-    const n = gone.has(g) ? null : misread(g);
-    if (!n) continue;
-    absorb(g, n, true);
-    joined++;
+  } else {
+    // (retry remaining ones: their position may have been introduced by a later fragment in the book)
+    for (let again = true; again; ) {
+      again = false;
+      for (const g of left) {
+        const n = gone.has(g) ? null : find(g);
+        if (!n) continue;
+        absorb(g, n);
+        joined++;
+        again = true;
+      }
+    }
+    for (const g of left) {
+      const n = gone.has(g) ? null : misread(g);
+      if (!n) continue;
+      absorb(g, n, true);
+      joined++;
+    }
   }
   if (opts.playerGroup && joined > 0) {
     for (const g of gs) if (!gone.has(g)) rescueBuriedMainline(g.root, { playerGame: true });
@@ -6881,18 +7055,40 @@ function joinGameParts(
   if (gone.size) games.splice(0, games.length, ...games.filter((g) => !gone.has(g)));
 }
 
-/** Merge non-player theory subsection fragments ("Part 2 - Step by Step", "Part 2 - Quick Repertoire") into 1 tree each. */
+/** Merge non-player theory section fragments ("Part 1", "Part 2 - Step by Step", "Part 2 - Quick Repertoire") when chess-verified. */
 function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>): void {
+  const THEORY_SKIP_GAMES_RE = /\b(?:Complete Games|Illustrative Games|Model Games|Annotated Games)$/i;
+  const THEORY_GROUP_WHITE_RE = /^(?:Part\s+[IVXLC\d]+\b|.*\b(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$)/i;
   const groups = new Map<string, Game[]>();
   for (const g of games) {
     if (g.headers.Exercise !== undefined || gameGroup.has(g)) continue;
     const w = (g.headers.White ?? '').trim();
-    if (!/\b(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$/i.test(w)) continue;
+    if (!w || THEORY_SKIP_GAMES_RE.test(w) || !THEORY_GROUP_WHITE_RE.test(w)) continue;
     groups.set(w, [...(groups.get(w) ?? []), g]);
   }
   const gone = new Set<Game>();
   for (const [, gs] of groups) {
-    if (gs.length >= 2) joinGroup(gs, gone, { clearIntro: true });
+    if (gs.length < 2) continue;
+    // Absorb leading 0-ply intro fragments (e.g. tabia diagram + comment) into the section's main game.
+    const stdIdx = gs.findIndex((g) => g.isStandardStart && g.root.children.length > 0);
+    const targetIdx = stdIdx >= 0 ? stdIdx : gs.findIndex((g) => g.root.children.length > 0);
+    if (targetIdx > 0) {
+      const mainG = gs[targetIdx];
+      const introParts: string[] = [];
+      for (let i = 0; i < targetIdx; i++) {
+        const introG = gs[i];
+        if (introG.root.children.length > 0) continue;
+        const c = introG.root.comment.trim();
+        if (c && !mainG.root.comment.includes(c) && !introParts.includes(c)) introParts.push(c);
+        gone.add(introG);
+      }
+      if (introParts.length) {
+        const existing = mainG.root.comment.trim();
+        mainG.root.comment = existing ? `${introParts.join(' ')} ${existing}` : introParts.join(' ');
+      }
+    }
+    const liveGs = gs.filter((g) => !gone.has(g));
+    if (liveGs.length >= 2) joinGroup(liveGs, gone, { clearIntro: true, theoryGroup: true });
   }
   if (gone.size) games.splice(0, games.length, ...games.filter((g) => !gone.has(g)));
 }
@@ -7720,8 +7916,16 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   let waitChapterTitle = false;
   let waitPartTitle = false;
   let inToc = false;
+  let tocIsIndex = false;
   let varIndex = false;
   let tocPage = 0;
+  const lastBookPage = paragraphs[paragraphs.length - 1]?.page ?? 0;
+  const isBackMatterToc = (): boolean =>
+    tocPage > 15 && (tocPage >= lastBookPage - 20 || (tocIsIndex && tocPage >= Math.floor(lastBookPage * 0.55)));
+  let lastSubheadPage = -1;
+  let lastSubheadLabel = '';
+  let lastSubheadParas = 0;
+  let lastSubheadDiags = 0;
   let gameChapter = false;
   let section = 0;
   let exercises = false;
@@ -7938,8 +8142,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             while (tip.children[0]) tip = tip.children[0];
             if (!tip.comment.includes(c)) tip.comment = tip.comment ? `${tip.comment} ${c}` : c;
           }
+          if (slot !== undefined) {
+            games.splice(slot, 0, ...games.splice(from));
+            if (builder) slots.delete(builder);
+          }
           builder = null;
-          if (slot !== undefined) games.splice(slot, 0, ...games.splice(from));
           return;
         }
         // numbers without a dot: split sections into their own games (a chapter-game with thousands of moves renders slowly)
@@ -8000,18 +8207,34 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         }
       }
     }
-    if (slot !== undefined) games.splice(slot, 0, ...games.splice(from));
+    if (slot !== undefined) {
+      games.splice(slot, 0, ...games.splice(from));
+      if (builder) slots.delete(builder);
+    }
     builder = null;
   };
   // "GAME 12" in the middle of a theory chapter ("A) 6.♘f3 ...", the game, then "B) 6.♗g5"): the chapter
   // waits (without `finish`), because its next section may continue after the game
   type Suspended = { builder: Builder; gameChapter: boolean; chapterNo: string; chapterTitle: string; section: number; intro: Game | null; introAlone: boolean; lastHeading: string };
   let suspended: Suspended | null = null;
+  /** Active standard-start theory tree for the current chapter/subsection, preserved across mid-theory custom-FEN diagrams. */
+  let theoryMain: Builder | null = null;
   /** `suspended` is a game waiting while a diagram variation is being read (see "detour") */
   let detour = false;
   /** inside numbered full games (`numberedGameHead`), with the theory chapter waiting */
   let numberedRun = false;
   const slots = new Map<Builder, number>();
+  /** Finishes a preserved `theoryMain` builder in its original slot without disturbing the currently active `builder`. */
+  const commitTheoryMain = () => {
+    if (!theoryMain) return;
+    const tm = theoryMain;
+    theoryMain = null;
+    if (builder === tm) return;
+    const saved = builder;
+    builder = tm;
+    finish();
+    builder = saved;
+  };
   const restore = (s: Suspended) => {
     suspended = null;
     detour = false;
@@ -8021,6 +8244,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   };
   // (new chapter or end of book: finishes the game and then the waiting chapter)
   const finalize = () => {
+    commitTheoryMain();
     if (!suspended) return;
     finish();
     restore(suspended);
@@ -8177,6 +8401,9 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   };
   // "Game N" game with its players (`gamePlayers`); place and year may also appear on the next line ("Kiev 2005")
   const startPlayers = (pl: NonNullable<ReturnType<typeof gamePlayers>>, at: number) => {
+    commitTheoryMain();
+    lastSubheadPage = -1;
+    lastSubheadLabel = '';
     waitChapterTitle = false;
     chapterTitle = `${pl.white} – ${pl.black}`;
     start(pl.white, pl.black);
@@ -8247,6 +8474,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   // after an exercise diagram: moveless text until the next exercise belongs to the page (headers, etc.)
   let afterExercise = false;
   const exerciseGame = (d: BookDiagram, solution: { head: string; paras: BookParagraph[]; loose?: boolean; fromStart?: boolean; intro?: string } | undefined) => {
+    commitTheoryMain();
     finish();
     const h = exerciseHeaders(solution?.head || d.caption);
     // (exercise with its solution in the theory section: "Exercise 3" and the chapter containing the solution)
@@ -8341,6 +8569,10 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     if (p.heading || p.diagram) conclusion = null;
     const d = p.diagram;
     if (d) {
+      if (inToc && !isBackMatterToc() && p.page > tocPage) {
+        inToc = false;
+      }
+      if (p.page === lastSubheadPage) lastSubheadDiags++;
       started = true;
       if (d.label || exerciseRefs.has(d)) {
         // exercise: its solution (from the solution pages) or the text that follows
@@ -8461,6 +8693,28 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             finish();
             restore(suspended);
             detour = false;
+          }
+        }
+        if (theoryMain && builder && builder !== theoryMain && !builder.game.isStandardStart && !withPlayers.has(builder)) {
+          const curB = builder as Builder;
+          const tm: Builder = theoryMain;
+          const atPl = (n: GameNode) => n.fen.split(' ')[0];
+          const curMatches =
+            atPl(curB.mainTip) === dPlacement || atPl(curB.cursor) === dPlacement || Boolean(curB.atPlacement(dPlacement, d.turn));
+          if (!curMatches) {
+            const qSwapTm = swapQueenPair(dPlacement);
+            const tmMatches = (pl: string) => atPl(tm.mainTip) === pl || atPl(tm.cursor) === pl || Boolean(tm.atPlacement(pl, d.turn));
+            if (tmMatches(dPlacement)) {
+              finish();
+              builder = tm;
+              theoryMain = null;
+            } else if (qSwapTm && tmMatches(qSwapTm)) {
+              dPlacement = qSwapTm;
+              if (dFen) dFen = dFen.replace(/^\S+/, qSwapTm);
+              finish();
+              builder = tm;
+              theoryMain = null;
+            }
           }
         }
         if (builder && !(builder as Builder).empty) {
@@ -8625,9 +8879,44 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             if (gameRun < 1) return false;
             if (diagram === 0) return true;
             if (gameRun > diagram) return true;
-            // Same position with 1-3 OCR errors in the diagram (strictly <= 2 for image diagrams at mainTip/cursor)
+            // Same position with 1-3 OCR errors in the diagram (strictly <= 2 for image diagrams at mainTip/cursor,
+            // or 1-3 squares with 1-2 OCR missing/misread pieces e.g. missing rook on h8/f8, or 1-3 missing OCR pawns
+            // inside an established non-player theory analysis while preserving the 3-dropped-pawns floating test).
+            const isTheorySection = !withPlayers.has(b);
+            const matchedPP = matchedNode ? pieceAndPawnDiff(at(matchedNode), dPlacement) : null;
+            const bWhite = b.game.headers.White ?? '';
+            const isEstablishedTheory =
+              /^Part\s+[IVXLC\d]+\b/i.test(bWhite) ||
+              /\b(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$/i.test(bWhite) ||
+              b.mainTip.ply >= 8 ||
+              (matchedNode !== b.mainTip && matchedNode !== b.cursor);
+            const theoryMissingPiece =
+              isTheorySection &&
+              matchedNode !== null &&
+              matchedNode !== b.game.root &&
+              matchedApart >= 1 &&
+              matchedApart <= 3 &&
+              matchedPP !== null &&
+              matchedPP.pieceDiff >= 1 &&
+              matchedPP.pieceDiff <= 2;
+            const theoryMissingPawns =
+              isTheorySection &&
+              isEstablishedTheory &&
+              matchedNode !== null &&
+              matchedNode !== b.game.root &&
+              matchedApart >= 1 &&
+              matchedApart <= 3 &&
+              matchedPP !== null &&
+              matchedPP.pieceDiff === 0 &&
+              matchedPP.pawnDiff <= 3;
             const maxSameApart = !image || (matchedNode !== b.mainTip && matchedNode !== b.cursor) ? 3 : 2;
-            if (gameRun === diagram && gameRun >= 2 && matchedNode && matchedApart <= maxSameApart) return true;
+            if (
+              gameRun === diagram &&
+              matchedNode &&
+              ((gameRun >= 2 && matchedApart <= maxSameApart) || (theoryMissingPiece && gameRun >= 1) || (theoryMissingPawns && gameRun >= 2))
+            ) {
+              return true;
+            }
             const diagMove = dFen ? Number(dFen.split(' ')[5]) || 0 : 0;
             return diagMove > firstMv.num && gameRun >= diagram;
           };
@@ -8672,6 +8961,13 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               detour = true;
               builder = null;
               resumes = true;
+            }
+            if (!resumes && !theoryMain && !withPlayers.has(b) && !b.exercise && b.game.isStandardStart && b.game.root.children.length > 0) {
+              flushProbe();
+              if (!slots.has(b)) slots.set(b, games.length);
+              theoryMain = b;
+              plainBlack = b.game.headers.Black;
+              builder = null;
             }
             const fixedExPl = maybeSwapQueensForExcerpt(dPlacement, d.turn, nextExcerptParas(), bare);
             if (fixedExPl !== dPlacement) {
@@ -8734,6 +9030,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     // "Game 4" followed by the players on separate lines, without a dash: the game headers
     const head = !p.heading && gameChapter && waitChapterTitle && !inToc ? gameHeadOf(p) : null;
     if (head) {
+      commitTheoryMain();
       waitChapterTitle = false;
       chapterTitle = `${head.white} – ${head.black}`;
       start(pgnName(head.white), pgnName(head.black));
@@ -8749,6 +9046,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     // numbered full game inside a chapter: new game from the start, with its players
     const numbered = !head && !p.heading && !p.diagram && !inToc ? numberedGameHead(p, paragraphs[pi + 1], paragraphs[pi + 2], paragraphs[pi + 3], paragraphs[pi + 4], paragraphs[pi + 5], paragraphs[pi + 6]) : null;
     if (numbered) {
+      commitTheoryMain();
       // (chapter theory waits: text after the games continues there)
       if (!suspended && !numberedRun && builder && !(builder as Builder).empty) {
         const theory = builder as Builder;
@@ -8786,6 +9084,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     // 2-line "White : Black :" player header (classic/descriptive books, heading or normal paragraph)
     const wbHead = !exercises && !inToc && !head && !numbered ? whiteBlackGameHead(paragraphs, pi) : null;
     if (wbHead && (waitChapterTitle || startsGameOrDiagram(wbHead.lastPi) || wbHead.end < p.text.length)) {
+      commitTheoryMain();
       const prev = builder as Builder | null;
       const reuseEmpty = Boolean(prev && !prev.game.root.children.length && !prev.exercise && !withPlayers.has(prev));
       const leadComment = reuseEmpty ? prev!.game.root.comment : '';
@@ -8865,16 +9164,125 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         p = { ...p, heading: false, runs: p.runs.map((r) => ({ ...r, main: true })) };
       }
     }
-    if (p.heading && TOC_RE.test(text)) {
+    const PURE_CONTENTS_RE = /^(?:(?:table\s+of\s+)?contents|περιεχόμενα|πίνακας\s+περιεχομένων)$/i;
+    const TOC_DOT_PAGE_RE = /(?:\.\s*\.|\u2026)\s*\d{1,4}\s*$/;
+    const TOC_PART_LINE_RE = /^(?:part|chapter|μέρος|teil)\s+[IVXLC\d]+\b.*(?:(?:\.\s*\.|\u2026)\s*\d{1,4}|\s\d{1,4})\s*$/i;
+    const isTocEntryLine = (s: string): boolean =>
+      TOC_DOT_PAGE_RE.test(s) ||
+      TOC_DOT_LEADER_RE.test(s) ||
+      TOC_PART_LINE_RE.test(s) ||
+      (s.length <= 70 &&
+        /^(?:quick\s+repertoire|step\s+by\s+step|complete\s+games|illustrative\s+games|model\s+games|annotated\s+games|introduction|preface|bibliography|index|symbols|explanation)\b.*\s\d{1,4}\s*$/i.test(
+          s,
+        ));
+    const hasTocPageNum = TOC_DOT_PAGE_RE.test(text) || TOC_DOT_LEADER_RE.test(text) || TOC_PART_LINE_RE.test(text);
+    const openingTocHead =
+      !inToc && !chapterNo && games.length <= 2 && p.page <= 12 && text.length <= 32 && PURE_CONTENTS_RE.test(text);
+    let openingPartToc = false;
+    if (!inToc && !chapterNo && games.length <= 2 && p.page <= 12 && TOC_PART_LINE_RE.test(text)) {
+      let consecToc = 0;
+      let consecPartToc = 0;
+      for (let j = pi; j < paragraphs.length && consecToc < 6; j++) {
+        const q = paragraphs[j];
+        if (q.diagram) break;
+        const qt = q.text.replace(/\s+/g, ' ').trim();
+        if (!qt) continue;
+        if (TOC_PART_LINE_RE.test(qt)) {
+          consecToc++;
+          consecPartToc++;
+        } else if (isTocEntryLine(qt)) {
+          consecToc++;
+        } else {
+          break;
+        }
+      }
+      if (consecPartToc >= 3 || (consecPartToc >= 2 && consecToc >= 3)) openingPartToc = true;
+    }
+    if ((p.heading && TOC_RE.test(text)) || openingTocHead || openingPartToc) {
       // table of contents: at the start of the book up to the first chapter, at the end until the end
+      if (openingTocHead || openingPartToc) {
+        if (builder || suspended || theoryMain) {
+          finalize();
+          finish();
+        }
+      }
       inToc = true;
       tocPage = p.page;
+      tocIsIndex = !openingTocHead && !openingPartToc && /index of|bibliography/i.test(text);
       continue;
     }
-    // book without "Chapter N" headings: the table of contents is no more than 6 pages
-    if (inToc && p.page - tocPage > 6 && tocPage < paragraphs[paragraphs.length - 1].page - 20) inToc = false;
+    const isBackToc = isBackMatterToc();
     const THEORY_SUBHEAD_RE = /^(?:quick\s+repertoire|step\s+by\s+step|complete\s+games|illustrative\s+games|model\s+games|annotated\s+games|theory\s+summary|main\s+lines)$/i;
+    // book without "Chapter N" headings: the table of contents is no more than 6 pages;
+    // also exit front-matter TOC cleanly once a later page has no TOC entries and starts real body content / Part 1
+    if (inToc && !isBackToc) {
+      if (p.page - tocPage > 6) {
+        inToc = false;
+      } else if (p.page > tocPage && !hasTocPageNum && !isTocEntryLine(text)) {
+        let pageHasToc = false;
+        let pageHasBody = false;
+        let pageNumEndCount = 0;
+        let seenOnPage = 0;
+        for (let j = pi; j < paragraphs.length && paragraphs[j].page === p.page && seenOnPage < 14; j++) {
+          const q = paragraphs[j];
+          if (q.diagram) {
+            pageHasBody = true;
+            continue;
+          }
+          const qt = q.text.replace(/\s+/g, ' ').trim();
+          if (!qt) continue;
+          seenOnPage++;
+          if (isTocEntryLine(qt)) {
+            pageHasToc = true;
+            break;
+          }
+          const qNorm = normalizeBookText(qt);
+          const hasMove = /\d\s*\.\s*(?:\.\.\.)?\s*(?:[KQRBNW\uE100-\uF8FFa-h]|O-O|0-0)/.test(qNorm);
+          if (hasMove) {
+            pageHasBody = true;
+          } else if (qt.length <= 70 && /\s\d{1,3}$/.test(qt) && !/\b(?:1[5-9]|20)\d\d$/.test(qt)) {
+            pageNumEndCount++;
+          } else if (qt.length <= 45 && THEORY_SUBHEAD_RE.test(qt) && qt === qt.toUpperCase() && /[A-Z]/.test(qt)) {
+            pageHasBody = true;
+          } else if (qt.length >= 85 && /[.!?]$/.test(qt)) {
+            pageHasBody = true;
+          }
+        }
+        if (pageHasToc || (!pageHasBody && pageNumEndCount >= 2)) {
+          tocPage = p.page;
+        } else {
+          const isCleanPart1 =
+            text.length <= 70 &&
+            !/\d\s?\.\s?(?:\.\.\.)?\s?[KQRBNa-hO0]/.test(text) &&
+            /^(?:part|μέρος|teil)\s+(?:1|I)\b(?:\s*[:.\-\u2013\u2014]?\s*.*)?$/i.test(text);
+          if (pageHasBody) {
+            inToc = false;
+          } else if (isCleanPart1 || (tocIsIndex && p.heading && !TOC_RE.test(text))) {
+            let hasTocAhead = false;
+            let checked = 0;
+            for (let j = pi + 1; j < paragraphs.length && checked < 6; j++) {
+              const q = paragraphs[j];
+              if (q.diagram) break;
+              const qt = q.text.replace(/\s+/g, ' ').trim();
+              if (!qt) continue;
+              checked++;
+              if (isTocEntryLine(qt)) {
+                hasTocAhead = true;
+                break;
+              }
+            }
+            if (!hasTocAhead) inToc = false;
+          }
+        }
+      }
+    }
+    const isTheorySubhead = (s: string): boolean =>
+      s.length <= 45 &&
+      THEORY_SUBHEAD_RE.test(s) &&
+      ((s === s.toUpperCase() && /[A-Z]/.test(s)) || (chapterNo !== '' && /^Part\s+\d/i.test(chapterTitle)));
     const isShortPartLine =
+      !inToc &&
+      !hasTocPageNum &&
       text.length <= 70 &&
       !/\d\s?\.\s?(?:\.\.\.)?\s?[KQRBNa-hO0]/.test(text) &&
       (p.heading
@@ -8883,8 +9291,36 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
           !/[.?!]$/.test(text) &&
           /^part\s+\d{1,2}\b/i.test(text) &&
           !/^part\s+\d{1,2}\s+(?:of|is|was|will|can|shows|deals|covers|contains)\b/i.test(text));
-    if (isShortPartLine && !(inToc && tocPage >= paragraphs[paragraphs.length - 1].page - 20)) {
-      inToc = false;
+    if (isShortPartLine) {
+      const pm = /^(?:part|μέρος|teil)\s+([IVXLC\d]+)\b(?:\s*[:.\-\u2013\u2014]?\s*(.*))?$/i.exec(text);
+      const partNo = pm?.[1] ?? '';
+      const partRest = (pm?.[2] ?? '').trim();
+      // Same-page 2-frame layout: THEORY_SUBHEAD ("QUICK REPERTOIRE") immediately before "PART N"
+      // with <= 1 move paragraph and 0 diagrams between them -> rename the active builder instead of splitting it.
+      if (
+        p.page === lastSubheadPage &&
+        lastSubheadLabel !== '' &&
+        lastSubheadDiags === 0 &&
+        lastSubheadParas <= 1 &&
+        partNo !== '' &&
+        (!builder || !withPlayers.has(builder))
+      ) {
+        chapterNo = partNo;
+        gameChapter = false;
+        chapterTitle = `Part ${partNo} - ${lastSubheadLabel}`;
+        waitPartTitle = false;
+        started = true;
+        if (/^(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$/i.test(lastSubheadLabel)) {
+          hasTheorySubSections = true;
+        }
+        if (builder) {
+          (builder as Builder).game.headers.White = chapterTitle;
+          (builder as Builder).game.headers.Round = `${partNo}.${section || 1}`;
+        }
+        lastSubheadPage = -1;
+        lastSubheadLabel = '';
+        continue;
+      }
       conclusion = null;
       finalize();
       finish();
@@ -8893,9 +9329,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       suspended = null;
       detour = false;
       numberedRun = false;
-      const pm = /^(?:part|μέρος|teil)\s+([IVXLC\d]+)\b(?:\s*[:.\-\u2013\u2014]?\s*(.*))?$/i.exec(text);
-      const partNo = pm?.[1] ?? '';
-      const partRest = (pm?.[2] ?? '').trim();
+      lastSubheadPage = -1;
+      lastSubheadLabel = '';
       chapterNo = partNo;
       gameChapter = false;
       chapterTitle = partNo ? (partRest ? `Part ${partNo} - ${partRest}` : `Part ${partNo}`) : text;
@@ -8903,9 +9338,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       section = 0;
       exercises = false;
       waitPartTitle = !partRest;
+      started = true;
+      hasTheorySubSections = true;
       continue;
     }
-    if (!inToc && text.length <= 45 && THEORY_SUBHEAD_RE.test(text)) {
+    if (!inToc && isTheorySubhead(text)) {
       conclusion = null;
       finalize();
       finish();
@@ -8926,13 +9363,17 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       plainBlack = '';
       chapterTitle = chapterNo ? `Part ${chapterNo} - ${subLabel}` : subLabel;
       started = true;
+      lastSubheadPage = p.page;
+      lastSubheadLabel = subLabel;
+      lastSubheadParas = 0;
+      lastSubheadDiags = 0;
       if (/^(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$/i.test(subLabel)) {
         hasTheorySubSections = true;
       }
       continue;
     }
     if (p.heading && waitPartTitle && chapterOf(text) === null) {
-      if (chapterNo && !THEORY_SUBHEAD_RE.test(text)) {
+      if (chapterNo && !isTheorySubhead(text)) {
         chapterTitle = `Part ${chapterNo} - ${text}`;
       }
       waitPartTitle = false;
@@ -8952,10 +9393,12 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     const chapterLine = !p.heading && text.length <= 24 && /^chapter\s+[\w-]+$/i.test(text) && titleNext !== null;
     const chapter = gameNo ?? sectionNo ?? (p.heading || chapterLine ? chapterOf(text) : null);
     // (in back-matter indexes, "Chapter N" entries are a list, not chapters)
-    if (chapter !== null && inToc && tocPage >= paragraphs[paragraphs.length - 1].page - 20) continue;
+    if (chapter !== null && inToc && isBackToc) continue;
     if (chapter !== null) {
       inToc = false;
       waitPartTitle = false;
+      lastSubheadPage = -1;
+      lastSubheadLabel = '';
       // (the previous chapter's "Conclusion" ends here, even if "GAME 3" is not a heading)
       conclusion = null;
       const theory = builder as Builder | null;
@@ -9123,6 +9566,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     };
     const players = named && (startsGame(pi) || underDiagram(pi)) ? named : imageText && p.heading && !exercises && text.length <= 80 ? headPlayers(text, pi) : null;
     if (players) {
+      commitTheoryMain();
       let site = players[3]?.trim() ?? '';
       let year = players[4] ?? '';
       let black = players[2];
@@ -9166,6 +9610,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     // game with "vs." on a separate line (e.g. consultation / simultaneous games)
     const vsHead = !exercises && !inToc ? vsGameHead(paragraphs, pi) : null;
     if (vsHead && startsGame(vsHead.lastPi)) {
+      commitTheoryMain();
       const prev = builder as Builder | null;
       const lead = prev && !prev.game.root.children.length && !prev.exercise ? prev.game.root.comment : '';
       if (lead) prev!.game.root.comment = '';
@@ -9184,6 +9629,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     // named game or "HISTORICAL PARALLEL" (as in annotated game collections): new game before its intro
     const namedMatch = !exercises && !inToc && text.length <= 120 ? (NAMED_GAME_RE.exec(text) ?? HIST_PARALLEL_RE.exec(text)) : null;
     if (namedMatch && startsGame(pi)) {
+      commitTheoryMain();
       const prev = builder as Builder | null;
       const lead = prev && !prev.game.root.children.length && !prev.exercise ? prev.game.root.comment : '';
       if (lead) prev!.game.root.comment = '';
@@ -9202,6 +9648,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     // (also under a diagram with text before the first move, like the players line above, `underDiagram`:
     // "RATMTEAEEA …" / "A.Nimzowitsch - V.Vukovic" / "Kecskemet 1927" / "The black queen on c6 is very active. … 1.♕h5!")
     if (stacked && (startsGameOrDiagram(pi + stacked.skip) || underDiagram(pi + stacked.skip))) {
+      commitTheoryMain();
       if (stacked.leadEnd > 0 && builder) {
         const introPart = p.text.slice(0, stacked.leadEnd).replace(/\s+/g, ' ').trim();
         if (introPart) (builder as Builder).note(normalizeBookText(introPart));
@@ -9324,6 +9771,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         // heading, `mainResumes`, and the section starts a new game. Otherwise the game remained "on hold": a move from the
         // new section that fit in its line returned there, and the next diagram did not open its own detour)
         if (detour && suspended) finalize();
+        commitTheoryMain();
         start(chapterName(), index && lastHeading ? lastHeading : text, true);
         if (!index) {
           lastHeading = text;
@@ -9334,6 +9782,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       }
     }
     if (exercises && EXERCISE_HEAD_RE.test(text) && !p.runs.some((r) => !r.main && r.text.trim())) {
+      commitTheoryMain();
       const [w, b] = text.split(/\s[–-]\s/);
       start(w?.trim() || chapterName(), b?.trim() || '');
       builder!.note('Η θέση της άσκησης είναι διάγραμμα (εικόνα) στο βιβλίο· εδώ μένουν η ερώτηση και η λύση ως κείμενο.');
@@ -9407,6 +9856,137 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       restore(suspended);
       detour = false;
     }
+    // Theory auto-resume: when a mid-theory custom-FEN diagram opened a fragment (`builder !== theoryMain`)
+    // and the next move paragraph fails on the custom-FEN fragment (or starts at an earlier move number)
+    // while playing legally on an existing position of `theoryMain`, finish the fragment and resume `theoryMain`.
+    if (theoryMain && builder && builder !== theoryMain && !builder.game.isStandardStart && !withPlayers.has(builder)) {
+      const curB = builder as Builder;
+      const tm: Builder = theoryMain;
+      const SUB_LAB_RE = /^\s*(?:[A-Za-z]{1,2}(?:\d{1,3}[a-z]?\d?)?(?:\.\d{1,2}){0,2}\)\s*|[A-Za-z]\d{1,2}\.(?=\d{1,3}\s*\.))/;
+      const lm = SUB_LAB_RE.exec(p.text);
+      const scanRuns = lm ? sliceRuns(p.runs, lm[0].length) : p.runs;
+      const scanToks = tokenize(scanRuns, bare);
+      let parenDepth = 0;
+      let leadMv: Extract<Token, { k: 'move' }> | null = null;
+      let startsAtLead = true;
+      const seqMoves: Array<Extract<Token, { k: 'move' }>> = [];
+      for (const tok of scanToks) {
+        if (tok.k === 'open') {
+          if (seqMoves.length) break;
+          parenDepth++;
+          continue;
+        }
+        if (tok.k === 'close') {
+          if (seqMoves.length) break;
+          parenDepth = Math.max(0, parenDepth - 1);
+          continue;
+        }
+        if (parenDepth > 0) continue;
+        if (!leadMv) {
+          if (tok.k === 'move' && tok.num !== null) {
+            leadMv = tok;
+            seqMoves.push(tok);
+          } else if (tok.k === 'text' && /\p{L}{2,}/u.test(tok.raw)) {
+            startsAtLead = false;
+          }
+          continue;
+        }
+        if (tok.k === 'move') {
+          seqMoves.push(tok);
+          if (seqMoves.length >= 6) break;
+        } else if (tok.k === 'text' && (/[.!?]\s+\p{Lu}/u.test(tok.raw) || (tok.raw.match(/\p{L}{3,}/gu)?.length ?? 0) >= 3)) {
+          break;
+        }
+      }
+      if (leadMv && leadMv.num !== null && !(leadMv.num === 1 && !leadMv.black)) {
+        const leadNum = leadMv.num;
+        const leadBlack = leadMv.black;
+        const leadAbsPly = (leadNum - 1) * 2 + (leadBlack ? 2 : 1);
+        const curStartMove = curB.game.startFullmove;
+        let failsCur = leadNum < curStartMove;
+        if (!failsCur) {
+          if (curB.empty) {
+            failsCur = !curB.acceptsLazy(p);
+          } else {
+            const curWantPly = leadAbsPly - curB.basePly;
+            if (curWantPly < 1) {
+              failsCur = true;
+            } else {
+              const curNodes: GameNode[] = [];
+              const addCur = (node: GameNode | null) => {
+                if (node && !curNodes.includes(node)) curNodes.push(node);
+              };
+              const walkCur = (startNode: GameNode) => {
+                let x: GameNode | null = startNode;
+                while (x && x.ply > curWantPly - 1) x = x.parent;
+                if (x && x.ply === curWantPly - 1) addCur(x);
+              };
+              walkCur(curB.mainTip);
+              walkCur(curB.cursor);
+              for (const rn of curB.recentNodesAt(curWantPly - 1, 250)) addCur(rn);
+              let playsOnCur = false;
+              for (const node of curNodes) {
+                try {
+                  if (sanIn(Position.fromFen(node.fen), leadMv.san)) {
+                    playsOnCur = true;
+                    break;
+                  }
+                } catch {
+                  // invalid FEN
+                }
+              }
+              if (!playsOnCur) failsCur = true;
+            }
+          }
+        }
+        if (failsCur) {
+          const tmWantPly = leadAbsPly - tm.basePly;
+          if (tmWantPly >= 2) {
+            const tmNodes: GameNode[] = [];
+            const addTm = (node: GameNode | null) => {
+              if (node && !tmNodes.includes(node)) tmNodes.push(node);
+            };
+            const walkTm = (startNode: GameNode) => {
+              let x: GameNode | null = startNode;
+              while (x && x.ply > tmWantPly - 1) x = x.parent;
+              if (x && x.ply === tmWantPly - 1) addTm(x);
+            };
+            walkTm(tm.mainTip);
+            walkTm(tm.cursor);
+            for (const rn of tm.recentNodesAt(tmWantPly - 1, 300)) addTm(rn);
+            let bestRun = 0;
+            for (const node of tmNodes) {
+              try {
+                const posTest = Position.fromFen(node.fen);
+                let curPly = node.ply + tm.basePly;
+                let cnt = 0;
+                for (const mvTok of seqMoves) {
+                  const tp = mvTok.num === null ? curPly + 1 : (mvTok.num - 1) * 2 + (mvTok.black ? 2 : 1);
+                  if (tp !== curPly + 1) break;
+                  const mv = sanIn(posTest, mvTok.san);
+                  if (!mv) break;
+                  posTest.makeMove(mv);
+                  curPly = tp;
+                  cnt++;
+                }
+                if (cnt > bestRun) bestRun = cnt;
+              } catch {
+                // invalid FEN
+              }
+            }
+            const singleMoveVerified =
+              bestRun === 1 &&
+              seqMoves.length === 1 &&
+              (leadMv.main || startsAtLead || tmWantPly === tm.mainTip.ply + 1 || tmWantPly === tm.cursor.ply + 1);
+            if (bestRun >= 2 || singleMoveVerified) {
+              finish();
+              builder = tm;
+              theoryMain = null;
+            }
+          }
+        }
+      }
+    }
     // game from an image diagram at a later move (`base >= 2`), or an empty intro diagram that does not accept
     // "1.": if a clean sequence of >=2 legal moves from `1.` in the starting position follows, start a new game
     // (also in a game from a diagram that counts from "1." and already has moves, when the paragraph starts with the
@@ -9422,6 +10002,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         (!(builder as Builder).empty && !fresh.prefix.trim() && fresh.plies >= 6 && fresh.piece && !(builder as Builder).playsFirst(fresh.move.san)))
     ) {
       if (detour && suspended) finalize();
+      commitTheoryMain();
       const tailHead = (() => {
         if (!imageText || pi < 2) return null;
         const sitePara = paragraphs[pi - 1];
@@ -9527,6 +10108,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       continue;
     }
     builder!.paragraph(p);
+    if (p.page === lastSubheadPage) lastSubheadParas++;
   }
   finalize();
   finish();

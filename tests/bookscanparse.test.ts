@@ -2625,3 +2625,292 @@ describe('Wave 6: valid start FENs, no null moves in player games, Part/Theory h
     });
   });
 });
+
+describe('Wave 6.5: TOC guard, theory subhead guard, and verified theory fragment merging', () => {
+  const opts = { title: 'Test Theory Book', author: '', trusted: () => true, fixed: () => true };
+  const headOn = (text: string, page: number): BookParagraph => ({ ...para(text, false, page), heading: true });
+  const diag = (id: number, placement: string, turn: 'w' | 'b' | null = 'w', fen?: string, page = 1): BookParagraph => ({
+    page,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs: [],
+    text: '',
+    diagram: { placement, turn, label: null, caption: '', id, fen },
+  });
+  const header = (g: string) => g.slice(0, g.indexOf('\n\n'));
+  const mainMoves = (g: string) => {
+    let m = moves(g);
+    for (let prev = ''; prev !== m; ) {
+      prev = m;
+      m = m.replace(/\([^()]*\)/g, '');
+    }
+    return m.replace(/\d+\.\.\.\s+/g, '').replace(/\s+/g, ' ').trim();
+  };
+
+  it('keeps inToc active across front-matter "Part N ... <page>" lines without fake games or chapterNo leakage', () => {
+    // 1) Front-matter TOC with Contents heading + 2-page TOC spanning pages 2-3, then real Part 1 on page 6
+    const resWithContents = parseBook(
+      [
+        headOn('Contents', 2),
+        para('Part 1 - ...6', false, 2),
+        para('Part 2 ... 24', false, 2),
+        para('Part 3 ... 49', false, 2),
+        para('Part 6', false, 3),
+        para('Quick Repertoire ... 122', false, 3),
+        para('Part 10 ... 210', false, 3),
+        headOn('Part 1', 6),
+        para('QUICK REPERTOIRE', false, 6),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6', true, 6),
+      ],
+      opts,
+    );
+    const gs1 = games(resWithContents.pgn);
+    expect(gs1).toHaveLength(1);
+    expect(header(gs1[0])).toContain('[White "Part 1 - Quick Repertoire"]');
+    expect(header(gs1[0])).not.toContain('Part 10');
+    expect(mainMoves(gs1[0])).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6');
+
+    // 2) Opening TOC block (>= 3 consecutive "Part N ... <page>" lines) without Contents heading; real body starts without Part 1 text
+    const resAutoToc = parseBook(
+      [
+        para('Part 1 - Main Line ... 6', false, 2),
+        para('Part 2 - Sidelines ... 24', false, 2),
+        para('Part 3 - Endgames ... 49', false, 2),
+        para('Part 10 - Index ... 210', false, 2),
+        para('QUICK REPERTOIRE', false, 5),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6', true, 5),
+      ],
+      opts,
+    );
+    const gs2 = games(resAutoToc.pgn);
+    expect(gs2).toHaveLength(1);
+    expect(header(gs2[0])).toContain('[White "Quick Repertoire"]');
+    expect(header(gs2[0])).not.toContain('Part 10');
+    expect(mainMoves(gs2[0])).toContain('1. d4 d5 2. c4 e6 3. Nc3 Nf6');
+
+    // 3) Stray TOC dot-leader line "Part 3 ... 49" outside inToc must never start a new Part
+    const resStray = parseBook(
+      [
+        headOn('Part 1', 10),
+        para('1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6', true, 10),
+        para('Part 3 ... 49', false, 10),
+        para('5.Nc3 a6 6.Be3 e5', true, 10),
+      ],
+      opts,
+    );
+    const gs3 = games(resStray.pgn);
+    expect(gs3).toHaveLength(1);
+    expect(header(gs3[0])).toContain('[White "Part 1"]');
+    expect(mainMoves(gs3[0])).toContain('4. Nxd4 Nf6 5. Nc3 a6 6. Be3 e5');
+  });
+
+  it('restricts THEORY_SUBHEAD_RE to ALL-CAPS or inside Part N chapters so lowercase "Step by step" in other books stays untouched', () => {
+    // 1) Lowercase "Step by step" inside an ordinary Chapter (e.g. EPUB / endgame book) must NOT hijack title
+    const resChapter = parseBook(
+      [
+        headOn('Chapter 1', 1),
+        headOn('Endgame Technique', 1),
+        para('Step by step', false, 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5', true, 1),
+      ],
+      opts,
+    );
+    const gsCh = games(resChapter.pgn);
+    expect(gsCh).toHaveLength(1);
+    expect(header(gsCh[0])).toContain('[White "1. Endgame Technique"]');
+    expect(header(gsCh[0])).not.toContain('Step by Step');
+
+    // 2) Mixed-case "Step by step" inside "Part 2" AND ALL-CAPS "QUICK REPERTOIRE" both trigger cleanly
+    const resPart = parseBook(
+      [
+        headOn('Part 2', 1),
+        para('Step by step', false, 1),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6', true, 1),
+        para('QUICK REPERTOIRE', false, 2),
+        para('1.c4 e5 2.Nc3 Nf6 3.Nf3 Nc6', true, 2),
+      ],
+      opts,
+    );
+    const gsP = games(resPart.pgn);
+    expect(gsP).toHaveLength(2);
+    expect(header(gsP[0])).toContain('[White "Part 2 - Step by Step"]');
+    expect(header(gsP[1])).toContain('[White "Part 2 - Quick Repertoire"]');
+  });
+
+  it('merges chained split theory fragments (0-ply intro + OCR missing rook + fuzzy bridge) while keeping independent analyses separate', () => {
+    const tabia4Pl = 'rnbqk2r/ppp1bppp/4pn2/3p2B1/2PP4/2N5/PP2PPPP/R2QKBNR';
+    // After 6...Nbd7 with 1 OCR missing rook on a8 (needs 1-ply fuzzyBridge 6...Nbd7 from 6.Nf3)
+    const after6Nbd7NoA8 = '2bq1rk1/pppnbppp/4pn2/3p2B1/2PP4/2N1PN2/PP3PPP/R2QKB1R';
+    // After 9...Nd5 with 1 OCR missing rook on f8 (ply-verified misread onto Fragment 2 after Fragment 2 merges into Fragment 1)
+    const after9Nd5NoF8 = 'r1bq2k1/pp1nbppp/2p1p3/3n2B1/2BP4/2N1PN2/PP3PPP/2RQK2R';
+    // After 12.Rxc3 (exact chained match after Fragment 3 merges into Fragment 1)
+    const after12Rxc3 = 'r1b2rk1/pp1nqppp/2p1p3/8/2BP4/2R1PN2/PP3PPP/3Q1RK1';
+    // Unrelated endgame position in the same Part 1 section (must stay separate)
+    const unrelatedEndgame = '8/5pk1/6p1/8/3R4/8/5PPP/6K1';
+
+    const res = parseBook(
+      [
+        headOn('Part 1', 1),
+        // 0-ply intro tabia diagram + comment
+        diag(70, tabia4Pl, 'w', `${tabia4Pl} w KQkq - 4 5`, 1),
+        para('Tabia overview of Part 1.', false, 1),
+        // Main standard-start analysis stopping at 6.Nf3 (missing 6...Nbd7 before next diagram)
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7 5.e3 O-O 6.Nf3', true, 2),
+        // Split fragment #2: 1-ply gap (6...Nbd7) + 1 OCR missing rook on a8
+        diag(71, after6Nbd7NoA8, 'w', `${after6Nbd7NoA8} w KQ - 3 7`, 3),
+        para('7.Rc1 c6 8.Bd3 dxc4 9.Bxc4 Nd5', true, 3),
+        // Split fragment #3: chained after 9...Nd5 with 1 OCR missing rook on f8
+        diag(72, after9Nd5NoF8, 'w', `${after9Nd5NoF8} w K - 1 10`, 4),
+        para('10.Bxe7 Qxe7 11.O-O Nxc3 12.Rxc3', true, 4),
+        // Split fragment #4: chained after 12.Rxc3
+        diag(73, after12Rxc3, 'b', `${after12Rxc3} b - - 0 12`, 5),
+        para('12...e5 13.Qc2 exd4 14.exd4', true, 5),
+        // Independent standard-start analysis #2 in the same Part 1 (must NOT be blindly merged into analysis #1)
+        para('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.c3 Nf6', true, 6),
+        // Unrelated custom-FEN position in the same Part 1 (must stay separate)
+        diag(74, unrelatedEndgame, 'w', `${unrelatedEndgame} w - - 0 40`, 7),
+        para('40.Rd7 Kf6 41.Kf1', true, 7),
+      ],
+      opts,
+    );
+
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(3);
+    expect(header(gs[0])).toContain('[White "Part 1"]');
+    expect(gs[0]).toContain('Tabia overview of Part 1.');
+    expect(mainMoves(gs[0])).toContain('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3 Nbd7 7. Rc1 c6 8. Bd3 dxc4 9. Bxc4 Nd5 10. Bxe7 Qxe7 11. O-O Nxc3 12. Rxc3 e5 13. Qc2 exd4 14. exd4');
+    expect(mainMoves(gs[1])).toContain('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6');
+    expect(mainMoves(gs[2])).toContain('40. Rd7 Kf6 41. Kf1');
+  });
+
+  it('keeps an inline theory diagram with 1-2 OCR missing pieces unified via sidelineKeep even on a single continuation move', () => {
+    // Sicilian after 5...a6 with Black h8 rook + g7/h7 pawns missing (boardDiff = 3, pieceDiff = 1)
+    const missingRookAndPawns = 'rnbqkb2/1p2pp2/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R';
+    const res = parseBook(
+      [
+        headOn('Part 3', 1),
+        para('STEP BY STEP', false, 1),
+        para('1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6', true, 1),
+        diag(75, missingRookAndPawns, 'w', undefined, 1),
+        para('6.Be3', true, 1),
+        para('White develops smoothly before deciding where to place the bishop.', false, 1),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(1);
+    expect(header(gs[0])).toContain('[White "Part 3 - Step by Step"]');
+    expect(mainMoves(gs[0])).toContain('5. Nc3 a6 6. Be3');
+
+    // Also keeps an inline theory diagram with 3 missing OCR pawns unified when >= 2 continuation moves follow
+    const missingThreePawns = 'rnbqkb1r/1p2pp2/p2p1n2/8/3NP3/2N5/PPP2P1P/R1BQKB1R';
+    const resPawns = parseBook(
+      [
+        headOn('Part 3', 1),
+        para('STEP BY STEP', false, 1),
+        para('1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6', true, 1),
+        diag(76, missingThreePawns, 'w', undefined, 1),
+        para('6.Be3 e5 7.Nb3 Be6', true, 1),
+      ],
+      opts,
+    );
+    const gsPawns = games(resPawns.pgn);
+    expect(gsPawns).toHaveLength(1);
+    expect(mainMoves(gsPawns[0])).toContain('5. Nc3 a6 6. Be3 e5 7. Nb3 Be6');
+  });
+
+  it('does not lock inToc on front-matter Bibliography (p. 6-7) after Contents (p. 4) and still parses all chapters', () => {
+    const res = parseBook(
+      [
+        headOn('Contents', 4),
+        para('Bibliography ... 6', false, 4),
+        para('Part 1 - Main Line ... 10', false, 4),
+        para('Part 2 - Sidelines ... 42', false, 4),
+        headOn('Bibliography', 6),
+        para('Opening Manual, 2001', false, 6),
+        para('Endgame Studies Collection, 2005', false, 7),
+        headOn('Part 1', 10),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6', true, 10),
+        headOn('Chapter 2: Classical Lines', 42),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7', true, 42),
+        headOn('Index of Games', 95),
+        headOn('Chapter 9: Index Entry', 95),
+        para('1.c4 e5', true, 95),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(2);
+    expect(header(gs[0])).toContain('[White "Part 1"]');
+    expect(mainMoves(gs[0])).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6');
+    expect(header(gs[1])).toContain('[White "2. Classical Lines"]');
+    expect(mainMoves(gs[1])).toContain('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7');
+  });
+
+  it('activates inToc on non-heading Contents (p. 6) even after a cover move subtitle (p. 4) without Part 10 leakage', () => {
+    const res = parseBook(
+      [
+        // Cover subtitle containing opening moves creates a small builder before Contents
+        para('1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6', true, 4),
+        // Non-heading Contents on page 6 with wrapped and dotted Part lines
+        para('Contents', false, 6),
+        para('Part 1 - Opening Ideas ... 10', false, 6),
+        para('Part 3 - Sidelines', false, 6),
+        para('... 49', false, 6),
+        para('Part 10 - Endgames ... 210', false, 6),
+        headOn('Part 1', 10),
+        para('QUICK REPERTOIRE', false, 10),
+        para('1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6', true, 10),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    const whites = gs.map((g) => header(g));
+    expect(whites.some((h) => h.includes('Part 3'))).toBe(false);
+    expect(whites.some((h) => h.includes('Part 10'))).toBe(false);
+    const part1 = gs.find((g) => header(g).includes('[White "Part 1 - Quick Repertoire"]'));
+    expect(part1).toBeDefined();
+    expect(mainMoves(part1!)).toContain('1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6');
+  });
+
+  it('auto-resumes theoryMain after a mid-theory custom-FEN diagram at a later move number', () => {
+    const move18Ex = '2r2rk1/1p2qppp/p2p1n2/4p3/4P3/2N2Q2/PPP2PPP/2KR3R';
+    const res = parseBook(
+      [
+        headOn('Part 1', 1),
+        para('STEP BY STEP', false, 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6 8.c3 O-O 9.h3 Na5 10.Bc2 c5 11.d4 Qc7 12.Nbd2', true, 2),
+        // Mid-theory illustrative diagram at move 18 opens a custom-FEN fragment
+        diag(77, move18Ex, 'w', `${move18Ex} w - - 0 18`, 3),
+        para('18.Qh5 g6 19.Qh6', true, 3),
+        // Main theory resumes at move 12...cxd4: must finish move-18 fragment and resume the main Part 1 tree
+        para('12...cxd4 13.cxd4 Nc6 14.Nb3 a5', true, 4),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(2);
+    expect(header(gs[0])).toContain('[White "Part 1 - Step by Step"]');
+    expect(mainMoves(gs[0])).toContain(
+      '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Na5 10. Bc2 c5 11. d4 Qc7 12. Nbd2 cxd4 13. cxd4 Nc6 14. Nb3 a5',
+    );
+    expect(mainMoves(gs[1])).toContain('18. Qh5 g6 19. Qh6');
+  });
+
+  it('keeps same-page QUICK REPERTOIRE -> opening moves -> PART 1 unified as Part 1 - Quick Repertoire', () => {
+    const res = parseBook(
+      [
+        para('QUICK REPERTOIRE', false, 10),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6', true, 10),
+        para('PART 1', false, 10),
+        para('4.Ba4 Nf6 5.O-O Be7 6.Re1 b5', true, 10),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(1);
+    expect(header(gs[0])).toContain('[White "Part 1 - Quick Repertoire"]');
+    expect(mainMoves(gs[0])).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5');
+  });
+});
