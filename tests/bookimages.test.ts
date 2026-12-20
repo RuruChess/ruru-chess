@@ -277,3 +277,36 @@ describe('αριθμοί ασκήσεων στα διαγράμματα-εικό
     expect(ds.every((x) => x.label === null)).toBe(true);
   });
 });
+
+describe('Wave 6: book-level fixed Q <-> q swap in placements()', () => {
+  it('auto-swaps inverted Q <-> q in fixed middlegame diagrams when >= 3 diagrams in the book show the pattern', () => {
+    const emptyCells = Array.from({ length: 64 }, () => ({ dark: false, sharp: new Float32Array(256), contrast: 0, bg: 0, occ: false }));
+    const trueBoards = [
+      'r1bq1rk1/1pppbppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQR1K1',
+      'r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP3PPP/R1BQ1RK1',
+      'r2q1rk1/pp2bppp/2n1bn2/3pp3/4P3/2NP1N2/PPP1BPPP/R1BQ1RK1',
+    ];
+    const swappedBoards = trueBoards.map((pl) => pl.replace('Q', '_').replace('q', 'Q').replace('_', 'q'));
+    const fixed3 = new Map<number, string>(swappedBoards.map((pl, i) => [i, pl]));
+    const r3 = {
+      boards: [emptyCells, emptyCells, emptyCells],
+      cluster: [new Array(64).fill(-1), new Array(64).fill(-1), new Array(64).fill(-1)],
+      clusters: [],
+      fixed: fixed3,
+    };
+    expect(placements(r3)).toEqual(trueBoards);
+
+    // Fewer than 3 inverted fixed diagrams: placements() leaves them untouched (verified per-excerpt instead)
+    const fixed2 = new Map<number, string>([
+      [0, swappedBoards[0]],
+      [1, swappedBoards[1]],
+    ]);
+    const r2 = {
+      boards: [emptyCells, emptyCells],
+      cluster: [new Array(64).fill(-1), new Array(64).fill(-1)],
+      clusters: [],
+      fixed: fixed2,
+    };
+    expect(placements(r2)).toEqual([swappedBoards[0], swappedBoards[1]]);
+  });
+});

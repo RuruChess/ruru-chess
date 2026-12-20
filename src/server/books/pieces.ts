@@ -9,7 +9,7 @@
  */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { altsFit, movesFit, parseBook, placementDiff, swapColors, swapQueenPair, type BookOptions, type BookParagraph, type BookResult, type DiagramEvidence, type ProbeMove } from '../../core/bookparse.ts';
+import { altsFit, hasLegalTurn, hasMiddlegameInvertedQueens, movesFit, parseBook, placementDiff, swapColors, swapQueenPair, type BookOptions, type BookParagraph, type BookResult, type DiagramEvidence, type ProbeMove } from '../../core/bookparse.ts';
 import { N, type Cell } from './vision.ts';
 
 type Pt = [number, number];
@@ -518,9 +518,23 @@ function nameClusters(clusters: Cluster[], cluster: number[][]): void {
 
 /** Positions (first FEN field) of the diagrams, with one king per color where possible. */
 export function placements(r: BookBoards): string[] {
+  let invertedFixedCount = 0;
+  if (r.fixed && r.fixed.size >= 3) {
+    for (const pl of r.fixed.values()) {
+      if (hasMiddlegameInvertedQueens(queenColors(pl))) invertedFixedCount++;
+    }
+  }
+  const fixBookQueens = invertedFixedCount >= 3;
   return r.boards.map((cells, bi) => {
     const fixed = r.fixed?.get(bi);
-    if (fixed) return swapColors(queenColors(fixed));
+    if (fixed) {
+      let pl = swapColors(queenColors(fixed));
+      if (fixBookQueens && hasMiddlegameInvertedQueens(pl)) {
+        const sw = swapQueenPair(pl);
+        if (sw && hasLegalTurn(sw)) pl = sw;
+      }
+      return pl;
+    }
     const grid = r.cluster[bi].map((k) => (k >= 0 ? r.clusters[k].piece : ''));
     for (const king of ['K', 'k']) {
       const at = grid.flatMap((p, i) => (p === king ? [i] : []));

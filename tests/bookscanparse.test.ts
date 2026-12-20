@@ -2,7 +2,7 @@
 // numbered full games inside a theory chapter, missing piece symbol in image-extracted text, and
 // "W" / "B" to the left of the board.
 import { describe, expect, it } from 'vitest';
-import { canFollow, numberedGameHead, parseBook, swapColors, swapQueenPair, type BookParagraph } from '../src/core/bookparse.ts';
+import { canFollow, exerciseHeaders, isValidDiagramPlacement, numberedGameHead, parseBook, swapColors, swapQueenPair, type BookParagraph } from '../src/core/bookparse.ts';
 import { annotateDiagrams } from '../src/server/books/diagrams.ts';
 import { dropStrayLabels } from '../src/server/books/pdf.ts';
 
@@ -2039,8 +2039,8 @@ describe('Wave 4: inline player headers, fuzzy startPart, deep player promoteLin
 
   it('startPart keeps players on active named game with 1-2 OCR diagram errors, but drops players after a finished game', () => {
     // Active game after 1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6
-    // Mid-game diagram later in the game with 1 extra OCR pawn on e7 (violates strict canFollow, passes canFollowFuzzy <= 2)
-    const ocrErrPl = 'r1bq1rk1/2ppbppp/p1np1n2/1p2p3/4P3/1BP2N2/PP1P1PPP/RNBQR1K1';
+    // Mid-game diagram later in the game with 1 extra OCR black pawn (d7, violates strict canFollow, passes canFollowFuzzy <= 2, total 32 pieces)
+    const ocrErrPl = 'r1bq1rk1/2ppbppp/p1np1n2/1p2p3/4P3/1BP2N2/PP3PPP/RNBQR1K1';
     const resActive = parseBook(
       [
         heading('Game 13'),
@@ -2396,5 +2396,232 @@ describe('Wave 5: queen color-swap, dropped-tens-digit recovery, and buried main
       { title: 'Theory Book', author: '' },
     );
     expect(mainMoves(games(resLabeled.pgn)[0])).toMatch(/^1\. d4 (?:1\.\.\. )?d5 \*$/);
+  });
+});
+
+describe('Wave 6: valid start FENs, no null moves in player games, Part/Theory headings, Q<->q middlegame, and sidebar header filter', () => {
+  const diag = (id: number, placement: string, turn: 'w' | 'b' | null = null, fen?: string, page = 1): BookParagraph => ({
+    page,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs: [],
+    text: '',
+    diagram: { id, placement, turn, label: null, caption: '', ...(fen ? { fen } : {}) },
+  });
+  const opts = { title: 'Test Book', author: '', trusted: () => true, fixed: () => true };
+  const header = (g: string) => g.split(/\n(?!\[)/)[0];
+  const mainMoves = (game: string) => {
+    let s = moves(game);
+    for (let prev = ''; prev !== s; ) (prev = s), (s = s.replace(/\([^()]*\)/g, ''));
+    return s.replace(/\s+/g, ' ').trim();
+  };
+
+  it('rejects decorative/illegal diagrams (>1 king, >32 pieces, back-rank pawn) and auto-flips w <-> b when opponent king is in check', () => {
+    expect(isValidDiagramPlacement('4k3/8/8/8/8/8/4K3/4K3')).toBe(false); // 2 white kings
+    expect(isValidDiagramPlacement('4k2P/8/8/8/8/8/8/4K3')).toBe(false); // pawn on 8th rank
+    expect(isValidDiagramPlacement('r1bq1rk1/2ppbppp/p1np1n2/1p2p3/4P3/1BP2N2/PP1P1PPP/RNBQR1K1')).toBe(false); // 33 pieces
+    expect(isValidDiagramPlacement('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR')).toBe(true);
+
+    // Decorative diagram with 2 white kings in the middle of an active game must NOT split it or create an illegal FEN
+    const resDeco = parseBook(
+      [
+        heading('Game 1'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2010'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6', true),
+        diag(60, '4k3/8/8/8/8/8/4K3/4K3', 'w'),
+        para('4.Ba4 Nf6 5.O-O Be7', true),
+      ],
+      opts,
+    );
+    expect(games(resDeco.pgn)).toHaveLength(1);
+    expect(mainMoves(games(resDeco.pgn)[0])).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7');
+
+    // Custom FEN where White's Bb5 checks Black's king on e8, but diagram turn defaulted to 'w' (opponent in check!):
+    // must auto-flip turn to 'b' so no illegal start FEN survives
+    const blackInCheckPl = 'rnbqkbnr/ppp2ppp/8/1B1pp3/4P3/5N2/PPPP1PPP/RNBQK2R';
+    const resFlip = parseBook(
+      [
+        heading('Chapter 1: Checks'),
+        diag(61, blackInCheckPl, 'w'),
+        para('A critical position with Black in check.'),
+      ],
+      opts,
+    );
+    expect(games(resFlip.pgn)).toHaveLength(1);
+    expect(games(resFlip.pgn)[0]).toContain(`[FEN "${blackInCheckPl} b KQkq - 0 1"]`);
+  });
+
+  it('never inserts null move "--" inside named player games while keeping setup chapters intact', () => {
+    const resPlayer = parseBook(
+      [
+        heading('Game 4'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2010'),
+        para('1.e4', true),
+        para('Black answered calmly, though OCR dropped the reply.'),
+        para('2.Nf3', true),
+      ],
+      { title: 'Game Book', author: '' },
+    );
+    expect(resPlayer.pgn).not.toContain('--');
+
+    // Non-player setup chapter still inserts "--" cleanly when only White setup moves appear
+    const resSetup = parseBook(
+      [
+        heading('Chapter 1: Setup'),
+        para('1.e4 Normal.', true),
+        para('2.Nc3 Developing.', true),
+        para('3.f4 Setup.', true),
+      ],
+      { title: 'Setup Book', author: '' },
+    );
+    expect(resSetup.pgn).toContain('--');
+  });
+
+  it('drops 0-ply Part 2 duplicates (transferring Result/comment to origin) and re-attributes cited internal detours', () => {
+    // 1) 0-ply Part 2: Part 1 has 10 plies (*), later diagram has 0 moves + "Black resigned. 1-0"
+    const laterPl = 'r1bq1rk1/2p1bppp/p1np1n2/1p2p3/4P3/1BP2N2/PP1P1PPP/RNBQR1K1';
+    const resZero = parseBook(
+      [
+        heading('Game 6'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2011'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7', true),
+        diag(62, laterPl, 'w'),
+        para('Black resigned here. 1-0'),
+      ],
+      opts,
+    );
+    const gsZero = games(resZero.pgn);
+    expect(gsZero).toHaveLength(1);
+    expect(header(gsZero[0])).toContain('[Result "1-0"]');
+    expect(gsZero[0]).toContain('Black resigned here.');
+
+    // 2) Internal detour inside a finished named game whose comments cite another game ("North - South, River 1998")
+    const otherPl = 'r1bqkb1r/pp3ppp/2n1pn2/2pp4/3P4/2PBPN2/PP3PPP/RNBQK2R';
+    const resDetour = parseBook(
+      [
+        { ...heading('Game 8'), page: 1 },
+        para('Mercer - Kovac', true, 1),
+        para('Harbor 2002', false, 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7', true, 1),
+        diag(63, otherPl, 'w', undefined, 2),
+        para('As seen in North - South, River 1998: 6.Nbd2 O-O 7.O-O b6.', false, 2),
+        para('6.Re1 b5 7.Bb3 d6 8.c3 O-O 1-0', true, 3),
+      ],
+      opts,
+    );
+    const gsDet = games(resDetour.pgn);
+    expect(gsDet).toHaveLength(2);
+    expect(header(gsDet[0])).toContain('[White "Mercer"]');
+    expect(header(gsDet[1])).toContain('[White "North"]');
+    expect(header(gsDet[1])).toContain('[Black "South"]');
+    expect(header(gsDet[1])).toContain('[Site "River"]');
+    expect(header(gsDet[1])).toContain('[Date "1998.??.??"]');
+  });
+
+  it('recognizes Part N + STEP BY STEP / QUICK REPERTOIRE without player leakage and stops custom-FEN example leakage', () => {
+    const afterBe7 = 'rnbqk2r/ppp1bppp/4pn2/3p2B1/2PP4/2N5/PP2PPPP/R2QKBNR';
+    const resParts = parseBook(
+      [
+        heading('Part 1'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2012'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6', true),
+        para('Part 2'),
+        para('STEP BY STEP'),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7', true),
+        diag(64, afterBe7, 'w', `${afterBe7} w KQkq - 2 5`),
+        para('5.e3 O-O 6.Nf3 Nbd7', true),
+      ],
+      opts,
+    );
+    const gsParts = games(resParts.pgn);
+    expect(gsParts).toHaveLength(2);
+    expect(header(gsParts[0])).toContain('[White "Mercer"]');
+    expect(header(gsParts[1])).toContain('[White "Part 2 - Step by Step"]');
+    expect(header(gsParts[1])).not.toContain('Mercer');
+    expect(mainMoves(gsParts[1])).toContain('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3 Nbd7');
+
+    // Short custom-FEN example at move 28 followed by a diagram at move 12 must NOT inherit example's players
+    const ex28Pl = '4r1k1/pp3ppp/2p5/8/2P5/1P6/P4PPP/4R1K1';
+    const ex12Pl = 'r1bq1rk1/pp2bppp/2n1pn2/3p4/2PP4/2N1PN2/PP3PPP/R1BQKB1R';
+    const resNoLeak = parseBook(
+      [
+        heading('Chapter 2: Examples'),
+        para('1. Mercer - Kovac', false),
+        para('Harbor 2013', false),
+        diag(65, ex28Pl, 'w', `${ex28Pl} w - - 0 28`),
+        para('28.Rxe8# 1-0', true),
+        diag(66, ex12Pl, 'w', `${ex12Pl} w KQkq - 0 12`),
+        para('12.Bd3 b6 13.O-O Bb7', true),
+      ],
+      opts,
+    );
+    const gsNL = games(resNoLeak.pgn);
+    expect(gsNL.length).toBeGreaterThanOrEqual(2);
+    expect(header(gsNL[gsNL.length - 1])).not.toContain('Mercer');
+    expect(header(gsNL[gsNL.length - 1])).not.toContain('Kovac');
+  });
+
+  it('handles Q <-> q swap with up to 3 dropped pawns in active game and middlegame >= 22 pieces with equal move fit', () => {
+    // 1) Active game after 6.Re1 O-O; diagram has Q <-> q swapped AND 3 dropped pawns (a6, g7, h2)
+    const swapped3Pawns = 'r1bQ1rk1/1pppbp1p/2n2n2/4p3/B3P3/5N2/PPPP1PP1/RNBqR1K1';
+    const resActivePawn = parseBook(
+      [
+        heading('Game 9'),
+        para('Mercer - Kovac', true),
+        para('Harbor 2014'),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 O-O', true),
+        diag(67, swapped3Pawns, 'w'),
+        para('7.c3 d6 8.h3', true),
+      ],
+      opts,
+    );
+    expect(games(resActivePawn.pgn)).toHaveLength(1);
+    expect(mainMoves(games(resActivePawn.pgn)[0])).toContain('6. Re1 O-O 7. c3 d6 8. h3');
+
+    // 2) Excerpt middlegame diagram (>= 22 pieces, K on g1, k on g8, Q on d8, q on d1) with NON-queen moves (swapFit === origFit === 3)
+    const trueMid = 'r1bq1rk1/1pppbppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBQR1K1';
+    const swappedMid = 'r1bQ1rk1/1pppbppp/p1n2n2/4p3/B3P3/5N2/PPPP1PPP/RNBqR1K1';
+    const resMidEq = parseBook(
+      [
+        heading('Chapter 6: Structures'),
+        diag(68, swappedMid, 'w'),
+        para('7.c3 d6 8.h3', true),
+      ],
+      opts,
+    );
+    expect(games(resMidEq.pgn)).toHaveLength(1);
+    expect(games(resMidEq.pgn)[0]).toContain(`[FEN "${trueMid} w - - 0 7"]`);
+  });
+
+  it('filters 2-column sidebar prose glued into exerciseHeaders while preserving surname particles', () => {
+    expect(exerciseHeaders('K. Mercer - P. Kovac extra, There are no good moves')).toEqual({
+      white: 'Mercer, K.',
+      black: 'Kovac, P.',
+      site: '',
+      year: '',
+    });
+    expect(exerciseHeaders('K. Mercer - P. Kovac There are no forcing lines, Harbor 2005')).toEqual({
+      white: 'Mercer, K.',
+      black: 'Kovac, P.',
+      site: 'Harbor',
+      year: '2005',
+    });
+    expect(exerciseHeaders('K. Mercer - extra, There are no good moves')).toEqual({
+      white: '',
+      black: '',
+      site: '',
+      year: '',
+    });
+    expect(exerciseHeaders('J. van der Berg - M. de la Torre, Harbor 2005')).toEqual({
+      white: 'van der Berg, J.',
+      black: 'de la Torre, M.',
+      site: 'Harbor',
+      year: '2005',
+    });
   });
 });

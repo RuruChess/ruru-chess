@@ -1661,6 +1661,8 @@ class Builder {
   }
   /** game from diagram: side to move and move number are inferred from the first move in the text */
   private lazy: { placement: string; turn: 'w' | 'b' | null; fen?: string } | null = null;
+  /** named player game (`withPlayers`): never insert null moves ("--") */
+  isPlayerGame = false;
   /** exercise: included in games even without a solution */
   exercise = false;
   /** image diagram at the start: following text moves (to verify its position) */
@@ -1715,14 +1717,29 @@ class Builder {
 
   /** The game starts from a diagram position (while it has no moves). */
   startFrom(placement: string, turn: 'w' | 'b' | null, fen?: string): boolean {
-    // invalid position (e.g. image diagram without a king): game stays at the starting position
+    // reject non-chess / decorative diagrams (> 1 K, > 1 k, > 32 pieces, pawn on 1st/8th rank)
+    if (!isValidDiagramPlacement(placement)) return false;
+    let initSide: 'w' | 'b' = turn ?? 'w';
+    let initFen: string;
     try {
-      Position.fromFen(diagramFen(placement, turn ?? 'w'));
+      const f = fen?.split(' ');
+      const initNum = f && f.length >= 6 ? Math.max(1, Number(f[5]) || 1) : 1;
+      initFen = f && f.length >= 4 && f[0] === placement && f[1] === initSide ? `${placement} ${initSide} ${f[2]} ${f[3]} 0 ${initNum}` : diagramFen(placement, initSide, initNum);
+      Position.fromFen(initFen);
+      // Auto-flip w <-> b if opponent's king is illegally in check while the opposite turn is legal
+      if (oppKingInCheck(initFen)) {
+        const altSide: 'w' | 'b' = initSide === 'w' ? 'b' : 'w';
+        const altFen = diagramFen(placement, altSide, initNum);
+        if (!oppKingInCheck(altFen)) {
+          initSide = altSide;
+          initFen = altFen;
+        }
+      }
     } catch {
       return false;
     }
-    this.lazy = { placement, turn, fen };
-    this.reset(this.lazyFen(placement, turn ?? 'w', null));
+    this.lazy = { placement, turn: turn === null || initSide !== turn ? initSide : turn, fen };
+    this.reset(initFen);
     return true;
   }
 
@@ -3522,8 +3539,9 @@ class Builder {
           // survived, "18.♖f1† f5 19.♖xf5†" ("♖f5" without the symbol): there the only one that fits is usually another
           if (!fill && imageText && t.main && !shift && !/(?:^|[^A-Za-z])[a-h][1-8]/.test(pending)) fill = this.gapMove(anchor, t.san, mainAhead(i), 3);
           // (only White's setup moves, each with its comment: "1.e4 Normal. 2.♘c3 … 3.f4 One of the key
-          // moves… 4.♘f3"; Black has no move in the book, so insert a null move "--", not an arbitrary legal move)
-          if (!fill && t.main && !t.black && !shift && !ocrText && !letterCipher && !nextIsSeq(i) && this.nullFits(anchor, t.san)) fill = NULL_MOVE;
+          // moves… 4.♘f3"; Black has no move in the book, so insert a null move "--", not an arbitrary legal move.
+          // Never insert a null move "--" inside a named player game (`isPlayerGame`).)
+          if (!fill && !this.isPlayerGame && t.main && !t.black && !shift && !ocrText && !letterCipher && !nextIsSeq(i) && this.nullFits(anchor, t.san)) fill = NULL_MOVE;
           if (fill) {
             before = put({ parent: anchor, move: fill }, before, t.main);
             last = before;
@@ -4048,6 +4066,67 @@ export function swapQueenPair(placement: string): string | null {
     .join('/');
 }
 
+/** True only for a structurally valid chess diagram placement (1 K, 1 k, <= 32 pieces, no pawns on ranks 1/8). */
+export function isValidDiagramPlacement(placement: string): boolean {
+  const rows = placement.split('/');
+  if (rows.length !== 8) return false;
+  let wK = 0;
+  let bK = 0;
+  let total = 0;
+  for (let r = 0; r < 8; r++) {
+    let file = 0;
+    for (const ch of rows[r]) {
+      if (ch >= '1' && ch <= '8') {
+        file += ch.charCodeAt(0) - 48;
+      } else if ('PNBRQKpnbrqk'.includes(ch)) {
+        file++;
+        total++;
+        if (ch === 'K') wK++;
+        else if (ch === 'k') bK++;
+        else if ((ch === 'P' || ch === 'p') && (r === 0 || r === 7)) return false;
+      } else {
+        return false;
+      }
+    }
+    if (file !== 8) return false;
+  }
+  return wK === 1 && bK === 1 && total <= 32;
+}
+
+/** True when the non-moving side's king is already in check (illegal FEN position). */
+function oppKingInCheck(fen: string): boolean {
+  const parts = fen.trim().split(/\s+/);
+  if (parts.length < 2) return true;
+  const opp = parts[1] === 'b' ? 'w' : 'b';
+  try {
+    return Position.fromFen(`${parts[0]} ${opp} - - 0 1`).inCheck();
+  } catch {
+    return true;
+  }
+}
+
+/** True when at least one side to move has a legal non-opponent-in-check turn. */
+export function hasLegalTurn(placement: string): boolean {
+  return !oppKingInCheck(`${placement} w - - 0 1`) || !oppKingInCheck(`${placement} b - - 0 1`);
+}
+
+/** Split square differences between non-pawn pieces (K/Q/R/B/N) and pawns/empty (P/p/.). */
+function pieceAndPawnDiff(a: string, b: string): { pieceDiff: number; pawnDiff: number } {
+  const expand = (pl: string) => pl.replace(/\d/g, (n) => '.'.repeat(Number(n))).replace(/\//g, '');
+  const xa = expand(a);
+  const xb = expand(b);
+  if (xa.length !== 64 || xb.length !== 64) return { pieceDiff: 64, pawnDiff: 0 };
+  let pieceDiff = 0;
+  let pawnDiff = 0;
+  for (let i = 0; i < 64; i++) {
+    if (xa[i] === xb[i]) continue;
+    const isPawnOrEmpty = (c: string) => c === '.' || c === 'P' || c === 'p';
+    if (isPawnOrEmpty(xa[i]) && isPawnOrEmpty(xb[i])) pawnDiff++;
+    else pieceDiff++;
+  }
+  return { pieceDiff, pawnDiff };
+}
+
 /** True when a middlegame/opening placement (>= 20 pieces) has 1 'Q' on ranks 7-8 and 1 'q' on ranks 1-2. */
 function hasSwappedQueenRanks(placement: string): boolean {
   const grid = [...placement.split('/').join('').replace(/\d/g, (d) => '.'.repeat(Number(d)))];
@@ -4073,9 +4152,49 @@ function hasSwappedQueenRanks(placement: string): boolean {
 }
 
 /**
+ * Strong middlegame inverted-queen signature (>= 22 pieces): exactly 1 'Q' on ranks 7-8 and 1 'q' on ranks 1-2,
+ * while both kings sit normally on their own sides ('K' on ranks 1-2, 'k' on ranks 7-8).
+ */
+export function hasMiddlegameInvertedQueens(placement: string): boolean {
+  const grid = [...placement.split('/').join('').replace(/\d/g, (d) => '.'.repeat(Number(d)))];
+  if (grid.length !== 64) return false;
+  let total = 0;
+  let wQRow = -1;
+  let bQRow = -1;
+  let wKRow = -1;
+  let bKRow = -1;
+  let wQ = 0;
+  let bQ = 0;
+  let wK = 0;
+  let bK = 0;
+  for (let i = 0; i < 64; i++) {
+    const c = grid[i];
+    if (c === '.') continue;
+    total++;
+    const row = i >> 3;
+    if (c === 'Q') {
+      wQ++;
+      wQRow = row;
+    } else if (c === 'q') {
+      bQ++;
+      bQRow = row;
+    } else if (c === 'K') {
+      wK++;
+      wKRow = row;
+    } else if (c === 'k') {
+      bK++;
+      bKRow = row;
+    }
+  }
+  return total >= 22 && wQ === 1 && bQ === 1 && wK === 1 && bK === 1 && wQRow <= 1 && bQRow >= 6 && wKRow >= 6 && bKRow <= 1;
+}
+
+/**
  * For a new excerpt diagram with >= 20 pieces and inverted queen ranks ('Q' on ranks 7-8, 'q' on ranks 1-2),
  * verifies against the next 2-4 paragraphs + opponent-in-check legality whether swapping 'Q' <-> 'q' yields
  * strictly more legal moves (or fixes an illegal opponent check while playing >= 1 legal move).
+ * For strong middlegame positions (>= 22 pieces with normal king ranks 'K' 1-2 and 'k' 7-8), accepts the swap
+ * whenever swapped has no illegal opponent check and plays at least as well (>=) as the original.
  */
 function maybeSwapQueensForExcerpt(
   placement: string,
@@ -4083,7 +4202,8 @@ function maybeSwapQueensForExcerpt(
   nextParas: BookParagraph[],
   bare: boolean,
 ): string {
-  if (!hasSwappedQueenRanks(placement)) return placement;
+  const strongMid = hasMiddlegameInvertedQueens(placement);
+  if (!strongMid && !hasSwappedQueenRanks(placement)) return placement;
   const swapped = swapQueenPair(placement);
   if (!swapped) return placement;
 
@@ -4099,22 +4219,26 @@ function maybeSwapQueensForExcerpt(
   const firstNumIdx = probeMoves.findIndex((m) => m.num !== null);
   const moves = firstNumIdx > 0 ? probeMoves.slice(firstNumIdx) : probeMoves;
   while (moves.length && moves[0].num === null && /^[a-h][1-8]$/.test(moves[0].san)) moves.shift();
-  if (!moves.length) return placement;
+
+  const oppInCheck = (pl: string, side: 'w' | 'b'): boolean => oppKingInCheck(`${pl} ${side} - - 0 1`);
+
+  if (!moves.length) {
+    if (!strongMid) return placement;
+    const swapLegal = turn ? !oppInCheck(swapped, turn) : !oppInCheck(swapped, 'w') || !oppInCheck(swapped, 'b');
+    return swapLegal ? swapped : placement;
+  }
 
   const first = moves[0];
   const sides: Array<'w' | 'b'> = first.num !== null ? [first.black ? 'b' : 'w'] : turn ? [turn] : ['w', 'b'];
-  const oppInCheck = (pl: string, side: 'w' | 'b'): boolean => {
-    try {
-      return Position.fromFen(`${pl} ${side === 'w' ? 'b' : 'w'} - - 0 1`).inCheck();
-    } catch {
-      return true;
-    }
-  };
   const origIllegal = sides.every((s) => oppInCheck(placement, s));
   const swapIllegal = sides.every((s) => oppInCheck(swapped, s));
   const origFit = movesFit(placement, turn, moves);
   const swapFit = movesFit(swapped, turn, moves);
-  if ((!swapIllegal && swapFit > origFit) || (origIllegal && !swapIllegal && swapFit >= 1)) {
+  if (
+    (!swapIllegal && swapFit > origFit) ||
+    (origIllegal && !swapIllegal && swapFit >= 1) ||
+    (strongMid && !swapIllegal && swapFit >= origFit)
+  ) {
     return swapped;
   }
   return placement;
@@ -5026,11 +5150,56 @@ export function pgnName(name: string): string {
   return `${w.slice(k).join(' ')}, ${w.slice(0, k).join(' ')}`;
 }
 
+const SIDEBAR_PROSE_CUT_RE =
+  /(?:^|\s)(?:there\s+(?:is|are|was|were)\b|this\s+(?:is|was|position|move|line|game)\b|it\s+(?:is|was|seems)\b|here\s+(?:white|black|we|the)\b|however\b|therefore\b|moreover\b|meanwhile\b|actually\b|notice\s+that\b|note\s+that\b|in\s+this\s+(?:position|game|line)\b|white\s+(?:has|is|can|must|wins|plays)\b|black\s+(?:has|is|can|must|wins|plays)\b|we\s+(?:can|see|have|must)\b|with\s+(?:an?|the)\s+\p{Ll}+\b|without\s+\p{Ll}+\b|extra\b|because\b|although\b|whereas\b|which\s+(?:is|was|gives|allows)\b|that\s+(?:is|was|gives|allows)\b|the\s+(?:game|position|move|pawn|king|queen|rook|bishop|knight|white|black|only|best|main)\b).*/iu;
+
+const LOWER_PROSE_RUN_RE =
+  /\s+(?!(?:van|von|de|der|den|da|di|du|le|la|ter|ten|dos|del|della|zu)\b)[a-z]{2,}\s+(?!(?:van|von|de|der|den|da|di|du|le|la|ter|ten|dos|del|della|zu)\b)[a-z]{2,}\b.*$/;
+
+/** Remove 2-column sidebar prose sentences glued onto an exercise player name ("P. Kovac extra, ... There are no"). */
+function cleanExercisePlayerFragment(raw: string): string {
+  let s = raw.replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  // Strip leading prose sentence before a period if a capitalized name follows ("There are no wins. K. Mercer")
+  const leadSentence = /^[^.]*\b(?:there\s+(?:is|are|was|were)|this\s+is|here\s+white|here\s+black|white\s+has|black\s+has)\b[^.]*\.\s+(\p{Lu}.*)$/iu.exec(s);
+  if (leadSentence) s = leadSentence[1].trim();
+  // Strip leading non-particle lowercase prose words glued before a capitalized name ("extra P. Kovac")
+  const leadLow = /^(?!(?:van|von|de|der|den|da|di|du|le|la|ter|ten|dos|del|della|zu)\b)[a-z]{2,}(?:[,;:]?\s+(?!(?:van|von|de|der|den|da|di|du|le|la|ter|ten|dos|del|della|zu)\b)[a-z]{2,})*[,;:]?\s+(\p{Lu}.*)$/u.exec(s);
+  if (leadLow) s = leadLow[1].trim();
+  // Cut trailing English prose clauses ("There are no...", "extra...", "White has...")
+  s = s.replace(SIDEBAR_PROSE_CUT_RE, '').trim();
+  // Cut trailing runs of >= 2 lowercase non-particle words
+  s = s.replace(LOWER_PROSE_RUN_RE, '').trim();
+  // Cut a stray trailing lowercase non-particle word after a capitalized name ("P. Kovac extra" -> "P. Kovac")
+  if (/\p{Lu}/u.test(s)) {
+    while (/\s+(?!(?:van|von|de|der|den|da|di|du|le|la|ter|ten|dos|del|della|zu)\b)[a-z]{2,}[.,;:]*$/.test(s)) {
+      s = s.replace(/\s+[a-z]{2,}[.,;:]*$/, '').trim();
+    }
+  }
+  s = s.replace(/[,;:.]+$/, '').trim();
+  if (!s || /^(?:extra|there|here|this|that|with|without|from|into|when|where|while|note|notes)$/i.test(s)) return '';
+  return s;
+}
+
 export function exerciseHeaders(head: string): { white: string; black: string; site: string; year: string } {
   const t = fixSplitYear(head.replace(/\s+/g, ' ').replace(/\s+,/g, ',').trim());
   const m = /^(.+?)\s[–—-]\s?([^,]+?)(?:,\s*(.*?))?(?:,?\s*\b((?:1[5-9]|20)\d\d)\b)?\.?$/.exec(t);
   if (!m || m[1].length > 60 || /\d\s?\.\s?[a-hKQRBNO]/.test(t)) return { white: '', black: '', site: '', year: '' };
-  return { white: pgnName(m[1]), black: pgnName(m[2]), site: (m[3] ?? '').trim(), year: m[4] ?? '' };
+  const rawW = cleanExercisePlayerFragment(m[1]);
+  let rawB = cleanExercisePlayerFragment(m[2]);
+  let rawSite = (m[3] ?? '').replace(SIDEBAR_PROSE_CUT_RE, '').replace(LOWER_PROSE_RUN_RE, '').replace(/[,;:.]+$/, '').trim();
+  // Handle "K. Mercer - extra, P. Kovac, Harbor 2005" where sidebar prose occupied the slot before the first comma
+  if (!rawB && rawSite) {
+    const parts = rawSite.split(',').map((x) => x.trim()).filter(Boolean);
+    const salvage = parts[0] ? cleanExercisePlayerFragment(parts[0]) : '';
+    if (salvage && /\p{Lu}/u.test(salvage) && !BAD_SITE_HEAD_RE.test(salvage)) {
+      rawB = salvage;
+      rawSite = parts.slice(1).join(', ').trim();
+    }
+  }
+  if (!rawW || !rawB) return { white: '', black: '', site: '', year: '' };
+  if (BAD_SITE_HEAD_RE.test(rawSite)) rawSite = '';
+  return { white: pgnName(rawW), black: pgnName(rawB), site: rawSite, year: m[4] ?? '' };
 }
 
 const NAME_LINE_RE = /^(\p{Lu}[\p{L}'’.-]*(?:\s+(?:\p{Lu}[\p{L}'’.-]*|van|von|de|der|den|da|di|du|le|la|ter|ten|dos|del|della|zu)){0,3}(?:\s+\d{1,2})?)(?:\s+(\d{4}))?$/u;
@@ -6605,6 +6774,33 @@ function canFollowFuzzy(from: string, to: string, maxOcrErr = 2): boolean {
   return totalErr <= maxOcrErr;
 }
 
+/** Extract a clean PGN result ("1-0" | "0-1" | "1/2-1/2") from a header or comment string. */
+function extractResultToken(headerRes: string | undefined, comment: string): string | null {
+  const h = (headerRes ?? '').trim();
+  if (h === '1-0' || h === '0-1' || h === '1/2-1/2') return h;
+  const m = /(?:^|[\s.;!?])(1[-\u2013]0|0[-\u2013]1|½[-\u2013]½|1\/2[-\u2013]1\/2)(?![\d,])/.exec(comment);
+  if (m) return m[1].replace(/\u2013/g, '-').replace('½-½', '1/2-1/2');
+  const res = /\b(white|black)\s+(?:resigned|resigns|gave up)\b/i.exec(comment);
+  if (res) return res[1].toLowerCase() === 'black' ? '1-0' : '0-1';
+  if (/\b(?:draw agreed|agreed (?:to )?a draw)\b/i.test(comment)) return '1/2-1/2';
+  return null;
+}
+
+const DETOUR_CITED_GAME_RE =
+  /\b(\p{Lu}[\p{L}'.-]*(?:\s+(?:van|von|de|der|den|la|le|\p{Lu}[\p{L}'.-]*)){0,3})\s*[-\u2013\u2014]\s*(\p{Lu}[\p{L}'.-]*(?:\s+(?:van|von|de|der|den|la|le|\p{Lu}[\p{L}'.-]*)){0,3})(?:,\s*|\s+)(\p{Lu}[^,()]{1,40}?)\s*\b((?:1[5-9]|20)\d\d)\b/u;
+
+/** Collect all comment text across a game tree (for cited-game header extraction). */
+function allGameComments(g: Game): string {
+  const parts: string[] = [];
+  const walk = (n: GameNode) => {
+    if (n.preComment.trim()) parts.push(n.preComment.trim());
+    if (n.comment.trim()) parts.push(n.comment.trim());
+    for (const c of n.children) walk(c);
+  };
+  walk(g.root);
+  return parts.join(' ');
+}
+
 /** Scanned game with player headers split into fragments (`startPart`): reattaches any that link into the original game's tree. */
 function joinGameParts(
   games: Game[],
@@ -6619,27 +6815,84 @@ function joinGameParts(
     groups.set(origin, [...(groups.get(origin) ?? []), g]);
   }
   const gone = new Set<Game>();
-  for (const [, gs] of groups) {
+  for (const [originB, gs] of groups) {
     if (gs.length >= 2) {
-      joinGroup(gs, gone, { keepResult: true, playerGroup: true });
-      if (gamePages) {
-        const surviving = gs.filter((g) => !gone.has(g));
-        const removed = gs.filter((g) => gone.has(g));
-        if (surviving.length && removed.length) {
-          const anchor = surviving[0];
-          const aSpan = gamePages.get(anchor);
-          if (aSpan) {
-            for (const r of removed) {
-              const rSpan = gamePages.get(r);
-              if (rSpan) {
-                aSpan.startPage = Math.min(aSpan.startPage, rSpan.startPage);
-                aSpan.endPage = Math.max(aSpan.endPage, rSpan.endPage);
-              }
+      // 0-ply Part 2 guard: absorb any empty fragment's Result and comment onto origin and delete the empty duplicate
+      const origGame = gs.find((g) => g === originB.game) ?? gs[0];
+      for (const g of gs) {
+        if (g === origGame || g.root.children.length > 0) continue;
+        const foundRes = extractResultToken(g.headers.Result, g.root.comment);
+        if (foundRes && origGame.headers.Result === '*') origGame.headers.Result = foundRes;
+        const c = g.root.comment.trim();
+        if (c) {
+          let tip = origGame.root;
+          while (tip.children[0]) tip = tip.children[0];
+          if (!tip.comment.includes(c)) tip.comment = tip.comment ? `${tip.comment} ${c}` : c;
+        }
+        gone.add(g);
+      }
+      const liveGs = gs.filter((g) => !gone.has(g));
+      if (liveGs.length >= 2) joinGroup(liveGs, gone, { keepResult: true, playerGroup: true });
+      const surviving = gs.filter((g) => !gone.has(g));
+      const removed = gs.filter((g) => gone.has(g));
+      if (gamePages && surviving.length && removed.length) {
+        const anchor = surviving[0];
+        const aSpan = gamePages.get(anchor);
+        if (aSpan) {
+          for (const r of removed) {
+            const rSpan = gamePages.get(r);
+            if (rSpan) {
+              aSpan.startPage = Math.min(aSpan.startPage, rSpan.startPage);
+              aSpan.endPage = Math.max(aSpan.endPage, rSpan.endPage);
             }
           }
         }
       }
+      // Internal detour inside a finished named game: if a fragment stayed unmerged inside the page span of a finished
+      // origin and its comments explicitly cite another game ("Name - Name, City YYYY"), assign the real cited headers.
+      const finishedOrigin = surviving.find((g) => g === originB.game && g.headers.Result !== '*') ?? (surviving[0]?.headers.Result !== '*' ? surviving[0] : null);
+      const oSpan = finishedOrigin && gamePages ? gamePages.get(finishedOrigin) : undefined;
+      if (finishedOrigin && oSpan) {
+        const ow = (finishedOrigin.headers.White ?? '').toLowerCase();
+        const ob = (finishedOrigin.headers.Black ?? '').toLowerCase();
+        for (const g of surviving) {
+          if (g === finishedOrigin) continue;
+          const gSpan = gamePages?.get(g);
+          if (!gSpan || oSpan.startPage > gSpan.startPage || gSpan.endPage > oSpan.endPage) continue;
+          const textAll = allGameComments(g);
+          const cm = DETOUR_CITED_GAME_RE.exec(textAll);
+          if (!cm) continue;
+          const w = cleanExercisePlayerFragment(cm[1]);
+          const b = cleanExercisePlayerFragment(cm[2]);
+          const site = cm[3].replace(/[,;:.]+$/, '').trim();
+          const year = cm[4];
+          if (!w || !b || NON_NAME_HEAD_RE.test(w) || NON_NAME_HEAD_RE.test(b)) continue;
+          const nw = pgnName(w);
+          const nb = pgnName(b);
+          if (nw.toLowerCase() === ow && nb.toLowerCase() === ob) continue;
+          g.headers.White = nw;
+          g.headers.Black = nb;
+          if (site && !BAD_SITE_HEAD_RE.test(site)) g.headers.Site = site;
+          g.headers.Date = `${year}.??.??`;
+        }
+      }
     }
+  }
+  if (gone.size) games.splice(0, games.length, ...games.filter((g) => !gone.has(g)));
+}
+
+/** Merge non-player theory subsection fragments ("Part 2 - Step by Step", "Part 2 - Quick Repertoire") into 1 tree each. */
+function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>): void {
+  const groups = new Map<string, Game[]>();
+  for (const g of games) {
+    if (g.headers.Exercise !== undefined || gameGroup.has(g)) continue;
+    const w = (g.headers.White ?? '').trim();
+    if (!/\b(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$/i.test(w)) continue;
+    groups.set(w, [...(groups.get(w) ?? []), g]);
+  }
+  const gone = new Set<Game>();
+  for (const [, gs] of groups) {
+    if (gs.length >= 2) joinGroup(gs, gone, { clearIntro: true });
   }
   if (gone.size) games.splice(0, games.length, ...games.filter((g) => !gone.has(g)));
 }
@@ -7544,7 +7797,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   const shortLine = (t: string) => t.length < 40 && !/[a-h][1-8]/.test(t);
   if (ocrText) for (const p of paragraphs) if (p.heading || shortLine(p.text.trim())) headCount.set(headKey(p.text), (headCount.get(headKey(p.text)) ?? 0) + 1);
   // image-based book: repeated short headers/watermarks across ≥3 different pages (general structural check)
-  const IMG_KEEP_HEAD_RE = /^(?:chapter|part|game|section|variation\s+index|conclusion|summary|introduction|exercises?|solutions?|epilogue|preface|index|appendix|test|quiz|trap|example|lesson)\b/i;
+  const IMG_KEEP_HEAD_RE = /^(?:chapter|part|game|section|variation\s+index|quick\s+repertoire|step\s+by\s+step|complete\s+games|illustrative\s+games|model\s+games|conclusion|summary|introduction|exercises?|solutions?|epilogue|preface|index|appendix|test|quiz|trap|example|lesson)\b/i;
   const imgHeadKey = (t: string) => t.replace(/[\s\d\p{P}]+/gu, '').toLowerCase();
   const imgHeadPages = new Map<string, Set<number>>();
   if (imageText) {
@@ -7634,10 +7887,22 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     held = null;
   };
 
-  const withPlayers = new WeakSet<Builder>();
+  const withPlayersSet = new WeakSet<Builder>();
+  const withPlayers = {
+    add: (b: Builder) => {
+      withPlayersSet.add(b);
+      b.isPlayerGame = true;
+    },
+    has: (b: Builder) => withPlayersSet.has(b),
+    delete: (b: Builder) => {
+      withPlayersSet.delete(b);
+      b.isPlayerGame = false;
+    },
+  };
   const partOf = new WeakMap<Builder, Builder>();
   const gameGroup = new WeakMap<Game, Builder>();
   let hasParts = false;
+  let hasTheorySubSections = false;
   /** moves recorded after an image diagram */
   const flushProbe = () => {
     const b = builder as Builder | null;
@@ -7662,6 +7927,21 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         warnings.push(...builder.unplaced);
         builder.promoteLines(withPlayers.has(builder));
         builder.tidy();
+        // 0-ply Part 2 guard: if a player-game fragment has 0 moves, transfer any Result/comment to origin and drop it
+        const origPartB = partOf.get(builder);
+        if (origPartB && !g.root.children.length && !builder.exercise) {
+          const foundRes = extractResultToken(g.headers.Result, g.root.comment);
+          if (foundRes && origPartB.game.headers.Result === '*') origPartB.game.headers.Result = foundRes;
+          const c = g.root.comment.trim();
+          if (c) {
+            let tip = origPartB.game.root;
+            while (tip.children[0]) tip = tip.children[0];
+            if (!tip.comment.includes(c)) tip.comment = tip.comment ? `${tip.comment} ${c}` : c;
+          }
+          builder = null;
+          if (slot !== undefined) games.splice(slot, 0, ...games.splice(from));
+          return;
+        }
         // numbers without a dot: split sections into their own games (a chapter-game with thousands of moves renders slowly)
         const parts = splitSections(g, builder.sections);
         // only if it has content: moves or a comment; without moves it waits for the next game (`held`) unless fullBook preserves genuine standalone prose
@@ -7804,7 +8084,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   // (but not a diagram that cannot be a position of the same game, `canFollow`: neither after the position it reached,
   // nor between its start and that one. It is another example, with the section name; the exercises at the end of the
   // chapter all took the players, site and year of the last game before them)
-  const startPart = (b: Builder, placement?: string) => {
+  const startPart = (b: Builder, placement?: string, nextMoveNum?: number) => {
     if (!withPlayers.has(b)) {
       const ch = chapterName();
       const rawB = (b.game.headers.Black || '').trim();
@@ -7813,6 +8093,14 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       return;
     }
     const origin = partOf.get(b) ?? b;
+    // Short custom-FEN example: never leak its player names into a new diagram at an earlier move number
+    if (!origin.game.isStandardStart && nextMoveNum !== undefined) {
+      const curEndMove = Math.ceil((b.mainTip.ply + b.basePly) / 2);
+      if (curEndMove > 1 && nextMoveNum < curEndMove) {
+        start(chapterName(), plainBlack);
+        return;
+      }
+    }
     if (placement) {
       // (the game's start is the root of its first part: every other part starts from its diagram)
       const at = (n: GameNode) => n.fen.split(' ')[0];
@@ -7920,8 +8208,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     }
     return false;
   };
-  // ("Trap 12 - Title" already has its number)
-  const chapterName = () => (chapterNo && !SECTION_HEAD_RE?.test(chapterTitle) ? `${chapterNo}. ${chapterTitle || ''}`.trim() : chapterTitle || opts.title || 'Βιβλίο');
+  // ("Trap 12 - Title" or "Part 2 - Step by Step" already carries its section prefix)
+  const chapterName = () =>
+    chapterNo && !SECTION_HEAD_RE?.test(chapterTitle) && !/^part\s+\d/i.test(chapterTitle)
+      ? `${chapterNo}. ${chapterTitle || ''}`.trim()
+      : chapterTitle || opts.title || 'Βιβλίο';
 
   // "floating" diagrams: the text references them by number, "...3 exd5 (Diagram 7)", and
   // pagination places them wherever they fit; their position in the flow does not indicate the game point, so they do not start a snippet
@@ -8121,6 +8412,18 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         // (returning from a detour when a diagram repeats the position of the waiting mainline)
         let dPlacement = d.placement;
         let dFen = d.fen;
+        // Reject non-chess / decorative diagrams (> 1 K, > 1 k, > 32 pieces, pawn on 1st/8th rank):
+        // never split an active game and never open a broken FEN game (still record probe during image calibration).
+        if (!isValidDiagramPlacement(dPlacement)) {
+          if (image && opts.probe) {
+            if (builder && !(builder as Builder).fromImage) {
+              const at = (n: GameNode) => n.fen.split(' ')[0];
+              opts.probe(d.id!, { positions: [...new Set([at((builder as Builder).cursor), at((builder as Builder).mainTip)])] });
+            }
+            record();
+          }
+          continue;
+        }
         const nextExcerptParas = (): BookParagraph[] => {
           const out: BookParagraph[] = [];
           for (let j = pi + 1; j < paragraphs.length && out.length < 4; j++) {
@@ -8132,6 +8435,17 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             out.push(q);
           }
           return out;
+        };
+        const nextDiagramMoveNum = (): number | undefined => {
+          if (dFen) {
+            const fm = Number(dFen.split(' ')[5]);
+            if (fm > 1) return fm;
+          }
+          for (const q of nextExcerptParas()) {
+            const mv = tokenize(q.runs, bare).find((x): x is Extract<Token, { k: 'move' }> => x.k === 'move' && x.num !== null);
+            if (mv?.num) return mv.num;
+          }
+          return undefined;
         };
         if (detour && suspended) {
           const sat = (n: GameNode) => n.fen.split(' ')[0];
@@ -8165,7 +8479,16 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             if (qSwap) {
               const tipDiff = squaresApart(at(b.mainTip), qSwap);
               const curDiff = squaresApart(at(b.cursor), qSwap);
-              const near = tipDiff <= 1 ? b.mainTip : curDiff <= 1 ? b.cursor : b.nearPlacement(qSwap, d.turn, 1);
+              const tipPP = pieceAndPawnDiff(at(b.mainTip), qSwap);
+              const curPP = pieceAndPawnDiff(at(b.cursor), qSwap);
+              const tipPawnOnly = tipPP.pieceDiff === 0 && tipPP.pawnDiff <= 3;
+              const curPawnOnly = curPP.pieceDiff === 0 && curPP.pawnDiff <= 3;
+              const near =
+                tipDiff <= 1 || tipPawnOnly
+                  ? b.mainTip
+                  : curDiff <= 1 || curPawnOnly
+                    ? b.cursor
+                    : b.nearPlacement(qSwap, d.turn, 1);
               if (near) {
                 dPlacement = qSwap;
                 if (dFen) dFen = dFen.replace(/^\S+/, qSwap);
@@ -8355,7 +8678,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               dPlacement = fixedExPl;
               if (dFen) dFen = dFen.replace(/^\S+/, fixedExPl);
             }
-            startPart(b, resumes ? undefined : dPlacement);
+            startPart(b, resumes ? undefined : dPlacement, resumes ? undefined : nextDiagramMoveNum());
           }
           if (sure && builder !== b) {
             (builder as Builder | null)?.startFrom(dPlacement, d.turn, dFen);
@@ -8372,7 +8695,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             if (dFen) dFen = dFen.replace(/^\S+/, fixedExPl);
           }
           const prev = builder as Builder | null;
-          if (prev && prev.fromImage && !prev.exercise && prev.game.root.comment.trim() && trusted && !(image && floating) && prev.game.root.fen.split(' ')[0] !== dPlacement) startPart(prev, dPlacement);
+          if (prev && prev.fromImage && !prev.exercise && prev.game.root.comment.trim() && trusted && !(image && floating) && prev.game.root.fen.split(' ')[0] !== dPlacement) startPart(prev, dPlacement, nextDiagramMoveNum());
           if (!builder) start(chapterName(), '');
           flushProbe();
           // (not a "floating" diagram: its position is elsewhere in the game)
@@ -8550,12 +8873,68 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     }
     // book without "Chapter N" headings: the table of contents is no more than 6 pages
     if (inToc && p.page - tocPage > 6 && tocPage < paragraphs[paragraphs.length - 1].page - 20) inToc = false;
-    if (p.heading && PART_RE.test(text)) {
+    const THEORY_SUBHEAD_RE = /^(?:quick\s+repertoire|step\s+by\s+step|complete\s+games|illustrative\s+games|model\s+games|annotated\s+games|theory\s+summary|main\s+lines)$/i;
+    const isShortPartLine =
+      text.length <= 70 &&
+      !/\d\s?\.\s?(?:\.\.\.)?\s?[KQRBNa-hO0]/.test(text) &&
+      (p.heading
+        ? PART_RE.test(text)
+        : text.length <= 55 &&
+          !/[.?!]$/.test(text) &&
+          /^part\s+\d{1,2}\b/i.test(text) &&
+          !/^part\s+\d{1,2}\s+(?:of|is|was|will|can|shows|deals|covers|contains)\b/i.test(text));
+    if (isShortPartLine && !(inToc && tocPage >= paragraphs[paragraphs.length - 1].page - 20)) {
       inToc = false;
-      waitPartTitle = true;
+      conclusion = null;
+      finalize();
+      finish();
+      closeChapter();
+      outer = null;
+      suspended = null;
+      detour = false;
+      numberedRun = false;
+      const pm = /^(?:part|μέρος|teil)\s+([IVXLC\d]+)\b(?:\s*[:.\-\u2013\u2014]?\s*(.*))?$/i.exec(text);
+      const partNo = pm?.[1] ?? '';
+      const partRest = (pm?.[2] ?? '').trim();
+      chapterNo = partNo;
+      gameChapter = false;
+      chapterTitle = partNo ? (partRest ? `Part ${partNo} - ${partRest}` : `Part ${partNo}`) : text;
+      plainBlack = '';
+      section = 0;
+      exercises = false;
+      waitPartTitle = !partRest;
+      continue;
+    }
+    if (!inToc && text.length <= 45 && THEORY_SUBHEAD_RE.test(text)) {
+      conclusion = null;
+      finalize();
+      finish();
+      closeChapter();
+      outer = null;
+      suspended = null;
+      detour = false;
+      numberedRun = false;
+      waitPartTitle = false;
+      const subLabel = text
+        .trim()
+        .replace(/\s+/g, ' ')
+        .toLowerCase()
+        .replace(/\b\w/g, (c) => c.toUpperCase())
+        .replace(/\b(By|Of|In|To|And)\b/g, (w) => w.toLowerCase());
+      gameChapter = false;
+      exercises = false;
+      plainBlack = '';
+      chapterTitle = chapterNo ? `Part ${chapterNo} - ${subLabel}` : subLabel;
+      started = true;
+      if (/^(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$/i.test(subLabel)) {
+        hasTheorySubSections = true;
+      }
       continue;
     }
     if (p.heading && waitPartTitle && chapterOf(text) === null) {
+      if (chapterNo && !THEORY_SUBHEAD_RE.test(text)) {
+        chapterTitle = `Part ${chapterNo} - ${text}`;
+      }
       waitPartTitle = false;
       continue;
     }
@@ -9193,11 +9572,72 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     if (merged > 0) stats.mergedParts = (stats.mergedParts ?? 0) + merged;
     stats.games = games.length;
   }
+  if (!glyphVotes && hasTheorySubSections) {
+    joinTheorySubsections(games, gameGroup);
+    stats.games = games.length;
+  }
   if (!glyphVotes) {
     const extracted = extractTrappedVariations(games, bare);
     if (extracted.addedMoves > 0) {
       stats.moves += extracted.addedMoves;
       stats.variations += extracted.addedVariations;
+    }
+  }
+  // Final custom-FEN validation pass: drop unrecoverable decorative/illegal 0-move FENs and auto-flip w <-> b
+  // whenever a custom FEN leaves the opponent king in check while the opposite turn is 100% legal.
+  if (!glyphVotes) {
+    const dropIllegal = new Set<number>();
+    const replaySubtree = (src: GameNode, dst: GameNode, target: Game): boolean => {
+      for (let ci = 0; ci < src.children.length; ci++) {
+        const c = src.children[ci];
+        let mv = 0;
+        try {
+          mv = Position.fromFen(dst.fen).parseSan(c.san);
+        } catch {
+          mv = 0;
+        }
+        if (!mv) {
+          if (ci === 0) return false;
+          continue;
+        }
+        const n = target.addMove(dst, mv);
+        n.comment = c.comment;
+        n.preComment = c.preComment;
+        n.nags = [...c.nags];
+        n.shapes = c.shapes.map((s) => ({ ...s }));
+        if (!replaySubtree(c, n, target) && ci === 0) return false;
+      }
+      return true;
+    };
+    for (let idx = 0; idx < games.length; idx++) {
+      const g = games[idx];
+      if (g.isStandardStart) continue;
+      const pl = g.startFen.split(' ')[0];
+      if (!isValidDiagramPlacement(pl)) {
+        if (g.headers.Exercise === undefined && !g.root.children.length) dropIllegal.add(idx);
+        continue;
+      }
+      if (!oppKingInCheck(g.startFen)) continue;
+      const parts = g.startFen.split(' ');
+      const altSide = parts[1] === 'b' ? 'w' : 'b';
+      const altFen = `${parts[0]} ${altSide} ${parts[2] ?? '-'} - ${parts[4] ?? '0'} ${parts[5] ?? '1'}`;
+      if (!oppKingInCheck(altFen)) {
+        const rebuilt = new Game(altFen);
+        Object.assign(rebuilt.headers, g.headers, { SetUp: '1', FEN: altFen });
+        rebuilt.root.comment = g.root.comment;
+        if (!g.root.children.length || replaySubtree(g.root, rebuilt.root, rebuilt)) {
+          const span = gamePages.get(g);
+          if (span) gamePages.set(rebuilt, span);
+          games[idx] = rebuilt;
+        }
+      } else if (g.headers.Exercise === undefined && !g.root.children.length) {
+        dropIllegal.add(idx);
+      }
+    }
+    if (dropIllegal.size) {
+      const kept = games.filter((_, idx) => !dropIllegal.has(idx));
+      games.splice(0, games.length, ...kept);
+      stats.games = games.length;
     }
   }
   // exercises whose solution is in the theory: the theory continuation from the same position becomes their solution (after

@@ -48,6 +48,7 @@ import {
 import {
   enhanceBookWithAi,
   getBookReaderToc,
+  repairSingleMoveOcrWithRefDb,
   stitchSplitGamesWithRefDb,
   translateDatabaseComments,
   translateGamesCommentsInPlace,
@@ -1910,5 +1911,92 @@ describe('Phase 4.6: Strict Split Pairs, Move-Focused AI Bridge, Exercise Dedup 
     expect(list[0].headers.Result).toBe('1-0');
     expect(list[0].mainline().map((n) => n.san)).toEqual(fullSans);
     expect(queries.some((q) => q.white === 'Varn' && q.black === 'Soko')).toBe(true);
+  });
+
+  it('Wave 6: repairSingleMoveOcrWithRefDb fixes isolated 1-move OCR errors & null moves, and full rewind stitches drifted p1 past move 20', () => {
+    // 1) Isolated 1-move OCR error ("6.Qe2" instead of "6.Re1") after >= 8 matching plies, with >= 2 consecutive
+    // reconnecting moves ("6...b5 7.Bb3 d6 8.c3 O-O"), preserving comments, NAGs, and variations!
+    const fullSans = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O'];
+    const refGame = parseFirstGame(
+      '[White "Mercer, John"]\n[Black "Kovac, Paul"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 1-0',
+    );
+    const ocrBugGame = parseFirstGame(
+      '[White "J. Mercer"]\n[Black "P. Kovac"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 (5... b5 6. Bb3 Be7) 6. Qe2! {Key rook move.} b5 7. Bb3 d6 8. c3 O-O 1-0',
+    );
+    const nullMoveBugGame = parseFirstGame(
+      '[White "J. Mercer"]\n[Black "P. Kovac"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. -- b5 7. Bb3 d6 8. c3 O-O 1-0',
+    );
+    // Negative: intentional deviation ("6.d3 d6 7.c3 O-O 8.Nbd2") that does NOT reconnect to refGame ("6...b5 7.Bb3")
+    const intentionalGame = parseFirstGame(
+      '[White "J. Mercer"]\n[Black "P. Kovac"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. d3 d6 7. c3 O-O 8. Nbd2 *',
+    );
+
+    const encRef = encodeGame(refGame);
+    const fakeLib = {
+      list: () => [{ id: 'ref6', name: 'Ref6', file: 'ref6.kbdb', games: 1, indexed: true, origin: 'pgn' }],
+      handle: () => ({
+        db: {
+          search: () => [1],
+          getGame: () => ({ tokens: encRef.tokens, comments: encRef.comments, fen: START_FEN, headers: refGame.headers }),
+        },
+        index: null,
+      }),
+    } as unknown as Library;
+
+    const fixedCount = repairSingleMoveOcrWithRefDb([ocrBugGame, nullMoveBugGame, intentionalGame], fakeLib);
+    expect(fixedCount).toBe(2);
+    expect(ocrBugGame.mainline().map((n) => n.san)).toEqual(fullSans);
+    expect(nullMoveBugGame.mainline().map((n) => n.san)).toEqual(fullSans);
+    // Comments, NAGs, and earlier variation stay 100% intact
+    expect(ocrBugGame.mainline()[10].comment).toContain('Key rook move.');
+    expect(ocrBugGame.mainline()[10].nags).toContain(1);
+    expect(ocrBugGame.mainline()[8].children.length).toBe(2);
+    // Intentional non-reconnecting line stays completely untouched
+    expect(intentionalGame.mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'd3', 'd6', 'c3', 'O-O', 'Nbd2',
+    ]);
+
+    // 2) Full rewind (> 12 plies) + findSplitGamePairs when p1 was hijacked up to move 16 while p2 starts at move 7
+    const longRefSans = [
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7',
+      'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O', 'h3', 'Na5', 'Bc2', 'c5',
+    ];
+    const longRef = parseFirstGame(
+      '[White "Mercer, John"]\n[Black "Kovac, Paul"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Na5 10. Bc2 c5 1-0',
+    );
+    const encLong = encodeGame(longRef);
+    const fakeLibLong = {
+      list: () => [{ id: 'refLong6', name: 'RefLong6', file: 'refLong6.kbdb', games: 1, indexed: true, origin: 'pgn' }],
+      handle: () => ({
+        db: {
+          search: () => [1],
+          getGame: () => ({ tokens: encLong.tokens, comments: encLong.comments, fen: START_FEN, headers: longRef.headers }),
+        },
+        index: null,
+      }),
+    } as unknown as Library;
+
+    // p1 matches for 10 plies (1.e4..5...Be7), then gets hijacked for 20 wrong plies up to move 15 (with comment)
+    const p1Hijacked = parseFirstGame(
+      '[White "J. Mercer"]\n[Black "P. Kovac"]\n[Round "7"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. d3 {Embedded example.} d6 7. c3 O-O 8. Nbd2 b5 9. Bc2 Re8 10. Re1 Bf8 11. Nf1 h6 12. Ng3 g6 13. h3 Bg7 14. a4 Bb7 15. Be3 Qd7 *',
+    );
+    const posBeforeBb3 = Position.fromFen(START_FEN);
+    for (const s of longRefSans.slice(0, 12)) posBeforeBb3.makeMove(posBeforeBb3.parseSan(s)!);
+    // p2 continues from move 7 (7 < endFullmove 15 - 4 = 11!)
+    const p2At7 = parseFirstGame(
+      `[White "J. Mercer"]\n[Black "P. Kovac"]\n[Round "7.2"]\n[SetUp "1"]\n[FEN "${posBeforeBb3.fen()}"]\n[Result "1-0"]\n\n7. Bb3 d6 8. c3 O-O 9. h3 Na5 10. Bc2 c5 1-0`,
+    );
+
+    expect(findSplitGamePairs([p1Hijacked, p2At7])).toHaveLength(1);
+    const listLong = [p1Hijacked, p2At7];
+    const mergedLong = stitchSplitGamesWithRefDb(listLong, fakeLibLong);
+    expect(mergedLong).toBe(1);
+    expect(listLong).toHaveLength(1);
+    expect(listLong[0].headers.Result).toBe('1-0');
+    expect(listLong[0].mainline().map((n) => n.san)).toEqual(longRefSans);
+    // Displaced commented tail is preserved as a variation on 5...Be7
+    const anchor5Be7 = listLong[0].mainline()[9];
+    expect(anchor5Be7.children.length).toBe(2);
+    expect(anchor5Be7.children[1].comment).toContain('Embedded example.');
   });
 });

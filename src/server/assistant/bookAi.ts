@@ -43,9 +43,9 @@ import {
   type BookAiStats,
   type BookEntryKind,
 } from '../../core/assistant/bookAi.ts';
-import { BLACK, Position, START_FEN } from '../../core/chess.ts';
+import { BLACK, F_NULL, NULL_MOVE, Position, START_FEN } from '../../core/chess.ts';
 import { decodeGame, encodeGame } from '../../core/codec.ts';
-import type { Game } from '../../core/game.ts';
+import type { Game, GameNode } from '../../core/game.ts';
 import type { AppLang } from '../../core/lang.ts';
 import { writeGame } from '../../core/pgn.ts';
 import { PositionIndex } from '../db/posindex.ts';
@@ -158,6 +158,240 @@ function renumberBookOrder(games: Game[]): void {
   }
 }
 
+function decodeRefGameWithHeaders(
+  stored: NonNullable<ReturnType<ReturnType<Library['handle']>['db']['getGame']>>,
+): Game {
+  const refGame = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
+  if (stored.headers) Object.assign(refGame.headers, stored.headers);
+  else if (stored.row) {
+    refGame.headers.White = stored.row.white;
+    refGame.headers.Black = stored.row.black;
+  }
+  return refGame;
+}
+
+/**
+ * Shared fast surname lookup in RefDB (exact -> *sur* -> 4-char prefix transliteration fallback),
+ * returning up to 30 candidate Game objects matching both surnames (fuzzy-filtered on prefix fallback).
+ */
+function searchRefCandidatesByPlayers(
+  db: ReturnType<Library['handle']>['db'],
+  whiteHeader?: string,
+  blackHeader?: string,
+): Array<{ gid: number; game: Game }> {
+  if (typeof db.search !== 'function') return [];
+  const wSur = extractPlayerSurname(whiteHeader);
+  const bSur = extractPlayerSurname(blackHeader);
+  if (wSur.length < 3 || bSur.length < 3) return [];
+
+  let ids: ArrayLike<number> = db.search({ white: wSur, black: bSur });
+  if (!ids.length) {
+    ids = db.search({ white: `*${wSur}*`, black: `*${bSur}*` });
+  }
+  let usedPrefixFallback = false;
+  if (!ids.length && wSur.length >= 5 && bSur.length >= 5) {
+    const wPre = wSur.slice(0, 4);
+    const bPre = bSur.slice(0, 4);
+    ids = db.search({ white: wPre, black: bPre });
+    if (!ids.length) {
+      ids = db.search({ white: `*${wPre}*`, black: `*${bPre}*` });
+    }
+    usedPrefixFallback = ids.length > 0;
+  } else if (!ids.length && (wSur.length >= 5 || bSur.length >= 5)) {
+    const wPre = wSur.length >= 5 ? wSur.slice(0, 4) : wSur;
+    const bPre = bSur.length >= 5 ? bSur.slice(0, 4) : bSur;
+    ids = db.search({ white: wPre, black: bPre });
+    if (!ids.length) {
+      ids = db.search({ white: `*${wPre}*`, black: `*${bPre}*` });
+    }
+    usedPrefixFallback = ids.length > 0;
+  }
+  if (!ids.length) return [];
+
+  let candIds: number[];
+  if (usedPrefixFallback && typeof db.rows === 'function') {
+    const sample = Array.from(ids).slice(0, 200);
+    const rows = db.rows(sample);
+    candIds = rows
+      .filter((r) => surnamesFuzzyMatch(wSur, r.white) && surnamesFuzzyMatch(bSur, r.black))
+      .slice(0, 30)
+      .map((r) => r.id);
+  } else {
+    candIds = Array.from(ids).slice(0, usedPrefixFallback ? 60 : 30);
+  }
+
+  const out: Array<{ gid: number; game: Game }> = [];
+  const seen = new Set<number>();
+  for (const gid of candIds) {
+    if (out.length >= 30) break;
+    if (seen.has(gid)) continue;
+    seen.add(gid);
+    const stored = db.getGame(gid);
+    if (!stored) continue;
+    if (usedPrefixFallback) {
+      const rw = stored.headers?.White ?? stored.row?.white ?? '';
+      const rb = stored.headers?.Black ?? stored.row?.black ?? '';
+      if (rw && rb && (!surnamesFuzzyMatch(wSur, rw) || !surnamesFuzzyMatch(bSur, rb))) continue;
+    }
+    out.push({ gid, game: decodeRefGameWithHeaders(stored) });
+  }
+  return out;
+}
+
+/**
+ * 0-token pass (runs inside `stitchSplitGamesWithRefDb` BEFORE merge passes):
+ * For every named standard-start game (>= 8 plies) that matches a RefDB game by surnames + >= 8-ply opening prefix,
+ * detects isolated single-move OCR errors (e.g. "Qf6" vs "Nf6", "Qh4" vs "c3", or "--" null move) where replacing
+ * ONLY that single move causes the next >= 2 consecutive mainline moves to reconnect move-for-move with the RefDB game
+ * and keeps the remaining mainline legal. Rebuilds descendant FENs cleanly while preserving all comments, NAGs, shapes,
+ * and legal subvariations.
+ */
+export function repairSingleMoveOcrWithRefDb(games: Game[], lib?: Library): number {
+  const refId = lib ? bestIndexedRefDbId(lib) : null;
+  if (!lib || !refId) return 0;
+  let refDb: ReturnType<Library['handle']>['db'];
+  try {
+    refDb = lib.handle(refId).db;
+  } catch {
+    return 0;
+  }
+
+  const rebuildSubtree = (node: GameNode, pos: Position): void => {
+    const kept: GameNode[] = [];
+    for (const ch of node.children) {
+      let mv = 0;
+      if ((ch.move & F_NULL) !== 0) {
+        if (!pos.inCheck()) mv = NULL_MOVE;
+      } else {
+        mv = pos.parseSan(ch.san);
+      }
+      if (!mv) continue;
+      const san = mv === NULL_MOVE ? '--' : pos.san(mv);
+      pos.makeMove(mv);
+      ch.move = mv;
+      ch.san = san;
+      ch.fen = pos.fen();
+      rebuildSubtree(ch, pos);
+      pos.unmakeMove();
+      kept.push(ch);
+    }
+    node.children = kept;
+  };
+
+  let totalFixed = 0;
+  for (const g of games) {
+    if (!g.isStandardStart || g.headers.Exercise !== undefined || g.headers.BookKind === 'exercise' || g.headers.BookKind === 'text') continue;
+    const gMain = g.mainline();
+    if (gMain.length < 8) continue;
+
+    const cands = searchRefCandidatesByPlayers(refDb, g.headers.White, g.headers.Black);
+    if (!cands.length) continue;
+
+    const matchedRefs: Array<{ refMain: GameNode[]; prefix: number }> = [];
+    for (const { game: refGame } of cands) {
+      if (!refGame.isStandardStart) continue;
+      if (
+        !gamesHaveSamePlayers(g, refGame) &&
+        !(surnamesFuzzyMatch(g.headers.White, refGame.headers.White) && surnamesFuzzyMatch(g.headers.Black, refGame.headers.Black))
+      ) {
+        continue;
+      }
+      const refMain = refGame.mainline();
+      if (refMain.length < 10) continue;
+      let pref = 0;
+      const lim = Math.min(gMain.length, refMain.length);
+      while (pref < lim && gMain[pref].move === refMain[pref].move) pref++;
+      if (pref >= 8) matchedRefs.push({ refMain, prefix: pref });
+    }
+    if (!matchedRefs.length) continue;
+
+    for (let idx = 8; idx < gMain.length - 2; idx++) {
+      const curNode = gMain[idx];
+      const parent = curNode.parent;
+      if (!parent) continue;
+
+      const agreeingMoves = new Set<number>();
+      let bestRefMain: GameNode[] | null = null;
+      for (const { refMain } of matchedRefs) {
+        if (idx + 2 >= refMain.length) continue;
+        if (refMain[idx - 1].fen.split(' ').slice(0, 2).join(' ') !== parent.fen.split(' ').slice(0, 2).join(' ')) continue;
+        const refMove = refMain[idx].move;
+        if (curNode.move === refMove) {
+          agreeingMoves.clear();
+          bestRefMain = null;
+          break;
+        }
+        let testPos: Position;
+        try {
+          testPos = Position.fromFen(parent.fen);
+        } catch {
+          continue;
+        }
+        if (!testPos.legalMoves().includes(refMove)) continue;
+        testPos.makeMove(refMove);
+        const m1 = testPos.parseSan(gMain[idx + 1].san);
+        if (!m1 || m1 !== refMain[idx + 1].move) continue;
+        testPos.makeMove(m1);
+        const m2 = testPos.parseSan(gMain[idx + 2].san);
+        if (!m2 || m2 !== refMain[idx + 2].move) continue;
+        testPos.makeMove(m2);
+        agreeingMoves.add(refMove);
+        bestRefMain = refMain;
+      }
+
+      if (agreeingMoves.size !== 1 || !bestRefMain) continue;
+      const [fixMove] = [...agreeingMoves];
+      if (parent.children.some((c) => c !== curNode && c.move === fixMove)) continue;
+
+      let dryPos: Position;
+      try {
+        dryPos = Position.fromFen(parent.fen);
+      } catch {
+        continue;
+      }
+      dryPos.makeMove(fixMove);
+      let dryOk = true;
+      for (let t = idx + 1; t < gMain.length; t++) {
+        const nodeT = gMain[t];
+        const mvT = (nodeT.move & F_NULL) !== 0 ? (dryPos.inCheck() ? 0 : NULL_MOVE) : dryPos.parseSan(nodeT.san);
+        if (mvT) {
+          dryPos.makeMove(mvT);
+          continue;
+        }
+        if (t + 2 < gMain.length && t + 2 < bestRefMain.length) {
+          const altMv = bestRefMain[t].move;
+          if (dryPos.legalMoves().includes(altMv)) {
+            const p2 = dryPos.clone();
+            p2.makeMove(altMv);
+            const n1 = p2.parseSan(gMain[t + 1].san);
+            if (n1 && n1 === bestRefMain[t + 1].move) {
+              p2.makeMove(n1);
+              const n2 = p2.parseSan(gMain[t + 2].san);
+              if (n2 && n2 === bestRefMain[t + 2].move) {
+                dryPos.makeMove(altMv);
+                continue;
+              }
+            }
+          }
+        }
+        dryOk = false;
+        break;
+      }
+      if (!dryOk) continue;
+
+      const applyPos = Position.fromFen(parent.fen);
+      const newSan = applyPos.san(fixMove);
+      applyPos.makeMove(fixMove);
+      curNode.move = fixMove;
+      curNode.san = newSan;
+      curNode.fen = applyPos.fen();
+      rebuildSubtree(curNode, applyPos);
+      totalFixed++;
+    }
+  }
+  return totalFixed;
+}
+
 function tryStitchViaRefGame(
   p1: Game,
   p2: Game,
@@ -167,10 +401,14 @@ function tryStitchViaRefGame(
   maxLookahead = 30,
 ): boolean {
   const refMain = [refGame.root, ...refGame.mainline()];
+  const p2StartPly = (p2.startFullmove - 1) * 2 + (p2.startTurn === BLACK ? 1 : 0);
+  const refPlayersOk =
+    gamesHaveSamePlayers(p1, refGame) ||
+    (surnamesFuzzyMatch(p1.headers.White, refGame.headers.White) &&
+      surnamesFuzzyMatch(p1.headers.Black, refGame.headers.Black));
+
   let bestMatchIdx = -1;
   let bestRewind = Infinity;
-
-  // Find the deepest node of p1's tail (smallest rewindPlies) that appears in refGame
   for (let idx = 0; idx < refMain.length; idx++) {
     const k = refMain[idx].fen.split(' ').slice(0, 2).join(' ');
     const rw = tailKeyToRewind.get(k);
@@ -180,34 +418,97 @@ function tryStitchViaRefGame(
       if (rw === 0) break;
     }
   }
-  if (bestMatchIdx < 0) return false;
-
-  const maxEnd = Math.min(refMain.length - 1, bestMatchIdx + maxLookahead);
-  const p2StartPly = (p2.startFullmove - 1) * 2 + (p2.startTurn === BLACK ? 1 : 0);
-  const refPlayersOk =
-    gamesHaveSamePlayers(p1, refGame) ||
-    (surnamesFuzzyMatch(p1.headers.White, refGame.headers.White) &&
-      surnamesFuzzyMatch(p1.headers.Black, refGame.headers.Black));
-  const candidates: Array<{ k: number; effDiff: number; diff: number; plyDist: number }> = [];
-  for (let k = bestMatchIdx; k <= maxEnd; k++) {
-    const curPl = refMain[k].fen.split(' ')[0];
-    const { diff, caseSwaps, nonSwapDiff } = placementDiffDetail(curPl, targetPl);
-    if (diff <= 5 || (diff <= 6 && caseSwaps >= 2 && nonSwapDiff <= 4)) {
-      const effDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
-      candidates.push({ k, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
+  if (bestMatchIdx >= 0) {
+    const maxEnd = Math.min(refMain.length - 1, bestMatchIdx + maxLookahead);
+    const candidates: Array<{ k: number; effDiff: number; diff: number; plyDist: number }> = [];
+    for (let k = bestMatchIdx; k <= maxEnd; k++) {
+      const curPl = refMain[k].fen.split(' ')[0];
+      const { diff, caseSwaps, nonSwapDiff } = placementDiffDetail(curPl, targetPl);
+      if (diff <= 5 || (diff <= 6 && caseSwaps >= 2 && nonSwapDiff <= 4)) {
+        const effDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
+        candidates.push({ k, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
+      }
+    }
+    candidates.sort((a, b) => a.effDiff - b.effDiff || a.diff - b.diff || a.plyDist - b.plyDist || a.k - b.k);
+    for (const { k, diff } of candidates) {
+      const bridgeInts = refMain.slice(bestMatchIdx + 1, k + 1).map((n) => n.move);
+      const prevOff = k > 0 && placementDiffDetail(refMain[k - 1].fen.split(' ')[0], targetPl).diff <= 1;
+      const nextOff = k + 1 < refMain.length && placementDiffDetail(refMain[k + 1].fen.split(' ')[0], targetPl).diff <= 1;
+      const refTrustedSingleMove = diff <= 2 && (prevOff || nextOff || refPlayersOk);
+      const refNextMove = k + 1 < refMain.length ? refMain[k + 1].move : undefined;
+      if (
+        verifyAndStitchGameParts(p1, p2, bridgeInts, {
+          rewindPlies: bestRewind,
+          refTrustedSingleMove,
+          refNextMove,
+        }).stitched
+      ) {
+        return true;
+      }
     }
   }
-  // Always prefer minimum effective placement diff first (case-swaps cost less than dropped pieces)
-  candidates.sort((a, b) => a.effDiff - b.effDiff || a.diff - b.diff || a.plyDist - b.plyDist || a.k - b.k);
-  for (const { k, diff } of candidates) {
-    const bridgeInts = refMain.slice(bestMatchIdx + 1, k + 1).map((n) => n.move);
+
+  // Full-rewind stitch for verified RefDB player matches (`refPlayersOk === true`):
+  // when p1 was hijacked by an embedded variation/example past the 12-ply tail window, find the deepest common node
+  // across ALL of p1 (requiring >= 6 common prefix plies) and rewind cleanly to it while keeping old comments as variation.
+  if (!refPlayersOk) return false;
+  const p1Main = [p1.root, ...p1.mainline()];
+  if (p1Main.length <= 6) return false;
+
+  const fullCandidates: Array<{ k: number; effDiff: number; diff: number; plyDist: number }> = [];
+  for (let k = 6; k < refMain.length; k++) {
+    const curPl = refMain[k].fen.split(' ')[0];
+    const { diff, caseSwaps, nonSwapDiff } = placementDiffDetail(curPl, targetPl);
+    if (diff <= 2 || (diff <= 4 && caseSwaps >= 2)) {
+      const effDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
+      fullCandidates.push({ k, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
+    }
+  }
+  if (!fullCandidates.length) return false;
+  fullCandidates.sort((a, b) => a.effDiff - b.effDiff || a.diff - b.diff || a.plyDist - b.plyDist || a.k - b.k);
+
+  const p1KeyToMaxIdx = new Map<string, number>();
+  for (let i = 0; i < p1Main.length; i++) {
+    p1KeyToMaxIdx.set(p1Main[i].fen.split(' ').slice(0, 2).join(' '), i);
+  }
+  let commonPrefix = 0;
+  if (p1.isStandardStart && refGame.isStandardStart) {
+    const lim = Math.min(p1Main.length, refMain.length);
+    for (let t = 1; t < lim; t++) {
+      if (p1Main[t].move === refMain[t].move) commonPrefix++;
+      else break;
+    }
+  } else {
+    const refKeys = new Set(refMain.map((n) => n.fen.split(' ').slice(0, 2).join(' ')));
+    for (let t = 1; t < p1Main.length; t++) {
+      if (refKeys.has(p1Main[t].fen.split(' ').slice(0, 2).join(' '))) commonPrefix++;
+    }
+  }
+  if (commonPrefix < 6) return false;
+
+  for (const { k, diff } of fullCandidates) {
+    let anchorRefIdx = -1;
+    let anchorP1Idx = -1;
+    for (let r = k; r >= 6; r--) {
+      const rKey = refMain[r].fen.split(' ').slice(0, 2).join(' ');
+      const pi = p1KeyToMaxIdx.get(rKey);
+      if (pi !== undefined && pi >= 6) {
+        anchorRefIdx = r;
+        anchorP1Idx = pi;
+        break;
+      }
+    }
+    if (anchorRefIdx < 0 || anchorP1Idx < 0) continue;
+    const fullRewind = p1Main.length - 1 - anchorP1Idx;
+    const bridgeInts = refMain.slice(anchorRefIdx + 1, k + 1).map((n) => n.move);
     const prevOff = k > 0 && placementDiffDetail(refMain[k - 1].fen.split(' ')[0], targetPl).diff <= 1;
     const nextOff = k + 1 < refMain.length && placementDiffDetail(refMain[k + 1].fen.split(' ')[0], targetPl).diff <= 1;
     const refTrustedSingleMove = diff <= 2 && (prevOff || nextOff || refPlayersOk);
     const refNextMove = k + 1 < refMain.length ? refMain[k + 1].move : undefined;
     if (
       verifyAndStitchGameParts(p1, p2, bridgeInts, {
-        rewindPlies: bestRewind,
+        rewindPlies: fullRewind,
+        allowFullRewind: true,
         refTrustedSingleMove,
         refNextMove,
       }).stitched
@@ -220,13 +521,15 @@ function tryStitchViaRefGame(
 
 /**
  * Layer 2 (Local Reference DB, 0 tokens, < 0.1s):
- * Reconnect split annotated game parts (`Round N` + `Round N.2`/`N.3`) even when OCR drifted 1-3 moves at the end of Part 1:
+ * First repairs isolated 1-move OCR errors (`repairSingleMoveOcrWithRefDb`), then reconnects split annotated
+ * game parts (`Round N` + `Round N.2`/`N.3`) via:
  * (0) Instant exact 0-bridge match;
- * (a) Fast Player-Surname Lookup (`db.search({ white, black })`, max 30 games, rewind 0..8, lookahead 0..20 half-moves);
- * (b) PositionIndex Rewind Lookup fallback (`rewind = 0..6`, max 30 games/ply, lookahead 0..20 half-moves);
+ * (a) Fast Player-Surname Lookup (exact / wildcard / 4-char transliteration prefix, rewind 0..12 + full rewind for verified matches);
+ * (b) PositionIndex Rewind Lookup fallback (`rewind = 0..10`, max 30 games/ply);
  * (c) Direct 0-bridge rewind fallback (`rewind = 1..6`, no ref DB needed).
  */
 export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number {
+  if (lib) repairSingleMoveOcrWithRefDb(games, lib);
   let totalMerged = 0;
   const refId = lib ? bestIndexedRefDbId(lib) : null;
   let refHandle: { db: ReturnType<Library['handle']>['db']; index: PositionIndex | null } | null = null;
@@ -269,76 +572,16 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
       const seenGids = new Set<number>();
       let stitched = false;
 
-      const decodeRefWithHeaders = (stored: NonNullable<ReturnType<ReturnType<Library['handle']>['db']['getGame']>>): Game => {
-        const refGame = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
-        if (stored.headers) Object.assign(refGame.headers, stored.headers);
-        else if (stored.row) {
-          refGame.headers.White = stored.row.white;
-          refGame.headers.Black = stored.row.black;
-        }
-        return refGame;
-      };
-
       // (a) Fast Player-Surname Lookup (<1ms via players dictionary index, up to 30 candidates)
-      if (refHandle?.db && typeof refHandle.db.search === 'function') {
-        const wSur = extractPlayerSurname(p1.headers.White);
-        const bSur = extractPlayerSurname(p1.headers.Black);
-        if (wSur.length >= 3 && bSur.length >= 3) {
-          let ids: ArrayLike<number> = refHandle.db.search({ white: wSur, black: bSur });
-          if (!ids.length) {
-            ids = refHandle.db.search({ white: `*${wSur}*`, black: `*${bSur}*` });
-          }
-          let usedPrefixFallback = false;
-          if (!ids.length && wSur.length >= 5 && bSur.length >= 5) {
-            const wPre = wSur.slice(0, 4);
-            const bPre = bSur.slice(0, 4);
-            ids = refHandle.db.search({ white: wPre, black: bPre });
-            if (!ids.length) {
-              ids = refHandle.db.search({ white: `*${wPre}*`, black: `*${bPre}*` });
-            }
-            usedPrefixFallback = ids.length > 0;
-          } else if (!ids.length && (wSur.length >= 5 || bSur.length >= 5)) {
-            const wPre = wSur.length >= 5 ? wSur.slice(0, 4) : wSur;
-            const bPre = bSur.length >= 5 ? bSur.slice(0, 4) : bSur;
-            ids = refHandle.db.search({ white: wPre, black: bPre });
-            if (!ids.length) {
-              ids = refHandle.db.search({ white: `*${wPre}*`, black: `*${bPre}*` });
-            }
-            usedPrefixFallback = ids.length > 0;
-          }
-
-          let candIds: number[];
-          if (usedPrefixFallback && typeof refHandle.db.rows === 'function') {
-            const sample = Array.from(ids).slice(0, 200);
-            const rows = refHandle.db.rows(sample);
-            candIds = rows
-              .filter((r) => surnamesFuzzyMatch(wSur, r.white) && surnamesFuzzyMatch(bSur, r.black))
-              .slice(0, 30)
-              .map((r) => r.id);
-          } else {
-            candIds = Array.from(ids).slice(0, usedPrefixFallback ? 60 : 30);
-          }
-
-          let tried = 0;
-          for (const gid of candIds) {
-            if (tried >= 30) break;
-            if (seenGids.has(gid)) continue;
-            seenGids.add(gid);
-            const stored = refHandle.db.getGame(gid);
-            if (!stored) continue;
-            if (usedPrefixFallback) {
-              const rw = stored.headers?.White ?? stored.row?.white ?? '';
-              const rb = stored.headers?.Black ?? stored.row?.black ?? '';
-              if (rw && rb && (!surnamesFuzzyMatch(wSur, rw) || !surnamesFuzzyMatch(bSur, rb))) continue;
-            }
-            tried++;
-            const refGame = decodeRefWithHeaders(stored);
-            if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 30)) {
-              gone.add(p2);
-              totalMerged++;
-              stitched = true;
-              break;
-            }
+      if (refHandle?.db) {
+        const refCands = searchRefCandidatesByPlayers(refHandle.db, p1.headers.White, p1.headers.Black);
+        for (const { gid, game: refGame } of refCands) {
+          seenGids.add(gid);
+          if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 30)) {
+            gone.add(p2);
+            totalMerged++;
+            stitched = true;
+            break;
           }
         }
       }
@@ -361,7 +604,7 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
             seenGids.add(gid);
             const stored = refHandle.db.getGame(gid);
             if (!stored) continue;
-            const refGame = decodeRefWithHeaders(stored);
+            const refGame = decodeRefGameWithHeaders(stored);
             if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 30)) {
               gone.add(p2);
               totalMerged++;

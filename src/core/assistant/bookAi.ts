@@ -1190,14 +1190,17 @@ export function findSplitGamePairs(games: Game[]): SplitGamePair[] {
       const main2 = p2.mainline();
       const moveContinues = p2.startFullmove >= Math.max(1, endFullmove - 4);
       const customFenDefaultMove = !p2.isStandardStart && p2.startFullmove === 1;
+      const customFenHasMoves = !p2.isStandardStart && main2.length >= 1;
       const sameRoundSplit = Boolean(
         r1 &&
           r2 &&
           r1.base === r2.base &&
           r2.sub > r1.sub &&
-          (moveContinues || customFenDefaultMove),
+          (moveContinues || customFenDefaultMove || customFenHasMoves),
       );
-      const samePlayersNext = j === i + 1 && (p2.startFullmove >= Math.max(2, endFullmove - 2) || customFenDefaultMove);
+      const samePlayersNext =
+        j === i + 1 &&
+        (p2.startFullmove >= Math.max(2, endFullmove - 2) || customFenDefaultMove || customFenHasMoves);
 
       if (!sameRoundSplit && !samePlayersNext) continue;
 
@@ -1573,9 +1576,10 @@ export function verifyAndStitchGameParts(
   part1: Game,
   part2: Game,
   bridgeMoves: string | number[],
-  opts: { rewindPlies?: number; refTrustedSingleMove?: boolean; refNextMove?: number } = {},
+  opts: { rewindPlies?: number; allowFullRewind?: boolean; refTrustedSingleMove?: boolean; refNextMove?: number } = {},
 ): { stitched: boolean; bridgePlies: number; rewindPlies: number; ocrToleranceUsed: boolean } {
-  const reqRewind = Math.max(0, Math.min(12, Math.floor(opts.rewindPlies ?? 0)));
+  const maxRewind = opts.allowFullRewind ? Math.max(12, part1.mainline().length) : 12;
+  const reqRewind = Math.max(0, Math.min(maxRewind, Math.floor(opts.rewindPlies ?? 0)));
   let anchorNode = part1.mainlineEnd();
   let actualRewind = 0;
   while (actualRewind < reqRewind && anchorNode.parent) {
