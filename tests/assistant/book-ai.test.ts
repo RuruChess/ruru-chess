@@ -2050,4 +2050,70 @@ describe('Phase 4.6: Strict Split Pairs, Move-Focused AI Bridge, Exercise Dedup 
     expect(stitchSplitGamesWithRefDb(listWrong, fakeLib)).toBe(0);
     expect(listWrong).toHaveLength(2);
   });
+
+  it('Wave 9: stitches custom-FEN middlegame parts (with rewind) and 1-ply Part 2 (diff <= 2) via RefDB, plus strips 2-letter initials in surnames', () => {
+    expect(extractPlayerSurname('An.Mercer')).toBe('Mercer');
+    expect(extractPlayerSurname('A.Kovac')).toBe('Kovac');
+    expect(extractPlayerSurname('Van den Berg')).toBe('Berg');
+
+    const fullSans = [
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7',
+      'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O', 'h3', 'Na5', 'Bc2', 'c5',
+    ];
+    const refGame = parseFirstGame(
+      '[White "Mercer, A."]\n[Black "Kovac, B."]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Na5 10. Bc2 c5 1-0',
+    );
+    const enc = encodeGame(refGame);
+    const fakeLib = {
+      list: () => [{ id: 'ref9', name: 'Ref', file: 'ref9.kbdb', games: 1, indexed: true, origin: 'pgn' }],
+      handle: () => ({
+        db: {
+          search: () => [1],
+          getGame: () => ({ tokens: enc.tokens, comments: enc.comments, fen: START_FEN, headers: refGame.headers }),
+        },
+        index: null,
+      }),
+    } as unknown as Library;
+
+    const fenAt = (plies: number) => {
+      const p = Position.fromFen(START_FEN);
+      for (const s of fullSans.slice(0, plies)) p.makeMove(p.parseSan(s)!);
+      return p.fen();
+    };
+
+    // 1) Custom-FEN middlegame Part 1 (starts after 5...Be7, plays 6.Re1 b5 plus 1-ply OCR drift 7.Qe2)
+    //    + Part 2 starting after 8...O-O (9.h3 Na5 10.Bc2 c5) -> rewinds 1 ply, bridges 7.Bb3 d6 8.c3 O-O!
+    const midStart = fenAt(10);
+    const after8OO = fenAt(16);
+    const p1Mid = parseFirstGame(
+      `[White "An.Mercer"]\n[Black "B.Kovac"]\n[Round "17.1"]\n[SetUp "1"]\n[FEN "${midStart}"]\n[Result "*"]\n\n6. Re1 b5 7. Qe2 *`,
+    );
+    const p2Mid = parseFirstGame(
+      `[White "An.Mercer"]\n[Black "B.Kovac"]\n[Round "17.2"]\n[SetUp "1"]\n[FEN "${after8OO}"]\n[Result "1-0"]\n\n9. h3 Na5 10. Bc2 c5 1-0`,
+    );
+    expect(findSplitGamePairs([p1Mid, p2Mid])).toHaveLength(1);
+    const midList = [p1Mid, p2Mid];
+    expect(stitchSplitGamesWithRefDb(midList, fakeLib)).toBe(1);
+    expect(midList).toHaveLength(1);
+    expect(midList[0].headers.Result).toBe('1-0');
+    expect(midList[0].mainline().map((n) => n.san)).toEqual(['Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O', 'h3', 'Na5', 'Bc2', 'c5']);
+
+    // 2) 1-ply Part 2 with diff === 2 dropped pawns when p1 has >= 6 plies and gamesHaveSamePlayers(p1, p2)
+    const after6b5Parts = fenAt(12).split(' ');
+    const dropped2Pl = after6b5Parts[0].replace('2ppbppp', '2ppbpp1').replace('PPPP1PPP', 'PPPP1PP1');
+    expect(placementDiffSquares(after6b5Parts[0], dropped2Pl)).toBe(2);
+    const p1Six = parseFirstGame(
+      '[White "An.Mercer"]\n[Black "B.Kovac"]\n[Round "18"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 *',
+    );
+    const p2OneMove = parseFirstGame(
+      `[White "An.Mercer"]\n[Black "B.Kovac"]\n[Round "18.2"]\n[SetUp "1"]\n[FEN "${dropped2Pl} ${after6b5Parts.slice(1).join(' ')}"]\n[Result "*"]\n\n7. Bb3 *`,
+    );
+    expect(findSplitGamePairs([p1Six, p2OneMove])).toHaveLength(1);
+    const oneList = [p1Six, p2OneMove];
+    expect(stitchSplitGamesWithRefDb(oneList, fakeLib)).toBe(1);
+    expect(oneList).toHaveLength(1);
+    expect(oneList[0].mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3',
+    ]);
+  });
 });

@@ -3239,3 +3239,225 @@ describe('OCR-subset diagrams, threat prose under diagrams, and inline alternati
     expect(fenIdx).toBeGreaterThan(mainIdx);
   });
 });
+
+describe('Wave 9: mainSpine guard, prose-only custom FEN, embedded theory examples, miniature/detour guards, and extended marked player headers', () => {
+  const opts = { title: 'T', author: '', trusted: () => true, fixed: () => true };
+  const headOn = (text: string, page: number): BookParagraph => ({ ...para(text, false, page), heading: true });
+  const runsPara = (runs: Array<{ text: string; main: boolean }>, page = 1): BookParagraph => ({
+    page,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs,
+    text: runs.map((r) => r.text).join(''),
+  });
+  const diag = (id: number, placement: string, turn: 'w' | 'b' | null = null, page = 1): BookParagraph => ({
+    page,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs: [],
+    text: '',
+    diagram: { placement, turn, label: null, caption: '', id },
+  });
+  const header = (g: string) => g.split(/\n(?!\[)/)[0];
+  const mainMoves = (g: string) => {
+    let s = moves(g);
+    for (let prev = ''; prev !== s; ) (prev = s), (s = s.replace(/\([^()]*\)/g, ''));
+    return s.replace(/\s+/g, ' ').trim();
+  };
+
+  it('never lets a bold sub-move inside a non-bold variation steal mainTip', () => {
+    const res = parseBook(
+      [
+        headOn('Part 1', 1),
+        para('STEP BY STEP', false, 1),
+        para('1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nc6 5.Nc3 e6 6.Be3', true, 1),
+        // Bold main move 6...a6, then non-bold alternative 6...Nf6 with a bold sub-move 7.Qd2 inside it
+        runsPara(
+          [
+            { text: '6...a6 ', main: true },
+            { text: 'Alternatively 6...Nf6 is met by ', main: false },
+            { text: '7.Qd2 ', main: true },
+            { text: 'with pressure.', main: false },
+          ],
+          1,
+        ),
+        // Mainline continues cleanly from 6...a6 (7...Nf6 is only legal after 6...a6, not after 6...Nf6 7.Qd2)
+        para('7.Be2 Nf6 8.O-O Be7', true, 1),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(1);
+    expect(mainMoves(gs[0])).toContain('6. Be3 a6 7. Be2 Nf6 8. O-O Be7');
+    expect(moves(gs[0])).toContain('6... Nf6 7. Qd2');
+
+    // Direct Builder.play onMainSpine test: 7.Nb5 (bold) is legal ONLY after non-bold 6...Nf6 (illegal after 6...a6)
+    const resOnlyAlt = parseBook(
+      [
+        headOn('Part 1', 1),
+        para('STEP BY STEP', false, 1),
+        para('1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nc6 5.Nc3 e6 6.Be3', true, 1),
+        runsPara(
+          [
+            { text: '6...a6 ', main: true },
+            { text: 'If 6...Nf6 ', main: false },
+            { text: '7.Nb5 ', main: true },
+            { text: 'a6 8.Na3.', main: false },
+          ],
+          1,
+        ),
+        para('7.Be2 Nf6 8.O-O Be7', true, 1),
+      ],
+      opts,
+    );
+    const gsOnly = games(resOnlyAlt.pgn);
+    expect(gsOnly).toHaveLength(1);
+    expect(mainMoves(gsOnly[0])).toContain('6. Be3 a6 7. Be2 Nf6 8. O-O Be7');
+    expect(moves(gsOnly[0])).toContain('6... Nf6 7. Ndb5 a6 8. Na3');
+  });
+
+  it('prevents fake 1-move custom-FEN games from plain prose and absorbs intermediate 0-ply theory diagrams', () => {
+    // 1) Custom-FEN diagram followed by plain prose mentioning "Nd5" without numbered moves -> stays 0-move prose
+    const midPl = 'r1bq1rk1/pp2bppp/2np1n2/4p3/4P3/2N1BP2/PPP3PP/R2QKB1R';
+    const resProse = parseBook(
+      [
+        headOn('Chapter 1', 5),
+        diag(10, midPl, null, 5),
+        para('This positional threat defines the structure. Black fianchettoes to b7 in order to have Nd5. White usually counters carefully.', false, 5),
+      ],
+      opts,
+    );
+    const gsProse = games(resProse.pgn);
+    expect(gsProse).toHaveLength(1);
+    expect(moves(gsProse[0])).toBe('*');
+    expect(gsProse[0].replace(/\s+/g, ' ')).toContain('in order to have Nd5.');
+
+    // 2) Intermediate 0-ply illustrative diagram inside Part 2 - Step by Step is absorbed into the main theory game
+    const illustPl = 'r1bqkbnr/1p3ppp/p1np4/4p3/4P3/2N1B3/PPP2PPP/R2QKB1R';
+    const resTheory = parseBook(
+      [
+        headOn('Part 2', 10),
+        para('STEP BY STEP', false, 10),
+        para('1.e4 c5 2.Nf3 e6 3.d4 cxd4 4.Nxd4 Nc6 5.Nc3 a6 6.Be3', true, 10),
+        diag(11, illustPl, 'w', 11),
+        para('Illustrative pawn structure for this tabiya without forcing moves.', false, 11),
+        para('6...Nf6 7.Be2 Be7 8.O-O', true, 11),
+      ],
+      opts,
+    );
+    const gsTheory = games(resTheory.pgn);
+    expect(gsTheory).toHaveLength(1);
+    expect(gsTheory[0]).not.toContain('[FEN ');
+    expect(mainMoves(gsTheory[0])).toContain('6. Be3 6... Nf6 7. Be2 Be7 8. O-O');
+    expect(gsTheory[0]).toContain('Illustrative pawn structure for this tabiya');
+  });
+
+  it('preserves theoryMain across an embedded player example inside Step by Step and extracts trapped variations before joining', () => {
+    const N = '\uE000';
+    const exPl = '6k1/5ppp/8/8/8/8/5PPP/3R2K1';
+    const resEx = parseBook(
+      [
+        headOn('Part 4', 20),
+        para('STEP BY STEP', false, 20),
+        para(`1.e4 e5 2.${N}f3 ${N}c6 3.Bb5 a6 4.Ba4 ${N}f6 5.O-O Be7`, true, 20),
+        para('Alpha One - Beta Two', true, 21),
+        para('North City 2002', false, 21),
+        diag(12, exPl, 'w', 21),
+        para('35.Rd8#', true, 21),
+        // Theory resumes after the embedded example -> must attach right back to Part 4 - Step by Step!
+        para('6.Re1 b5 7.Bb3 d6', true, 22),
+      ],
+      opts,
+    );
+    const gsEx = games(resEx.pgn);
+    expect(gsEx).toHaveLength(2);
+    const theoryG = gsEx.find((g) => header(g).includes('Part 4 - Step by Step'))!;
+    const exampleG = gsEx.find((g) => header(g).includes('[White "One, Alpha"]'))!;
+    expect(theoryG).toBeDefined();
+    expect(exampleG).toBeDefined();
+    expect(mainMoves(theoryG)).toContain('5. O-O Be7 6. Re1 b5 7. Bb3 d6');
+    expect(mainMoves(exampleG)).toContain('35. Rd8#');
+  });
+
+  it('protects named player games from bold cited miniatures and stops stale Game 1 detours from leaking into Game 3', () => {
+    // 1) Bold cited miniature in commentary must NOT steal mainTip or close Result
+    const resMini = parseBook(
+      [
+        headOn('Game 1', 1),
+        headOn('Alpha - Beta', 1),
+        para('Harbor 2010', false, 1),
+        para('1.e4 c5 2.Nf3 Nc6 3.d4 cxd4 4.Nxd4', true, 1),
+        para('Compare Mercer-Kovac, Old City 1893: 1 e4 c5 2 Nf3 Nc6 3 d4 cxd4 4 Nxd4 e5 5 Nb5 d6 6 Nd6# (1-0).', true, 1),
+        para('4...Nf6 5.Nc3 a6', true, 1),
+      ],
+      opts,
+    );
+    const gsMini = games(resMini.pgn);
+    expect(gsMini).toHaveLength(1);
+    expect(header(gsMini[0])).toContain('[Result "*"]');
+    expect(mainMoves(gsMini[0])).toContain('1. e4 c5 2. Nf3 Nc6 3. d4 cxd4 4. Nxd4 4... Nf6 5. Nc3 a6');
+
+    // 2) Stale Game 1 diagram detour must be finalized at Game 2 / Game 3 so Game 3's split part stays Round 3.2 (Mercer - Kovac)
+    const N = '\uE000';
+    const detourPl = '6k1/5ppp/8/8/8/8/5PPP/3R2K1';
+    const after4Nxd4 = 'rnbqkbnr/pp2pppp/3p4/8/3NP3/8/PPP2PPP/RNBQKB1R';
+    const resLeak = parseBook(
+      [
+        headOn('Game 1', 1),
+        headOn('Alpha - Beta', 1),
+        para(`1.e4 e5 2.${N}f3 ${N}c6 3.Bb5 a6 4.Ba4 ${N}f6`, true, 1),
+        diag(20, detourPl, 'w', 1),
+        para('20.Rd7 h6', false, 1),
+        headOn('Game 2', 2),
+        headOn('Gamma - Delta', 2),
+        para('1.d4 d5 2.c4 e6 1-0', true, 2),
+        headOn('Game 3', 3),
+        headOn('Mercer - Kovac', 3),
+        para(`1.e4 c5 2.${N}f3 Qf6`, true, 3),
+        diag(21, after4Nxd4, 'b', 3),
+        para(`4...${N}f6 5.${N}c3 a6`, true, 3),
+      ],
+      opts,
+    );
+    const gsLeak = games(resLeak.pgn);
+    const part3b = gsLeak.find((g) => g.includes(`[FEN "${after4Nxd4}`));
+    expect(part3b).toBeDefined();
+    expect(header(part3b!)).toContain('[White "Mercer"]');
+    expect(header(part3b!)).toContain('[Black "Kovac"]');
+    expect(header(part3b!)).toContain('[Round "3.2"]');
+    expect(header(part3b!)).not.toContain('[Round "1.2"]');
+    expect(header(part3b!)).not.toContain('Alpha');
+  });
+
+  it('extends markedPlayerHead for 2-letter initials, particles, and hyphenated double surnames', () => {
+    const res = parseBook(
+      [
+        headOn('Chapter 17', 1),
+        headOn('▶ 17.4 An.Mercer\u2013Van den Berg, North City 2008', 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6', true, 1),
+        headOn('▶ 17.5 de la Cruz\u2013Vargas-Novak', 2),
+        para('1.d4 d5 2.c4 e6 3.Nc3 Nf6', true, 2),
+        headOn('▶ 17.6 Mercer-Kovac\u2013Al.Sokolov', 3),
+        para('1.c4 e5 2.Nc3 Nf6 3.Nf3 Nc6', true, 3),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(3);
+    expect(header(gs[0])).toContain('[White "An.Mercer"]');
+    expect(header(gs[0])).toContain('[Black "Van den Berg"]');
+    expect(header(gs[0])).toContain('[Round "17.4"]');
+    expect(header(gs[0])).toContain('[Site "North City"]');
+    expect(header(gs[0])).toContain('[Date "2008.??.??"]');
+
+    expect(header(gs[1])).toContain('[White "de la Cruz"]');
+    expect(header(gs[1])).toContain('[Black "Vargas-Novak"]');
+    expect(header(gs[1])).toContain('[Round "17.5"]');
+
+    expect(header(gs[2])).toContain('[White "Mercer-Kovac"]');
+    expect(header(gs[2])).toContain('[Black "Al.Sokolov"]');
+    expect(header(gs[2])).toContain('[Round "17.6"]');
+  });
+});

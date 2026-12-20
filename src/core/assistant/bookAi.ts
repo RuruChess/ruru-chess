@@ -1165,7 +1165,7 @@ export function findSplitGamePairs(games: Game[]): SplitGamePair[] {
     const main1 = p1.mainline();
     if (main1.length < 1) continue;
     const isSinglePlyStart = main1.length === 1;
-    if (isSinglePlyStart && !p1.isStandardStart) continue;
+    const isSinglePlyStdStart = isSinglePlyStart && p1.isStandardStart;
 
     // Never pair a game that already finished (explicit Result or checkmate on its final mainline move)
     const res1 = (p1.headers.Result ?? '').trim();
@@ -1190,7 +1190,8 @@ export function findSplitGamePairs(games: Game[]): SplitGamePair[] {
 
       const r2 = roundBaseOf(p2.headers.Round);
       const main2 = p2.mainline();
-      if (isSinglePlyStart && main2.length < 4) continue;
+      if (isSinglePlyStdStart && main2.length < 4) continue;
+      if (isSinglePlyStart && !p1.isStandardStart && main2.length < 2) continue;
       const moveContinues = p2.startFullmove >= Math.max(1, endFullmove - 4);
       const customFenDefaultMove = !p2.isStandardStart && p2.startFullmove === 1;
       const customFenHasMoves = !p2.isStandardStart && main2.length >= 1;
@@ -1441,7 +1442,9 @@ export function extractPlayerSurname(name?: string): string {
     .trim();
   if (!cleaned || cleaned === '?') return '';
 
-  const base = cleaned.includes(',') ? cleaned.split(',')[0].trim() : cleaned;
+  const base = (cleaned.includes(',') ? cleaned.split(',')[0] : cleaned)
+    .replace(/^(?:\p{Lu}\p{Ll}?\.\s*)+/u, '')
+    .trim();
   const words = base
     .split(/\s+/)
     .map((w) => w.replace(/^[^a-z\p{L}'-]+|[^a-z\p{L}'-]+$/giu, ''))

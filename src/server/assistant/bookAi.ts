@@ -402,18 +402,102 @@ function tryStitchViaRefGame(
 ): boolean {
   const refMain = [refGame.root, ...refGame.mainline()];
   const p2StartPly = (p2.startFullmove - 1) * 2 + (p2.startTurn === BLACK ? 1 : 0);
+  const p1Moves = p1.mainline();
+  const p2Main = p2.mainline();
+  const sameP1P2 = gamesHaveSamePlayers(p1, p2);
   const refPlayersOk =
     gamesHaveSamePlayers(p1, refGame) ||
     (surnamesFuzzyMatch(p1.headers.White, refGame.headers.White) &&
       surnamesFuzzyMatch(p1.headers.Black, refGame.headers.Black));
 
+  const singleMoveMatchesRefAt = (k: number): boolean => {
+    if (p2Main.length !== 1 || k + 1 >= refMain.length) return false;
+    try {
+      return Position.fromFen(refMain[k].fen).parseSan(p2Main[0].san) === refMain[k + 1].move;
+    } catch {
+      return false;
+    }
+  };
+
+  // Custom-FEN middlegame / strategy Part 1 (`!p1.isStandardStart`) with verified RefDB player match:
+  // scan `refMain` for the exact placement+turn at the end of `p1` (rewind 0..4), then look ahead up to 16 plies
+  // for `p2`'s starting placement plus >= 2 legal leading moves of `p2` (or 1 exact RefDB move when p1 >= 6 plies).
+  if (!p1.isStandardStart && refPlayersOk) {
+    const allowSingleP2 = sameP1P2 && p1Moves.length >= 6 && p2Main.length === 1;
+    if (p2Main.length >= 2 || allowSingleP2) {
+      const p1All = [p1.root, ...p1Moves];
+      const maxCustomRw = Math.min(4, p1All.length - 1);
+      for (let rw = 0; rw <= maxCustomRw; rw++) {
+        const endKey = p1All[p1All.length - 1 - rw].fen.split(' ').slice(0, 2).join(' ');
+        const anchorIndices: number[] = [];
+        for (let idx = 0; idx < refMain.length; idx++) {
+          if (refMain[idx].fen.split(' ').slice(0, 2).join(' ') === endKey) anchorIndices.push(idx);
+        }
+        if (!anchorIndices.length) continue;
+
+        for (const anchorIdx of anchorIndices) {
+          const maxEnd = Math.min(refMain.length - 1, anchorIdx + 16);
+          const customCands: Array<{ k: number; singleHit: boolean; effDiff: number; diff: number; plyDist: number }> = [];
+          for (let k = anchorIdx; k <= maxEnd; k++) {
+            const curPl = refMain[k].fen.split(' ')[0];
+            const { diff, caseSwaps, nonSwapDiff } = placementDiffDetail(curPl, targetPl);
+            if (!(diff <= 5 || (diff <= 6 && caseSwaps >= 2 && nonSwapDiff <= 4))) continue;
+
+            if (p2Main.length >= 2) {
+              let checkPos: Position;
+              try {
+                checkPos = Position.fromFen(refMain[k].fen);
+              } catch {
+                continue;
+              }
+              let ok2 = true;
+              for (let m = 0; m < 2; m++) {
+                const mv = checkPos.parseSan(p2Main[m].san);
+                if (!mv) {
+                  ok2 = false;
+                  break;
+                }
+                checkPos.makeMove(mv);
+              }
+              if (!ok2) continue;
+              const effDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
+              customCands.push({ k, singleHit: false, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
+            } else if (allowSingleP2 && diff <= 2 && singleMoveMatchesRefAt(k)) {
+              const effDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
+              customCands.push({ k, singleHit: true, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
+            }
+          }
+          customCands.sort(
+            (a, b) =>
+              Number(b.singleHit) - Number(a.singleHit) ||
+              a.effDiff - b.effDiff ||
+              a.diff - b.diff ||
+              a.plyDist - b.plyDist ||
+              a.k - b.k,
+          );
+          for (const { k, diff, singleHit } of customCands) {
+            const bridgeInts = refMain.slice(anchorIdx + 1, k + 1).map((n) => n.move);
+            const refNextMove = k + 1 < refMain.length ? refMain[k + 1].move : undefined;
+            if (
+              verifyAndStitchGameParts(p1, p2, bridgeInts, {
+                rewindPlies: rw,
+                refTrustedSingleMove: singleHit || (diff <= 2 && refPlayersOk),
+                refNextMove,
+              }).stitched
+            ) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+  }
+
   // Strict 1-ply Part 1 stitch (e.g. Part 1 has only "1.d4" and Part 2 starts from a custom FEN with >= 4 moves):
   // requires verified (white, black) match, exact prefix match of p1 at start of refGame, and k in [p1.length..16]
   // where both the board placement and >= 3 consecutive leading moves of p2 match refMain[k+1..k+3].
-  const p1Moves = p1.mainline();
   if (p1Moves.length === 1) {
     if (!p1.isStandardStart || !refGame.isStandardStart || !refPlayersOk) return false;
-    const p2Main = p2.mainline();
     if (p2Main.length < 4 || refMain.length <= 4) return false;
     if (refMain[1].move !== p1Moves[0].move) return false;
     const p2Turn = p2.startTurn === BLACK ? 'b' : 'w';
@@ -466,21 +550,29 @@ function tryStitchViaRefGame(
   }
   if (bestMatchIdx >= 0) {
     const maxEnd = Math.min(refMain.length - 1, bestMatchIdx + maxLookahead);
-    const candidates: Array<{ k: number; effDiff: number; diff: number; plyDist: number }> = [];
+    const candidates: Array<{ k: number; singleHit: boolean; effDiff: number; diff: number; plyDist: number }> = [];
     for (let k = bestMatchIdx; k <= maxEnd; k++) {
       const curPl = refMain[k].fen.split(' ')[0];
       const { diff, caseSwaps, nonSwapDiff } = placementDiffDetail(curPl, targetPl);
       if (diff <= 5 || (diff <= 6 && caseSwaps >= 2 && nonSwapDiff <= 4)) {
         const effDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
-        candidates.push({ k, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
+        const singleHit = diff <= 2 && sameP1P2 && p1Moves.length >= 6 && singleMoveMatchesRefAt(k);
+        candidates.push({ k, singleHit, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
       }
     }
-    candidates.sort((a, b) => a.effDiff - b.effDiff || a.diff - b.diff || a.plyDist - b.plyDist || a.k - b.k);
-    for (const { k, diff } of candidates) {
+    candidates.sort(
+      (a, b) =>
+        Number(b.singleHit) - Number(a.singleHit) ||
+        a.effDiff - b.effDiff ||
+        a.diff - b.diff ||
+        a.plyDist - b.plyDist ||
+        a.k - b.k,
+    );
+    for (const { k, diff, singleHit } of candidates) {
       const bridgeInts = refMain.slice(bestMatchIdx + 1, k + 1).map((n) => n.move);
       const prevOff = k > 0 && placementDiffDetail(refMain[k - 1].fen.split(' ')[0], targetPl).diff <= 1;
       const nextOff = k + 1 < refMain.length && placementDiffDetail(refMain[k + 1].fen.split(' ')[0], targetPl).diff <= 1;
-      const refTrustedSingleMove = diff <= 2 && (prevOff || nextOff || refPlayersOk);
+      const refTrustedSingleMove = singleHit || (diff <= 2 && (prevOff || nextOff || refPlayersOk));
       const refNextMove = k + 1 < refMain.length ? refMain[k + 1].move : undefined;
       if (
         verifyAndStitchGameParts(p1, p2, bridgeInts, {
@@ -498,20 +590,28 @@ function tryStitchViaRefGame(
   // when p1 was hijacked by an embedded variation/example past the 12-ply tail window, find the deepest common node
   // across ALL of p1 (requiring >= 6 common prefix plies) and rewind cleanly to it while keeping old comments as variation.
   if (!refPlayersOk) return false;
-  const p1Main = [p1.root, ...p1.mainline()];
+  const p1Main = [p1.root, ...p1Moves];
   if (p1Main.length <= 6) return false;
 
-  const fullCandidates: Array<{ k: number; effDiff: number; diff: number; plyDist: number }> = [];
+  const fullCandidates: Array<{ k: number; singleHit: boolean; effDiff: number; diff: number; plyDist: number }> = [];
   for (let k = 6; k < refMain.length; k++) {
     const curPl = refMain[k].fen.split(' ')[0];
     const { diff, caseSwaps, nonSwapDiff } = placementDiffDetail(curPl, targetPl);
     if (diff <= 2 || (diff <= 4 && caseSwaps >= 2)) {
       const effDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
-      fullCandidates.push({ k, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
+      const singleHit = diff <= 2 && sameP1P2 && p1Moves.length >= 6 && singleMoveMatchesRefAt(k);
+      fullCandidates.push({ k, singleHit, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
     }
   }
   if (!fullCandidates.length) return false;
-  fullCandidates.sort((a, b) => a.effDiff - b.effDiff || a.diff - b.diff || a.plyDist - b.plyDist || a.k - b.k);
+  fullCandidates.sort(
+    (a, b) =>
+      Number(b.singleHit) - Number(a.singleHit) ||
+      a.effDiff - b.effDiff ||
+      a.diff - b.diff ||
+      a.plyDist - b.plyDist ||
+      a.k - b.k,
+  );
 
   const p1KeyToMaxIdx = new Map<string, number>();
   for (let i = 0; i < p1Main.length; i++) {
@@ -532,7 +632,7 @@ function tryStitchViaRefGame(
   }
   if (commonPrefix < 6) return false;
 
-  for (const { k, diff } of fullCandidates) {
+  for (const { k, diff, singleHit } of fullCandidates) {
     let anchorRefIdx = -1;
     let anchorP1Idx = -1;
     for (let r = k; r >= 6; r--) {
@@ -549,7 +649,7 @@ function tryStitchViaRefGame(
     const bridgeInts = refMain.slice(anchorRefIdx + 1, k + 1).map((n) => n.move);
     const prevOff = k > 0 && placementDiffDetail(refMain[k - 1].fen.split(' ')[0], targetPl).diff <= 1;
     const nextOff = k + 1 < refMain.length && placementDiffDetail(refMain[k + 1].fen.split(' ')[0], targetPl).diff <= 1;
-    const refTrustedSingleMove = diff <= 2 && (prevOff || nextOff || refPlayersOk);
+    const refTrustedSingleMove = singleHit || (diff <= 2 && (prevOff || nextOff || refPlayersOk));
     const refNextMove = k + 1 < refMain.length ? refMain[k + 1].move : undefined;
     if (
       verifyAndStitchGameParts(p1, p2, bridgeInts, {

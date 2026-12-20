@@ -1664,6 +1664,8 @@ class Builder {
   private lazy: { placement: string; turn: 'w' | 'b' | null; fen?: string } | null = null;
   /** named player game (`withPlayers`): never insert null moves ("--") */
   isPlayerGame = false;
+  /** nodes created or touched while parsing a cited foreign miniature inside a player game's commentary */
+  citedMiniatureNodes = new Set<GameNode>();
   /** exercise: included in games even without a solution */
   exercise = false;
   /** image diagram at the start: following text moves (to verify its position) */
@@ -2670,14 +2672,17 @@ class Builder {
       this.proseSidelines.delete(node);
     }
     if (main) {
+      const onMainSpine = parent.isRoot || this.mainNodes.has(parent) || this.mainTip.isRoot;
       // main line first, unless another main-line move is already there
       const first = parent.children[0];
       if (first !== node && !this.mainNodes.has(first)) {
         parent.children.splice(parent.children.indexOf(node), 1);
         parent.children.unshift(node);
       }
-      this.mainNodes.add(node);
-      this.mainTip = node;
+      if (onMainSpine) {
+        this.mainNodes.add(node);
+        this.mainTip = node;
+      }
     } else if (!proseSideline) {
       const first = parent.children[0];
       if (first && first !== node && !this.mainNodes.has(first) && this.proseSidelines.has(first)) {
@@ -2859,6 +2864,34 @@ class Builder {
 
   /** A single paragraph of the book. */
   paragraph(p: BookParagraph): void {
+    // Protect active named player games from bold cited miniatures ("PlayerX-PlayerY, City 1893: 1 e4 c5 ... 6 Nd6# (1-0)"):
+    // strip `main` styling and mark touched nodes so the miniature never steals `mainTip` or closes the outer `Result`.
+    if (this.isPlayerGame && !this.empty && p.text) {
+      const spans = findCitedMiniatureSpans(p.text);
+      if (spans.length) {
+        let off = 0;
+        const subPara = (start: number, end: number, demote: boolean): BookParagraph => {
+          const r = sliceRuns(runsUpTo(p.runs, end), start);
+          const runs = demote ? r.map((x) => ({ ...x, main: false })) : r;
+          return { ...p, runs, text: runs.map((x) => x.text).join(''), lineStarts: undefined };
+        };
+        for (const sp of spans) {
+          if (sp.start > off) this.paragraphInner(subPara(off, sp.start, false), false);
+          const savedCursor = this.cursor;
+          const savedMainTip = this.mainTip;
+          this.paragraphInner(subPara(sp.start, sp.end, true), true);
+          this.cursor = savedCursor;
+          this.mainTip = savedMainTip;
+          off = sp.end;
+        }
+        if (off < p.text.length) this.paragraphInner(subPara(off, p.text.length, false), false);
+        return;
+      }
+    }
+    this.paragraphInner(p, false);
+  }
+
+  private paragraphInner(p: BookParagraph, citedMiniature: boolean): void {
     if (p.page) {
       if (!this.startPage) this.startPage = p.page;
       if (p.page > this.endPage) this.endPage = p.page;
@@ -2882,6 +2915,59 @@ class Builder {
       this.hints = this.labelHints(label[1]);
     }
     const toks = tokenize(runs, this.bare);
+    // Guard against fake 1-move custom-FEN games from plain prose (e.g. "...in order to have Nd5."):
+    // when an empty non-exercise custom-FEN builder gets a paragraph with 0 numbered moves and >= 4 prose words
+    // and no legal chain of >= 2 consecutive moves (nor a direct checkmate), keep it 100% as prose comment.
+    if (!this.game.isStandardStart && this.empty && !this.exercise && !toks.some((t) => t.k === 'move' && t.num !== null)) {
+      const moveToks = toks.filter((t): t is Extract<Token, { k: 'move' }> => t.k === 'move');
+      if (moveToks.length >= 1) {
+        const proseWords =
+          toks
+            .filter((t) => t.k === 'text')
+            .map((t) => t.raw)
+            .join(' ')
+            .match(/\p{L}{2,}/gu)?.length ?? 0;
+        if (proseWords >= 4) {
+          const shortExplicitPlay =
+            proseWords === 4 &&
+            moveToks.length === 1 &&
+            /\bplay\s+[^\s]{2,7}[.!?]?$/i.test(text);
+          let hasLegalChain2 = false;
+          let hasDirectMate = false;
+          const turnsToTry: Array<'w' | 'b'> = this.lazy ? ['w', 'b'] : [this.game.startTurn === 0 ? 'w' : 'b'];
+          const rootPl = this.game.startFen.split(' ')[0];
+          for (const turn of turnsToTry) {
+            let basePos: Position;
+            try {
+              basePos = Position.fromFen(this.lazy ? diagramFen(rootPl, turn) : this.game.startFen);
+            } catch {
+              continue;
+            }
+            for (let ti = 0; ti < toks.length && !hasLegalChain2 && !hasDirectMate; ti++) {
+              const t1 = toks[ti];
+              if (t1.k !== 'move') continue;
+              const m1 = sanIn(basePos, t1.san);
+              if (!m1) continue;
+              const pAfter = basePos.clone();
+              pAfter.makeMove(m1);
+              if (t1.san.endsWith('#') && pAfter.isCheckmate()) {
+                hasDirectMate = true;
+                break;
+              }
+              let tj = ti + 1;
+              while (tj < toks.length && toks[tj].k === 'text' && /^[\s.,;!?]*$/.test(toks[tj].raw)) tj++;
+              const t2 = toks[tj];
+              if (t2?.k === 'move' && sanIn(pAfter, t2.san)) hasLegalChain2 = true;
+            }
+            if (hasLegalChain2 || hasDirectMate) break;
+          }
+          if (!hasLegalChain2 && !hasDirectMate && !shortExplicitPlay) {
+            this.addComment(this.cursor, toks.map((t) => t.raw).join(''));
+            return;
+          }
+        }
+      }
+    }
     this.blackWithoutDots(toks);
     if (imageText) {
       this.demoteAlternatives(toks);
@@ -3520,6 +3606,24 @@ class Builder {
       }
       // Mark the previous move if trailing pending prose held an inline "(Game N)" reference before a bold move
       if (last && !this.mainNodes.has(last) && INLINE_GAME_REF_RE.test(pending)) this.gameRefNodes.add(last);
+      // Mid-sentence bold reply explicitly continuing a non-bold variation ("Alternatively 6...Nf6 is met by 7.Qd2"):
+      // keep it attached to the active non-bold variation `last` instead of jumping back to `mainTip` mid-sentence.
+      if (
+        !spot &&
+        tokMain &&
+        !stack.length &&
+        !label &&
+        !labelNext &&
+        !this.mainTip.isRoot &&
+        last &&
+        last !== this.mainTip &&
+        !this.mainNodes.has(last) &&
+        ply === last.ply + 1 &&
+        PROSE_VAR_INTRO_RE.test(pending)
+      ) {
+        const contMove = this.legal(last, t.san, t.check);
+        if (contMove) spot = { parent: last, move: contMove };
+      }
       spot ??= this.where(ply, t.san, tokMain, Boolean(label) || tokMain || Boolean(labelNext), !stack.length && !joined, false, t.check);
       this.seq = [];
       this.crossSeq = [];
@@ -3704,8 +3808,9 @@ class Builder {
         inProseVar = true;
         proseSavedCursor = this.cursor;
       }
-      const keepMain = (t.main && !altDemoted) || (unnumberedBlackReply && spot.parent === this.mainTip && !inProseVar);
-      const node = put(spot, before, keepMain, inProseVar);
+      const keepMain = !citedMiniature && ((t.main && !altDemoted) || (unnumberedBlackReply && spot.parent === this.mainTip && !inProseVar));
+      const node = put(spot, before, keepMain, inProseVar || citedMiniature);
+      if (citedMiniature) this.citedMiniatureNodes.add(node);
       if (hasInlineGameRef && !this.mainNodes.has(node)) this.gameRefNodes.add(node);
       if (t.top) this.topTip = node;
       this.after(node, t);
@@ -3730,8 +3835,13 @@ class Builder {
     // remainder: on the paragraph's last move or the current node
     while (stack.length) this.cursor = stack.pop()!;
     if (pending.trim()) {
-      if (last) this.addComment(last, pending);
-      else this.addComment(this.cursor, pending);
+      if (last) {
+        this.addComment(last, pending);
+        if (citedMiniature) this.citedMiniatureNodes.add(last);
+      } else {
+        this.addComment(this.cursor, pending);
+        if (citedMiniature) this.citedMiniatureNodes.add(this.cursor);
+      }
     }
     if (proseSavedCursor && !isMainPara) this.cursor = proseSavedCursor;
     this.hints = [];
@@ -3983,7 +4093,7 @@ class Builder {
       }
       const res = /^(?:\((1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2)\)|(1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2))(?![\d,])[.]?\s*/.exec(n.comment);
       // (keep in a variation: it is the result of the cited game, "16…♔xh7 0-1 (Sikula-Marzolo)")
-      if (res && main) {
+      if (res && main && !this.citedMiniatureNodes.has(n)) {
         const tok = res[1] ?? res[2];
         if (this.game.headers.Result === '*') this.game.headers.Result = tok.replace(/\u2013/g, '-').replace('½-½', '1/2-1/2');
         n.comment = n.comment.slice(res[0].length);
@@ -3998,7 +4108,7 @@ class Builder {
     // be a variation)
     let end = this.game.root;
     while (end.children[0]) end = end.children.find((c) => this.mainNodes.has(c)) ?? end.children[0];
-    if (end.isRoot) return;
+    if (end.isRoot || this.citedMiniatureNodes.has(end)) return;
     let mate = false;
     try {
       mate = Position.fromFen(end.fen).isCheckmate();
@@ -4808,20 +4918,60 @@ const NON_PLAYER_WORD_RE = /^(?:semi|anti|king|queen|rook|bishop|knight|pawn|whi
 const MARKED_PLAYER_PREFIX_RE = /^[▶►▸▪•●]\s*(?:(\d{1,3}(?:\.\d{1,3})?)\s+)?/;
 const MARKED_NON_PLAYER_WORD_RE =
   /^(?:semi|anti|king|kings|queen|queens|rook|rooks|bishop|bishops|knight|knights|pawn|pawns|white|black|open|closed|half|wave|counter|endgame|endgames|middlegame|opening|openings|variation|variations|system|systems|main|side|double|passed|isolated|hanging|backward|weak|strong|good|bad|light|dark|short|long|center|centre|file|files|rank|ranks|line|lines|move|moves|play|attack|attacks|defence|defense|structure|structures|formation|technique|techniques|method|methods|chapter|part|section|example|examples|study|studies|diagram|position|positions|theme|themes|plan|plans|idea|ideas|strategy|tactic|tactics|sacrifice|exchange|advantage|minority|majority|castling|check|checkmate|mate|draw|stalemate|trapped|pin|fork|skewer|prophylaxis|initiative|tempo|zugzwang|opposition|vs|and|or|the|of|in|on|with|without|against|for|from|to)$/i;
-const MARKED_NAME_UNIT = String.raw`(?:(?:\p{Lu}\.\s?){1,2}|\p{Lu}[\p{L}'’.]+\s)?(?:(?:van|von|de|di|del|la|le|el|al)\s+(?:den\s+|der\s+|de\s+)?)?\p{Lu}[\p{L}'’]{1,26}(?:\s\p{Lu}[\p{L}'’]{1,22})?`;
+const CITED_MINIATURE_HEAD_RE =
+  /(?:^|[\s([,;:])\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?\s*[-\u2013\u2014]\s*\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?(?:\s*,\s*|\s+)[^\n()]{2,45}?\b(?:1[5-9]|20)\d\d\b[^\n]{0,18}?[:;),]\s*(?=1\s*(?:\.\s*|\s+)(?:[KQRBNW\uE000-\uF8FFa-h]|O-O|0-0))/gu;
+const CITED_MINIATURE_RES_RE =
+  /(?:\((?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½)\)|(?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½))\.?/;
+
+/** Finds character spans of cited foreign miniatures starting at move 1 ("PlayerX-PlayerY, City 1893: 1 e4 c5 ... 6 Nd6# (1-0)"). */
+function findCitedMiniatureSpans(text: string): Array<{ start: number; end: number }> {
+  if (!text || text.length < 20) return [];
+  const spans: Array<{ start: number; end: number }> = [];
+  CITED_MINIATURE_HEAD_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = CITED_MINIATURE_HEAD_RE.exec(text)) !== null) {
+    const start = m.index;
+    const afterHead = m.index + m[0].length;
+    const rest = text.slice(afterHead, Math.min(text.length, afterHead + 600));
+    const rm = CITED_MINIATURE_RES_RE.exec(rest);
+    let end = text.length;
+    if (rm) {
+      end = afterHead + rm.index + rm[0].length;
+    } else {
+      const sent = /[.!?]\s+(?=\p{Lu}\p{Ll})/u.exec(rest);
+      if (sent) end = afterHead + sent.index + 1;
+    }
+    if (spans.length && start <= spans[spans.length - 1].end) {
+      spans[spans.length - 1].end = Math.max(spans[spans.length - 1].end, end);
+    } else {
+      spans.push({ start, end });
+    }
+    CITED_MINIATURE_HEAD_RE.lastIndex = end;
+  }
+  return spans;
+}
+
+const MARKED_PARTICLE_SRC = String.raw`(?:(?:[Vv]an|[Vv]on|[Dd]e|[Dd]i|[Dd]el|[Dd]ella|[Dd]u|[Dd]a|[Dd]os|[Dd]as|[Ll]a|[Ll]e|[Ee]l|[Aa]l)\s+(?:(?:den|der|de|la|le|los|las|het|ter|ten|van)\s+)?)?`;
+const MARKED_INIT_SRC = String.raw`(?:(?:\p{Lu}\p{Ll}?\.\s?){1,2}|\p{Lu}[\p{L}'’.]+\s)?`;
+const MARKED_NAME_UNIT = String.raw`${MARKED_INIT_SRC}${MARKED_PARTICLE_SRC}\p{Lu}[\p{L}'’]{1,26}(?:\s\p{Lu}[\p{L}'’]{1,22})?`;
+const MARKED_NAME_UNIT_HYPHEN = String.raw`${MARKED_INIT_SRC}${MARKED_PARTICLE_SRC}\p{Lu}[\p{L}'’]{1,26}(?:-\p{Lu}[\p{L}'’]{1,22})?(?:\s\p{Lu}[\p{L}'’]{1,22})?`;
+const MARKED_PAIR_DASH_RE = new RegExp(
+  String.raw`^(${MARKED_NAME_UNIT_HYPHEN})(?:\s*[\u2013\u2014]\s*|\s+-\s+)(${MARKED_NAME_UNIT_HYPHEN})(?:(?:\s*,\s*|\s+\(|\s+)([^\d()]*?))?(?:,?\s*((?:1[5-9]|20)\d\d))?\)?\.?$`,
+  'u',
+);
 const MARKED_PAIR_RE = new RegExp(
   String.raw`^(${MARKED_NAME_UNIT})(?:\s*[-\u2013\u2014]\s*)(${MARKED_NAME_UNIT})(?:(?:\s*,\s*|\s+\(|\s+)([^\d()]*?))?(?:,?\s*((?:1[5-9]|20)\d\d))?\)?\.?$`,
   'u',
 );
 
-/** Parses marked player headers like "▶ 17.1 PlayerA - PlayerB" or "▶ 1.7 A.PlayerA - PlayerB, City 2005". */
+/** Parses marked player headers like "▶ 17.1 PlayerA - PlayerB", "▶ 1.7 An.PlayerA - Van den Berg, City 2005", or "▶ 2.3 NameA-NameB - PlayerC". */
 function markedPlayerHead(text: string): { num: string; white: string; black: string; site: string; year: string } | null {
   const pm = MARKED_PLAYER_PREFIX_RE.exec(text);
   if (!pm) return null;
   const num = pm[1] ?? '';
   const rest = text.slice(pm[0].length).trim();
   if (!rest || rest.length > 90 || /\d\s*\.\s*\S*[a-h][1-8]/.test(rest)) return null;
-  const m = MARKED_PAIR_RE.exec(rest);
+  const m = MARKED_PAIR_DASH_RE.exec(rest) ?? MARKED_PAIR_RE.exec(rest);
   if (!m) return null;
   const white = m[1].trim();
   const black = m[2].trim();
@@ -5271,12 +5421,13 @@ export function pgnName(name: string): string {
   let lead = 0;
   while (lead < w.length - 1 && junk(w[lead])) lead++;
   if (lead && /^\p{Lu}\./u.test(w[lead])) w = w.slice(lead);
-  // (initials glued to the name, "A.Martin Gonzalez", "J.Van der Wiel": as the book prints it, like "A.Yusupov"; turning it
+  // (initials glued to the name, "A.Martin Gonzalez", "An.Mercer", "J.Van der Wiel": as the book prints it; turning it
   // round made "Gonzalez, A.Martin")
-  if (/^(?:\p{Lu}\.){1,3}\p{Lu}\p{Ll}/u.test(w[0])) return w.join(' ');
+  if (/^(?:\p{Lu}\p{Ll}?\.){1,3}\p{Lu}\p{Ll}/u.test(w[0])) return w.join(' ');
   if (w.length < 2 || t.includes(',') || /^(?:jr|sr)\.?$/i.test(w[w.length - 1]) || /\d/.test(w[w.length - 1])) return t;
   let k = w.length - 1;
-  while (k > 1 && NAME_PARTICLE_RE.test(w[k - 1])) k--;
+  while (k > 0 && NAME_PARTICLE_RE.test(w[k - 1])) k--;
+  if (k === 0) return w.join(' ');
   return `${w.slice(k).join(' ')}, ${w.slice(0, k).join(' ')}`;
 }
 
@@ -7247,6 +7398,54 @@ function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>)
     }
     const liveGs = gs.filter((g) => !gone.has(g));
     if (liveGs.length >= 2) joinGroup(liveGs, gone, { clearIntro: true, theoryGroup: true });
+    // Absorb any remaining intermediate/trailing 0-ply custom-FEN illustrative fragments inside the same theory subsection
+    // into their matching node (or root) of the primary theory tree so no orphan empty diagrams survive.
+    const postLive = gs.filter((g) => !gone.has(g));
+    const hostTheory =
+      postLive.find((g) => g.isStandardStart && g.root.children.length > 0) ??
+      postLive.find((g) => g.root.children.length > 0);
+    if (hostTheory && postLive.length >= 2) {
+      const findBestNodeForPlacement = (root: GameNode, targetPl: string): GameNode | null => {
+        let bestNode: GameNode | null = null;
+        let bestScore = Infinity;
+        const walk = (n: GameNode) => {
+          const nPl = n.fen.split(' ')[0];
+          if (nPl === targetPl) {
+            bestNode = n;
+            bestScore = 0;
+            return;
+          }
+          const apart = squaresApart(nPl, targetPl);
+          if (apart <= 3 && apart < bestScore) {
+            bestScore = apart;
+            bestNode = n;
+          } else {
+            const sub = subsetBoardDiff(nPl, targetPl);
+            if (sub.extra === 0 && sub.wrong === 0 && sub.missing >= 1 && sub.missing <= 8 && sub.missing + 0.5 < bestScore) {
+              bestScore = sub.missing + 0.5;
+              bestNode = n;
+            }
+          }
+          for (const ch of n.children) {
+            if (bestScore === 0) return;
+            walk(ch);
+          }
+        };
+        walk(root);
+        return bestNode;
+      };
+      for (const frag of postLive) {
+        if (frag === hostTheory || frag.isStandardStart || frag.root.children.length > 0) continue;
+        const c = frag.root.comment.trim();
+        if (c) {
+          const matched = findBestNodeForPlacement(hostTheory.root, frag.startFen.split(' ')[0]) ?? hostTheory.root;
+          if (!matched.comment.includes(c)) {
+            matched.comment = matched.comment.trim() ? `${matched.comment.trim()} ${c}` : c;
+          }
+        }
+        gone.add(frag);
+      }
+    }
     // Ensure a standard-start theoryMain tree never lands after custom-FEN fragments opened under the same section
     const surviving = gs.filter((g) => !gone.has(g));
     if (surviving.length >= 2) {
@@ -8398,6 +8597,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   let suspended: Suspended | null = null;
   /** Active standard-start theory tree for the current chapter/subsection, preserved across mid-theory custom-FEN diagrams. */
   let theoryMain: Builder | null = null;
+  /** True when `theoryMain` is paused during an embedded player example (`exampleHead`) inside a theory chapter. */
+  let theoryMainPausedForExample = false;
   /** Original standard-start theory builder whose slot in `games` must remain before any custom-FEN fragments opened under it. */
   let theoryMainAnchor: Builder | null = null;
   /** `suspended` is a game waiting while a diagram variation is being read (see "detour") */
@@ -8407,6 +8608,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   const slots = new Map<Builder, number>();
   /** Finishes a preserved `theoryMain` builder in its original slot without disturbing the currently active `builder`. */
   const commitTheoryMain = () => {
+    theoryMainPausedForExample = false;
     if (!theoryMain) return;
     const tm = theoryMain;
     theoryMain = null;
@@ -8482,6 +8684,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     if (b.game.headers.Result !== '*') return true;
     let n = b.game.root;
     while (n.children[0]) n = n.children[0];
+    if (b.citedMiniatureNodes.has(n)) return false;
     const c = n.comment.trim();
     return /^(?:1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2)(?![\d,])/.test(c) || /\b(?:resigned|gave up|draw agreed|agreed (?:to )?a draw)\b[^.]*\.?$/i.test(c);
   };
@@ -8583,6 +8786,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   };
   // "Game N" game with its players (`gamePlayers`); place and year may also appear on the next line ("Kiev 2005")
   const startPlayers = (pl: NonNullable<ReturnType<typeof gamePlayers>>, at: number) => {
+    if (detour && suspended) finalize();
     commitTheoryMain();
     lastSubheadPage = -1;
     lastSubheadLabel = '';
@@ -8884,7 +9088,12 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
             detour = false;
           }
         }
-        if (theoryMain && builder && builder !== theoryMain && !builder.game.isStandardStart && !withPlayers.has(builder)) {
+        if (
+          theoryMain &&
+          builder &&
+          builder !== theoryMain &&
+          ((!builder.game.isStandardStart && !withPlayers.has(builder)) || (theoryMainPausedForExample && !builder.empty))
+        ) {
           const curB = builder as Builder;
           const tm: Builder = theoryMain;
           const atPl = (n: GameNode) => n.fen.split(' ')[0];
@@ -8897,12 +9106,14 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               finish();
               builder = tm;
               theoryMain = null;
+              theoryMainPausedForExample = false;
             } else if (qSwapTm && tmMatches(qSwapTm)) {
               dPlacement = qSwapTm;
               if (dFen) dFen = dFen.replace(/^\S+/, qSwapTm);
               finish();
               builder = tm;
               theoryMain = null;
+              theoryMainPausedForExample = false;
             }
           }
         }
@@ -9770,7 +9981,11 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
         if (!slots.has(theory)) slots.set(theory, games.length);
         suspended = { builder: theory, gameChapter, chapterNo, chapterTitle, section, intro, introAlone, lastHeading };
         builder = null;
-      } else if (gameNo === null) finalize();
+      } else if (gameNo === null || detour || suspended?.gameChapter) {
+        finalize();
+      } else {
+        commitTheoryMain();
+      }
       finish();
       closeChapter(gameNo !== null);
       // (the book chapter; for sections between "Game N" games, see below)
@@ -9897,12 +10112,32 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     const example = imageText && !exercises && !bare && text.length <= 80 ? exampleHead(pi, text) : null;
     if (example) {
       const prev = builder as Builder | null;
-      const lead = prev && !prev.game.root.children.length && !prev.exercise ? prev.game.root.comment : '';
-      if (lead) prev!.game.root.comment = '';
+      const activeTheory =
+        prev &&
+        prev.game.isStandardStart &&
+        !prev.empty &&
+        !prev.exercise &&
+        !withPlayers.has(prev) &&
+        !gameChapter &&
+        (hasTheorySubSections || /\b(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)\b/i.test(chapterTitle) || prev.labelNames.size > 0);
+      if (!theoryMain && activeTheory && prev) {
+        flushProbe();
+        if (!slots.has(prev)) slots.set(prev, games.length);
+        theoryMain = prev;
+        theoryMainAnchor ??= prev;
+        theoryMainPausedForExample = true;
+        builder = null;
+      } else if (theoryMain) {
+        theoryMainPausedForExample = true;
+      }
+      const curPrev = builder as Builder | null;
+      const lead = curPrev && !curPrev.game.root.children.length && !curPrev.exercise ? curPrev.game.root.comment : '';
+      if (lead) curPrev!.game.root.comment = '';
       started = true;
       start(pgnName(example.white), pgnName(example.black));
       if (lead) builder!.game.root.comment = lead;
       withPlayers.add(builder!);
+      builder!.isPlayerGame = true;
       const h = builder!.game.headers;
       h.Event = chapterName();
       if (example.site) h.Site = example.site;
@@ -9929,6 +10164,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     // EPUB/digital marked example player header: "▶ 17.1 PlayerA - PlayerB", "▶ 17.2 A.PlayerA - PlayerB"
     const markedPl = !exercises && !inToc && text.length <= 100 ? markedPlayerHead(text) : null;
     if (markedPl) {
+      if (detour && suspended) finalize();
       commitTheoryMain();
       let site = markedPl.site;
       let year = markedPl.year;
@@ -9971,6 +10207,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     };
     const players = named && (startsGame(pi) || underDiagram(pi)) ? named : imageText && p.heading && !exercises && text.length <= 80 ? headPlayers(text, pi) : null;
     if (players) {
+      if (detour && suspended) finalize();
       commitTheoryMain();
       let site = players[3]?.trim() ?? '';
       let year = players[4] ?? '';
@@ -10261,10 +10498,15 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       restore(suspended);
       detour = false;
     }
-    // Theory auto-resume: when a mid-theory custom-FEN diagram opened a fragment (`builder !== theoryMain`)
-    // and the next move paragraph fails on the custom-FEN fragment (or starts at an earlier move number)
+    // Theory auto-resume: when a mid-theory custom-FEN diagram or embedded player example opened a fragment (`builder !== theoryMain`)
+    // and the next move paragraph fails on that fragment (or starts at an earlier move number)
     // while playing legally on an existing position of `theoryMain`, finish the fragment and resume `theoryMain`.
-    if (theoryMain && builder && builder !== theoryMain && !builder.game.isStandardStart && !withPlayers.has(builder)) {
+    if (
+      theoryMain &&
+      builder &&
+      builder !== theoryMain &&
+      ((!builder.game.isStandardStart && !withPlayers.has(builder)) || (theoryMainPausedForExample && !builder.empty))
+    ) {
       const curB = builder as Builder;
       const tm: Builder = theoryMain;
       const SUB_LAB_RE = /^\s*(?:[A-Za-z]{1,2}(?:\d{1,3}[a-z]?\d?)?(?:\.\d{1,2}){0,2}\)\s*|[A-Za-z]\d{1,2}\.(?=\d{1,3}\s*\.))/;
@@ -10387,6 +10629,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               finish();
               builder = tm;
               theoryMain = null;
+              theoryMainPausedForExample = false;
             }
           }
         }
@@ -10512,6 +10755,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       });
       continue;
     }
+    if (withPlayers.has(builder!)) builder!.isPlayerGame = true;
     builder!.paragraph(p);
     if (p.page === lastSubheadPage) lastSubheadParas++;
   }
@@ -10551,6 +10795,13 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   if (framed && !glyphVotes) {
     stats.moves -= joinChapters(games);
     stats.games = games.length;
+  }
+  if (!glyphVotes) {
+    const preExtracted = extractTrappedVariations(games, bare);
+    if (preExtracted.addedMoves > 0) {
+      stats.moves += preExtracted.addedMoves;
+      stats.variations += preExtracted.addedVariations;
+    }
   }
   if (!glyphVotes && hasParts) {
     const beforeParts = games.length;

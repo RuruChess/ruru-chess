@@ -497,6 +497,7 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  min-width: 0;
   color: var(--text);
   background: transparent;
 }
@@ -506,18 +507,30 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 4px;
+  padding: 5px 8px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-2);
   flex: none;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.bnv-bar .kb-btn.sm {
+  padding: 3px 7px;
+  font-size: 12px;
+  gap: 3px;
+  white-space: nowrap;
 }
 
 .bnv-nav-group {
-  position: relative;
-  display: inline-flex;
+  position: static;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .bnv-idx {
@@ -529,10 +542,12 @@
 
 .bnv-toc-pop {
   position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
+  top: calc(100% + 4px);
+  right: 0;
+  left: auto;
   z-index: 40;
-  width: min(340px, 82vw);
+  width: min(340px, calc(100% - 8px));
+  max-width: calc(100% - 8px);
   max-height: min(440px, 65vh);
   display: flex;
   flex-direction: column;

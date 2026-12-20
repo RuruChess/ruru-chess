@@ -293,11 +293,15 @@ export function BookNotationView({
   // Renders a move sequence in clean book layout:
   // - Mainline long comments / multi-paragraph comments become clear prose blocks
   // - Variations become clearly indented blocks with a left accent rule
-  const renderLine = (parent: GameNode, depth: number, firstForce: boolean): ReactNode => {
-    if (!parent.children.length) return null;
+  const renderLine = (parent: GameNode, depth: number, firstForce: boolean, initialRun?: ReactNode[]): ReactNode => {
     const isMainline = depth === 0;
+    if (!parent.children.length) {
+      return initialRun?.length ? (
+        <div className={isMainline ? 'bnv-line' : 'bnv-var-line'}>{initialRun}</div>
+      ) : null;
+    }
     const blocks: ReactNode[] = [];
-    let inlineRun: ReactNode[] = [];
+    let inlineRun: ReactNode[] = initialRun ? [...initialRun] : [];
     let cur: GameNode = parent;
     let forceNum = firstForce;
 
@@ -432,13 +436,7 @@ export function BookNotationView({
         </span>,
       );
     }
-    const tail = renderLine(first, depth, Boolean(first.comment.trim()));
-    return (
-      <>
-        <div className="bnv-var-line">{items}</div>
-        {tail}
-      </>
-    );
+    return renderLine(first, depth, Boolean(first.comment.trim()), items);
   };
 
   const renderInlineVariation = (first: GameNode): ReactNode => {
