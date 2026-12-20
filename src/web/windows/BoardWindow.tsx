@@ -178,9 +178,9 @@ export function BoardWindow({
   const [videoId, setVideoId] = useState<string | null>(null);
   /** PDF book in a column left of the board (mutually exclusive with video: opening one closes the other) */
   const [pdfOpen, setPdfOpen] = useState(Boolean(tab.pdf));
-  /** Book View: clean book-page reading layout inside the notation column (default false; auto-on for text-only BookKind === 'text' chapters) */
+  /** Book View: clean book-page reading layout inside the notation column (manual toggle only; never auto-opens) */
   const [bookView, setBookView] = useState(false);
-  const bookAutoKeyRef = useRef<string>('');
+  const neighborBusyRef = useRef(false);
   /** live game from the host (when joined as a guest in shared analysis over Watch Live) */
   const [remoteLive, setRemoteLive] = useState<ShareLiveInfo | null>(null);
   const [shareEmote, setShareEmote] = useState<ShareEmote | null>(null);
@@ -958,7 +958,8 @@ export function BoardWindow({
   };
 
   const gotoNeighbor = async (dir: 1 | -1) => {
-    if (!source?.viewKey || !confirmDiscard()) return;
+    if (neighborBusyRef.current || !source?.viewKey || !confirmDiscard()) return;
+    neighborBusyRef.current = true;
     try {
       const r = await api.get<{ prev: number | null; next: number | null }>(`/api/db/${source.dbId}/neighbors?key=${encodeURIComponent(source.viewKey)}&game=${source.gameId}`);
       const id = dir > 0 ? r.next : r.prev;
@@ -966,9 +967,13 @@ export function BoardWindow({
       const g = await api.get<{ pgn: string }>(`/api/db/${source.dbId}/game/${id}`);
       ctrl.loadPgn(g.pgn);
       setSource({ ...source, gameId: id });
+      setTraining(null);
+      setPlay(null);
       startExercise();
     } catch (e) {
       reportError(e);
+    } finally {
+      neighborBusyRef.current = false;
     }
   };
 
@@ -1210,8 +1215,8 @@ export function BoardWindow({
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const typed = useRef({ text: '', at: 0 });
   keyRef.current = (e: KeyboardEvent) => {
-    const t = e.target as HTMLElement;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (dialog || closeRequest === tab.id) return;
     if (e.key === 'Escape' && (ruru || practice)) {
       e.preventDefault();
@@ -1294,6 +1299,20 @@ export function BoardWindow({
       case 'Delete':
         if (!ctrl.node.isRoot) ctrl.deleteRemaining(ctrl.node);
         break;
+      case 'PageDown':
+      case ']':
+        if (!ctrlKey && !e.altKey && source?.viewKey && !(e.key === 'PageDown' && t?.closest('.pdf-body'))) {
+          void gotoNeighbor(1);
+          break;
+        }
+        return;
+      case 'PageUp':
+      case '[':
+        if (!ctrlKey && !e.altKey && source?.viewKey && !(e.key === 'PageUp' && t?.closest('.pdf-body'))) {
+          void gotoNeighbor(-1);
+          break;
+        }
+        return;
       default:
         return;
     }
@@ -1445,14 +1464,6 @@ export function BoardWindow({
   }, [ctrl, ctrl.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const isBookGame = Boolean(isBookDb || h.BookKind || h.BookOrder || h.BookChapter);
   const showBookToggle = isBookGame || hasAnyComments;
-  const isTextOnlyChapter = h.BookKind === 'text' && !ctrl.game.root.children.length;
-  useEffect(() => {
-    if (!loaded) return;
-    const key = `${source?.dbId ?? ''}:${source?.gameId ?? ''}:${h.BookKind ?? ''}:${ctrl.game.root.children.length}`;
-    if (bookAutoKeyRef.current === key) return;
-    bookAutoKeyRef.current = key;
-    if (isTextOnlyChapter) setBookView(true);
-  }, [loaded, source?.dbId, source?.gameId, h.BookKind, isTextOnlyChapter, ctrl.game.root.children.length]);
 
   const meta = [h.Event, h.Site, h.Date?.replace(/\.\?\?/g, ''), h.Round && h.Round !== '?' ? `${L('γύρος', 'rd')} ${h.Round}` : '']
     .filter((x) => x && x !== '?' && x !== '????')
@@ -1812,10 +1823,10 @@ export function BoardWindow({
         {source?.viewKey && (
           <>
             <span className="sep" />
-            <button className="icon-btn" title={L('Προηγούμενη παρτίδα', 'Previous game')} onClick={() => void gotoNeighbor(-1)}>
+            <button className="icon-btn" title={`${L('Προηγούμενη παρτίδα', 'Previous game')} (PageUp / [)`} onClick={() => void gotoNeighbor(-1)}>
               <SkipBack size={16} />
             </button>
-            <button className="icon-btn" title={L('Επόμενη παρτίδα', 'Next game')} onClick={() => void gotoNeighbor(1)}>
+            <button className="icon-btn" title={`${L('Επόμενη παρτίδα', 'Next game')} (PageDown / ])`} onClick={() => void gotoNeighbor(1)}>
               <SkipForward size={16} />
             </button>
           </>

@@ -3765,4 +3765,66 @@ describe('Wave 11: drift-proof Global Gold-Anchor exercise matcher, zero bogus n
     expect(header(model!)).toContain('[Date "1992.??.??"]');
     expect(moves(model!)).toContain('10. Bg5 c6 11. Qf3 Be7 12. Rae1 Rb8');
   });
+
+  it('recovers bold main-line move-number typos before global search, handles unnumbered bold White moves, splits glued results, and keeps post-result prose out of mainline', () => {
+    const mainMoves = (g: string) => {
+      let m = moves(g);
+      for (let prev = ''; prev !== m; ) {
+        prev = m;
+        m = m.replace(/\([^()]*\)/g, '');
+      }
+      return m.replace(/\d+\.\.\.\s+/g, '').replace(/\s+/g, ' ').trim();
+    };
+    // 1) Bold move-number typo ("7...Bxd2+" written as "6...Bxd2+" after "7.Bd2", while an earlier non-bold sideline
+    //    "5.d3 Bb4+ 6.Bd2" has a legal 6...Bxd2+) + glued doubled-rank result ("9.exd551-0") + post-result prose
+    const resTypo = parseBook(
+      [
+        headOn('Game 1', 1),
+        para('Mercer - Kovac', true, 1),
+        para('Harbor 2001', false, 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.c3 Nf6', true, 1),
+        para('Or 5.d3 Bb4+ 6.Bd2 O-O.', false, 1),
+        para('5.d4 exd4 6.cxd4 Bb4+ 7.Bd2', true, 1),
+        {
+          page: 1,
+          indent: 0,
+          heading: false,
+          caption: false,
+          runs: [
+            { text: '6...Bxd2+ ', main: true },
+            { text: '7...Qe7 8.O-O is also playable. ', main: false },
+            { text: '8.Nbxd2 d5 9.exd551-0 ', main: true },
+            { text: '9...Nxd5 10.O-O wins easily.', main: false },
+          ],
+          text: '6...Bxd2+ 7...Qe7 8.O-O is also playable. 8.Nbxd2 d5 9.exd551-0 9...Nxd5 10.O-O wins easily.',
+        },
+      ],
+      opts,
+    );
+    const g1 = games(resTypo.pgn)[0];
+    expect(header(g1)).toContain('[Result "1-0"]');
+    expect(mainMoves(g1)).toBe('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Bxd2+ 8. Nbxd2 d5 9. exd5 1-0');
+    expect(moves(g1)).toMatch(/\(7\.\.\. Qe7 8\. O-O\s*\)/);
+    expect(g1).toContain('9...Nxd5 10.O-O wins easily.');
+
+    // 2) Unnumbered bold White move at paragraph start (piece move "Qd2" and confirmed pawn move "d5" before "3...b5")
+    const resUnnum = parseBook(
+      [
+        headOn('Game 2', 2),
+        para('Varga - Solis', true, 2),
+        para('Harbor 2002', false, 2),
+        para('1.d4 Nf6 2.c4 c5', true, 2),
+        para('d5', true, 2),
+        para('3...b5 4.cxb5 a6 5.Nc3 axb5 6.e4 b4 7.Nb5 d6 8.Bf4 g5 9.Bxg5', true, 2),
+        para('9...Bg7', true, 2),
+        para('Nf3', true, 2),
+        para('10...O-O 11.Bd3 1-0', true, 2),
+      ],
+      opts,
+    );
+    const g2 = games(resUnnum.pgn)[0];
+    expect(header(g2)).toContain('[Result "1-0"]');
+    expect(mainMoves(g2)).toContain('2. c4 c5 3. d5 b5 4. cxb5 a6');
+    expect(mainMoves(g2)).toContain('9... Bg7 10. Nf3 O-O 11. Bd3 1-0'.replace('9... ', ''));
+  });
 });

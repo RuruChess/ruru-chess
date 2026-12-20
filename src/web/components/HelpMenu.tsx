@@ -39,6 +39,7 @@ export function HelpButton({ canRestartGuide, onRestartGuide, onOpenReleaseNotes
         ['← / →', L('Προηγούμενη / επόμενη κίνηση (σε διακλάδωση: επιλογή βαριάντας)', 'Previous / next move (at a branch: choose variation)')],
         ['↑ / ↓', L('Πάνω / κάτω σειρά στη σημειογραφία (βαριάντες & γραμμές)', 'Up / down a line in notation (variations & wrapped lines)')],
         ['Home / End', L('Αρχή / τέλος παρτίδας', 'Start / end of game')],
+        ['PageUp / PageDown ([ / ])', L('Προηγούμενη / επόμενη παρτίδα στη βάση', 'Previous / next game in database')],
         ['F', L('Γύρισμα σκακιέρας', 'Flip board')],
         ['Ctrl + Z / Y', L('Αναίρεση / επανάληψη', 'Undo / redo')],
       ],

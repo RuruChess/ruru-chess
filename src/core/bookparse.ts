@@ -1150,6 +1150,9 @@ export function normalizeBookText(s: string): string {
     .replace(/(^|[\s(])([A-Za-z]{2,})(?=\d{1,3}\.(?:\.\.)?\s?(?:[a-h]x?[a-h]?[1-8]|[-KQRBN][a-h1-8]?x?[a-h][1-8]|[0O][-\u2013\u2014\u2212][0O]))/g, (m, pre: string, w: string) =>
       /^[KQRBN]?[a-h]?x?[a-h]?$/.test(w) ? m : `${pre}${w} `,
     )
+    // OCR: game result glued onto the final move ("32 Rxe61-0", "32 Rxe661-0" with doubled rank digit), before GLUED_RE splits the trailing digit
+    .replace(/([a-h]([1-8]))\2(1-0|0-1|1\/2-1\/2)(?=[\s.,;)]|$)/g, '$1 $3')
+    .replace(/([a-h][1-8][+#!?]*|O-O(?:-O)?[+#!?]*)(1-0|0-1|1\/2-1\/2)(?=[\s.,;)]|$)/g, '$1 $2')
     .replace(GLUED_RE, '$1 ')
     // 2nd safe pass for "l"/"I" -> "1" after figurines & glued-move splits ("3.♔gl" -> "3.Kg1", "3.Kgl4.Nf3" -> "3.Kg1 4.Nf3", "5.♖xgl" -> "5.Rxg1")
     .replace(RANK_ONE_OCR_RE, '$1$21')
@@ -2386,7 +2389,18 @@ class Builder {
       // 10.♘f1" = the bold continuation of the alternative 9.dxc4). Never let an inline "(Game N)" prose alternative
       // steal a bold continuation that is already legal on `mainAnc` (e.g. "and 5...e6 (Game 20). 6 Bc4" -> prefers 5...d6).
       const mainReady = Boolean(mainAnc && this.legal(mainAnc, san, check));
-      if (this.seq.length) {
+      // In a named player game, when a bold main-line move is already legal directly at `mainTip`
+      // (and its immediate continuation also plays there), never let a non-bold sideline at `cursor` steal it.
+      const mainTipLocked = Boolean(
+        this.isPlayerGame &&
+          mainReady &&
+          mainAnc === this.mainTip &&
+          (!this.seq.length || (() => {
+            const m = this.legal(this.mainTip, san, check);
+            return Boolean(m && this.legalAfter(this.mainTip, m, this.seq[0]));
+          })()),
+      );
+      if (this.seq.length && !mainTipLocked) {
         const curIsRef = isGameRefNode(this.cursor);
         if (this.cursor.ply === ply - 1 && !(mainReady && curIsRef)) add(this.cursor);
         const anc = this.ancestorAt(this.cursor, ply - 1);
@@ -2488,7 +2502,17 @@ class Builder {
     // where its continuation is also playable (up to 2 moves); otherwise it got stuck in whichever unrelated variation happened to have
     // its first move legal
     const need = Math.min(2, this.seq.length);
-    const hit = search(tries, 0, Infinity, true) ?? (global ? search(this.recent(ply - 1, tries), free ? 0 : need, free ? Infinity : 600, false) : null);
+    const recentPool = () => {
+      const skipMateBranch = main && this.isPlayerGame && this.mainNodes.size >= 4;
+      if (!skipMateBranch) return this.recent(ply - 1, tries);
+      const filtered: GameNode[] = [];
+      for (const n of this.recent(ply - 1, tries)) {
+        if (!this.mainNodes.has(n) && (n.san.endsWith('#') || n.children.some((c) => c.san.endsWith('#')))) continue;
+        filtered.push(n);
+      }
+      return filtered;
+    };
+    const hit = search(tries, 0, Infinity, true) ?? (global ? search(recentPool(), free ? 0 : need, free ? Infinity : 600, false) : null);
     if (hit) voteGlyph(hit.parent.fen, san, check);
     return hit;
   }
@@ -3445,6 +3469,42 @@ class Builder {
           }
         }
       }
+      // unnumbered bold White move at paragraph start (e.g. under a diagram where OCR dropped the move number:
+      // "Qd2?", "d5", "Bg3"): when Black just moved on the main line (no White reply yet) and this bold move is
+      // legal on mainTip, play it as White's move (bare pawn square requires confirmation by Black's next numbered move)
+      if (
+        ply === null &&
+        t.num === null &&
+        t.main &&
+        !stack.length &&
+        !this.lazy &&
+        this.mainTip !== this.game.root &&
+        !this.mainTip.children.length &&
+        (this.mainTip.ply + this.base) % 2 === 0 &&
+        !placed &&
+        !pending.trim()
+      ) {
+        const candMove = this.legal(this.mainTip, t.san, t.check);
+        if (candMove) {
+          const isBareSquare = /^[a-h][1-8]$/.test(t.san);
+          let ok = !isBareSquare;
+          if (!ok) {
+            const nextNumTok =
+              toks.slice(i + 1).find(numbered) ??
+              [...this.upcoming, ...this.nextParas]
+                .slice(0, 6)
+                .map((u) => upcomingTokens(u, this.bare).find(numbered))
+                .find(Boolean);
+            ok = Boolean(
+              nextNumTok &&
+                nextNumTok.black &&
+                plyOf(nextNumTok)! - this.base === this.mainTip.ply + 2 &&
+                this.legalAfter(this.mainTip, candMove, nextNumTok.san),
+            );
+          }
+          if (ok) ply = this.mainTip.ply + 1;
+        }
+      }
       afterVar = false;
       if (ply === null) {
         // inline text reference (e.g. "with ...Kf7 and ...Re8"): stays as text, for arrows
@@ -3645,7 +3705,17 @@ class Builder {
         const contMove = this.legal(last, t.san, t.check);
         if (contMove) spot = { parent: last, move: contMove };
       }
-      spot ??= this.where(ply, t.san, tokMain, Boolean(label) || tokMain || Boolean(labelNext), !stack.length && !joined, false, t.check);
+      // For a bold main-line move outside brackets/labels once the game has started, try local `tries` first and
+      // defer tree-wide `recent()` search until after `mainTip` misread-move-number and 1-move gap recovery run
+      // (so a typo like "36...Kd8" after "37.Qxg6+" is not hijacked into an unrelated old variation).
+      const deferGlobal = Boolean(tokMain && !stack.length && !label && !labelNext && !this.mainTip.isRoot);
+      const savedSeq = deferGlobal ? this.seq : [];
+      const savedCrossSeq = deferGlobal ? this.crossSeq : [];
+      const savedProbes = deferGlobal ? this.paraProbes : [];
+      const savedUseDiag = deferGlobal ? this.useUpcomingDiag : false;
+      const savedAhead = deferGlobal ? this.ahead : [];
+      const savedFar = deferGlobal ? this.far : undefined;
+      spot ??= this.where(ply, t.san, tokMain, deferGlobal ? false : Boolean(label) || tokMain || Boolean(labelNext), !stack.length && !joined, false, t.check);
       this.seq = [];
       this.crossSeq = [];
       this.paraProbes = [];
@@ -3689,10 +3759,19 @@ class Builder {
         }
       }
       mention = null;
-      // OCR text: main-line move with a misread move number (Black's dots read as digits:
-      // "6 222 cxd4", "022 ♗g7"); inserted right after the main-line tip if it is playable there and the next
-      // numbered main-line move continues it
-      if (!spot && imageText && t.main && t.num !== null && ply !== this.mainTip.ply + 1) {
+      // Main-line move with a misread/typo move number (e.g. "36...Kd8" right after "37.Qxg6+", or OCR dots read
+      // as digits "6 222 cxd4"): attach right onto `mainTip` if the side to move matches, the move is legal there,
+      // and the next bold numbered main-line move at `mainTip.ply + 2` continues it legally.
+      if (
+        !spot &&
+        tokMain &&
+        !stack.length &&
+        t.num !== null &&
+        ply !== this.mainTip.ply + 1 &&
+        !this.mainTip.isRoot &&
+        (imageText || (this.isPlayerGame && !this.mainTip.children.some((c) => this.mainNodes.has(c)))) &&
+        (imageText || ((this.mainTip.ply + 1 + this.base) % 2 === 0) === t.black)
+      ) {
         const m = this.legal(this.mainTip, t.san, t.check);
         let nx: Extract<Token, { k: 'move' }> | undefined;
         for (let j = i + 1; j < toks.length && !nx; j++) {
@@ -3736,6 +3815,22 @@ class Builder {
             if (spot) ply = at;
           }
         }
+      }
+      // Deferred tree-wide `recent()` fallback for bold main-line moves (only if `mainTip` typo & gap recovery did not apply)
+      if (!spot && deferGlobal) {
+        this.seq = savedSeq;
+        this.crossSeq = savedCrossSeq;
+        this.paraProbes = savedProbes;
+        this.useUpcomingDiag = savedUseDiag;
+        this.ahead = savedAhead;
+        this.far = savedFar;
+        spot = this.where(ply, t.san, tokMain, true, !stack.length && !joined, false, t.check);
+        this.seq = [];
+        this.crossSeq = [];
+        this.paraProbes = [];
+        this.useUpcomingDiag = false;
+        this.ahead = [];
+        this.far = undefined;
       }
       // wrong move number inside a move sequence ("The Petroff, 1 e4 e5 3 Nf3 Nf6"): right after the move just
       // inserted, with no text in between, with the right color, if this move and the next are playable there
@@ -4148,7 +4243,15 @@ class Builder {
    * in its comment or in the `before` text that follows and is not in a comment yet. Only in long algebraic: in other
    * books the continuation after the resignation ("White resigned, since … 5.Kc2 Kxb4 6.Kd3") stays moves, as before. */
   private gaveUp(n: GameNode, before = ''): boolean {
-    return longNotation && n === this.mainTip && !n.children.length && GAVE_UP_RE.test(`${n.comment} ${before}`);
+    if (n !== this.mainTip || n.children.length) return false;
+    if (longNotation && GAVE_UP_RE.test(`${n.comment} ${before}`)) return true;
+    // Named player game ended with an explicit bold-move result token ("44.h4 1-0 44...Bxh4 is met by 45.Qh8+"):
+    // keep post-resignation analysis as comment text instead of extending the mainline past the game's end.
+    if (this.isPlayerGame && this.mainNodes.has(n)) {
+      const resRe = /^\s*(?:1-0|0-1|1\/2-1\/2|½-½)(?=[\s.,;)]|$)/;
+      if (resRe.test(n.comment) || resRe.test(before)) return true;
+    }
+    return false;
   }
 
   /** Text at the end of the main line (a chapter conclusion), without parsing moves. */
