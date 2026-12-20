@@ -188,6 +188,18 @@ function searchRefCandidatesByPlayers(
   if (!ids.length) {
     ids = db.search({ white: `*${wSur}*`, black: `*${bSur}*` });
   }
+  // Handle inverted double surnames like "Kovac, Novak" vs "Novak-Kovac, Alex"
+  if (!ids.length && (whiteHeader?.includes(',') || blackHeader?.includes(','))) {
+    const altSurname = (hdr?: string): string => {
+      const parts = (hdr ?? '').split(',').map((s) => s.trim()).filter((s) => s.length >= 3);
+      return parts.length >= 2 ? parts[1].split(/\s+/)[0] : '';
+    };
+    const wAlt = altSurname(whiteHeader) || wSur;
+    const bAlt = altSurname(blackHeader) || bSur;
+    if (wAlt !== wSur || bAlt !== bSur) {
+      ids = db.search({ white: `*${wAlt}*`, black: `*${bAlt}*` });
+    }
+  }
   let usedPrefixFallback = false;
   if (!ids.length && wSur.length >= 5 && bSur.length >= 5) {
     const wPre = wSur.slice(0, 4);
@@ -210,20 +222,20 @@ function searchRefCandidatesByPlayers(
 
   let candIds: number[];
   if (usedPrefixFallback && typeof db.rows === 'function') {
-    const sample = Array.from(ids).slice(0, 200);
+    const sample = Array.from(ids).slice(0, 300);
     const rows = db.rows(sample);
     candIds = rows
       .filter((r) => surnamesFuzzyMatch(wSur, r.white) && surnamesFuzzyMatch(bSur, r.black))
-      .slice(0, 30)
+      .slice(0, 100)
       .map((r) => r.id);
   } else {
-    candIds = Array.from(ids).slice(0, usedPrefixFallback ? 60 : 30);
+    candIds = Array.from(ids).slice(0, usedPrefixFallback ? 120 : 100);
   }
 
   const out: Array<{ gid: number; game: Game }> = [];
   const seen = new Set<number>();
   for (const gid of candIds) {
-    if (out.length >= 30) break;
+    if (out.length >= 100) break;
     if (seen.has(gid)) continue;
     seen.add(gid);
     const stored = db.getGame(gid);
@@ -420,7 +432,7 @@ function tryStitchViaRefGame(
   };
 
   // Custom-FEN middlegame / strategy Part 1 (`!p1.isStandardStart`) with verified RefDB player match:
-  // scan `refMain` for the exact placement+turn at the end of `p1` (rewind 0..4), then look ahead up to 16 plies
+  // scan `refMain` for the exact (or <= 2 OCR diff) placement+turn at the end of `p1` (rewind 0..4), then look ahead up to 45 plies
   // for `p2`'s starting placement plus >= 2 legal leading moves of `p2` (or 1 exact RefDB move when p1 >= 6 plies).
   if (!p1.isStandardStart && refPlayersOk) {
     const allowSingleP2 = sameP1P2 && p1Moves.length >= 6 && p2Main.length === 1;
@@ -428,15 +440,28 @@ function tryStitchViaRefGame(
       const p1All = [p1.root, ...p1Moves];
       const maxCustomRw = Math.min(4, p1All.length - 1);
       for (let rw = 0; rw <= maxCustomRw; rw++) {
-        const endKey = p1All[p1All.length - 1 - rw].fen.split(' ').slice(0, 2).join(' ');
+        const endFenParts = p1All[p1All.length - 1 - rw].fen.split(' ');
+        const endKey = `${endFenParts[0]} ${endFenParts[1]}`;
         const anchorIndices: number[] = [];
         for (let idx = 0; idx < refMain.length; idx++) {
           if (refMain[idx].fen.split(' ').slice(0, 2).join(' ') === endKey) anchorIndices.push(idx);
         }
+        // Fuzzy <= 2 square OCR fallback for custom-FEN Part 1 (when p1's last move or start move matches RefDB)
+        if (!anchorIndices.length && p1Moves.length >= 1) {
+          const endPl = endFenParts[0];
+          const endSide = endFenParts[1];
+          const lastMove = p1All[p1All.length - 1 - rw].move;
+          for (let idx = 1; idx < refMain.length; idx++) {
+            const rp = refMain[idx].fen.split(' ');
+            if (rp[1] !== endSide) continue;
+            if (lastMove && refMain[idx].move !== lastMove) continue;
+            if (placementDiffDetail(rp[0], endPl).diff <= 2) anchorIndices.push(idx);
+          }
+        }
         if (!anchorIndices.length) continue;
 
         for (const anchorIdx of anchorIndices) {
-          const maxEnd = Math.min(refMain.length - 1, anchorIdx + 16);
+          const maxEnd = Math.min(refMain.length - 1, anchorIdx + 45);
           const customCands: Array<{ k: number; singleHit: boolean; effDiff: number; diff: number; plyDist: number }> = [];
           for (let k = anchorIdx; k <= maxEnd; k++) {
             const curPl = refMain[k].fen.split(' ')[0];
@@ -597,7 +622,7 @@ function tryStitchViaRefGame(
   for (let k = 6; k < refMain.length; k++) {
     const curPl = refMain[k].fen.split(' ')[0];
     const { diff, caseSwaps, nonSwapDiff } = placementDiffDetail(curPl, targetPl);
-    if (diff <= 2 || (diff <= 4 && caseSwaps >= 2)) {
+    if (diff <= 3 || (diff <= 4 && caseSwaps >= 2)) {
       const effDiff = nonSwapDiff + Math.ceil(caseSwaps * 0.5);
       const singleHit = diff <= 2 && sameP1P2 && p1Moves.length >= 6 && singleMoveMatchesRefAt(k);
       fullCandidates.push({ k, singleHit, effDiff, diff, plyDist: Math.abs(refMain[k].ply - p2StartPly) });
@@ -630,15 +655,32 @@ function tryStitchViaRefGame(
       if (refKeys.has(p1Main[t].fen.split(' ').slice(0, 2).join(' '))) commonPrefix++;
     }
   }
-  if (commonPrefix < 6) return false;
+  if (commonPrefix < 4) return false;
+  const needP2RefConfirm = commonPrefix < 6;
 
   for (const { k, diff, singleHit } of fullCandidates) {
+    if (needP2RefConfirm) {
+      if (diff > 2 || p2Main.length < 2 || k + 1 >= refMain.length) continue;
+      let okRef = false;
+      try {
+        const checkP = Position.fromFen(refMain[k].fen);
+        const mv0 = checkP.parseSan(p2Main[0].san);
+        if (mv0 && mv0 === refMain[k + 1].move) {
+          checkP.makeMove(mv0);
+          okRef = Boolean(checkP.parseSan(p2Main[1].san));
+        }
+      } catch {
+        okRef = false;
+      }
+      if (!okRef) continue;
+    }
     let anchorRefIdx = -1;
     let anchorP1Idx = -1;
-    for (let r = k; r >= 6; r--) {
+    const minAnchor = needP2RefConfirm ? 4 : 6;
+    for (let r = k; r >= minAnchor; r--) {
       const rKey = refMain[r].fen.split(' ').slice(0, 2).join(' ');
       const pi = p1KeyToMaxIdx.get(rKey);
-      if (pi !== undefined && pi >= 6) {
+      if (pi !== undefined && pi >= minAnchor) {
         anchorRefIdx = r;
         anchorP1Idx = pi;
         break;
@@ -718,12 +760,12 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
       const seenGids = new Set<number>();
       let stitched = false;
 
-      // (a) Fast Player-Surname Lookup (<1ms via players dictionary index, up to 30 candidates)
+      // (a) Fast Player-Surname Lookup (<1ms via players dictionary index, up to 100 candidates)
       if (refHandle?.db) {
         const refCands = searchRefCandidatesByPlayers(refHandle.db, p1.headers.White, p1.headers.Black);
         for (const { gid, game: refGame } of refCands) {
           seenGids.add(gid);
-          if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 30)) {
+          if (tryStitchViaRefGame(p1, p2, refGame, tailKeyToRewind, targetPl, 45)) {
             gone.add(p2);
             totalMerged++;
             stitched = true;

@@ -3631,3 +3631,138 @@ describe('Wave 10: inline Solutions & unlabeled exercises, safe Conclusion stop,
     expect(mainMoves(gsDot[0])).toContain('1. e4 c5 2. Nf3 Nc6 3. d4 cxd4 4. Nxd4 4... Nf6 5. Nc3 a6');
   });
 });
+
+describe('Wave 11: drift-proof Global Gold-Anchor exercise matcher, zero bogus null moves, stray Game N guard, ECO headings, and embedded model games', () => {
+  const opts = { title: 'Synthetic Tactical Manual', author: '', trusted: () => true, fixed: () => true };
+  const header = (pgn: string) => pgn.split(/\n\n/)[0] ?? '';
+  const headOn = (text: string, page = 1): BookParagraph => ({
+    page,
+    indent: 0,
+    heading: true,
+    caption: false,
+    runs: [{ text, main: false }],
+    text,
+  });
+  const para = (text: string, main = false, page = 1): BookParagraph => ({
+    page,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs: [{ text, main }],
+    text,
+  });
+  const diag = (id: number, placement: string, turn: 'w' | 'b' | null = null, page = 1): BookParagraph => ({
+    page,
+    indent: 0,
+    heading: false,
+    caption: false,
+    runs: [],
+    text: '',
+    diagram: { id, placement, turn, label: null, caption: '' },
+  });
+
+  it('matches column-permuted grid puzzles via Global Gold-Anchor, repairs OCR promotion "1.c8(#" -> "1.c8=Q#", recovers prose-led dash entries, and never inserts "--" in exercises', () => {
+    // 4 puzzles permuted on page 2 (column order: #1, #3, #2, #4), preceded by a prose heading "exercises are more than fun;"
+    // that must NEVER chop off the workbook diagrams!
+    const pMateA = '6k1/5ppp/8/8/8/8/5PPP/R5K1'; // 1.Ra8#
+    const pMateC = '6k1/5ppp/8/8/8/2B5/5PPP/4R1K1'; // 1.Re8#
+    const pMateD = '3r2k1/5ppp/8/8/8/8/5PPP/3Q2K1'; // 1.Qxd8#
+    const pPromo = '6k1/2P2ppp/8/8/8/8/5PPP/6K1'; // 1.c8=Q# (OCR "1.c8(#")
+
+    const res = parseBook(
+      [
+        headOn('exercises are more than just fun;', 1),
+        // Column-permuted order: #1 (Ra8#), #3 (Qxd8#), #2 (c8=Q# via OCR "1.c8(#"), #4 (Re8#)
+        diag(1, pMateA, null, 2),
+        diag(2, pMateD, null, 2),
+        diag(3, pPromo, null, 2),
+        diag(4, pMateC, null, 2),
+        headOn('Solutions', 10),
+        para('1 - 1.Ra8# 2 - 1.c8(# 3 - The threat of mate on d8 decides: 1.Qxd8# 4 - 1.Re8#', false, 10),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs).toHaveLength(4);
+    expect(res.pgn).not.toContain('--');
+    const byEx = new Map(gs.map((g) => [/\[Exercise "(\d+)"\]/.exec(header(g))?.[1] ?? '', g]));
+    expect(moves(byEx.get('1')!)).toContain('1. Ra8#');
+    expect(moves(byEx.get('2')!)).toContain('1. c8=Q#');
+    expect(moves(byEx.get('3')!)).toContain('1. Qxd8#');
+    expect(moves(byEx.get('4')!)).toContain('1. Re8#');
+  });
+
+  it('scopes back-of-book Practical exercises cleanly with N) prompts, consumes diagrams inside Solutions, and keeps prose theme out of White/Black', () => {
+    const pEx1 = '6k1/5ppp/8/8/8/8/5PPP/R5K1'; // 1.Ra8#
+    const pEx2 = '6k1/5ppp/8/8/8/2B5/5PPP/4R1K1'; // 1.Re8#
+    const pEx3 = '3r2k1/5ppp/8/8/8/8/5PPP/3Q2K1'; // 1.Qxd8#
+    const pSolDiag = '6k1/5ppp/8/8/8/8/5PPP/6K1';
+    const res = parseBook(
+      [
+        headOn('Chapter 1', 1),
+        headOn('Opening Ideas', 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5', true, 1),
+        diag(10, 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR', 'w', 1),
+        diag(11, 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R', 'w', 2),
+        diag(12, 'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R', 'w', 3),
+        headOn('Practical exercises', 20),
+        diag(21, pEx1, null, 20),
+        para('1) Find the mating rook move.', false, 20),
+        diag(22, pEx2, null, 20),
+        para('2) 1.Bc4? 2.Bf1; what better move wins?', false, 20),
+        diag(23, pEx3, null, 20),
+        para('3) Capture with mate.', false, 20),
+        headOn('Solutions to the exercises', 25),
+        para('1) Technique No. 1 - back rank mate.', false, 25),
+        para('White plans to transfer the rook to a8.', false, 25),
+        para('1.Ra8#', true, 25),
+        diag(29, pSolDiag, 'w', 25),
+        para('2) Yes! - Technique No. 2.', false, 25),
+        para('1.Re8#', true, 25),
+        para('3) Obviously Technique No. 3.', false, 25),
+        para('1.Qxd8#', true, 25),
+      ],
+      opts,
+    );
+    const exGs = games(res.pgn).filter((g) => header(g).includes('[Exercise '));
+    expect(exGs).toHaveLength(3);
+    for (const eg of exGs) {
+      expect(header(eg)).not.toContain('[White "Yes!"]');
+      expect(header(eg)).not.toContain('Technique No.');
+    }
+    // Diagram inside Solutions must be consumed (no orphan Practical exercises game)
+    expect(games(res.pgn).some((g) => header(g).includes('[White "Practical exercises"]'))).toBe(false);
+  });
+
+  it('ignores stray non-heading "Game 63", ECO table rows ("18 fxe5", "4 Bc418 0-019"), back-cover ISBN ads, bogus "--" after Black moved, and parses embedded model games cleanly', () => {
+    const res = parseBook(
+      [
+        headOn('Chapter 12', 1),
+        headOn('Open Knights', 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.d4 exd4 4.Nxd4 Nf6 5.Nc3 Bb4 6.Nxc6 bxc6 7.Bd3 d5 8.exd5 cxd5 9.O-O O-O 10.Bg5', true, 1),
+        para('Game 63', false, 2),
+        para('This is a cross reference to an earlier remark, not a new game.', false, 2),
+        headOn('4 Bc418 0-019 Nxd420 Qxd421', 3),
+        headOn('18 fxe5', 3),
+        para('Mercer - Kovac Harbor (3) 1992', false, 4),
+        para('10...c6 11.Qf3 Be7 12.Rae1 Rb8', true, 4),
+        // Trailing back-cover ad on last page (page 20)
+        headOn('Synthetic Tactical Manual', 20),
+        headOn('Author Name', 20),
+        para('Visit www.example-books.com ISBN 9781234567890 for more titles.', false, 20),
+      ],
+      opts,
+    );
+    const gs = games(res.pgn);
+    expect(gs.some((g) => header(g).includes('[White "63."]'))).toBe(false);
+    expect(gs.some((g) => header(g).includes('4 Bc418'))).toBe(false);
+    expect(gs.some((g) => header(g).includes('18 fxe5'))).toBe(false);
+    expect(gs.some((g) => header(g).includes('Author Name'))).toBe(false);
+    const model = gs.find((g) => header(g).includes('[White "Mercer"]'));
+    expect(model).toBeDefined();
+    expect(header(model!)).toContain('[Black "Kovac"]');
+    expect(header(model!)).toContain('[Site "Harbor (3)"]');
+    expect(header(model!)).toContain('[Date "1992.??.??"]');
+    expect(moves(model!)).toContain('10. Bg5 c6 11. Qf3 Be7 12. Rae1 Rb8');
+  });
+});

@@ -2872,7 +2872,7 @@ class Builder {
   paragraph(p: BookParagraph): void {
     // Protect active named player games from bold cited miniatures ("PlayerX-PlayerY, City 1893: 1 e4 c5 ... 6 Nd6# (1-0)"):
     // strip `main` styling and mark touched nodes so the miniature never steals `mainTip` or closes the outer `Result`.
-    if (this.isPlayerGame && !this.empty && p.text) {
+    if (this.isPlayerGame && p.text) {
       const spans = findCitedMiniatureSpans(p.text);
       if (spans.length) {
         let off = 0;
@@ -3725,9 +3725,10 @@ class Builder {
           // survived, "18.♖f1† f5 19.♖xf5†" ("♖f5" without the symbol): there the only one that fits is usually another
           if (!fill && imageText && t.main && !shift && !/(?:^|[^A-Za-z])[a-h][1-8]/.test(pending)) fill = this.gapMove(anchor, t.san, mainAhead(i), 3);
           // (only White's setup moves, each with its comment: "1.e4 Normal. 2.♘c3 … 3.f4 One of the key
-          // moves… 4.♘f3"; Black has no move in the book, so insert a null move "--", not an arbitrary legal move.
-          // Never insert a null move "--" inside a named player game (`isPlayerGame`).)
-          if (!fill && !this.isPlayerGame && t.main && !t.black && !shift && !ocrText && !letterCipher && !nextIsSeq(i) && this.nullFits(anchor, t.san)) fill = NULL_MOVE;
+          // moves… 4.♘f3"; Black has no move in the book yet, so insert a null move "--", not an arbitrary legal move.
+          // Never insert a null move "--" inside a named player game (`isPlayerGame`), an exercise, or any game where Black has already played.)
+          const blackAlreadyMoved = this.game.mainline().some((n, idx) => idx % 2 === 1 && (n.move & F_NULL) === 0);
+          if (!fill && !this.isPlayerGame && !this.exercise && !blackAlreadyMoved && t.main && !t.black && !shift && !ocrText && !letterCipher && !nextIsSeq(i) && this.nullFits(anchor, t.san)) fill = NULL_MOVE;
           if (fill) {
             before = put({ parent: anchor, move: fill }, before, t.main);
             last = before;
@@ -3758,9 +3759,9 @@ class Builder {
         !this.fromImage &&
         this.seeds.length &&
         !this.game.root.children.length &&
-        ((this.bare && t.main) || (!this.bare && !REFERENCE_SEQ_RE.test(pending) && (Boolean(label) || (t.main && aheadOf(i).length >= 1) || aheadOf(i).length >= 2)))
+        ((this.bare && t.main) || (!this.bare && !REFERENCE_SEQ_RE.test(pending) && (Boolean(label) || this.isPlayerGame || (t.main && aheadOf(i).length >= 1) || aheadOf(i).length >= 2)))
       ) {
-        const minFollow = this.bare || label ? 0 : 1;
+        const minFollow = this.bare || label || this.isPlayerGame ? 0 : 1;
         const path = this.seedLine(ply, t.san, aheadOf(i), minFollow);
         if (path) {
           let at = this.game.root;
@@ -4579,7 +4580,7 @@ function rescueBuriedMainline(
             n.children.unshift(best);
             markPathMain(best);
           }
-        } else if (d0 <= 4 && !opts.labeledNodes?.has(first) && !nodeLabel.has(first)) {
+        } else if (d0 <= 10 && !opts.labeledNodes?.has(first) && !nodeLabel.has(first)) {
           const depths = n.children.map(lineDepth);
           let best: GameNode | null = null;
           let bestD = d0;
@@ -4590,10 +4591,10 @@ function rescueBuriedMainline(
             const dk = depths[k];
             const rk = hasResult(c);
             if (isBlockedRef(c, dk, rk)) continue;
-            if (dk < Math.max(14, d0 * 4)) continue;
+            if (dk < Math.max(14, d0 * 3)) continue;
             let secondBest = 0;
             for (let j = 0; j < depths.length; j++) if (j !== k && depths[j] > secondBest) secondBest = depths[j];
-            if (dk < secondBest * 2) continue;
+            if (dk < secondBest * 1.5) continue;
             if (dk > bestD) {
               best = c;
               bestD = dk;
@@ -4940,7 +4941,7 @@ const MARKED_PLAYER_PREFIX_RE = /^[▶►▸▪•●]\s*(?:(\d{1,3}(?:\.\d{1,3}
 const MARKED_NON_PLAYER_WORD_RE =
   /^(?:semi|anti|king|kings|queen|queens|rook|rooks|bishop|bishops|knight|knights|pawn|pawns|white|black|open|closed|half|wave|counter|endgame|endgames|middlegame|opening|openings|variation|variations|system|systems|main|side|double|passed|isolated|hanging|backward|weak|strong|good|bad|light|dark|short|long|center|centre|file|files|rank|ranks|line|lines|move|moves|play|attack|attacks|defence|defense|structure|structures|formation|technique|techniques|method|methods|chapter|part|section|example|examples|study|studies|diagram|position|positions|theme|themes|plan|plans|idea|ideas|strategy|tactic|tactics|sacrifice|exchange|advantage|minority|majority|castling|check|checkmate|mate|draw|stalemate|trapped|pin|fork|skewer|prophylaxis|initiative|tempo|zugzwang|opposition|vs|and|or|the|of|in|on|with|without|against|for|from|to)$/i;
 const CITED_MINIATURE_HEAD_RE =
-  /(?:^|[\s([,;:])\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?\s*[-\u2013\u2014]\s*\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?(?:\s*,\s*|\s+\(|\s+)[^\n()]{2,45}?\b(?:1[5-9]|20)\d\d\b[^\n]{0,18}?(?:[:;),.]?\s+)(?:(?:went|continued|was|saw|began|started|ran)\s+)?(?=1(?:\s*\.\s*|\s+)(?:[KQRBNW\u2654-\u265F\uE000-\uF8FFa-h]|O-O|0-0))/gu;
+  /(?:^|[\s([,;:])\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?\s*[-\u2013\u2014]\s*\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?(?:\s*,\s*|\s+\(|\s+)[^\n()]{2,45}?\b(?:1[5-9]|20)\d\d\b[^\n]{0,24}?(?:(?:[:;),.]?\s+(?:(?:(?:it|the\s+game)\s+)?(?:went|continued|was|saw|began|started|ran)(?:\s+on)?(?:\s+with)?\s+)?(?=1(?:\s*\.\s*|\s+)(?:[KQRBNW\u2654-\u265F\uE000-\uF8FFa-h]|O-O|0-0)))|(?:[.:;),]\s+(?:(?:it|the\s+game)\s+)?(?:went|continued|followed|saw)(?:\s+on)?(?:\s+with)?\s+(?=\d{1,2}\s*\.(?:\s*\.\.)?\s*(?:[KQRBNW\u2654-\u265F\uE000-\uF8FFa-h]|O-O|0-0))))/giu;
 const CITED_MINIATURE_RES_RE =
   /(?:\((?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½)\)|(?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½))\.?/;
 
@@ -5985,8 +5986,16 @@ export function gamePlayers(text: string): { white: string; black: string; site:
   let year = '';
   if (rest) {
     const s = SITE_LINE_RE.exec(rest);
-    // (with the square and no year, Black is everything following it: "M.Adams ■ M.Santo Roman")
-    if (!s && box > 0 && words.length - at <= 3 && words.slice(at).every((w) => /^\p{Lu}/u.test(w) || NAME_PARTICLE_RE.test(w))) black = words.slice(at);
+    // (with the square or multi-word surname and no year, Black is everything following it: "M.Adams ■ M.Santo Roman", "E.Berg J.Campos Moreno")
+    if (
+      !s &&
+      words.length - at <= 3 &&
+      (box > 0
+        ? words.slice(at).every((w) => /^\p{Lu}/u.test(w) || NAME_PARTICLE_RE.test(w))
+        : words.slice(at + kb).every((w) => /^\p{Lu}\p{Ll}+$/u.test(w) && !NON_PLAYER_WORD_RE.test(w)))
+    ) {
+      black = words.slice(at);
+    }
     else if (!s || s[1].length > 50) return null;
     else {
       site = s[1].trim();
@@ -6148,9 +6157,14 @@ function playersKey(text: string): string {
 
 const SOLUTIONS_SECTION_HEAD_RE =
   /^(?:(?:chapter|part|section)\s+[IVXLC\d]+\s*[:.\-\u2013\u2014]?\s*)?(?:solutions?(?:\s+to(?:\s+the)?\s+(?:exercises?|problems?|puzzles?|tests?|positions?|tactics?))?|answers?(?:\s+to(?:\s+the)?\s+(?:exercises?|problems?|puzzles?|tests?))?|λ[ύυ]σεις|l[öo]sungen|soluciones|r[ée]ponses|решения)\b[^.]{0,50}$/i;
+const EXERCISES_SECTION_HEAD_RE =
+  /^(?:(?:chapter|part|section)\s+[IVXLC\d]+\s*[:.\-\u2013\u2014]?\s*)?(?:practical\s+|tactical\s+|strategic\s+|endgame\s+|combination\s+)?(?:exercises?|problems?|puzzles?|test\s+positions?|ασκήσεις|aufgaben|ejercicios|exercices)\b[^.]{0,50}$/i;
 const INLINE_DASH_SOL_RE =
   /(?:^|[\s;])(\d{1,4})\s*[-\u2013\u2014\u2212]\s*(?=\d{1,3}\s*\.(?:\s*\.\s*\.)?\s*(?:[KQRBNW\u2654-\u265F\uE000-\uF8FFa-h]|O-O|0-0))/g;
+const INLINE_PROSE_DASH_SOL_RE =
+  /(?:^|[\s.;!?])(\d{1,4})\s*[-\u2013\u2014\u2212]\s*(?=\p{Lu}[\p{Ll}])/gu;
 const INLINE_PAREN_SOL_RE = /(?:^|\s)(\d{1,4})\)\s+/g;
+const OCR_PROMO_PAREN_RE = /\b([a-h][18])\(([+#!?]{0,2})/g;
 
 interface InlineSolutionEntry {
   num: number;
@@ -6171,7 +6185,11 @@ interface InlineSolutionsRegion {
 
 function normalizeInlineSolutionText(raw: string): string {
   // Convert bracketed move variations like "[1...Bxe8 2.Qg8#]" into standard parenthesized variations "(1...Bxe8 2.Qg8#)"
+  // and normalize full-width punctuation ("！", "？", "－") from OCR scans.
   return raw
+    .replace(/\uFF01/g, '!')
+    .replace(/\uFF1F/g, '?')
+    .replace(/\uFF0D/g, '-')
     .replace(/\[([^\[\]]*\d{1,3}\s*\.[^\[\]]*)\]/g, '($1)')
     .replace(/\s+/g, ' ')
     .trim();
@@ -6190,15 +6208,25 @@ function splitInlineSolutionHeadAndMoves(raw: string): { head: string; text: str
 
 function topLevelMatches(text: string, re: RegExp): Array<{ index: number; end: number; num: number; matchStart: number }> {
   const out: Array<{ index: number; end: number; num: number; matchStart: number }> = [];
-  let depth = 0;
+  // Track depth only across balanced (...) and [...] pairs so an OCR-unclosed "(" (e.g. "1.c8(#") never hides later entries.
+  const openStack: Array<{ ch: '(' | '['; idx: number }> = [];
   const depths = new Int16Array(text.length + 1);
   for (let i = 0; i < text.length; i++) {
-    depths[i] = depth;
     const ch = text[i];
-    if (ch === '(' || ch === '[') depth++;
-    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
+    if (ch === '(' || ch === '[') {
+      openStack.push({ ch, idx: i });
+    } else if (ch === ')' || ch === ']') {
+      const want = ch === ')' ? '(' : '[';
+      for (let s = openStack.length - 1; s >= 0; s--) {
+        if (openStack[s].ch === want) {
+          const start = openStack[s].idx;
+          openStack.splice(s);
+          for (let k = start + 1; k <= i; k++) depths[k]++;
+          break;
+        }
+      }
+    }
   }
-  depths[text.length] = depth;
   re.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
@@ -6212,72 +6240,170 @@ function topLevelMatches(text: string, re: RegExp): Array<{ index: number; end: 
   return out;
 }
 
-/** Verifies whether a solution's leading 1..2 moves play legally on diagram `d` (checking both w and b turns). */
+interface SolutionDiagramFit {
+  fits: boolean;
+  depth: number;
+  side: 'w' | 'b';
+  flippedNum: boolean;
+  checkScore: number;
+  mateMatch: boolean;
+  promoFix?: 'Q' | 'N' | 'R' | 'B';
+}
+
+interface PreparsedSolVariant {
+  promoFix?: 'Q' | 'N' | 'R' | 'B';
+  leadSets: Array<Array<Extract<Token, { k: 'move' }>>>;
+}
+
+function preparseSolutionLeads(solText: string, bare: boolean): PreparsedSolVariant[] {
+  const parseOne = (rawText: string, promoFix?: 'Q' | 'N' | 'R' | 'B'): PreparsedSolVariant => {
+    const toks = tokenize([{ text: normalizeBookText(normalizeInlineSolutionText(rawText)), main: false }], bare);
+    const topMoves: Array<Extract<Token, { k: 'move' }>> = [];
+    let depth = 0;
+    for (const t of toks) {
+      if (t.k === 'open') depth++;
+      else if (t.k === 'close') depth = Math.max(0, depth - 1);
+      else if (depth === 0 && t.k === 'move') topMoves.push(t);
+    }
+    const firstNumIdx = topMoves.findIndex((t) => t.num !== null);
+    const startIndices: number[] = [];
+    if (firstNumIdx >= 0) {
+      startIndices.push(firstNumIdx);
+      const firstNum = topMoves[firstNumIdx].num;
+      for (let idx = firstNumIdx + 1; idx < topMoves.length && startIndices.length < 3; idx++) {
+        if (topMoves[idx].num === firstNum) startIndices.push(idx);
+      }
+    } else if (topMoves.length) {
+      startIndices.push(0);
+    }
+    const leadSets = startIndices.map((sIdx) => topMoves.slice(sIdx, sIdx + 3)).filter((ls) => ls.length > 0);
+    return { promoFix, leadSets };
+  };
+  OCR_PROMO_PAREN_RE.lastIndex = 0;
+  if (OCR_PROMO_PAREN_RE.test(solText)) {
+    return (['Q', 'N', 'R', 'B'] as const).map((piece) =>
+      parseOne(solText.replace(OCR_PROMO_PAREN_RE, `$1=${piece}$2`), piece),
+    );
+  }
+  return [parseOne(solText)];
+}
+
+/** Verifies whether a solution's leading 1..3 moves play legally on diagram `d` (checking both w and b turns, checks, and checkmate). */
 function solutionFitsDiagram(
   d: BookDiagram,
   solText: string,
   bare: boolean,
-): { fits: boolean; depth: number; side: 'w' | 'b'; flippedNum: boolean } {
-  const toks = tokenize([{ text: normalizeBookText(normalizeInlineSolutionText(solText)), main: false }], bare);
-  const leadMoves: Array<Extract<Token, { k: 'move' }>> = [];
-  let depth = 0;
-  for (const t of toks) {
-    if (t.k === 'open') depth++;
-    else if (t.k === 'close') depth = Math.max(0, depth - 1);
-    else if (depth === 0 && t.k === 'move') {
-      leadMoves.push(t);
-      if (leadMoves.length >= 2) break;
-    }
-  }
-  if (!leadMoves.length) return { fits: false, depth: 0, side: 'w', flippedNum: false };
-  const m0 = leadMoves[0];
-  const m1 = leadMoves[1];
-  const indicated: 'w' | 'b' = m0.num !== null ? (m0.black ? 'b' : 'w') : d.turn ?? 'w';
-  const sides: Array<'w' | 'b'> = indicated === 'w' ? ['w', 'b'] : ['b', 'w'];
-  let best: { fits: boolean; depth: number; side: 'w' | 'b'; flippedNum: boolean } = {
-    fits: false,
-    depth: 0,
-    side: indicated,
-    flippedNum: false,
-  };
-  const startNum = m0.num ?? 1;
-  for (const side of sides) {
-    const flippedNum = m0.num !== null && (m0.black ? 'b' : 'w') !== side;
-    const trialFen = diagramFen(d.placement, side, startNum);
-    if (oppKingInCheck(trialFen)) continue;
-    let pos: Position | null = null;
-    let mv0 = 0;
-    try {
-      pos = Position.fromFen(trialFen);
-      mv0 = sanIn(pos, m0.san);
-    } catch {
-      pos = null;
-      mv0 = 0;
-    }
-    if (!mv0) {
-      const ep = epDiagramFen(d.placement, side, startNum, m0.san);
-      if (ep) {
+  preparsed?: PreparsedSolVariant[],
+): SolutionDiagramFit {
+  const variants = preparsed ?? preparseSolutionLeads(solText, bare);
+  const evalVariant = (v: PreparsedSolVariant): SolutionDiagramFit => {
+    if (!v.leadSets.length) return { fits: false, depth: 0, side: 'w', flippedNum: false, checkScore: 0, mateMatch: false };
+    let best: SolutionDiagramFit = {
+      fits: false,
+      depth: 0,
+      side: d.turn ?? 'w',
+      flippedNum: false,
+      checkScore: 0,
+      mateMatch: false,
+      promoFix: v.promoFix,
+    };
+    for (const leadMoves of v.leadSets) {
+      const m0 = leadMoves[0];
+      const indicated: 'w' | 'b' = m0.num !== null ? (m0.black ? 'b' : 'w') : d.turn ?? 'w';
+      const sides: Array<'w' | 'b'> = indicated === 'w' ? ['w', 'b'] : ['b', 'w'];
+      const startNum = m0.num ?? 1;
+      for (const side of sides) {
+        const flippedNum = m0.num !== null && (m0.black ? 'b' : 'w') !== side;
+        const trialFen = diagramFen(d.placement, side, startNum);
+        if (oppKingInCheck(trialFen)) continue;
+        let pos: Position | null = null;
+        let mv0 = 0;
         try {
-          pos = Position.fromFen(ep);
+          pos = Position.fromFen(trialFen);
           mv0 = sanIn(pos, m0.san);
         } catch {
           pos = null;
           mv0 = 0;
         }
+        if (!mv0) {
+          const ep = epDiagramFen(d.placement, side, startNum, m0.san);
+          if (ep) {
+            try {
+              pos = Position.fromFen(ep);
+              mv0 = sanIn(pos, m0.san);
+            } catch {
+              pos = null;
+              mv0 = 0;
+            }
+          }
+        }
+        if (!mv0 || !pos) continue;
+        pos.makeMove(mv0);
+        let dCount = 1;
+        let checkScore = 0;
+        let mateMatch = false;
+        if (m0.check === '#') {
+          if (pos.isCheckmate()) {
+            checkScore += 4;
+            mateMatch = true;
+          } else {
+            checkScore -= 3;
+          }
+        } else if (m0.check === '+') {
+          checkScore += pos.inCheck() ? 2 : -1;
+        }
+        for (let mi = 1; mi < leadMoves.length; mi++) {
+          const mk = leadMoves[mi];
+          const mvk = sanIn(pos, mk.san);
+          if (!mvk) break;
+          pos.makeMove(mvk);
+          dCount++;
+          if (mk.check === '#') {
+            if (pos.isCheckmate()) {
+              checkScore += 4;
+              mateMatch = true;
+            } else {
+              checkScore -= 2;
+            }
+          } else if (mk.check === '+') {
+            checkScore += pos.inCheck() ? 2 : -1;
+          }
+        }
+        const cand: SolutionDiagramFit = { fits: true, depth: dCount, side, flippedNum, checkScore, mateMatch, promoFix: v.promoFix };
+        const better =
+          !best.fits ||
+          Number(cand.mateMatch) > Number(best.mateMatch) ||
+          (cand.mateMatch === best.mateMatch &&
+            (cand.depth > best.depth ||
+              (cand.depth === best.depth &&
+                (cand.checkScore > best.checkScore ||
+                  (cand.checkScore === best.checkScore && Number(best.flippedNum) > Number(cand.flippedNum))))));
+        if (better) {
+          best = cand;
+          if (cand.depth >= leadMoves.length && cand.checkScore >= 0 && !cand.flippedNum && (cand.mateMatch || leadMoves.every((x) => x.check !== '#'))) {
+            break;
+          }
+        }
       }
+      if (best.fits && best.depth >= 2 && best.checkScore >= 0 && !best.flippedNum) break;
     }
-    if (!mv0 || !pos) continue;
-    let dCount = 1;
-    if (m1) {
-      pos.makeMove(mv0);
-      if (sanIn(pos, m1.san)) dCount = 2;
-    }
-    if (!best.fits || dCount > best.depth) {
-      best = { fits: true, depth: dCount, side, flippedNum };
-      if (dCount === 2 && !flippedNum) break;
+    return best;
+  };
+  if (variants.length === 1) return evalVariant(variants[0]);
+  let bestPromo: SolutionDiagramFit = { fits: false, depth: 0, side: 'w', flippedNum: false, checkScore: -99, mateMatch: false };
+  for (const v of variants) {
+    const fit = evalVariant(v);
+    if (!fit.fits) continue;
+    if (
+      !bestPromo.fits ||
+      Number(fit.mateMatch) > Number(bestPromo.mateMatch) ||
+      (fit.mateMatch === bestPromo.mateMatch &&
+        (fit.depth > bestPromo.depth || (fit.depth === bestPromo.depth && fit.checkScore > bestPromo.checkScore)))
+    ) {
+      bestPromo = fit;
     }
   }
-  return best;
+  return bestPromo;
 }
 
 /** Extracts inline-packed ("1-1.Rxa6# 2 - 1.Bf6#", "1) Theme 21.Ra2! 2) ...") and single-line solutions under `Solutions` headings. */
@@ -6289,10 +6415,15 @@ function extractInlineSolutionsRegions(paras: BookParagraph[]): InlineSolutionsR
     const t = p.text.replace(/\s+/g, ' ').trim();
     if (!t || t.length > 75 || !SOLUTIONS_SECTION_HEAD_RE.test(t) || FIRST_MOVE_RE.test(t)) continue;
 
-    // Region extends until a cluster of >= 3 diagrams starts a new exercise chapter or end of book
+    // Region extends until a cluster of >= 3 diagrams starts a new exercise chapter, a back-matter heading ("Glossary"/"Index"), or end of book
+    const END_SOLUTIONS_HEAD_RE = /^(?:glossary|index(?:\s+of\b.*)?|bibliography|appendix|acknowledgements?|about\s+the\s+author)\b/i;
     let endIdx = paras.length;
     let diagRun = 0;
     for (let j = i + 1; j < paras.length; j++) {
+      if (paras[j].heading && !paras[j].diagram && END_SOLUTIONS_HEAD_RE.test(paras[j].text.trim())) {
+        endIdx = j;
+        break;
+      }
       if (paras[j].diagram) {
         diagRun++;
         if (diagRun >= 3) {
@@ -6320,19 +6451,41 @@ function extractInlineSolutionsRegions(paras: BookParagraph[]): InlineSolutionsR
       if (!raw) continue;
 
       // 1) Dash-separated inline solutions: "1-1.Rxa6# 2 − 1.Bf6# 58 - 1.Bg5+ Ke8 2.Rh8#"
-      const dashHits = topLevelMatches(raw, INLINE_DASH_SOL_RE);
-      if (dashHits.length >= 2 || (dashHits.length === 1 && dashHits[0].matchStart <= 2)) {
+      // Also recover monotonic prose-led dash entries ("344 - The threat of mate on d1... 1.Qd8#") inside dash-packed paragraphs.
+      const dashHitsRaw = topLevelMatches(raw, INLINE_DASH_SOL_RE);
+      if (dashHitsRaw.length >= 2 || (dashHitsRaw.length === 1 && dashHitsRaw[0].matchStart <= 2)) {
+        const dashHits = [...dashHitsRaw];
+        if (dashHitsRaw.length >= 2) {
+          const proseHits = topLevelMatches(raw, INLINE_PROSE_DASH_SOL_RE);
+          for (const ph of proseHits) {
+            if (dashHits.some((dh) => Math.abs(dh.matchStart - ph.matchStart) <= 2)) continue;
+            // Find immediately surrounding dashHits by string offset and accept only strictly monotonic exercise numbers
+            let prevNum = lastNum;
+            let nextNum = Infinity;
+            for (const dh of dashHitsRaw) {
+              if (dh.matchStart < ph.matchStart) prevNum = dh.num;
+              else if (dh.matchStart > ph.matchStart) {
+                nextNum = dh.num;
+                break;
+              }
+            }
+            const fitsBetween = ph.num > prevNum && (nextNum === Infinity ? ph.num <= prevNum + 5 : ph.num < nextNum);
+            if (fitsBetween) dashHits.push(ph);
+          }
+          dashHits.sort((a, b) => a.matchStart - b.matchStart);
+        }
         if (dashHits.length >= 2) hasInlinePacked = true;
         solParaIndices.add(j);
         for (let k = 0; k < dashHits.length; k++) {
           const h = dashHits[k];
           const bodyEnd = k + 1 < dashHits.length ? dashHits[k + 1].matchStart : raw.length;
-          const body = normalizeInlineSolutionText(raw.slice(h.end, bodyEnd));
-          if (!body) continue;
+          const slice = raw.slice(h.end, bodyEnd);
+          const { head, text } = splitInlineSolutionHeadAndMoves(slice);
+          if (!text) continue;
           const entry: InlineSolutionEntry = {
             num: h.num,
-            head: '',
-            text: body,
+            head,
+            text,
             paraIndices: [j],
             page: q.page,
             inlinePacked: dashHits.length >= 2 || true,
@@ -6417,6 +6570,16 @@ function extractInlineSolutionsRegions(paras: BookParagraph[]): InlineSolutionsR
     }
 
     if (entries.length >= 2) {
+      // Re-split entries whose moves arrived on a continuation paragraph (e.g. "1) Theme..." followed by "21.Ra2!")
+      for (const e of entries) {
+        if (!e.head) {
+          const split = splitInlineSolutionHeadAndMoves(e.text);
+          if (split.head && split.text) {
+            e.head = split.head;
+            e.text = split.text;
+          }
+        }
+      }
       regions.push({ headIdx: i, endIdx, solParaIndices, entries, hasInlinePacked });
       i = endIdx - 1;
     }
@@ -6497,8 +6660,8 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
   });
 
   // Helper to build a clean synthetic solution paragraph from an inline-extracted solution entry
-  const makeInlineSolPara = (sol: InlineSolutionEntry, fit: { side: 'w' | 'b'; flippedNum: boolean }): BookParagraph => {
-    let txt = sol.text;
+  const makeInlineSolPara = (sol: InlineSolutionEntry, fit: SolutionDiagramFit): BookParagraph => {
+    let txt = fit.promoFix ? sol.text.replace(OCR_PROMO_PAREN_RE, `$1=${fit.promoFix}$2`) : sol.text;
     if (fit.flippedNum) {
       txt = fit.side === 'b' ? txt.replace(/^(\d{1,3})\s*\.\s*(?!\.\.)/, '$1...') : txt.replace(/^(\d{1,3})\s*\.{3}\s*/, '$1.');
     }
@@ -6561,9 +6724,22 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
   }
 
   // (b) Unlabeled exercise workbooks: >= 3 (or >= 20) unlabeled moveless diagrams BEFORE a Solutions section
-  // matched sequentially 1..N with 100% board-verified legality + k +/- 3 drift tolerance!
+  // matched sequentially 1..N with 100% board-verified legality + grid-order (+/-12) & chapter-resync tolerance!
   if (inlineRegions.length) {
+    const promptNumOfDiag = (di: number): number | null => {
+      for (let j = di + 1; j < paras.length && j <= di + 2; j++) {
+        const q = paras[j];
+        if (q.diagram || q.heading) break;
+        const qt = q.text.trim();
+        if (!qt) continue;
+        const pm = /^(\d{1,4})\)\s+/.exec(qt);
+        return pm ? Number(pm[1]) : null;
+      }
+      return null;
+    };
     const diagramHasOwnMoves = (di: number): boolean => {
+      // A diagram immediately followed by a numbered exercise prompt ("32) 17...Ne5?! 18.Be2; what now?") is an exercise, not a solved theory line.
+      if (promptNumOfDiag(di) !== null) return false;
       let mvCount = 0;
       for (let j = di + 1; j < paras.length && j <= di + 4; j++) {
         const q = paras[j];
@@ -6575,30 +6751,82 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
       return false;
     };
 
+    const rankFit = (fit: SolutionDiagramFit, dist: number, promptMatch = false): number =>
+      (promptMatch ? 500 : 0) + (fit.mateMatch ? 1000 : 0) + fit.depth * 100 + fit.checkScore * 12 + (fit.flippedNum ? -15 : 15) - dist * 0.5;
+
     for (const reg of inlineRegions) {
       if (reg.entries.length < 3) continue;
-      const candDiags: number[] = [];
+      const allCandDiags: number[] = [];
       for (let di = 0; di < reg.headIdx; di++) {
         const d = paras[di].diagram;
         if (!d || d.label || solutions.has(di)) continue;
         if (!isValidDiagramPlacement(d.placement)) continue;
         if (diagramHasOwnMoves(di)) continue;
-        candDiags.push(di);
+        allCandDiags.push(di);
       }
-      if (candDiags.length < 3) continue;
+      if (allCandDiags.length < 3) continue;
 
-      // Detect initial offset (0..5) in case 1-2 intro/example diagrams precede Exercise 1
+      // If a dedicated Exercises chapter heading precedes Solutions in a mixed book (where total book diagrams
+      // significantly outnumber this Solutions block, e.g. 350 diagrams vs 40 back-of-book exercises), scope to that chapter.
+      // Never chop off diagrams in pure workbook books (where allCandDiags ~= reg.entries.length) or match prose fragments.
+      let candDiags = allCandDiags;
+      if (allCandDiags.length > reg.entries.length * 1.35) {
+        let exHeadIdx = -1;
+        for (let k = reg.headIdx - 1; k >= 0; k--) {
+          const q = paras[k];
+          if (q.diagram || !q.heading) continue;
+          const qt = q.text.replace(/\s+/g, ' ').trim();
+          if (
+            qt.length <= 45 &&
+            /^[\p{Lu}\d]/u.test(qt) &&
+            !/[;,]|\b(?:are|is|was|were|will|can|have|has|that|this|which|more|than)\b/i.test(qt) &&
+            EXERCISES_SECTION_HEAD_RE.test(qt)
+          ) {
+            exHeadIdx = k;
+            break;
+          }
+        }
+        if (exHeadIdx >= 0) {
+          const scoped = allCandDiags.filter((di) => di > exHeadIdx);
+          if (scoped.length >= Math.max(3, Math.floor(reg.entries.length * 0.85))) {
+            candDiags = scoped;
+          }
+        }
+      }
+
+      // Pre-tokenize each solution entry once (avoids ~60x redundant regex/tokenize calls per puzzle in grid books)
+      const preparsedByEi = reg.entries.map((sol) => preparseSolutionLeads(sol.text, bare));
+
+      // Detect initial offset: test front (0..5) and tail-aligned offsets (for back-of-book exercise sections without heading)
+      const offCandidates = new Set<number>();
+      for (let o = 0; o <= Math.min(6, Math.max(0, candDiags.length - 1)); o++) offCandidates.add(o);
+      const tailBase = candDiags.length - reg.entries.length;
+      if (tailBase > 6) {
+        for (let o = Math.max(0, tailBase - 5); o <= Math.min(candDiags.length - 1, tailBase + 5); o++) offCandidates.add(o);
+      }
       let bestInitOffset = 0;
       let bestInitHits = -1;
       const probeCount = Math.min(12, reg.entries.length);
-      const maxOff = Math.min(5, Math.max(0, candDiags.length - 1));
-      for (let off = 0; off <= maxOff; off++) {
+      const probeWin = reg.entries.length >= 20 ? 9 : 2;
+      for (const off of offCandidates) {
         let hits = 0;
         for (let e = 0; e < probeCount; e++) {
           const sol = reg.entries[e];
-          const slot = sol.num - 1 + off;
-          if (slot < 0 || slot >= candDiags.length) continue;
-          if (solutionFitsDiagram(paras[candDiags[slot]].diagram!, sol.text, bare).fits) hits++;
+          const pre = preparsedByEi[e];
+          const center = sol.num - 1 + off;
+          if (center < 0 || center >= candDiags.length) continue;
+          let hit = solutionFitsDiagram(paras[candDiags[center]].diagram!, sol.text, bare, pre).fits;
+          if (!hit && probeWin > 0) {
+            for (let d = 1; d <= probeWin && !hit; d++) {
+              for (const s of [center - d, center + d]) {
+                if (s >= 0 && s < candDiags.length && solutionFitsDiagram(paras[candDiags[s]].diagram!, sol.text, bare, pre).fits) {
+                  hit = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (hit) hits++;
         }
         if (hits > bestInitHits) {
           bestInitHits = hits;
@@ -6606,64 +6834,180 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
         }
       }
 
-      let drift = bestInitOffset;
+      const maxSolNum = reg.entries[reg.entries.length - 1].num;
+      const localRadius = reg.entries.length >= 20 ? 12 : 4;
+      const minDrift = Math.min(-6, bestInitOffset - 8);
+      const maxDrift = Math.max(bestInitOffset + 12, candDiags.length - maxSolNum + 20);
       const usedSlots = new Set<number>();
-      const matched: Array<{ diagIdx: number; sol: InlineSolutionEntry; fit: ReturnType<typeof solutionFitsDiagram> }> = [];
+      const matchedByEi = new Map<number, { diagIdx: number; slot: number; sol: InlineSolutionEntry; fit: SolutionDiagramFit }>();
 
-      for (const sol of reg.entries) {
-        const expected = sol.num - 1 + drift;
-        let pickSlot = -1;
-        let pickFit: ReturnType<typeof solutionFitsDiagram> | null = null;
-
-        if (expected >= 0 && expected < candDiags.length && !usedSlots.has(expected)) {
-          const fit = solutionFitsDiagram(paras[candDiags[expected]].diagram!, sol.text, bare);
-          if (fit.fits) {
-            pickSlot = expected;
-            pickFit = fit;
-          }
+      // Stage 1: Global Gold-Anchor Pass (drift-proof!)
+      // Only locks unmistakable matches (explicit N) prompt, checkmate, >=3-ply legal chain, or >=2-ply non-flipped check)
+      // inside the mathematically bounded band [minDrift .. maxDrift], then removes rare drift outliers via rolling median.
+      const goldCands: Array<{ ei: number; num: number; slot: number; fit: SolutionDiagramFit; score: number }> = [];
+      for (let ei = 0; ei < reg.entries.length; ei++) {
+        const sol = reg.entries[ei];
+        const pre = preparsedByEi[ei];
+        const bandLo =
+          reg.entries.length >= 20
+            ? Math.max(0, sol.num - 1 + minDrift - localRadius)
+            : Math.max(0, sol.num - 1 + bestInitOffset - localRadius);
+        const bandHi =
+          reg.entries.length >= 20
+            ? Math.min(candDiags.length - 1, sol.num - 1 + maxDrift + localRadius)
+            : Math.min(candDiags.length - 1, sol.num - 1 + bestInitOffset + localRadius);
+        const hits: Array<{ slot: number; fit: SolutionDiagramFit; score: number; gold: boolean; dist: number }> = [];
+        const approxCenter = sol.num - 1 + bestInitOffset;
+        for (let s = bandLo; s <= bandHi; s++) {
+          const fit = solutionFitsDiagram(paras[candDiags[s]].diagram!, sol.text, bare, pre);
+          if (!fit.fits) continue;
+          const pMatch = promptNumOfDiag(candDiags[s]) === sol.num;
+          const gold =
+            pMatch ||
+            fit.mateMatch ||
+            fit.depth >= 3 ||
+            (fit.depth >= 2 && fit.checkScore >= 2 && !fit.flippedNum) ||
+            (reg.entries.length < 20 && fit.depth >= 2 && !fit.flippedNum);
+          const dist = Math.abs(s - approxCenter);
+          hits.push({ slot: s, fit, score: rankFit(fit, dist, pMatch), gold, dist });
         }
-        if (pickSlot < 0) {
-          const win: Array<{ slot: number; fit: ReturnType<typeof solutionFitsDiagram>; dist: number }> = [];
-          for (const delta of [-1, 1, -2, 2, -3, 3]) {
-            const s = expected + delta;
-            if (s < 0 || s >= candDiags.length || usedSlots.has(s)) continue;
-            const fit = solutionFitsDiagram(paras[candDiags[s]].diagram!, sol.text, bare);
-            if (fit.fits) win.push({ slot: s, fit, dist: Math.abs(delta) });
-          }
-          if (win.length === 1) {
-            pickSlot = win[0].slot;
-            pickFit = win[0].fit;
-          } else if (win.length > 1) {
-            win.sort((a, b) => b.fit.depth - a.fit.depth || Number(a.fit.flippedNum) - Number(b.fit.flippedNum) || a.dist - b.dist);
-            if (win[0].fit.depth > win[1].fit.depth || (!win[0].fit.flippedNum && win[1].fit.flippedNum)) {
-              pickSlot = win[0].slot;
-              pickFit = win[0].fit;
-            }
-          }
-        }
-        if (pickSlot >= 0 && pickFit) {
-          usedSlots.add(pickSlot);
-          const newDrift = pickSlot - (sol.num - 1);
-          if (Math.abs(newDrift - drift) <= 2) drift = newDrift;
-          matched.push({ diagIdx: candDiags[pickSlot], sol, fit: pickFit });
+        const goldHits = hits.filter((h) => h.gold);
+        if (!goldHits.length) continue;
+        goldHits.sort((a, b) => b.score - a.score || a.dist - b.dist);
+        const top = goldHits[0];
+        const secondScore = goldHits.length > 1 ? goldHits[1].score : -Infinity;
+        if (goldHits.length === 1 || top.score >= secondScore + 80) {
+          goldCands.push({ ei, num: sol.num, slot: top.slot, fit: top.fit, score: top.score });
         }
       }
+      // Rolling-median outlier rejection across Gold Anchors (keeps exact monotonic drift curve)
+      goldCands.sort((a, b) => a.num - b.num);
+      const cleanGold: typeof goldCands = [];
+      for (let i = 0; i < goldCands.length; i++) {
+        const g = goldCands[i];
+        const dG = g.slot - (g.num - 1);
+        if (goldCands.length >= 7) {
+          const nbLo = Math.max(0, i - 4);
+          const nbHi = Math.min(goldCands.length - 1, i + 4);
+          const nbDrifts: number[] = [];
+          for (let j = nbLo; j <= nbHi; j++) nbDrifts.push(goldCands[j].slot - (goldCands[j].num - 1));
+          nbDrifts.sort((a, b) => a - b);
+          const medD = nbDrifts[Math.floor(nbDrifts.length / 2)];
+          if (Math.abs(dG - medD) > localRadius + 2) continue;
+        }
+        cleanGold.push(g);
+      }
+      // Resolve any rare slot collision among Gold Anchors by keeping the highest-scoring anchor
+      const bestGoldBySlot = new Map<number, (typeof cleanGold)[number]>();
+      for (const g of cleanGold) {
+        const prev = bestGoldBySlot.get(g.slot);
+        if (!prev || g.score > prev.score) bestGoldBySlot.set(g.slot, g);
+      }
+      for (const g of bestGoldBySlot.values()) {
+        usedSlots.add(g.slot);
+        matchedByEi.set(g.ei, { diagIdx: candDiags[g.slot], slot: g.slot, sol: reg.entries[g.ei], fit: g.fit });
+      }
+
+      // Stage 2 (3 iterations): Anchor-interpolated tight-window matching (stronger/more-specific entries first).
+      // Every puzzle page already has 6-9 Gold Anchors locked in, so remaining 1-move tactics drop cleanly into the few remaining slots on the exact same page.
+      const specificityOf = (sol: InlineSolutionEntry): number => {
+        const t = sol.text;
+        return (t.includes('#') ? 4 : 0) + (t.includes('+') ? 2 : 0) + Math.min(3, (t.match(/\d{1,3}\s*\./g) ?? []).length);
+      };
+      for (let iter = 0; iter < 3; iter++) {
+        const anchors = [...matchedByEi.entries()]
+          .sort((a, b) => a[0] - b[0])
+          .map(([ei, m]) => ({ ei, num: m.sol.num, slot: m.slot, page: paras[m.diagIdx].page }));
+        const remaining: number[] = [];
+        for (let ei = 0; ei < reg.entries.length; ei++) if (!matchedByEi.has(ei)) remaining.push(ei);
+        if (!remaining.length) break;
+        remaining.sort((a, b) => specificityOf(reg.entries[b]) - specificityOf(reg.entries[a]) || a - b);
+
+        let added = 0;
+        for (const ei of remaining) {
+          const sol = reg.entries[ei];
+          // Binary/linear locate nearest locked anchors before & after ei
+          let prev: (typeof anchors)[number] | null = null;
+          let next: (typeof anchors)[number] | null = null;
+          for (let a = 0; a < anchors.length; a++) {
+            if (anchors[a].ei < ei) prev = anchors[a];
+            else {
+              next = anchors[a];
+              break;
+            }
+          }
+          let exp: number;
+          if (prev && next && next.num > prev.num) {
+            const frac = (sol.num - prev.num) / (next.num - prev.num);
+            exp = Math.round(prev.slot + frac * (next.slot - prev.slot));
+          } else if (prev) {
+            exp = prev.slot + (sol.num - prev.num);
+          } else if (next) {
+            exp = next.slot - (next.num - sol.num);
+          } else {
+            exp = sol.num - 1 + bestInitOffset;
+          }
+          // Clamp exp inside mathematical drift bounds so boundary extrapolations never overshoot
+          const clampLo = Math.max(0, sol.num - 1 + minDrift);
+          const clampHi = Math.min(candDiags.length - 1, sol.num - 1 + maxDrift);
+          exp = Math.max(clampLo, Math.min(clampHi, exp));
+
+          const loBound = prev ? Math.max(0, prev.slot - localRadius) : Math.max(0, clampLo - localRadius);
+          const hiBound = next ? Math.min(candDiags.length - 1, next.slot + localRadius) : Math.min(candDiags.length - 1, clampHi + localRadius);
+          const lo = Math.max(loBound, exp - localRadius);
+          const hi = Math.min(hiBound, exp + localRadius);
+          const win: Array<{ slot: number; fit: SolutionDiagramFit; dist: number; score: number }> = [];
+          for (let s = lo; s <= hi; s++) {
+            if (usedSlots.has(s)) continue;
+            const fit = solutionFitsDiagram(paras[candDiags[s]].diagram!, sol.text, bare, preparsedByEi[ei]);
+            if (!fit.fits) continue;
+            const dist = Math.abs(s - exp);
+            const pg = paras[candDiags[s]].page;
+            const samePageBonus = (prev && pg === prev.page) || (next && pg === next.page) ? 40 : 0;
+            const pMatch = promptNumOfDiag(candDiags[s]) === sol.num;
+            win.push({ slot: s, fit, dist, score: rankFit(fit, dist, pMatch) + samePageBonus });
+          }
+          if (!win.length) continue;
+          win.sort((a, b) => b.score - a.score || a.dist - b.dist);
+          const clearWin =
+            win.length === 1 ||
+            (iter === 0 && win[0].score >= win[1].score + 20) ||
+            (iter === 1 && win[0].score > win[1].score) ||
+            iter === 2;
+          if (clearWin) {
+            const pick = win[0];
+            usedSlots.add(pick.slot);
+            matchedByEi.set(ei, { diagIdx: candDiags[pick.slot], slot: pick.slot, sol, fit: pick.fit });
+            added++;
+          }
+        }
+        if (!added) break;
+      }
+
+      const matched = [...matchedByEi.values()];
 
       const denom = Math.min(reg.entries.length, candDiags.length);
       const accepted = matched.length >= 20 || (matched.length >= 3 && matched.length / Math.max(1, denom) >= 0.7);
       if (accepted) {
+        const PROSE_SOL_HEAD_RE =
+          /\b(?:technique|yes!|no!|exercise|example|following|obviously|here|black\s+had|white\s+had|this\s+is|in\s+the\s+game|the\s+position|an\s+\(?easy|better\s+was|decided\s+on)\b/i;
         for (const { diagIdx, sol, fit } of matched) {
           const oldD = paras[diagIdx].diagram!;
           paras[diagIdx] = {
             ...paras[diagIdx],
             diagram: { ...oldD, label: String(sol.num), turn: oldD.turn ?? fit.side },
           };
-          solutions.set(diagIdx, { head: sol.head, paras: [makeInlineSolPara(sol, fit)] });
+          const isProseHead = !sol.head || sol.head.length > 65 || PROSE_SOL_HEAD_RE.test(sol.head);
+          solutions.set(diagIdx, {
+            head: isProseHead ? '' : sol.head,
+            intro: isProseHead && sol.head ? sol.head : undefined,
+            paras: [makeInlineSolPara(sol, fit)],
+          });
         }
         consumed.add(reg.headIdx);
         for (const pi of reg.solParaIndices) consumed.add(pi);
         for (let k = reg.headIdx + 1; k < reg.endIdx; k++) {
-          if (paras[k].heading && !paras[k].diagram) consumed.add(k);
+          if (paras[k].heading || paras[k].diagram) consumed.add(k);
         }
       }
     }
@@ -7336,14 +7680,14 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     }
     if (!opts.playerGroup && !opts.theoryGroup) return null;
     // Ply-verified detour/theory absorption: match a unique node in the parent pool at the exact startPly
-    // (within <= 4 OCR squares, or <= 2 for 1-move theory fragments) where leading mainline moves play 100% legally.
+    // (within <= 4 OCR squares, or <= 2 for 1-move fragments) where leading mainline moves play 100% legally.
+    const richGroup = !!(opts.theoryGroup || opts.playerGroup);
     const gMain = g.mainline();
-    if (opts.playerGroup && gMain.length < 2) return null;
-    if (opts.theoryGroup && gMain.length < 1) return null;
+    if (gMain.length < 1) return null;
     const gStartPly = (g.startFullmove - 1) * 2 + (gSide === 'b' ? 1 : 0);
-    const maxCheck = opts.theoryGroup ? Math.min(6, gMain.length) : Math.min(3, gMain.length);
-    const minRequired = opts.theoryGroup ? (gMain.length === 1 ? 1 : 2) : Math.min(3, gMain.length);
-    const maxDiff = opts.theoryGroup && gMain.length === 1 ? 2 : 4;
+    const maxCheck = Math.min(6, gMain.length);
+    const minRequired = gMain.length === 1 ? 1 : 2;
+    const maxDiff = opts.theoryGroup ? (gMain.length === 1 ? 2 : 4) : 2;
     const matches: Array<{ n: GameNode; owner: Game; diff: number; contradictions: number; run: number }> = [];
     for (const { n, owner, board, side, absPly } of pool) {
       if (owner === g || gone.has(owner) || (onlyStdOwner && !owner.isStandardStart)) continue;
@@ -7351,13 +7695,13 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
       const d = boardDiff(board, want.board);
       let contradictions = 0;
       if (d > maxDiff) {
-        if (!opts.theoryGroup || gMain.length < 2) continue;
+        if (!richGroup || gMain.length < 2) continue;
         const sub = subsetIntBoardDiff(board, want.board);
         const cleanSub = sub.extra === 0 && sub.wrong === 0 && sub.missing >= 1 && sub.missing <= 8;
         const nearSub = sub.extra + sub.wrong <= 1 && sub.missing >= 1 && sub.missing <= 6;
         if (!cleanSub && !nearSub) continue;
         contradictions = sub.extra + sub.wrong;
-      } else if (opts.theoryGroup) {
+      } else if (richGroup) {
         const sub = subsetIntBoardDiff(board, want.board);
         contradictions = sub.extra + sub.wrong;
       }
@@ -7379,13 +7723,13 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     if (matches.length === 1) return matches[0].n;
     if (matches.length > 1) {
       matches.sort((a, b) =>
-        opts.theoryGroup ? a.contradictions - b.contradictions || a.diff - b.diff || b.run - a.run : a.diff - b.diff || b.run - a.run,
+        richGroup ? a.contradictions - b.contradictions || a.diff - b.diff || b.run - a.run : a.diff - b.diff || b.run - a.run,
       );
       const top = matches[0];
-      if (opts.theoryGroup && top.contradictions < matches[1].contradictions) return top.n;
+      if (richGroup && top.contradictions < matches[1].contradictions) return top.n;
       if (top.diff < matches[1].diff) return top.n;
-      if (opts.theoryGroup && top.diff === matches[1].diff && top.run > matches[1].run) return top.n;
-      if (opts.theoryGroup) {
+      if (richGroup && top.diff === matches[1].diff && top.run > matches[1].run) return top.n;
+      if (richGroup) {
         const topPl = top.n.fen.split(' ')[0];
         const tied = matches.filter((m) => m.contradictions === top.contradictions && m.diff === top.diff && m.run === top.run);
         if (tied.every((m) => m.owner === top.owner && m.n.fen.split(' ')[0] === topPl)) return top.n;
@@ -7393,10 +7737,10 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     }
     return null;
   };
-  // Fuzzy 1..2-ply bridge for theory groups: tolerates 1-2 OCR missing pieces/pawns (boardDiff <= 2 at reached target)
+  // Fuzzy 1..2-ply bridge for theory and player groups: tolerates 1-2 OCR missing pieces/pawns (boardDiff <= 2 at reached target)
   // when >= 2 consecutive leading mainline moves of the fragment play 100% legally on the reached position.
   const fuzzyBridge = (g: Game, onlyStdOwner = false): GameNode | null => {
-    if (!opts.theoryGroup || g.isStandardStart) return null;
+    if ((!opts.theoryGroup && !opts.playerGroup) || g.isStandardStart) return null;
     const gMain = g.mainline();
     if (gMain.length < 2) return null;
     const want = Position.fromFen(g.root.fen);
@@ -7479,52 +7823,61 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     }
     return null;
   };
-  // Comment-Move Bridge for theory groups: scans move chains inside comments of preceding tree tails and `g.root.comment`,
-  // replays them legally from matching STD tree nodes (at the exact parent ply), and attaches `g` if reached exact,
+  // Comment-Move Bridge for theory and player groups: scans move chains inside comments of preceding tree tails and `g.root.comment`,
+  // replays them legally from matching tree nodes (at the exact parent ply), and attaches `g` if reached exact,
   // within <= 3 OCR squares, or clean OCR subset (with >= 2 legal moves of `g`).
   const commentMoveBridge = (g: Game): { node: GameNode; ocr: boolean } | null => {
-    if (!opts.theoryGroup || g.isStandardStart) return null;
+    if ((!opts.theoryGroup && !opts.playerGroup) || g.isStandardStart) return null;
     const gMain = g.mainline();
     const want = Position.fromFen(g.root.fen);
     const gIdx = gs.indexOf(g);
 
-    const stdByPly = new Map<number, Array<{ n: GameNode; owner: Game }>>();
+    const anchorsByPly = new Map<number, Array<{ n: GameNode; owner: Game }>>();
     for (const item of pool) {
-      if (item.owner === g || gone.has(item.owner) || !item.owner.isStandardStart) continue;
-      const arr = stdByPly.get(item.absPly);
+      if (item.owner === g || gone.has(item.owner)) continue;
+      if (opts.theoryGroup && !opts.playerGroup && !item.owner.isStandardStart && item.owner !== base) continue;
+      const arr = anchorsByPly.get(item.absPly);
       if (arr) arr.push({ n: item.n, owner: item.owner });
-      else stdByPly.set(item.absPly, [{ n: item.n, owner: item.owner }]);
+      else anchorsByPly.set(item.absPly, [{ n: item.n, owner: item.owner }]);
     }
-    if (!stdByPly.size) return null;
+    if (!anchorsByPly.size) return null;
 
+    const gStartPly = (g.startFullmove - 1) * 2 + (g.root.fen.split(' ')[1] === 'b' ? 1 : 0);
     const rawComments: string[] = [];
     const seenComments = new Set<string>();
     const pushComment = (c: string) => {
       const t = c.trim();
-      if (t.length < 6 || seenComments.has(t) || rawComments.length >= 24) return;
+      if (t.length < 6 || seenComments.has(t) || rawComments.length >= 64) return;
       if (!/\d{1,3}\s*(?:\.{1,3}|\u2026|\s+[KQRBNa-hO0])/.test(t)) return;
       seenComments.add(t);
       rawComments.push(t);
     };
-    const collectTailComments = (owner: Game) => {
-      const main = [owner.root, ...owner.mainline()];
-      for (let i = main.length - 1; i >= Math.max(0, main.length - 8); i--) {
-        pushComment(main[i].comment);
-        pushComment(main[i].preComment);
+    const collectOwnerComments = (owner: Game) => {
+      const baseAbs = (owner.startFullmove - 1) * 2 + (owner.root.fen.split(' ')[1] === 'b' ? 1 : 0);
+      const near: Array<{ dist: number; text: string }> = [];
+      const stack: Array<{ n: GameNode; absPly: number }> = [{ n: owner.root, absPly: baseAbs }];
+      while (stack.length) {
+        const { n, absPly } = stack.pop()!;
+        const inWindow = gStartPly <= 2 || (absPly >= gStartPly - 22 && absPly <= gStartPly + 2);
+        if (inWindow || !n.children.length) {
+          const dist = Math.abs(gStartPly - absPly);
+          if (n.comment.trim()) near.push({ dist, text: n.comment });
+          if (n.preComment.trim()) near.push({ dist, text: n.preComment });
+        }
+        for (const ch of n.children) stack.push({ n: ch, absPly: absPly + 1 });
       }
-      const stack: GameNode[] = [owner.root];
-      while (stack.length && rawComments.length < 20) {
-        const cur = stack.pop()!;
-        if (!cur.children.length && cur.comment) pushComment(cur.comment);
-        for (const ch of cur.children) stack.push(ch);
+      near.sort((a, b) => a.dist - b.dist);
+      for (const item of near) {
+        pushComment(item.text);
+        if (rawComments.length >= 64) break;
       }
     };
     if (g.root.comment) pushComment(g.root.comment);
-    for (let pi = gIdx - 1; pi >= Math.max(0, gIdx - 2); pi--) {
+    for (let pi = gIdx - 1; pi >= Math.max(0, gIdx - 5); pi--) {
       const prev = gs[pi];
-      if (prev && !gone.has(prev)) collectTailComments(prev);
+      if (prev && !gone.has(prev)) collectOwnerComments(prev);
     }
-    if (!gone.has(base)) collectTailComments(base);
+    if (!gone.has(base)) collectOwnerComments(base);
     if (!rawComments.length) return null;
 
     const verifyGLeads = (fen: string, minMoves: number): boolean => {
@@ -7553,7 +7906,7 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
         const t0 = toks[ti];
         if (t0.k !== 'move' || t0.num === null) continue;
         const startPly = (t0.num - 1) * 2 + (t0.black ? 2 : 1);
-        const anchors = stdByPly.get(startPly - 1);
+        const anchors = anchorsByPly.get(startPly - 1);
         if (!anchors?.length) continue;
 
         for (const { n: anchor, owner } of anchors.slice(-6)) {
@@ -7566,7 +7919,8 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
           const path: number[] = [];
           let curPly = startPly - 1;
           let bDepth = 0;
-          for (let tj = ti; tj < toks.length && path.length < 16; tj++) {
+          let proseRun = 0;
+          for (let tj = ti; tj < toks.length && path.length < 22; tj++) {
             const tk = toks[tj];
             if (tk.k === 'open') {
               if (path.length > 0) bDepth++;
@@ -7578,10 +7932,15 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
             }
             if (bDepth > 0) continue;
             if (tk.k === 'text') {
-              if (path.length > 0 && /[.!?]\s+\p{Lu}\p{Ll}/u.test(tk.raw)) break;
+              if (path.length > 0) {
+                const wc = tk.raw.match(/\p{L}{3,}/gu)?.length ?? 0;
+                proseRun += wc;
+                if (proseRun >= 45) break;
+              }
               continue;
             }
             if (tk.k !== 'move') continue;
+            proseRun = 0;
             const tkPly = tk.num === null ? curPly + 1 : (tk.num - 1) * 2 + (tk.black ? 2 : 1);
             if (tkPly !== curPly + 1) break;
             const mv = sanIn(pos, tk.san);
@@ -7646,8 +8005,8 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
     absorb(g, n);
     joined++;
   }
-  if (opts.theoryGroup) {
-    // Iterative theory merge pass: resolves chained splits (#26 -> #25 -> #24 -> #23 -> #19) until convergence.
+  if (opts.theoryGroup || opts.playerGroup) {
+    // Iterative merge pass: resolves chained splits (#26 -> #25 -> #24 -> #23 -> #19) until convergence.
     // Memoize failed fragments per poolVersion / stdPoolVersion so large theory books avoid redundant DFS passes.
     const findFailedAt = new Map<Game, number>();
     const misreadStdFailedAt = new Map<Game, number>();
@@ -7670,7 +8029,9 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
         progress = true;
       }
       if (progress) continue;
-      const hasOtherNonStd = (g: Game) => left.some((x) => x !== g && !gone.has(x) && x.root.children.length > 0);
+      const hasOtherNonStd = (g: Game) =>
+        (!base.isStandardStart && base !== g && !gone.has(base)) ||
+        left.some((x) => x !== g && !gone.has(x) && x.root.children.length > 0);
       for (const onlyStd of [true, false]) {
         const mrCache = onlyStd ? misreadStdFailedAt : misreadAllFailedAt;
         const mrVer = onlyStd ? stdPoolVersion : poolVersion;
@@ -7716,11 +8077,12 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
         if (progress) break;
       }
       if (!progress) {
+        const cbVer = opts.playerGroup || !base.isStandardStart ? poolVersion : stdPoolVersion;
         for (const g of left) {
-          if (gone.has(g) || commentBridgeFailedAt.get(g) === stdPoolVersion) continue;
+          if (gone.has(g) || commentBridgeFailedAt.get(g) === cbVer) continue;
           const hit = commentMoveBridge(g);
           if (!hit) {
-            commentBridgeFailedAt.set(g, stdPoolVersion);
+            commentBridgeFailedAt.set(g, cbVer);
             continue;
           }
           absorb(g, hit.node, hit.ocr);
@@ -7749,8 +8111,8 @@ function joinGroup(gs: Game[], gone: Set<Game>, opts: { keepResult?: boolean; cl
       joined++;
     }
   }
-  if (opts.playerGroup && joined > 0) {
-    for (const g of gs) if (!gone.has(g)) rescueBuriedMainline(g.root, { playerGame: true });
+  if ((opts.playerGroup || opts.theoryGroup) && joined > 0) {
+    for (const g of gs) if (!gone.has(g)) rescueBuriedMainline(g.root, { playerGame: Boolean(opts.playerGroup) });
   }
   if (opts.clearIntro) for (const g of left) if (!gone.has(g) && g.headers.Black === 'Εισαγωγή' && !g.isStandardStart) g.headers.Black = 'Από διάγραμμα';
   return joined;
@@ -7771,7 +8133,7 @@ function joinChapters(games: Game[]): number {
   }
   const gone = new Set<Game>();
   const joinedIn = new Map<string, Game[]>();
-  for (const [no, gs] of groups) if (joinGroup(gs, gone, { clearIntro: true })) joinedIn.set(no, gs);
+  for (const [no, gs] of groups) if (joinGroup(gs, gone, { clearIntro: false, theoryGroup: true })) joinedIn.set(no, gs);
   const kept = games.filter((g) => !gone.has(g));
   games.splice(0, games.length, ...kept);
   // index-only branches not continued by theory (no comment, no fragment attached): usually a piece symbol
@@ -7952,6 +8314,80 @@ function joinGameParts(
       }
       const liveGs = gs.filter((g) => !gone.has(g));
       if (liveGs.length >= 2) joinGroup(liveGs, gone, { keepResult: true, playerGroup: true });
+      // Absorb any leftover 1-ply custom-FEN diagram stub (e.g. a trailing sideline diagram with 1 reply)
+      // whose position matches a node in the primary player game (exact, <= 3 OCR squares, or clean OCR subset).
+      const postJoinSurviving = gs.filter((g) => !gone.has(g));
+      const primaryG = postJoinSurviving.find((g) => g === originB.game) ?? postJoinSurviving[0];
+      if (primaryG && postJoinSurviving.length >= 2) {
+        for (const frag of postJoinSurviving) {
+          if (frag === primaryG || frag.isStandardStart) continue;
+          const fMain = frag.mainline();
+          if (fMain.length !== 1 || frag.root.children.length !== 1) continue;
+          const targetPl = frag.startFen.split(' ')[0];
+          const fSide = frag.startFen.split(' ')[1];
+          let bestNode: GameNode | null = null;
+          let bestScore = Infinity;
+          const walkOrig = (n: GameNode) => {
+            if (n.fen.split(' ')[1] === fSide) {
+              const nPl = n.fen.split(' ')[0];
+              if (nPl === targetPl) {
+                bestNode = n;
+                bestScore = 0;
+              } else {
+                const apart = squaresApart(nPl, targetPl);
+                if (apart <= 3 && apart < bestScore) {
+                  bestScore = apart;
+                  bestNode = n;
+                } else {
+                  const sub = subsetBoardDiff(nPl, targetPl);
+                  if (sub.extra === 0 && sub.wrong === 0 && sub.missing >= 1 && sub.missing <= 8 && sub.missing + 0.5 < bestScore) {
+                    bestScore = sub.missing + 0.5;
+                    bestNode = n;
+                  }
+                }
+              }
+            }
+            for (const ch of n.children) {
+              if (bestScore === 0) return;
+              walkOrig(ch);
+            }
+          };
+          walkOrig(primaryG.root);
+          let anchor: GameNode | null = bestNode;
+          const isFinishedLong = primaryG.headers.Result !== '*' && primaryG.plyCount() >= 30;
+          const isEarlierSidelineStub = primaryG.plyCount() >= 24 && frag.startFullmove < Math.ceil(primaryG.plyCount() / 2) - 2;
+          if (!anchor && (isFinishedLong || isEarlierSidelineStub) && gamePages) {
+            const pSpan = gamePages.get(primaryG);
+            const fSpan = gamePages.get(frag);
+            if (pSpan && fSpan && pSpan.startPage <= fSpan.startPage && fSpan.endPage <= pSpan.endPage) {
+              const pMain = [primaryG.root, ...primaryG.mainline()];
+              const targetIdx = Math.min(pMain.length - 1, Math.max(0, (frag.startFullmove - 1) * 2));
+              anchor = pMain[targetIdx] ?? primaryG.root;
+            }
+          }
+          if (!anchor) continue;
+          const foundRes = extractResultToken(frag.headers.Result, `${frag.root.comment} ${fMain[0].comment}`);
+          if (foundRes && primaryG.headers.Result === '*') primaryG.headers.Result = foundRes;
+          let attachedNode: GameNode = anchor;
+          if (bestNode) {
+            try {
+              const mv = Position.fromFen(anchor.fen).parseSan(fMain[0].san);
+              if (mv) {
+                const existing = anchor.children.find((c) => c.move === mv);
+                attachedNode = existing ?? primaryG.addMove(anchor, mv);
+                if (fMain[0].nags.length && !attachedNode.nags.length) attachedNode.nags = [...fMain[0].nags];
+              }
+            } catch {
+              // keep anchor for comment
+            }
+          }
+          const rc = frag.root.comment.trim();
+          if (rc && !anchor.comment.includes(rc)) anchor.comment = anchor.comment.trim() ? `${anchor.comment.trim()} ${rc}` : rc;
+          const mc = fMain[0].comment.trim();
+          if (mc && !attachedNode.comment.includes(mc)) attachedNode.comment = attachedNode.comment.trim() ? `${attachedNode.comment.trim()} ${mc}` : mc;
+          gone.add(frag);
+        }
+      }
       const surviving = gs.filter((g) => !gone.has(g));
       const removed = gs.filter((g) => gone.has(g));
       if (gamePages && surviving.length && removed.length) {
@@ -8000,33 +8436,47 @@ function joinGameParts(
   if (gone.size) games.splice(0, games.length, ...games.filter((g) => !gone.has(g)));
 }
 
-/** Merge non-player theory chapter/section fragments (all chapters with >=1 standard-start tree and >=1 custom-FEN fragment) when chess-verified. */
+/** Merge non-player theory chapter/section fragments and multi-diagram custom-FEN studies when chess-verified. */
 function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>): void {
   const THEORY_SKIP_GAMES_RE = /\b(?:Complete Games|Illustrative Games|Model Games|Annotated Games)$/i;
   const THEORY_GROUP_WHITE_RE = /^(?:Part\s+[IVXLC\d]+\b|.*\b(?:Quick Repertoire|Step by Step|Theory Summary|Main Lines)$)/i;
-  const groups = new Map<string, { gs: Game[]; explicitPart: boolean }>();
+  const GENERIC_CHAPTER_BLACK_RE =
+    /^(?:|\?|εισαγωγή|όλο το κεφάλαιο|από διάγραμμα|introduction|overview|opening|theory|summary|conclusion|main\s+lines?|gambit|variation|defence|defense|attack|system|notes?)$/i;
+  const groups = new Map<string, { gs: Game[]; explicitPart: boolean; studyGroup: boolean }>();
   for (const g of games) {
     if (g.headers.Exercise !== undefined || g.headers.BookKind === 'exercise' || g.headers.BookKind === 'text' || gameGroup.has(g)) continue;
     const w = (g.headers.White ?? '').trim();
     const b = (g.headers.Black ?? '').trim();
     if (!w || THEORY_SKIP_GAMES_RE.test(w)) continue;
     const explicitPart = THEORY_GROUP_WHITE_RE.test(w);
-    const key = explicitPart ? `P\0${w}` : `C\0${w}\0${b}`;
+    const genericB = !explicitPart && (GENERIC_CHAPTER_BLACK_RE.test(b) || isMoveChainHeading(b) || /^\d{1,3}\.?$/.test(b));
+    const key = explicitPart ? `P\0${w}` : genericB ? `C\0${w}` : `S\0${w}\0${b}`;
     const bucket = groups.get(key);
     if (bucket) bucket.gs.push(g);
-    else groups.set(key, { gs: [g], explicitPart });
+    else groups.set(key, { gs: [g], explicitPart, studyGroup: !explicitPart && !genericB });
   }
   const gone = new Set<Game>();
-  for (const [, { gs, explicitPart }] of groups) {
+  for (const [, { gs, explicitPart, studyGroup }] of groups) {
     if (gs.length < 2) continue;
-    if (!explicitPart) {
-      const stdGames = gs.filter((g) => g.isStandardStart && g.root.children.length > 0);
-      const customGames = gs.filter((g) => !g.isStandardStart);
+    const stdGames = gs.filter((g) => g.isStandardStart && g.root.children.length > 0);
+    const customGames = gs.filter((g) => !g.isStandardStart);
+    const isMultiDiagramStudy = studyGroup && !stdGames.length && customGames.length >= 2;
+    if (!explicitPart && !isMultiDiagramStudy) {
       if (!stdGames.length || !customGames.length) continue;
       // Only run universal chapter joining on titled chapters/sections (skip bare number-only headers like "1." with empty Black)
       const w0 = (stdGames[0].headers.White ?? '').trim();
       const b0 = (stdGames[0].headers.Black ?? '').trim();
       if (!/\p{L}{2,}/u.test(w0) && !/\p{L}{2,}/u.test(b0)) continue;
+    }
+    if (isMultiDiagramStudy) {
+      // Multi-diagram custom-FEN endgame study with identical non-generic (White, Black):
+      // merge strictly chess-verified consecutive diagrams without absorbing unrelated 0-ply positions.
+      const w0 = (customGames[0].headers.White ?? '').trim();
+      const b0 = (customGames[0].headers.Black ?? '').trim();
+      if (!/\p{L}{2,}/u.test(b0) || (!/\p{L}{2,}/u.test(w0) && !/\d/.test(w0))) continue;
+      const liveStudy = gs.filter((g) => !gone.has(g));
+      if (liveStudy.length >= 2) joinGroup(liveStudy, gone, { clearIntro: false, playerGroup: true });
+      continue;
     }
     // Absorb leading 0-ply intro fragments (e.g. tabia diagram + comment) into the section's main game.
     const stdIdx = gs.findIndex((g) => g.isStandardStart && g.root.children.length > 0);
@@ -8047,7 +8497,7 @@ function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>)
       }
     }
     const liveGs = gs.filter((g) => !gone.has(g));
-    if (liveGs.length >= 2) joinGroup(liveGs, gone, { clearIntro: true, theoryGroup: true });
+    if (liveGs.length >= 2) joinGroup(liveGs, gone, { clearIntro: false, theoryGroup: true });
     // Absorb remaining 0-ply and untitled 1-ply (FEN@1, non-mate) custom-FEN stubs inside standard-start theory chapters
     // into their matching node (or root) of the primary theory tree so no orphan 0-1 move stubs survive.
     const postLive = gs.filter((g) => !gone.has(g));
@@ -8087,7 +8537,7 @@ function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>)
       for (const frag of postLive) {
         if (frag === hostTheory || frag.isStandardStart) continue;
         const fragMain = frag.mainline();
-        const isZeroPly = frag.root.children.length === 0;
+        const isZeroPly = hostTheory.isStandardStart && frag.root.children.length === 0;
         const isOnePlyFen1Stub =
           hostTheory.isStandardStart &&
           frag.startFullmove === 1 &&
@@ -8134,10 +8584,21 @@ function joinTheorySubsections(games: Game[], gameGroup: WeakMap<Game, Builder>)
   if (gone.size) games.splice(0, games.length, ...games.filter((g) => !gone.has(g)));
 }
 
-/** True when a heading string is actually a chess move chain (e.g. "2 Be6 h6 Qxf6 Qh4 Bd7") rather than a section title. */
+/** True when a heading string is actually a chess move chain or ECO table row (e.g. "2 Be6 h6 Qxf6", "4 Bc418 0-019", "18 fxe5") rather than a section title. */
 function isMoveChainHeading(raw: string): boolean {
-  const s = normalizeBookText(raw).replace(/\s+/g, ' ').trim();
+  const hasFootnoteGlitch =
+    /[¹²³⁴⁵⁶⁷⁸⁹⁰]/.test(raw) ||
+    /\b(?:O-O(?:-O)?|0-0(?:-0)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])[+#!?]*\d{1,3}\b/.test(raw);
+  const cleaned = raw
+    .replace(/[¹²³⁴⁵⁶⁷⁸⁹⁰]+/g, ' ')
+    .replace(/\b((?:O-O(?:-O)?|0-0(?:-0)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])[+#!?]*)\d{1,3}\b/g, '$1 ');
+  const s = normalizeBookText(cleaned).replace(/\s+/g, ' ').trim();
   if (!s) return false;
+  if (/^(?:[a-z]\d?\)|\d+\.\d+\s)/i.test(s)) return false;
+  // Single-move or tiny dotless ECO table row starting with move number >= 2 ("18 fxe5", "23 ... fxe5", "12 Bd6 b5")
+  if (/^(?:[2-9]|\d{2,3})\s+(?:\.{2,3}\s+)?(?:O-O(?:-O)?|0-0(?:-0)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])[+#!?]*(?:\s+(?:O-O(?:-O)?|0-0(?:-0)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8])[+#!?]*){0,2}$/.test(s)) {
+    return true;
+  }
   const toks = tokenize([{ text: s, main: false }], true);
   let mvCount = 0;
   let proseWords = 0;
@@ -8148,7 +8609,7 @@ function isMoveChainHeading(raw: string): boolean {
       if (ws) proseWords += ws.length;
     }
   }
-  return mvCount >= 3 && proseWords <= 1;
+  return mvCount >= (hasFootnoteGlitch ? 2 : 3) && proseWords <= 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -8987,6 +9448,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   const seenSubheadsForPart = new Set<string>();
   let lastTheorySubheadPage = -1;
   let gameChapter = false;
+  let lastGameChapterNo = 0;
   let section = 0;
   let exercises = false;
   let started = false;
@@ -9460,7 +9922,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     const m = DECIMAL_EXAMPLE_RE.exec(text);
     if (!m) return null;
     const [, num, white, black, rawSite, year = ''] = m;
-    if (NON_PLAYER_WORD_RE.test(white) || NON_PLAYER_WORD_RE.test(black)) return null;
+    if (NON_PLAYER_WORD_RE.test(white) || NON_PLAYER_WORD_RE.test(black) || MARKED_NON_PLAYER_WORD_RE.test(white.split(/\s+/)[0] ?? '') || MARKED_NON_PLAYER_WORD_RE.test(black.split(/\s+/)[0] ?? '')) return null;
     const site = (rawSite ?? '').replace(/,\s*$/, '').trim();
     if (site.length > 55 || /\d\s?\.\s?\S*[a-h][1-8]/.test(site)) return null;
     let hasDiag = false;
@@ -9589,9 +10051,27 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   };
 
   const endnoteBlocks = detectEndnoteBlocks(paragraphs, ex.consumed);
+  // Identify trailing publisher ad / back-cover blurb pages (last 2 pages with ISBN/website and <= 2 chess moves)
+  const adPages = new Set<number>();
+  if (lastBookPage >= 15) {
+    const pageTexts = new Map<number, string[]>();
+    for (const q of paragraphs) {
+      if (q.page >= lastBookPage - 2 && !q.diagram && q.text.trim()) {
+        pageTexts.set(q.page, [...(pageTexts.get(q.page) ?? []), q.text]);
+      }
+    }
+    for (const [pg, texts] of pageTexts) {
+      const joined = texts.join(' ');
+      const hasAdSignal = /\b97[89][- ]?\d{1,5}[- ]?\d{1,7}[- ]?\d{1,7}[- ]?\d\b|\b97[89]\d{10}\b|\bwww\.[a-z0-9-]+\.(?:com|co\.uk|org|net)\b/i.test(joined);
+      const mvHits = normalizeBookText(joined).match(/\b\d{1,3}\s*\.(?:\s*\.\.)?\s*(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|O-O|0-0)/g)?.length ?? 0;
+      if (hasAdSignal && mvHits <= 2) adPages.add(pg);
+    }
+  }
+  const bookTitleKey = (opts.title || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const aheadOfBoard = new Set<BookParagraph>();
   for (let pi = 0; pi < paragraphs.length; pi++) {
     if (ex.consumed.has(pi)) continue;
+    if (adPages.has(paragraphs[pi].page)) continue;
     const endBlock = endnoteBlocks.get(pi);
     if (endBlock) {
       finalize();
@@ -10645,10 +11125,33 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     }
     // books with one game per section "Game 7" or "♖ GAME ONE ♜": this is also a chapter, even if not a heading
     // (also "Game 10 A.White ■ B.Black City 2002" on one line, from image: the dash was read as "■")
-    const gameWordNo = text.length <= 36 ? gameWordOf(text) : null;
+    // Guard standalone non-heading "Game N" (e.g. stray cross-reference or split running header "Game 63") against opening bogus chapters.
+    const standaloneBareGame = !p.heading && /^game\s+(\d{1,3})$/i.exec(text);
+    const gameWordNo = !standaloneBareGame && text.length <= 36 ? gameWordOf(text) : null;
+    const bareGameOk = (() => {
+      if (!standaloneBareGame) return false;
+      const gn = Number(standaloneBareGame[1]);
+      if (gn === 1 || (lastGameChapterNo > 0 && gn > lastGameChapterNo && gn <= lastGameChapterNo + 5)) return true;
+      let checked = 0;
+      for (let k = pi + 1; k < paragraphs.length && checked < 2; k++) {
+        if (paragraphs[k].diagram) break;
+        const nt = paragraphs[k].text.replace(/\s+/g, ' ').trim();
+        if (!nt) continue;
+        checked++;
+        if (
+          gamePlayers(nt) !== null ||
+          PLAYERS_RE.test(nt) ||
+          headPlayers(nt, k) !== null ||
+          (nt.length <= 80 && !/\d\s*\./.test(nt) && /^[^-\u2013\u2014]{2,35}\s+[-\u2013\u2014]\s+[^-\u2013\u2014]{2,35}$/.test(nt))
+        ) {
+          return true;
+        }
+      }
+      return false;
+    })();
     const gameNo =
       gameWordNo ??
-      (p.heading || /^game\s+\d{1,3}$/i.test(text) || GAME_LINE_RE.test(text.replace(/\s*■\s*/g, ' ■ ')) || (/^game\s+\d{1,3}\s/i.test(text) && gamePlayers(text.replace(GAME_RE, '')) !== null)
+      (p.heading || bareGameOk || GAME_LINE_RE.test(text.replace(/\s*■\s*/g, ' ■ ')) || (/^game\s+\d{1,3}\s/i.test(text) && gamePlayers(text.replace(GAME_RE, '')) !== null)
         ? (GAME_RE.exec(text)?.[1] ?? null)
         : null);
     const sectionNo = p.heading && SECTION_HEAD_RE ? (SECTION_HEAD_RE.exec(text)?.[1] ?? null) : null;
@@ -10687,6 +11190,10 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       } else if (!gameChapter) outer = { no: chapterNo, title: chapterTitle, section };
       chapterNo = chapter;
       gameChapter = gameNo !== null;
+      if (gameChapter) {
+        const gn = Number(gameNo);
+        if (Number.isFinite(gn) && gn > 0) lastGameChapterNo = gn;
+      }
       chapterTitle = sectionNo !== null ? text : gameWordNo !== null ? '' : text.replace(gameChapter ? GAME_RE : CHAPTER_RE, '').replace(/^[\s–:-]+/, '').trim();
       if (chapterLine && !chapterTitle && titleNext) {
         chapterTitle = titleNext.text.replace(/\s+/g, ' ').trim();
@@ -10856,23 +11363,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       ex.consumed.add(example.at);
       continue;
     }
-    const decEx = imageText && !exercises && !bare && !p.heading && text.length <= 100 ? decimalExampleHead(pi, text) : null;
-    if (decEx) {
-      const prev = builder as Builder | null;
-      const lead = prev && !prev.game.root.children.length && !prev.exercise ? prev.game.root.comment : '';
-      if (lead) prev!.game.root.comment = '';
-      started = true;
-      start(pgnName(decEx.white), pgnName(decEx.black));
-      if (lead) builder!.game.root.comment = lead;
-      withPlayers.add(builder!);
-      const h = builder!.game.headers;
-      h.Event = chapterName();
-      h.Round = decEx.num;
-      if (decEx.site) h.Site = decEx.site;
-      if (decEx.year) h.Date = `${decEx.year.slice(0, 4)}.??.??`;
-      continue;
-    }
     // EPUB/digital marked example player header: "▶ 17.1 PlayerA - PlayerB", "▶ 17.2 A.PlayerA - PlayerB"
+    // Run before `decimalExampleHead` so multi-word particles ("Van den Berg") and 2-letter initials ("An.Mercer") parse cleanly.
     const markedPl = !exercises && !inToc && text.length <= 100 ? markedPlayerHead(text) : null;
     if (markedPl) {
       if (detour && suspended) finalize();
@@ -10902,7 +11394,39 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       if (year) h.Date = `${year}.??.??`;
       continue;
     }
-    const named = !exercises && text.length <= 80 ? PLAYERS_RE.exec(text) : null;
+    const decEx = !exercises && !inToc && !bare && text.length <= 100 ? decimalExampleHead(pi, text) : null;
+    if (decEx) {
+      if (detour && suspended) finalize();
+      commitTheoryMain();
+      const prev = builder as Builder | null;
+      const lead = prev && !prev.game.root.children.length && !prev.exercise ? prev.game.root.comment : '';
+      if (lead) prev!.game.root.comment = '';
+      started = true;
+      start(pgnName(decEx.white), pgnName(decEx.black));
+      if (lead) builder!.game.root.comment = lead;
+      withPlayers.add(builder!);
+      const h = builder!.game.headers;
+      h.Event = chapterName();
+      h.Round = decEx.num;
+      if (decEx.site) h.Site = decEx.site;
+      if (decEx.year) h.Date = `${decEx.year.slice(0, 4)}.??.??`;
+      continue;
+    }
+    const fixedYearText = fixSplitYear(text);
+    const MODEL_GAME_WITH_YEAR_RE = new RegExp(
+      String.raw`^((?:(?:[A-Z]\.\s?){1,2}|[A-Z][\p{L}'.]+\s)?${PLAYER_PARTICLE_SRC}[A-Z][\p{L}'-]{2,22}(?:\s[A-Z][\p{L}'-]{2,18})?)\s*[—–-]\s*((?:(?:[A-Z]\.\s?){1,2})?${PLAYER_PARTICLE_SRC}[A-Z][\p{L}'-]{2,22}(?:\s[A-Z][\p{L}'-]{2,18}(?=,\s))?)(?:,?\s+([^\n]{2,45}?))?,?\s*((?:1[5-9]|20)\d\d)\.?$`,
+      'u',
+    );
+    const namedRaw =
+      !exercises && fixedYearText.length <= 85
+        ? (PLAYERS_RE.exec(fixedYearText) ?? MODEL_GAME_WITH_YEAR_RE.exec(fixedYearText))
+        : null;
+    const named =
+      namedRaw &&
+      !MARKED_NON_PLAYER_WORD_RE.test(namedRaw[1].trim().split(/\s+/)[0] ?? '') &&
+      !MARKED_NON_PLAYER_WORD_RE.test(namedRaw[2].trim().split(/\s+/)[0] ?? '')
+        ? namedRaw
+        : null;
     // (also a game header that reads as a heading in a book read from images, `headPlayers`: it is not a section. As a
     // section it gave its name to the following examples)
     // (also a players line under a diagram that has no moves yet, when the text that follows plays from its position,
@@ -10916,7 +11440,29 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       for (let j = at + 1; j < paragraphs.length && after.length < 4; j++) if (!ex.consumed.has(j)) after.push(paragraphs[j]);
       return prev.playsFromDiagram(after);
     };
-    const players = named && (startsGame(pi) || underDiagram(pi)) ? named : imageText && p.heading && !exercises && text.length <= 80 ? headPlayers(text, pi) : null;
+    // Standalone model-game header inside an opening/strategy chapter ("Alpha - Beta Harbor 1991" or
+    // "Mercer - Kovac" / "Harbor 1992") followed immediately by a diagram or tabiya continuation move ("10...Be6?!").
+    const startsModelGame = (at: number, m: RegExpExecArray): boolean => {
+      const hasYear = Boolean(m[4]);
+      const nxt = nextLine(at);
+      const hasNextYear = !hasYear && Boolean(siteOf(nxt.next));
+      if (!hasYear && !hasNextYear) return false;
+      const startK = hasNextYear ? nxt.ni + 1 : at + 1;
+      let textSeen = 0;
+      for (let k = startK; k < Math.min(paragraphs.length, startK + 5); k++) {
+        const q = paragraphs[k];
+        if (q.heading) return false;
+        if (q.diagram) return true;
+        const qt = q.text.replace(/\s+/g, ' ').trim();
+        if (!qt) continue;
+        textSeen++;
+        const norm = normalizeBookText(qt);
+        if (/^\d{1,2}\s*\.(?:\s*\.\.)?\s*(?:[KQRBNW\u2654-\u265F\uE000-\uF8FFa-h]|O-O|0-0)/.test(norm)) return true;
+        if (textSeen >= 2) break;
+      }
+      return false;
+    };
+    const players = named && (startsGame(pi) || underDiagram(pi) || startsModelGame(pi, named)) ? named : imageText && p.heading && !exercises && text.length <= 80 ? headPlayers(text, pi) : null;
     if (players) {
       if (detour && suspended) finalize();
       commitTheoryMain();
@@ -11109,9 +11655,10 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       };
       const bareNumHead = /^\d{1,3}\.?$/.test(text);
       const moveChainHead = isMoveChainHeading(text);
-      if (bareNumHead && current && !current.empty) continue;
+      const bookTitleHead = Boolean(bookTitleKey && text.replace(/\s+/g, ' ').trim().toLowerCase() === bookTitleKey);
+      if ((bareNumHead || bookTitleHead) && current && !current.empty) continue;
       const boardTitle = imageText && !!above && !!current?.fromImage && current.empty && (/^[A-Z][a-z]{2,10}\s?\d{1,3}$/.test(text) || (text.length <= 40 && !/\d\.\s?\S/.test(text) && playsHere(above)));
-      if (bare || inGame || composer || boardTitle || bareNumHead || moveChainHead) p = { ...p, heading: false };
+      if (bare || inGame || composer || boardTitle || bareNumHead || moveChainHead || bookTitleHead) p = { ...p, heading: false };
       else {
         // chapter section ("a) 3.Bc4") or another title: new game; "Variation Index" takes the
         // chapter title preceding it
@@ -11506,16 +12053,18 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
   for (const g of games) countTree(g.root, stats);
   // (after metrics: moves filled in to connect fragments are not book moves)
   // (skip during the piece-symbol learning pass: its output is discarded)
-  if (framed && !glyphVotes) {
-    stats.moves -= joinChapters(games);
-    stats.games = games.length;
-  }
+  // Run extractTrappedVariations BEFORE joinChapters / joinGameParts / joinTheorySubsections so newly freed
+  // moves become join targets for all downstream chapter and fragment mergers.
   if (!glyphVotes) {
     const preExtracted = extractTrappedVariations(games, bare);
     if (preExtracted.addedMoves > 0) {
       stats.moves += preExtracted.addedMoves;
       stats.variations += preExtracted.addedVariations;
     }
+  }
+  if (framed && !glyphVotes) {
+    stats.moves -= joinChapters(games);
+    stats.games = games.length;
   }
   if (!glyphVotes && hasParts) {
     const beforeParts = games.length;

@@ -1067,9 +1067,10 @@ export function placementDiffSquares(a: string, b: string): number {
 }
 
 const NON_PLAYER_HEADER_RE =
-  /^(?:εισαγωγή|όλο το κεφάλαιο|ασκήσεις|κεφάλαιο|ενότητα|παράδειγμα|βιβλίο|πρόλογος|επίλογος|συμπεράσματα|introduction|preface|foreword|chapter|section|part|example|exercises?|solutions?|diagrams?|positions?|theory|conclusion|summary|appendix|index|notes?|contents|overview|review|white|black|unknown|anonymous|nn|book|game|study|lesson|endgame|middlegame|opening)(?:\s+\d+[a-z]?)?$/i;
+  /^(?:εισαγωγή|όλο το κεφάλαιο|από διάγραμμα|ασκήσεις|κεφάλαιο|ενότητα|παράδειγμα|βιβλίο|πρόλογος|επίλογος|συμπεράσματα|introduction|preface|foreword|chapter|section|part|example|exercises?|solutions?|diagrams?|positions?|theory|conclusion|summary|appendix|index|notes?|contents|overview|review|white|black|unknown|anonymous|nn|book|game|study|lesson|endgames?|middlegame|openings?|gambit|variation|defence|defense|attack|system|piano|pianissimo)(?:\s+\d+[a-z]?)?$/i;
 
 const SECTION_PREFIX_RE = /^(?:chapter|section|part|example|lesson|exercise|κεφάλαιο|ενότητα|μέρος|παράδειγμα|άσκηση)\s+/i;
+const OPENING_CHAPTER_WHITE_RE = /^\d{1,2}\.\s+(?:\.\d+:\s*|(?:the\s+)?(?:king|queen|vienna|centre|center|ponziani|four\s+knights|glek|belgrade|evans|max\s+lange|giuoco|scotch|ruy\s+lopez|sicilian|french|caro|italian|nimzo|benoni|dutch|slav|grunfeld|indian|english|alekhine|petroff|philidor|scandinavian|knight\s+endgames|rook\s+endgames|bishop|pawn\s+endgames))/i;
 
 function normPlayerName(v?: string): string {
   const s = sanitizePdfHeader(v)
@@ -1082,6 +1083,9 @@ function normPlayerName(v?: string): string {
 }
 
 export function isRealPlayerName(v?: string): boolean {
+  const raw = sanitizePdfHeader(v);
+  if (/^[▶►▸▪•●]|\b\d{1,3}\.\d{1,3}\s/.test(raw)) return false;
+  if (OPENING_CHAPTER_WHITE_RE.test(raw)) return false;
   const s = normPlayerName(v);
   if (!s || s.length < 2) return false;
   if (NON_PLAYER_HEADER_RE.test(s) || SECTION_PREFIX_RE.test(s)) return false;
@@ -1491,12 +1495,34 @@ export function surnamesFuzzyMatch(rawA?: string, rawB?: string): boolean {
   const a = foldSurname(rawA);
   const b = foldSurname(rawB);
   if (!a || !b || Math.min(a.length, b.length) < 3) return false;
-  if (a === b) return true;
-  if (Math.min(a.length, b.length) >= 4 && levenshteinDistance(a, b) <= 2) return true;
-  let pref = 0;
-  const lim = Math.min(a.length, b.length);
-  while (pref < lim && a.charCodeAt(pref) === b.charCodeAt(pref)) pref++;
-  return pref >= 4;
+  const matchPair = (x: string, y: string): boolean => {
+    if (x === y) return true;
+    if (Math.min(x.length, y.length) >= 4 && levenshteinDistance(x, y) <= 2) return true;
+    let pref = 0;
+    const lim = Math.min(x.length, y.length);
+    while (pref < lim && x.charCodeAt(pref) === y.charCodeAt(pref)) pref++;
+    return pref >= 4;
+  };
+  if (matchPair(a, b)) return true;
+  // Double/hyphenated or inverted compound surnames ("Kovac, Novak" vs "Novak-Kovac, Alex")
+  const partsOf = (raw?: string): string[] =>
+    (raw ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .split(/[\s,\-]+/)
+      .map((s) => s.replace(/[^a-z]/g, ''))
+      .filter((s) => s.length >= 4);
+  const pa = partsOf(rawA);
+  const pb = partsOf(rawB);
+  if (pa.length >= 2 || pb.length >= 2) {
+    for (const x of pa) {
+      for (const y of pb) {
+        if (x.length >= 5 && y.length >= 5 && matchPair(x, y)) return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** Build compact rewind candidates (`0..maxRewind` plies back from `part1` mainline end) for Layer 3 AI Bridge. */

@@ -22,6 +22,7 @@ import {
   findUnscrambledDiagramTargets,
   findUnsolvedExercises,
   findVisionRecoveryCandidates,
+  isRealPlayerName,
   levenshteinDistance,
   moveTreeSignature,
   parseBookMetadataJson,
@@ -2115,5 +2116,51 @@ describe('Phase 4.6: Strict Split Pairs, Move-Focused AI Bridge, Exercise Dedup 
     expect(oneList[0].mainline().map((n) => n.san)).toEqual([
       'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3',
     ]);
+  });
+
+  it('Wave 11: rejects opening chapter and marked thematic headers as players, matches inverted compound surnames, and full-rewinds early transposition splits via RefDB', () => {
+    expect(isRealPlayerName('12. Scotch Four Knights')).toBe(false);
+    expect(isRealPlayerName('7. The Evans Gambit')).toBe(false);
+    expect(isRealPlayerName('▶ 29.4 Italian Game')).toBe(false);
+    expect(isRealPlayerName('Από διάγραμμα')).toBe(false);
+    expect(isRealPlayerName('Mercer')).toBe(true);
+
+    // Inverted compound surname matching ("Kovac, Novak" vs "Novak-Kovac, Alex")
+    expect(surnamesFuzzyMatch('Kovac, Novak', 'Novak-Kovac, Alex')).toBe(true);
+    expect(surnamesFuzzyMatch('Mercer', 'Kovac')).toBe(false);
+
+    // Full-rewind stitch when Part 1 shares 4 exact opening plies then diverges early by OCR transposition
+    const refGame = parseFirstGame(
+      '[White "Mercer, A."]\n[Black "Novak-Kovac, B."]\n\n1. d4 Nf6 2. c4 e6 3. Nf3 b6 4. g3 Bb7 5. Bg2 Bb4+ 6. Bd2 Bxd2+ 7. Nbxd2 O-O 8. O-O c5 9. dxc5 bxc5 10. Qc2 Nc6 11. Rfd1 Qb6 12. a3 Rab8 13. Rab1 Rfc8 14. e4 e5 1-0',
+    );
+    const enc = encodeGame(refGame);
+    const fakeLib = {
+      list: () => [{ id: 'ref11', name: 'Ref', file: 'ref11.kbdb', games: 1, indexed: true, origin: 'pgn' }],
+      handle: () => ({
+        db: {
+          search: () => [1],
+          getGame: () => ({ tokens: enc.tokens, comments: enc.comments, fen: START_FEN, headers: refGame.headers }),
+        },
+        index: null,
+      }),
+    } as unknown as Library;
+
+    const pRef = Position.fromFen(START_FEN);
+    for (const s of ['d4', 'Nf6', 'c4', 'e6', 'Nf3', 'b6', 'g3', 'Bb7', 'Bg2', 'Bb4+', 'Bd2', 'Bxd2+', 'Nbxd2', 'O-O', 'O-O', 'c5', 'dxc5', 'bxc5', 'Qc2', 'Nc6', 'Rfd1', 'Qb6', 'a3', 'Rab8']) {
+      pRef.makeMove(pRef.parseSan(s)!);
+    }
+    const after12Rab8 = pRef.fen();
+
+    const p1Drifted = parseFirstGame(
+      '[White "Mercer"]\n[Black "Kovac, Novak"]\n[Round "32"]\n[Result "*"]\n\n1. d4 Nf6 2. c4 e6 3. Nc3 b6 4. g3 Bb7 5. Bg2 Bb4 6. Bd2 Bxc3 7. Nf3 O-O *',
+    );
+    const p2Cont = parseFirstGame(
+      `[White "Mercer"]\n[Black "Kovac, Novak"]\n[Round "32.2"]\n[SetUp "1"]\n[FEN "${after12Rab8}"]\n[Result "1-0"]\n\n13. Rab1 Rfc8 14. e4 e5 1-0`,
+    );
+    const list = [p1Drifted, p2Cont];
+    expect(stitchSplitGamesWithRefDb(list, fakeLib)).toBe(1);
+    expect(list).toHaveLength(1);
+    expect(list[0].headers.Result).toBe('1-0');
+    expect(list[0].mainline().slice(-4).map((n) => n.san)).toEqual(['Rab1', 'Rfc8', 'e4', 'e5']);
   });
 });
