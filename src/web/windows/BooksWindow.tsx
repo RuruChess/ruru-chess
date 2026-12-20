@@ -41,6 +41,7 @@ interface BookStats {
   aiRepairedMoves?: number;
   aiTranslatedComments?: number;
   mergedParts?: number;
+  splitParts?: number;
 }
 
 interface BookImport {
@@ -53,7 +54,13 @@ interface BookImport {
   aiStage?: 'exercises' | 'vision' | 'repairs' | 'translating';
   aiDone?: number;
   aiTotal?: number;
-  aiStats?: { aiSolvedExercises: number; aiVisionDiagrams: number; aiRepairedMoves: number; aiTranslatedComments: number; mergedParts?: number };
+  aiStats?: {
+    aiSolvedExercises: number;
+    aiVisionDiagrams: number;
+    aiRepairedMoves: number;
+    aiTranslatedComments: number;
+    mergedParts?: number;
+  };
   error?: string;
   errorCode?: string;
   stats?: BookStats;
@@ -796,24 +803,30 @@ const ISSUE: Record<BookIssue, () => string> = {
   ocr: () => L('σελίδες διαβάστηκαν με OCR', 'pages were read with OCR'),
   diagrams: () => L('λίγα διαγράμματα-εικόνες επιβεβαιώθηκαν', 'few picture diagrams were confirmed'),
   text: () => L('χαλασμένο κείμενο κινήσεων στο PDF', 'garbled move text in the PDF'),
+  splits: () => L('ορισμένες παρτίδες έμειναν κομμένες σε μέρη', 'some games remained split into parts'),
 };
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
-/** Quality details below the stats (the grade badge is at the top of the card): percentages, causes, problematic pages. */
+/** Quality details below the stats (the grade badge is at the top of the card): 4-metric fidelity, causes, problematic pages. */
 function Verdict({ v }: { v: BookVerdict }) {
-  const extra = [
-    v.ocr >= 0.005 ? L(`σελίδες με OCR ${pct(v.ocr)}`, `pages with OCR ${pct(v.ocr)}`) : '',
-    v.confirmed !== undefined ? L(`επιβεβαιωμένα διαγράμματα ${pct(v.confirmed)}`, `confirmed diagrams ${pct(v.confirmed)}`) : '',
-    ...v.issues.map((i) => ISSUE[i]()),
+  const score = typeof v.fidelity === 'number' ? v.fidelity : v.placed;
+  const metrics = [
+    `${L('Κινήσεις στο δέντρο', 'Moves in the tree')} ${pct(v.placed)}`,
+    v.intact !== undefined ? `${L('Αδιάσπαστες παρτίδες', 'Intact games')} ${pct(v.intact)}` : '',
+    v.confirmed !== undefined ? `${L('Επιβεβαιωμένα διαγράμματα', 'Confirmed diagrams')} ${pct(v.confirmed)}` : '',
+    v.exercisesSolved !== undefined ? `${L('Λυμένες ασκήσεις', 'Solved exercises')} ${pct(v.exercisesSolved)}` : '',
+    v.ocr >= 0.005 ? `${L('Σελίδες με OCR', 'Pages with OCR')} ${pct(v.ocr)}` : '',
   ].filter(Boolean);
+  const issueNotes = v.issues.map((i) => ISSUE[i]()).filter(Boolean);
   return (
     <div className="books-meter" role="status">
       <div className="books-status">
-        <span>{L('Κινήσεις στο δέντρο', 'Moves in the tree')}</span>
-        <b>{pct(v.placed)}</b>
+        <span>{L('Πιστότητα ανάγνωσης', 'Reading fidelity')}</span>
+        <b>{pct(score)}</b>
       </div>
-      <Bar value={v.placed} ok={v.level === 'good'} />
-      {extra.length > 0 && <p className="books-quality">{extra.join(' · ')}</p>}
+      <Bar value={score} ok={v.level === 'good'} />
+      {metrics.length > 0 && <p className="books-quality">{metrics.join(' · ')}</p>}
+      {issueNotes.length > 0 && <p className="books-quality">{issueNotes.join(' · ')}</p>}
       {v.level !== 'good' && v.worst.length > 0 && (
         <p className="books-quality">
           {L('Σελίδες με τα περισσότερα προβλήματα: ', 'Pages with the most problems: ')}

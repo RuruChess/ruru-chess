@@ -5,11 +5,13 @@
  * 2. Unplaced / OCR Move Repair (board-verified via `verifyAndAttachRepairedMoves`).
  * 3. Book / Database Comment Translation (protected by mathematical `verifyMoveTreeIdentical`).
  */
-import { sanitizePdfHeader, type BookParagraph, type BookWarning } from '../../core/bookparse.ts';
+import { sanitizePdfHeader, type BookParagraph, type BookWarning, type UnlinkedEndnote } from '../../core/bookparse.ts';
 import {
+  buildEndnoteChapterMap,
   buildRewindCandidates,
   buildSolutionParagraphIndex,
   collectTranslatableSlots,
+  extractBridgeMoveContext,
   extractMetadataFromRootComment,
   extractPlayerSurname,
   filterAndClusterBookWarnings,
@@ -21,6 +23,7 @@ import {
   langDisplayName,
   moveTreeSignature,
   parseBookMetadataJson,
+  parseEndnoteLinksJson,
   parseExerciseMatchesJson,
   parseGameBridgesJson,
   parseMoveRepairsJson,
@@ -30,6 +33,7 @@ import {
   placementDiffSquares,
   shouldSkipSameLanguageTranslation,
   verifyAndApplyVisionFen,
+  verifyAndAttachEndnote,
   verifyAndAttachExerciseSolution,
   verifyAndAttachRepairedMoves,
   verifyAndAttachUnscrambledDiagram,
@@ -318,7 +322,7 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
 }
 
 /**
- * Optional 3-stage AI enhancement over an already-parsed book (`games`, `paragraphs`, `warnings`).
+ * Optional multi-stage AI enhancement over an already-parsed book (`games`, `paragraphs`, `warnings`).
  * Mutates `games` in place ONLY for board-verified additions and move-identical translations.
  */
 export async function enhanceBookWithAi(
@@ -329,6 +333,8 @@ export async function enhanceBookWithAi(
     warnings: BookWarning[];
     consumedIndices?: Set<number>;
     boardPngs?: Map<number, Buffer>;
+    gamePages?: WeakMap<Game, { startPage: number; endPage: number }>;
+    unlinkedEndnotes?: UnlinkedEndnote[];
     lib?: Library;
     extractTitle?: boolean;
     enhance?: boolean;
@@ -591,11 +597,11 @@ export async function enhanceBookWithAi(
       const BATCH = 6;
       const totalBatches = Math.ceil(remainingSplits.length / BATCH);
       const bridgeSystem = [
-        'You reconnect split annotated chess game fragments (Part 1 ended early or drifted 1-4 plies due to OCR/variation bleed, Part 2 starts from a later diagram position).',
+        'You reconnect split annotated chess game fragments (Part 1 ended early or drifted 1-6 plies due to OCR/variation bleed, Part 2 starts from a later diagram position).',
         'OUTPUT FORMAT: Return STRICT JSON ONLY: {"bridges":[{"part2Idx":5,"rewindPlies":2,"bridgeMoves":"13. Bg3 Ng4 14. Be2 Nxf2"}]}',
         'STRICT RULES:',
-        '- Choose the best starting anchor from `rewindCandidates` (`rewindPlies` = 0..4; use 0 if Part 1 did not drift, or 1..4 if the last moves of Part 1 were an OCR misread/sideline).',
-        '- Provide the exact legal chess moves (`bridgeMoves`, standard SAN) connecting that anchor FEN to `part2StartFen`, using `betweenText` as your primary evidence.',
+        '- Choose the best starting anchor from `rewindCandidates` (`rewindPlies` = 0..6; use 0 if Part 1 did not drift, or 1..6 if the last moves of Part 1 were an OCR misread/sideline).',
+        '- Provide the exact legal chess moves (`bridgeMoves`, standard SAN) connecting that anchor FEN to `part2StartFen`, using `betweenText` (spanning the full page gap between Part 1 and Part 2) as your primary evidence.',
         '- Every move will be replayed strictly on a chess board and MUST reach `part2StartFen` (or within 1 OCR square with legal Part 2 continuation).',
         '- If the fragments cannot be connected cleanly, omit that `part2Idx`.',
       ].join('\n');
@@ -609,21 +615,20 @@ export async function enhanceBookWithAi(
         const slice = remainingSplits.slice(bi * BATCH, (bi + 1) * BATCH);
         const batchPayload = slice.map((pair) => {
           const p1 = opts.games[pair.part1Idx];
+          const p2 = opts.games[pair.part2Idx];
+          const endFullmove = Number(pair.part1EndFen.split(' ')[5]) || 1;
+          const p2StartFullmove = p2?.startFullmove ?? (Number(pair.part2StartFen.split(' ')[5]) || 1);
           const p2Pl = pair.part2StartFen.split(' ')[0];
-          const p2Page = placementPage.get(p2Pl) ?? 0;
+          const p1EndPage = p1 ? opts.gamePages?.get(p1)?.endPage : undefined;
+          const p2Page = (p2 ? opts.gamePages?.get(p2)?.startPage : undefined) ?? placementPage.get(p2Pl) ?? 0;
           const betweenText = p2Page
-            ? opts.paragraphs
-                .filter((p) => !p.diagram && p.page >= p2Page - 1 && p.page <= p2Page)
-                .map((p) => p.text.replace(/\s+/g, ' ').trim())
-                .filter(Boolean)
-                .join(' ')
-                .slice(0, 600)
+            ? extractBridgeMoveContext(opts.paragraphs, p2Page, endFullmove, p2StartFullmove, 1800, p1EndPage)
             : '';
           return {
             part2Idx: pair.part2Idx,
             part1EndFen: pair.part1EndFen,
             part1LastMoves: pair.part1LastMoves,
-            rewindCandidates: p1 ? buildRewindCandidates(p1, 4) : [],
+            rewindCandidates: p1 ? buildRewindCandidates(p1, 6) : [],
             part2StartFen: pair.part2StartFen,
             part2FirstMoves: pair.part2FirstMoves,
             ...(betweenText ? { betweenText } : {}),
@@ -632,7 +637,7 @@ export async function enhanceBookWithAi(
 
         try {
           const raw = await callJsonBatch(configStore, bridgeSystem, JSON.stringify({ pairs: batchPayload }), {
-            maxTokens: 900,
+            maxTokens: 1200,
             signal: opts.signal,
           });
           const bridges = parseGameBridgesJson(raw);
@@ -645,6 +650,12 @@ export async function enhanceBookWithAi(
             const res = verifyAndStitchGameParts(p1, p2, b.bridgeMoves, { rewindPlies: b.rewindPlies });
             if (res.stitched) {
               stitchedPart2Games.add(p2);
+              const s1 = opts.gamePages?.get(p1);
+              const s2 = opts.gamePages?.get(p2);
+              if (s1 && s2) {
+                s1.startPage = Math.min(s1.startPage, s2.startPage);
+                s1.endPage = Math.max(s1.endPage, s2.endPage);
+              }
               stats.mergedParts++;
             }
           }
@@ -657,6 +668,64 @@ export async function enhanceBookWithAi(
         const kept = opts.games.filter((g) => !stitchedPart2Games.has(g));
         opts.games.splice(0, opts.games.length, ...kept);
         renumberBookOrder(opts.games);
+      }
+      opts.onProgress?.({ stage: 'repairs', done: totalBatches, total: totalBatches });
+    }
+
+    // -----------------------------------------------------------------------
+    // Stage 1e: Optional AI Fallback for ambiguous/unlinked chapter endnotes
+    // -----------------------------------------------------------------------
+    const endnoteList = (opts.unlinkedEndnotes ?? []).slice(0, 48);
+    if (endnoteList.length > 0 && opts.games.length > 0) {
+      const BATCH = 12;
+      const totalBatches = Math.ceil(endnoteList.length / BATCH);
+      const endnoteSystem = [
+        'You link ambiguous chess chapter endnotes to their exact game and ply (`afterPly`, the absolute half-move ply immediately BEFORE the note starts).',
+        'OUTPUT FORMAT: Return STRICT JSON ONLY: {"links":[{"noteIdx":0,"gameIdx":2,"afterPly":19}]}',
+        'STRICT RULES:',
+        '- Choose `gameIdx` ONLY from the provided `chapterGames`.',
+        '- `afterPly` is the absolute ply after which the note variation begins (e.g., for "10...b5!?", `afterPly` is 19 = after White move 10; for "12.Bxf4", `afterPly` is 22 = after Black move 11).',
+        '- Every proposed link will be verified strictly on the chess board; omit any note that does not clearly fit.',
+      ].join('\n');
+
+      for (let bi = 0; bi < totalBatches; bi++) {
+        if (opts.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+        opts.onProgress?.({ stage: 'repairs', done: bi, total: totalBatches });
+        if (bi > 0) await sleepMs(120, opts.signal);
+
+        const slice = endnoteList.slice(bi * BATCH, (bi + 1) * BATCH);
+        const chapterIdxUnion = [...new Set(slice.flatMap((n) => n.chapterGameIndices))].filter((gi) => gi >= 0 && gi < opts.games.length);
+        const chapterGames = buildEndnoteChapterMap(opts.games, chapterIdxUnion);
+        if (!chapterGames.length) continue;
+
+        const payload = JSON.stringify({
+          notes: slice.map((n, localIdx) => ({
+            noteIdx: bi * BATCH + localIdx,
+            noteNum: n.noteNum,
+            page: n.page,
+            text: n.text.slice(0, 320),
+          })),
+          chapterGames,
+        });
+
+        try {
+          const raw = await callJsonBatch(configStore, endnoteSystem, payload, {
+            maxTokens: 900,
+            signal: opts.signal,
+          });
+          const links = parseEndnoteLinksJson(raw);
+          for (const link of links) {
+            const note = endnoteList[link.noteIdx];
+            const targetGame = opts.games[link.gameIdx];
+            if (!note || !targetGame) continue;
+            const verified = verifyAndAttachEndnote(targetGame, link.afterPly, note.text);
+            if (verified.attached) {
+              stats.aiRepairedMoves += verified.placedMoves;
+            }
+          }
+        } catch (err) {
+          if ((err as Error).name === 'AbortError' && opts.signal?.aborted) throw err;
+        }
       }
       opts.onProgress?.({ stage: 'repairs', done: totalBatches, total: totalBatches });
     }

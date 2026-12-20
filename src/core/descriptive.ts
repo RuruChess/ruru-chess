@@ -106,13 +106,19 @@ export function descriptiveMove(pos: Position, text: string): number {
  * "K-BI") into compact "-" and "x" forms.
  */
 export function squeezeDescriptive(s: string): string {
-  const piece = String.raw`(?:[KQ]\s?(?:R|Kt|N|B)\s?P|[KQ]\s?(?:R|Kt|N|B)|(?:R|Kt|N|B)\s?P|K|Q|R|B|Kt|N|P)`;
-  const sq = String.raw`(?:[KQ]\s?(?:R|Kt|N|B)?|R|Kt|N|B)\s?[1-8Il](?![A-Za-z0-9])`;
-  const re = new RegExp(String.raw`(^|[\s(\[.…,;:])(${piece})\s?([-—–]{1,2}|x|X|×)\s?(${sq}|${piece}(?![a-z]))`, 'g');
+  const kt = String.raw`K[ \t]?t`;
+  const piece = String.raw`(?:[KQ][ \t]?(?:R|${kt}|N|B)[ \t]?P|[KQ][ \t]?(?:R|${kt}|N|B)|(?:R|${kt}|N|B)[ \t]?P|${kt}|K|Q|R|B|N|P)`;
+  const sq = String.raw`(?:[KQ][ \t]?(?:R|${kt}|N|B)?|R|${kt}|N|B)[ \t]{0,2}[1-8Il](?![A-Za-z0-9])`;
+  const qual = String.raw`(?:\(${sq}\))?`;
+  const re = new RegExp(
+    String.raw`(^|[\s(\[.…,;:])(${piece}${qual})[ \t]{0,2}([-—–−]{1,2}|x|X|×)[ \t]{0,2}(${sq}|${piece}${qual}(?![a-z]))`,
+    'g',
+  );
   return s.replace(re, (_m, pre: string, a: string, op: string, b: string) => {
     const capture = /^[xX×]$/.test(op);
-    const target = b.replace(/\s/g, '').replace(/[Il]$/, '1');
-    return `${pre}${a.replace(/\s/g, '')}${capture ? 'x' : '-'}${target}`;
+    const target = b.replace(/\s+/g, '').replace(/[Il](?=\)?$)/, '1');
+    const source = a.replace(/\s+/g, '').replace(/[Il](?=\)$)/, '1');
+    return `${pre}${source}${capture ? 'x' : '-'}${target}`;
   });
 }
 

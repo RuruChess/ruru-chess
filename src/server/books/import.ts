@@ -16,7 +16,12 @@ import { pipeline } from 'node:stream/promises';
 import { HANDLED, type Req, type Router } from '../http.ts';
 import { HttpError, type Library } from '../library.ts';
 import { diagramFen, type BookParagraph, type BookStats, type BookWarning } from '../../core/bookparse.ts';
-import { extractMetadataFromRootComment, sanitizeBookFilenameTitle, type BookAiStats } from '../../core/assistant/bookAi.ts';
+import {
+  extractMetadataFromRootComment,
+  findSplitGamePairs,
+  sanitizeBookFilenameTitle,
+  type BookAiStats,
+} from '../../core/assistant/bookAi.ts';
 import { isAppLang, type AppLang } from '../../core/lang.ts';
 import { enhanceBookWithAi, stitchSplitGamesWithRefDb, type BookAiStage } from '../assistant/bookAi.ts';
 import type { AssistantConfigStore } from '../assistant/config.ts';
@@ -359,12 +364,15 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
             j.aiDone = 0;
             j.aiTotal = 1;
             emit(j);
+
             const aiStats = await enhanceBookWithAi(assistantConfig, {
               games: res.games,
               paragraphs: book.paragraphs,
               warnings: res.warnings,
               consumedIndices: res.consumedIndices,
               boardPngs: book.boardPngs,
+              gamePages: res.gamePages,
+              unlinkedEndnotes: res.unlinkedEndnotes,
               lib,
               extractTitle: o.aiEnhance && !userTypedTitle,
               enhance: o.aiEnhance,
@@ -394,10 +402,14 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
             }
             if (aiStats.aiVisionDiagrams > 0) {
               res.stats.aiVisionDiagrams = aiStats.aiVisionDiagrams;
+              if (res.stats.diagrams) {
+                res.stats.verified = Math.min(res.stats.diagrams, (res.stats.verified ?? 0) + aiStats.aiVisionDiagrams);
+              }
               res.stats.solved = res.games.filter((g) => (g.headers.Exercise || g.headers.BookKind === 'exercise') && g.root.children.length > 0).length;
             }
             if (aiStats.aiRepairedMoves > 0) {
               res.stats.moves += aiStats.aiRepairedMoves;
+              res.stats.unplaced = Math.max(0, res.stats.unplaced - aiStats.aiRepairedMoves);
               res.stats.aiRepairedMoves = aiStats.aiRepairedMoves;
             }
             if (aiStats.mergedParts > 0) {
@@ -428,6 +440,7 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
           book.boardPngs?.clear();
         }
         if (j.abort.signal.aborted) throw new Error('cancelled');
+        res.stats.splitParts = findSplitGamePairs(res.games).length;
         j.stats = res.stats;
         j.warnings = res.warnings.slice(0, 300);
         j.verdict = bookVerdict(res.stats, book.pages, res.warnings, scan);

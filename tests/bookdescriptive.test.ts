@@ -367,4 +367,116 @@ describe('πλήρης αλγεβρική: ολόκληρο βιβλίο από 
     expect([h.White, h.Black, h.Site, h.Date]).toEqual(['Rubinstein', 'Lasker, Em.', 'St. Petersburg', '1909.??.??']);
     expect(mainLine(r.pgn)).toBe('1. d4 d5 2. Nf3 Nf6 3. c4 e6 4. Bg5 c5 5. cxd5 exd5 6. Nc3 cxd4 7. Nxd4 Nc6 8. e3 Be7 9. Bb5 *');
   });
+
+  it('offline OCR cascade killers: glued moves, rank l/I -> 1 without touching prose, and old descriptive OCR', () => {
+    // 1. Glued moves, castling, parens, and safe piece-rank l -> 1 (including figurines and glued pairs)
+    expect(normalizeBookText('10.Nxd511.Bxd5')).toContain('10.Nxd5 11.Bxd5');
+    expect(normalizeBookText('10.O-O11.Bxd5')).toContain('10.O-O 11.Bxd5');
+    expect(normalizeBookText('(10.Be2)11.Bxd5')).toContain('(10.Be2) 11.Bxd5');
+    expect(normalizeBookText('3.Kgl 4.Kal 6.Kfl 5.Rxgl 3.Kgl4.Nf3 3.\u2654gl')).toBe('3.Kg1 4.Ka1 6.Kf1 5.Rxg1 3.Kg1 4.Nf3 3.Kg1');
+    // Must never alter English words or player names
+    expect(normalizeBookText('Tal and Cal played in Kaliningrad and Belgrade with a real final plan.')).toBe(
+      'Tal and Cal played in Kaliningrad and Belgrade with a real final plan.',
+    );
+
+    const gluedGame = parseBook(
+      [p('1.e4e5 2.Nf3Nc6 3.Bb5a6 4.Ba4Nf6 5.O-OBe7 6.Re1b5 7.Bb3d6 8.c3O-O 9.d4Bg4 10.Be3exd4 11.cxd4Na5 12.Bc2c5')],
+      { title: 'T', author: '' },
+    );
+    expect(mainLine(gluedGame.pgn)).toBe(
+      '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. d4 Bg4 10. Be3 exd4 11. cxd4 Na5 12. Bc2 c5 *',
+    );
+
+    // 2. Old descriptive notation OCR: multi-dot leaders, Unicode minus, extra spaces, split Kt, bullets, glued move numbers
+    expect(squeezeDescriptive('B\u2212R  4; K t  -  K B 3; P  \u00D7  P; R(Q 1) - K l')).toBe('B-R4; Kt-KB3; PxP; R(Q1)-K1');
+
+    const descOcr = parseBook(
+      [
+        p('I. P-K 4, P-K 4; 2. K t-K B 3, Kt-Q B 3; 3. B-B 4, B-B 4; 4. P-B 3, Kt-B 3; 5. P-Q 4, P\u00D7P; 6. P\u00D7P'),
+        p('6. ..... B\u2014Kt 5 ch; 7. B-Q 2, B\u00D7B ch; 8. QKt\u00D7B, P-Q 4; 9. P\u00D7P, KKt\u00D7P; 10. Q-Kt 3, Kt-R 4'),
+        p('11. Q-B 2, Castles; 12. Castles, P-Q B 3; 13. KR-K l, P-Q Kt 3; 14. K-R 1\u2014solid.'),
+      ],
+      { title: 'T', author: '' },
+    );
+    expect(descOcr.stats.unplaced).toBe(0);
+    expect(mainLine(descOcr.pgn)).toBe(
+      '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Bxd2+ 8. Nbxd2 d5 9. exd5 Nxd5 10. Qb3 Na5 11. Qc2 O-O 12. O-O c6 13. Rfe1 b6 14. Kh1 *',
+    );
+  });
+
+  it('Wave 1: descriptive variations with comma/semicolon, 6+ dots, and inline parenthesized unnumbered subvariations', () => {
+    const r = parseBook(
+      [
+        { ...p('1. P-K4, P-K4; 2. Kt-KB3, Kt-QB3; 3. B-Kt5, P-QR3; 4. B-R4, Kt-B3; 5. Castles, B-K2'), runs: [{ text: '1. P-K4, P-K4; 2. Kt-KB3, Kt-QB3; 3. B-Kt5, P-QR3; 4. B-R4, Kt-B3; 5. Castles, B-K2', main: true }] },
+        p('5. ......P-KR3; 6. BxKt, QPxB; 7. P-Q3 (if instead Kt-B3, B-Q3)'),
+      ],
+      { title: 'T', author: '' },
+    );
+    expect(r.stats.unplaced).toBe(0);
+    const pgn = r.pgn.replace(/\s+/g, ' ');
+    // Variation 5... h6; 6. Bxc6 dxc6; 7. d3 attached cleanly at move 5 with inline (7. Nc3 Bd6) subvariation!
+    expect(pgn).toContain('5. O-O Be7');
+    expect(pgn).toContain('5... h6 6. Bxc6 dxc6');
+    expect(pgn).toContain('7. Nc3');
+    expect(pgn).toContain('7. d3');
+    expect(pgn).toContain('Bd6');
+
+    // Classic exchange sequence with inline "(if instead P-QKt4, B-Kt3)"
+    const r2 = parseBook(
+      [
+        p('1. P-K4, P-K4; 2. Kt-KB3, Kt-QB3; 3. B-B4, Kt-B3; 4. P-Q3, B-B4; 5. Castles, P-Q3'),
+        p('6. B-KKt5, P-KR3; 7. BxKt, QxB; 8. Kt-B3, B-K3; 9. B-Kt5, Castles; 10. BxKt, PxB'),
+        p('11. P-KR3, Q-K2; 12. P-Q4, PxP; 13. KtxP, BxKt; 14. QxB (if instead P-QKt4, B-Kt3)'),
+      ],
+      { title: 'T', author: '' },
+    );
+    expect(r2.stats.unplaced).toBe(0);
+    const pgn2 = r2.pgn.replace(/\s+/g, ' ');
+    expect(pgn2).toContain('14. Qxd4');
+    expect(pgn2).toContain('14. b4');
+    expect(pgn2).toContain('Bb6');
+  });
+
+  it('Wave 1: captures without x (bc3, de5, Be7/Qe7, Nc3/Nc3) in mixed books & W -> Q OCR fallback (Wa5, Wxd5, Wa516.)', () => {
+    // Mixed book: uses some "x" captures AND omits "x" in pawn captures (ed4, de5, bc3) and piece captures (Bf3 Qf3, Bc3 bc3), plus W -> Q (Wa5, Wxd5, Wa516.)
+    const mixed = parseBook(
+      [
+        p('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. d4 ed4 10. cxd4 Bg4 11. Nc3 Na5 12. Bc2 c5 13. d5 Nc4 14. b3 Nb6 15. h3 Bf3 16. Qf3'),
+      ],
+      { title: 'T', author: '' },
+    );
+    expect(mixed.stats.unplaced).toBe(0);
+    const flat = mixed.pgn.replace(/\s+/g, ' ');
+    expect(flat).toContain('9. d4 exd4 10. cxd4 Bg4');
+    expect(flat).toContain('15. h3 Bxf3 16. Qxf3');
+
+    // Direct dc4 + Bc4 + cd4 + ed4 + Ne4 (Nxe4) + Be7 Qe7 (Bxe7 Qxe7) + de5 verification
+    const wGame = parseBook(
+      [
+        p('1. d4 d5 2. c4 c6 3. Nc3 Nf6 4. e3 e6 5. Nf3 Nbd7 6. Bd3 dc4 7. Bc4 b5 8. Bd3 a6 9. O-O c5 10. a4 b4 11. Ne4 cd4 12. ed4 Bb7 13. Re1 Be7 14. Bg5 Ne4 15. Be7 Qe7'),
+      ],
+      { title: 'T', author: '' },
+    );
+    expect(wGame.stats.unplaced).toBe(0);
+    const wMain = mainLine(wGame.pgn);
+    expect(wMain).toContain('6. Bd3 dxc4 7. Bxc4 b5');
+    expect(wMain).toContain('11. Ne4 cxd4 12. exd4 Bb7');
+    expect(wMain).toContain('14. Bg5 Nxe4 15. Bxe7 Qxe7');
+
+    // Direct de5 + W -> Q (Wxd4, Wa4, Wa511. ...) + bc3 + non-chess Wz9 stays untouched prose
+    const queenW = parseBook(
+      [p('1. e4 e5 2. d4 exd4 3. Wxd4 Nc6 4. Wa4 Nf6 5. Nc3 Bb4 6. Bd2 O-O 7. O-O-O Re8 8. f3 d6 9. a3 Bc3 10. bc3 Bd7 11. Wa512. Qg5')],
+      { title: 'T', author: '' },
+    );
+    const qFlat = queenW.pgn.replace(/\s+/g, ' ');
+    expect(qFlat).toContain('3. Qxd4 Nc6 4. Qa4 Nf6');
+    expect(qFlat).toContain('9. a3 Bxc3 10. bxc3 Bd7');
+    const de5Game = parseBook([p('1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5 4. d4 Nf6 5. Nf3 c6 6. Ne5 Nbd7 7. Nc4 Qc7 8. Qf3 e5 9. de5')], { title: 'T', author: '' });
+    expect(mainLine(de5Game.pgn)).toContain('8. Qf3 e5 9. dxe5');
+    // Verify illegal W token stays in prose comment and never creates a bogus move
+    const proseW = parseBook([p('1. e4 e5 2. Nf3 Nc6 (see Wz9 and Wa5 in prose).')], { title: 'T', author: '' });
+    expect(proseW.games[0].mainline().map((n) => n.san)).toEqual(['e4', 'e5', 'Nf3', 'Nc6']);
+    expect(proseW.pgn).toContain('Wz9');
+    expect(proseW.pgn).toContain('in prose');
+  });
 });

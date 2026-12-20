@@ -41,4 +41,29 @@ describe('ποιότητα ανάγνωσης βιβλίου', () => {
     ]);
     expect(bookVerdict(stats({ moves: 100, unplaced: 100 }), 10, w).worst[0]).toEqual({ page: 9, count: 3 });
   });
+
+  it('ειλικρινής 4-δείκτης πιστότητας (placed, intact, confirmed diagrams, exercisesSolved)', () => {
+    // High placed% (95%) but 50% missing diagrams and 50% split games -> honest ~76% fidelity & partial level
+    const vSplit = bookVerdict(
+      stats({ games: 15, moves: 950, unplaced: 50, diagrams: 100, verified: 50, splitParts: 5 }),
+      200,
+    );
+    expect(vSplit.placed).toBeCloseTo(0.95, 2);
+    expect(vSplit.confirmed).toBeCloseTo(0.5, 2);
+    expect(vSplit.intact).toBeCloseTo(0.5, 2);
+    expect(vSplit.fidelity).toBeLessThan(0.8);
+    expect(vSplit.fidelity).toBeCloseTo((0.5 * 0.95 + 0.2 * 0.5 + 0.15 * 0.5) / 0.85, 3);
+    expect(vSplit.issues).toContain('splits');
+    expect(vSplit.level).toBe('partial');
+
+    // Pure exercise book: 100% solved, 98% placed, 96% confirmed diagrams -> high fidelity, intact omitted
+    const vEx = bookVerdict(
+      stats({ games: 100, exercises: 100, solved: 100, moves: 980, unplaced: 20, diagrams: 100, verified: 96, splitParts: 0 }),
+      120,
+    );
+    expect(vEx.intact).toBeUndefined();
+    expect(vEx.exercisesSolved).toBe(1);
+    expect(vEx.fidelity).toBeGreaterThan(0.97);
+    expect(vEx.level).toBe('good');
+  });
 });

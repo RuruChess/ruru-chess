@@ -8,10 +8,12 @@ import { decodeGame, encodeGame } from '../../src/core/codec.ts';
 import { Game } from '../../src/core/game.ts';
 import { parseGames, writeGame } from '../../src/core/pgn.ts';
 import {
+  buildEndnoteChapterMap,
   buildRewindCandidates,
   buildSolutionParagraphIndex,
   collectTranslatableSlots,
   detectTextLanguage,
+  extractBridgeMoveContext,
   extractMetadataFromRootComment,
   extractPlayerSurname,
   filterAndClusterBookWarnings,
@@ -22,6 +24,7 @@ import {
   findVisionRecoveryCandidates,
   moveTreeSignature,
   parseBookMetadataJson,
+  parseEndnoteLinksJson,
   parseExerciseMatchesJson,
   parseGameBridgesJson,
   parseMoveRepairsJson,
@@ -33,6 +36,7 @@ import {
   shouldSkipSameLanguageTranslation,
   validChessPlacement,
   verifyAndApplyVisionFen,
+  verifyAndAttachEndnote,
   verifyAndAttachExerciseSolution,
   verifyAndAttachRepairedMoves,
   verifyAndAttachUnscrambledDiagram,
@@ -1345,7 +1349,7 @@ describe('Phase 4.5b: 3-Layer Game Part Stitching & Clean Book Titles/Headers', 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ content: string }> };
       const usr = JSON.parse(body.messages?.[1]?.content ?? '{}') as { pairs?: Array<{ rewindCandidates?: unknown[] }> };
-      expect(usr.pairs?.[0]?.rewindCandidates?.length).toBe(5);
+      expect(usr.pairs?.[0]?.rewindCandidates?.length).toBe(7);
       return new Response(
         JSON.stringify({
           choices: [
@@ -1378,5 +1382,244 @@ describe('Phase 4.5b: 3-Layer Game Part Stitching & Clean Book Titles/Headers', 
     ]);
     // Bare OCR drift (no comment/variation) was cleanly replaced instead of leaving junk variation
     expect(aiList[0].mainline()[9].children.map((c) => c.san)).toEqual(['Re1']);
+  });
+});
+
+describe('Phase 4.6: Strict Split Pairs, Move-Focused AI Bridge, Exercise Dedup & Stage 0 OCR Cleaner', () => {
+  it('removes duplicated White player names from exercise titles (A - B - A -> A - B)', () => {
+    const paras: BookParagraph[] = [
+      diagramPara(
+        {
+          placement: '6k1/5ppp/8/8/8/8/5PPP/3R2K1',
+          turn: 'w',
+          label: '4',
+          caption: 'Alpha - Beta - Alpha',
+        },
+        1,
+      ),
+      para('1. Rd8# 1-0', 1, true),
+    ];
+    const res = parseBook(paras, { title: 'Tactical Drills', author: '', fullBook: true });
+    expect(res.games.length).toBeGreaterThanOrEqual(1);
+    const ex = res.games[0];
+    expect(ex.headers.BookChapter ?? '').not.toMatch(/Alpha\s*-\s*Beta\s*-\s*Alpha/i);
+    // Also test explicit White="Alpha - Beta", Black="Alpha" cleanup when parser sets White/Black from caption
+    const paras2: BookParagraph[] = [
+      diagramPara(
+        {
+          placement: '6k1/5ppp/8/8/8/8/5PPP/3R2K1',
+          turn: 'w',
+          label: '4',
+          caption: '4. Alpha - Beta - Alpha',
+        },
+        2,
+      ),
+      para('1. Rd8# 1-0', 2, true),
+    ];
+    const res2 = parseBook(paras2, { title: 'Tactical Drills', author: '', fullBook: true });
+    expect(res2.games[0].headers.BookChapter ?? '').not.toMatch(/Alpha\s*-\s*Beta\s*-\s*Alpha/i);
+  });
+
+  it('rejects false-positive split game pairs for different players or chapter subsections while keeping true splits', () => {
+    const mid = Position.fromFen(START_FEN);
+    for (const s of ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']) mid.makeMove(mid.parseSan(s)!);
+    const midFen = mid.fen();
+
+    // False positive 1: Round 1.3 vs 1.4 with different players
+    const sec1 = parseFirstGame(
+      '[Event "Book"]\n[White "Alpha"]\n[Black "Beta"]\n[Round "1.3"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+    );
+    const sec2 = parseFirstGame(
+      `[Event "Book"]\n[White "Gamma"]\n[Black "Delta"]\n[Round "1.4"]\n[SetUp "1"]\n[FEN "${midFen}"]\n\n4. Ba4 Nf6 *`,
+    );
+    expect(findSplitGamePairs([sec1, sec2])).toHaveLength(0);
+
+    // False positive 2: Generic structural titles ("Chapter 1" / "Introduction")
+    const ch1 = parseFirstGame(
+      '[Event "Book"]\n[White "Chapter 1"]\n[Black "Introduction"]\n[Round "1.1"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+    );
+    const ch2 = parseFirstGame(
+      `[Event "Book"]\n[White "Chapter 1"]\n[Black "Introduction"]\n[Round "1.2"]\n[SetUp "1"]\n[FEN "${midFen}"]\n\n4. Ba4 Nf6 *`,
+    );
+    expect(findSplitGamePairs([ch1, ch2])).toHaveLength(0);
+
+    // True positive: Same real players + Round 3 -> 3.2 + custom FEN
+    const real1 = parseFirstGame(
+      '[Event "Book"]\n[White "J. Mercer"]\n[Black "I. Kovac"]\n[Round "3"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+    );
+    const real2 = parseFirstGame(
+      `[Event "Book"]\n[White "J. Mercer"]\n[Black "I. Kovac"]\n[Round "3.2"]\n[SetUp "1"]\n[FEN "${midFen}"]\n\n4. Ba4 Nf6 *`,
+    );
+    const pairs = findSplitGamePairs([real1, real2]);
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0].part1Idx).toBe(0);
+    expect(pairs[0].part2Idx).toBe(1);
+  });
+
+  it('extracts move-bearing bridge lines instead of truncating opening prose for Layer 3 AI Bridge', () => {
+    const longProse =
+      'This opening structure has been studied for decades by many positional players who focus on long-term pawn balance and careful rook placement across central files. '.repeat(
+        6,
+      );
+    const paras: BookParagraph[] = [
+      para(longProse, 10),
+      para('The critical sequence continues 14. Bg3 Ng4 15. Be2 Nxf2 before the diagram.', 10),
+      para('Later commentary discusses general endgame principles without concrete moves.', 10),
+    ];
+    const ctx = extractBridgeMoveContext(paras, 10, 14, 16, 400);
+    expect(ctx).toContain('14. Bg3 Ng4 15. Be2 Nxf2');
+    expect(ctx).not.toContain('studied for decades');
+  });
+
+  it('Wave 1: Offline Chapter Endnotes Linker attaches endnotes monotonically onto chapter trees with 0 unplaced & supports AI fallback', async () => {
+    const paras: BookParagraph[] = [
+      heading('Chapter 1', 1),
+      para('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Na5 10. Bc2 c5 11. d4 Qc7 12. Nbd2 cxd4', 1, true),
+      heading('Notes', 4),
+      para('76 6... d6 7. c3 O-O 8. h3', 4),
+      para('77 9... h6 10. d4 Re8', 4),
+      para('78 10... c6 11. d4 Qc7', 4),
+      para('79 Curiously, White has a quiet waiting option here too.', 4),
+      para('80 12. d5 Nb7 13. Nbd2', 4),
+    ];
+
+    const res = parseBook(paras, { title: 'Opening Manual', author: '', fullBook: true });
+    expect(res.stats.unplaced).toBe(0);
+    expect(res.games).toHaveLength(1);
+    const flat = res.pgn.replace(/\s+/g, ' ');
+    // All 4 move-bearing endnotes were spliced onto their exact board-verified nodes!
+    expect(flat).toContain('(6... d6 7. c3 O-O 8. h3)');
+    expect(flat).toContain('(9... h6 10. d4 Re8)');
+    expect(flat).toContain('(10... c6 11. d4 Qc7)');
+    expect(flat).toContain('(12. d5 Nb7 13. Nbd2)');
+    // Prose-only endnote 79 was attached cleanly as a note comment!
+    expect(flat).toContain('[Note 79] Curiously, White has a quiet waiting option here too.');
+    // gamePages internal WeakMap populated without polluting PGN headers!
+    expect(res.gamePages?.get(res.games[0])).toEqual({ startPage: 1, endPage: 1 });
+    expect(res.pgn).not.toContain('[StartPage');
+    expect(res.pgn).not.toContain('[EndPage');
+
+    // AI Fallback (Stage 1e): verifies legal endnote links and rejects hallucinated illegal links
+    const dir = makeTempDir();
+    const store = makeReadyConfigStore(dir);
+    const gA = parseFirstGame('[White "Alpha"]\n[Black "Beta"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 *');
+    const gB = parseFirstGame('[White "Gamma"]\n[Black "Delta"]\n\n1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 *');
+    expect(buildEndnoteChapterMap([gA, gB], [0, 1])).toHaveLength(2);
+    expect(parseEndnoteLinksJson('{"links":[{"noteIdx":0,"gameIdx":0,"afterPly":8}]}')).toEqual([
+      { noteIdx: 0, gameIdx: 0, afterPly: 8 },
+    ]);
+    // Direct verifier rejects illegal hallucination
+    expect(verifyAndAttachEndnote(gB, 8, '5. Qh8#').attached).toBe(false);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: JSON.stringify({
+                  links: [
+                    { noteIdx: 0, gameIdx: 0, afterPly: 8 },
+                    { noteIdx: 1, gameIdx: 1, afterPly: 8 },
+                  ],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const aiStats = await enhanceBookWithAi(store, {
+      games: [gA, gB],
+      paragraphs: [],
+      warnings: [],
+      unlinkedEndnotes: [
+        { noteNum: 12, page: 10, text: '5. Qe2 b5 6. Bb3', chapterGameIndices: [0, 1] },
+        { noteNum: 13, page: 10, text: '5. Qh8# illegal', chapterGameIndices: [0, 1] },
+      ],
+      enhance: true,
+    });
+    expect(aiStats.aiRepairedMoves).toBe(3);
+    expect(writeGame(gA).replace(/\s+/g, ' ')).toContain('5. Qe2 b5 6. Bb3');
+    expect(writeGame(gB)).not.toContain('Qh8');
+  });
+
+  it('Wave 1: unnumbered Black reply after long prose keeps game intact, and Full-Range AI Bridge scans p1EndPage..p2StartPage', async () => {
+    // 1. Unnumbered Black reply after full-paragraph prose commentary (dotless style: "4 c3 <prose> Nf6 <prose> 5 d4")
+    const paras: BookParagraph[] = [
+      heading('Game 1', 1),
+      para('1 e4 e5 2 Nf3 Nc6 3 Bb5 a6 4 c3', 1, true),
+      para('White prepares to build a broad pawn center with d4, accepting a slight delay in queenside development in order to fight for central space.', 2),
+      para('Nf6', 3, true),
+      para('Black immediately counterattacks the unprotected central pawn on e4, forcing White to make a concrete decision about the center.', 3),
+      para('5 d4 exd4 6 e5 Ne4', 4, true),
+    ];
+    const parsed = parseBook(paras, { title: 'Annotated Classics', author: '', fullBook: true, bareMin: 3 });
+    expect(parsed.games).toHaveLength(1);
+    expect(parsed.stats.unplaced).toBe(0);
+    expect(parsed.games[0].mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'c3', 'Nf6', 'd4', 'exd4', 'e5', 'Ne4',
+    ]);
+    expect(parsed.gamePages?.get(parsed.games[0])).toEqual({ startPage: 1, endPage: 4 });
+
+    // 2. Full-range extractBridgeMoveContext scans 5 pages back (p1EndPage=10 .. p2Page=15), finding bridge moves on page 11!
+    const multiPageParas: BookParagraph[] = [
+      para('Long strategic commentary on page ten about pawn chains and king safety.', 10),
+      para('Hidden bridge line on page eleven: 5. O-O Be7 6. Re1 b5', 11),
+      para('More deep positional discussion on page twelve without concrete move numbers.', 12),
+      para('Extended explanation on page thirteen about rook lifts and weak dark squares.', 13),
+      para('Page fourteen continues the philosophical commentary right before the diagram.', 14),
+      para('Diagram commentary on page fifteen: 7. Bb3 d6.', 15),
+    ];
+    // Old 1-page window (no p1EndPage) would miss page 11; full-range with p1EndPage=10 finds page 11!
+    const oldNarrow = extractBridgeMoveContext(multiPageParas, 15, 5, 7, 1800);
+    expect(oldNarrow).not.toContain('5. O-O Be7 6. Re1 b5');
+    const fullRange = extractBridgeMoveContext(multiPageParas, 15, 5, 7, 1800, 10);
+    expect(fullRange).toContain('5. O-O Be7 6. Re1 b5');
+
+    // End-to-end inside enhanceBookWithAi with gamePages WeakMap!
+    const dir = makeTempDir();
+    const store = makeReadyConfigStore(dir);
+    const p1 = parseFirstGame('[BookOrder "1"]\n[White "Mercer"]\n[Black "Kovac"]\n[Round "7"]\n[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 *');
+    const targetPos = Position.fromFen(p1.mainlineEnd().fen);
+    for (const s of ['O-O', 'Be7', 'Re1', 'b5']) targetPos.makeMove(targetPos.parseSan(s)!);
+    const p2 = parseFirstGame(
+      `[BookOrder "2"]\n[White "Mercer"]\n[Black "Kovac"]\n[Round "7.2"]\n[SetUp "1"]\n[FEN "${targetPos.fen()}"]\n[Result "1-0"]\n\n7. Bb3 d6 1-0`,
+    );
+    const gp = new WeakMap<Game, { startPage: number; endPage: number }>();
+    gp.set(p1, { startPage: 8, endPage: 10 });
+    gp.set(p2, { startPage: 15, endPage: 17 });
+
+    let capturedBetween = '';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { messages?: Array<{ content: string }> };
+      const usr = JSON.parse(body.messages?.[1]?.content ?? '{}') as { pairs?: Array<{ betweenText?: string }> };
+      capturedBetween = usr.pairs?.[0]?.betweenText ?? '';
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { role: 'assistant', content: JSON.stringify({ bridges: [{ part2Idx: 1, rewindPlies: 0, bridgeMoves: '5. O-O Be7 6. Re1 b5' }] }) } }],
+        }),
+        { status: 200 },
+      );
+    });
+
+    const list = [p1, p2];
+    const resAi = await enhanceBookWithAi(store, {
+      games: list,
+      paragraphs: multiPageParas,
+      warnings: [],
+      gamePages: gp,
+      enhance: true,
+    });
+    expect(capturedBetween).toContain('5. O-O Be7 6. Re1 b5');
+    expect(resAi.mergedParts).toBe(1);
+    expect(list).toHaveLength(1);
+    expect(list[0].mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'b5', 'Bb3', 'd6',
+    ]);
+    expect(gp.get(list[0])).toEqual({ startPage: 8, endPage: 17 });
   });
 });

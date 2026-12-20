@@ -44,17 +44,23 @@ export function textWarning(s: TextScan | undefined): 'scanned' | 'garbled' | nu
 }
 
 export type BookLevel = 'good' | 'partial' | 'experimental';
-/** what degraded parsing: off-tree moves, OCR pages, unverified diagrams, garbled text */
-export type BookIssue = 'moves' | 'ocr' | 'diagrams' | 'text';
+/** what degraded parsing: off-tree moves, OCR pages, unverified diagrams, garbled text, split games */
+export type BookIssue = 'moves' | 'ocr' | 'diagrams' | 'text' | 'splits';
 
 export interface BookVerdict {
   level: BookLevel;
+  /** honest weighted overall fidelity (0-1) across placed moves, intact games, confirmed diagrams, and solved exercises */
+  fidelity: number;
   /** moves added to the tree out of all found (0-1) */
   placed: number;
   /** OCR pages out of total pages (0-1) */
   ocr: number;
   /** image diagrams confirmed by moves (0-1), when present */
   confirmed?: number;
+  /** annotated player games kept intact without unmerged split parts (0-1), when present */
+  intact?: number;
+  /** exercises with a move solution out of all exercises (0-1), when present */
+  exercisesSolved?: number;
   issues: BookIssue[];
   /** pages with the most off-tree moves */
   worst: Array<{ page: number; count: number }>;
@@ -72,20 +78,62 @@ export function worstPages(warnings: BookWarning[], n = 5): Array<{ page: number
 
 /**
  * Post-parse verdict. Good: >=90% of moves in tree, <20% OCR pages, image diagrams
- * (when >=20) at least half confirmed, and text without garbled moves. Experimental: under
- * 50 moves, or under half in tree, or mostly-OCR book without >=90% in tree. Otherwise partial.
+ * (when >=20) at least half confirmed, intact games >=80% (when measured), and text without garbled moves.
+ * Experimental: under 50 moves, or under half in tree, or mostly-OCR book without >=90% in tree. Otherwise partial.
  */
 export function bookVerdict(stats: BookStats, pages: number, warnings: BookWarning[] = [], scan?: TextScan): BookVerdict {
   const found = stats.moves + stats.unplaced;
   const placed = found ? stats.moves / found : 0;
   const ocr = pages ? Math.min(1, (stats.ocrPages ?? 0) / pages) : 0;
   const diagrams = stats.diagrams ?? 0;
-  const confirmed = diagrams ? (stats.verified ?? 0) / diagrams : undefined;
+  const confirmed = diagrams ? Math.min(1, (stats.verified ?? 0) / diagrams) : undefined;
+  const gameEntries = Math.max(0, stats.games - (stats.textSections ?? 0) - (stats.exercises ?? 0));
+  const intact =
+    stats.splitParts !== undefined && gameEntries > 0
+      ? Math.max(0, Math.min(1, 1 - stats.splitParts / Math.max(1, gameEntries - stats.splitParts)))
+      : undefined;
+  const exercisesSolved =
+    stats.exercises && stats.exercises > 0
+      ? Math.max(0, Math.min(1, (stats.solved ?? 0) / stats.exercises))
+      : undefined;
+
+  let wSum = 0.5 * placed;
+  let wTot = 0.5;
+  if (confirmed !== undefined) {
+    wSum += 0.2 * confirmed;
+    wTot += 0.2;
+  }
+  if (intact !== undefined) {
+    wSum += 0.15 * intact;
+    wTot += 0.15;
+  }
+  if (exercisesSolved !== undefined) {
+    wSum += 0.15 * exercisesSolved;
+    wTot += 0.15;
+  }
+  const fidelity = wTot > 0 ? wSum / wTot : placed;
+
   const issues: BookIssue[] = [];
   if (placed < 0.9) issues.push('moves');
   if (ocr >= 0.2) issues.push('ocr');
   if (diagrams >= 20 && confirmed! < 0.5) issues.push('diagrams');
+  if (intact !== undefined && intact < 0.8) issues.push('splits');
   if (textWarning(scan) === 'garbled') issues.push('text');
-  const level: BookLevel = stats.moves < 50 || placed < 0.5 || (ocr >= 0.5 && placed < 0.9) ? 'experimental' : issues.length ? 'partial' : 'good';
-  return { level, placed, ocr, ...(confirmed === undefined ? {} : { confirmed }), issues, worst: worstPages(warnings) };
+  const level: BookLevel =
+    stats.moves < 50 || placed < 0.5 || (ocr >= 0.5 && placed < 0.9)
+      ? 'experimental'
+      : issues.length
+        ? 'partial'
+        : 'good';
+  return {
+    level,
+    fidelity,
+    placed,
+    ocr,
+    ...(confirmed === undefined ? {} : { confirmed }),
+    ...(intact === undefined ? {} : { intact }),
+    ...(exercisesSolved === undefined ? {} : { exercisesSolved }),
+    issues,
+    worst: worstPages(warnings),
+  };
 }
