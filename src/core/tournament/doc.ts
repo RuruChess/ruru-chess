@@ -10,10 +10,14 @@ export interface Clock {
   increment: number;
 }
 
+export type TournamentMode = 'app' | 'otb';
+
 export interface TournamentMeta {
   created: string;
   updated: string;
   clock: Clock;
+  /** 'app' (default): play inside Ruru (bots, local, online); 'otb': real-board pairings, Elo & results only */
+  mode?: TournamentMode;
   /**
    * Day of each round ('YYYY-MM-DD'), by round number (knockouts: time slot): set when a Swiss round is paired, or
    * with the first result of a round-robin or knockout round; the organizer can change it.
@@ -53,6 +57,7 @@ export type TournamentListItem =
       players: number;
       rounds: number;
       clock: Clock;
+      mode?: TournamentMode;
       updated: string;
       classId?: string;
       progress: ListProgress;

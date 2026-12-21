@@ -409,6 +409,7 @@ export function TournamentPage({ id }: { id: string }) {
   // Auto-start Bot-vs-Bot boards of the active round LIVE in the background whenever a new round is paired!
   useEffect(() => {
     if (!doc) return;
+    if (doc.meta.mode === 'otb') return;
     const s = doc.state;
     const engineId = defaultEngineId();
     if (!engineId && !lc0?.leela) return;
@@ -469,6 +470,8 @@ export function TournamentPage({ id }: { id: string }) {
   }
 
   const s = doc.state;
+  const isOtb = doc.meta.mode === 'otb';
+  const hasBots = s.players.some((pl) => Boolean(pl.bot));
   const swiss = s.format === 'swiss';
   const rr = s.format === 'rr';
   const ko = s.format === 'ko' || s.format === 'dko';
@@ -495,6 +498,7 @@ export function TournamentPage({ id }: { id: string }) {
     act: (body) => void change(body).then(setError),
     go: setTab,
     enter,
+    isOtb,
     playLocalGame,
     playOnlineGame,
     watchLiveBots,
@@ -512,6 +516,11 @@ export function TournamentPage({ id }: { id: string }) {
   const rrEnd = rr && s.ended === undefined && p.kind === 'round' ? lastEnteredRound(s) : 0;
   const items: MenuItem[] = [
     { label: L('Αλλαγή ονόματος…', 'Rename…'), onClick: () => setAsk('rename') },
+    {
+      label: isOtb ? L('Αλλαγή σε παίξιμο στην εφαρμογή', 'Switch to In-app mode') : L('Αλλαγή σε Επιτραπέζιο (OTB)', 'Switch to OTB mode'),
+      disabled: !isOtb && hasBots,
+      onClick: () => ctx.act({ op: 'setMode', mode: isOtb ? 'app' : 'otb' }),
+    },
     ...(swiss
       ? [
           { label: L('Αριθμός γύρων…', 'Number of rounds…'), onClick: () => setAsk('rounds') },
@@ -639,6 +648,7 @@ export function TournamentPage({ id }: { id: string }) {
           <h1 className="kb-title">{s.name}</h1>
           <div className="tour-hpills">
             <span className="kb-pill plain">{formatName(s.format)}</span>
+            {isOtb && <span className="kb-pill plain">OTB</span>}
             <span className="kb-pill plain">{playersText(s.players.length)}</span>
             <span className="kb-pill plain">{ko ? matchGamesText(s.settings.gamesPerMatch) : clockText(doc.meta.clock)}</span>
             <span className={`kb-pill${listed.kind === 'done' ? ' ok' : ''}`}>{progressText(s.format, listed)}</span>

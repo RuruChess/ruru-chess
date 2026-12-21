@@ -126,6 +126,7 @@ export function StandingsView({ ctx }: { ctx: TourCtx }) {
                       <td className="r tour-muted tnum">{p?.seedNo}</td>
                       <td>
                         <b>{p?.name}</b>
+                        {p?.rating !== undefined && <span className="tour-elo">{p.rating}</span>}
                         {p?.withdrawn !== undefined && <span className="tour-muted small"> {L('αποχώρησε', 'withdrew')}</span>}
                       </td>
                       <td className="r tour-ptsb tnum">{half(x.points)}</td>

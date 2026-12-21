@@ -240,6 +240,50 @@ function AddPlayer({ ctx }: { ctx: TourCtx }) {
   );
 }
 
+/** Inline Elo input for one player in PlayersView; commits on Enter or blur. */
+function EloEdit({ ctx, player }: { ctx: TourCtx; player: Player }) {
+  const initial = player.rating !== undefined ? String(player.rating) : '';
+  const [val, setVal] = useState(initial);
+  useEffect(() => {
+    setVal(player.rating !== undefined ? String(player.rating) : '');
+  }, [player.rating]);
+  const commit = () => {
+    const t = val.trim();
+    if (t === initial) return;
+    if (t === '') {
+      ctx.act({ op: 'setRating', player: player.id, rating: null });
+      return;
+    }
+    const n = Number(t);
+    if (!/^\d{1,4}$/.test(t) || !Number.isInteger(n) || n < 0 || n > 4000) {
+      setVal(initial);
+      return;
+    }
+    ctx.act({ op: 'setRating', player: player.id, rating: n });
+  };
+  return (
+    <input
+      className="kb-input tour-elo-in"
+      inputMode="numeric"
+      maxLength={4}
+      placeholder="-"
+      aria-label={Lv('Rating: {name}', 'Rating: {name}', { name: player.name })}
+      value={val}
+      onChange={(e) => setVal(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          (e.currentTarget as HTMLInputElement).blur();
+        } else if (e.key === 'Escape') {
+          setVal(initial);
+          (e.currentTarget as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
+}
+
 export function PlayersView({ ctx }: { ctx: TourCtx }) {
   const s = ctx.doc.state;
   const rr = s.format === 'rr';
@@ -389,6 +433,7 @@ export function PlayersView({ ctx }: { ctx: TourCtx }) {
                 <tr>
                   <th className="r">{L('Αρ.', 'No.')}</th>
                   <th>{L('Παίκτης', 'Player')}</th>
+                  <th className="r">Elo</th>
                   <th className="r">{ko ? L('Θέση', 'Place') : L('Βαθμοί', 'Points')}</th>
                   <th>{L('Κατάσταση', 'Status')}</th>
                   <th />
@@ -400,6 +445,9 @@ export function PlayersView({ ctx }: { ctx: TourCtx }) {
                     <td className="r tour-muted tnum">{p.seedNo}</td>
                     <td>
                       <b>{p.name}</b>
+                    </td>
+                    <td className="r tnum">
+                      <EloEdit ctx={ctx} player={p} />
                     </td>
                     <td className="r tnum">{ko ? (placed(p) ? <Medal rank={places.get(p.id)?.rank ?? 0} /> : '') : half(points.get(p.id) ?? 0)}</td>
                     <td>{status(p)}</td>

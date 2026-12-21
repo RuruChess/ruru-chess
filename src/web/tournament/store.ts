@@ -32,6 +32,8 @@ export interface TourCtx {
   go: (tab: TourTab) => void;
   /** "Enter the game": opens the game of a board on a board of its own (an error shows above the page) */
   enter: (ref: GameRef) => void;
+  /** True when the tournament is in Over-the-Board (OTB) pairings/results mode */
+  isOtb?: boolean;
   /** Play a board locally inside the app (Human vs Bot OR Human vs Human Pass & Play) */
   playLocalGame?: (ref: GameRef) => void;
   /** Create and open a live online room on play.ruruchess.com for a Human vs Human board */

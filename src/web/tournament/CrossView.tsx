@@ -81,6 +81,7 @@ export function CrossView({ ctx }: { ctx: TourCtx }) {
                     <td className="r tour-muted tnum">{p.seedNo}</td>
                     <td className="nowrap">
                       <b>{p.name}</b>
+                      {p.rating !== undefined && <span className="tour-elo">{p.rating}</span>}
                       {p.withdrawn !== undefined && <span className="tour-muted small"> {L('αποχώρησε', 'withdrew')}</span>}
                     </td>
                     {players.map((q) => (

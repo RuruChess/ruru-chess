@@ -9,6 +9,7 @@ import { buildWhisperChessPrompt } from '../../src/server/assistant/whisper.ts';
 import { TournamentStore, type TournamentGames } from '../../src/server/tournaments.ts';
 import { botSpecFor, createStepBotMatch, patchTournamentPgnHeaders } from '../../src/web/tournament/botMatch.ts';
 import { computeThinkDelayMs, getAutoStartedRound, setAutoStartedRound, useLiveBotStore } from '../../src/web/tournament/liveBotStore.ts';
+import { parsePlayerLine } from '../../src/web/tournament/NameAdd.tsx';
 import { refKey } from '../../src/web/tournament/store.ts';
 
 describe('Board-aware phonetic b/e/p disambiguation and Whisper legal-moves prompting', () => {
@@ -202,5 +203,68 @@ describe('Bot participants in Private Tournaments (mixed and 100% bot tournament
     expect(forcedMs).toBeLessThan(openingMs);
     expect(complexMs).toBeGreaterThan(openingMs * 2);
     expect(fastComplexMs).toBeLessThan(complexMs);
+  });
+
+  it('parses player lines with optional Elo and supports OTB tournament mode and rating edits', () => {
+    expect(parsePlayerLine('Nikos 1850')).toEqual({ name: 'Nikos', rating: '1850' });
+    expect(parsePlayerLine('Maria, 1720')).toEqual({ name: 'Maria', rating: '1720' });
+    expect(parsePlayerLine('Kostas (1600)')).toEqual({ name: 'Kostas', rating: '1600' });
+    expect(parsePlayerLine('Eleni\t1950')).toEqual({ name: 'Eleni', rating: '1950' });
+    expect(parsePlayerLine('Giorgos - 1400')).toEqual({ name: 'Giorgos', rating: '1400' });
+    expect(parsePlayerLine('Player 2')).toEqual({ name: 'Player 2', rating: '' });
+    expect(parsePlayerLine('Nikos')).toEqual({ name: 'Nikos', rating: '' });
+    expect(parsePlayerLine('Bad 9999')).toEqual({ name: 'Bad 9999', rating: '' });
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-otb-tour-'));
+    try {
+      const store = new TournamentStore({ dir: path.join(tmp, 'tours'), classesFile: path.join(tmp, 'classes.json') });
+      expect(() =>
+        store.create({
+          name: 'Invalid OTB',
+          format: 'swiss',
+          mode: 'otb',
+          clock: { minutes: 30, increment: 30 },
+          players: [
+            { name: 'Alice', rating: 1800 },
+            { name: 'Mark', bot: { botId: 'beginner', elo: 800 } },
+          ],
+        }),
+      ).toThrow();
+
+      const created = store.create({
+        name: 'Club OTB',
+        format: 'swiss',
+        mode: 'otb',
+        clock: { minutes: 60, increment: 30 },
+        players: [
+          { name: 'Alice', rating: 1850 },
+          { name: 'Bob', rating: 1700 },
+          { name: 'Carol' },
+          { name: 'Dave', rating: 1620 },
+        ],
+      });
+      expect(created.ok).toBe(true);
+      if (!created.ok) return;
+      expect(created.doc.meta.mode).toBe('otb');
+      expect(store.list()[0]).toMatchObject({ name: 'Club OTB', mode: 'otb' });
+
+      const carol = created.doc.state.players.find((p) => p.name === 'Carol')!;
+      const updated = store.change(created.doc.id, { rev: created.doc.rev, op: 'setRating', player: carol.id, rating: 1580 });
+      expect(updated.ok).toBe(true);
+      if (!updated.ok) return;
+      expect(updated.doc.state.players.find((p) => p.id === carol.id)?.rating).toBe(1580);
+
+      const cleared = store.change(created.doc.id, { rev: updated.doc.rev, op: 'setRating', player: carol.id, rating: null });
+      expect(cleared.ok).toBe(true);
+      if (!cleared.ok) return;
+      expect(cleared.doc.state.players.find((p) => p.id === carol.id)?.rating).toBeUndefined();
+
+      const switched = store.change(created.doc.id, { rev: cleared.doc.rev, op: 'setMode', mode: 'app' });
+      expect(switched.ok).toBe(true);
+      if (!switched.ok) return;
+      expect(switched.doc.meta.mode).toBe('app');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

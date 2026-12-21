@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { localIsoDate } from '../core/otb.ts';
 import { cleanName, duplicateNames } from '../core/tournament/names.ts';
-import type { ClassEntry, Clock, TournamentDoc, TournamentListItem } from '../core/tournament/doc.ts';
+import type { ClassEntry, Clock, TournamentDoc, TournamentListItem, TournamentMode } from '../core/tournament/doc.ts';
 import { pgnResult, tourGame, tourGamePgn } from '../core/tournament/games.ts';
 import { progress } from '../core/tournament/progress.ts';
 import {
@@ -108,6 +108,7 @@ function parseDoc(x: unknown): TournamentDoc | null {
   const m = x.meta;
   if (!isObj(m) || typeof m.created !== 'string' || typeof m.updated !== 'string' || !isClock(m.clock) || !isObj(m.dates)) return null;
   if (!Object.values(m.dates).every(isDay)) return null;
+  if (m.mode !== undefined && m.mode !== 'app' && m.mode !== 'otb') return null;
   if (m.classId !== undefined && (typeof m.classId !== 'string' || !ID.test(m.classId))) return null;
   if (m.db !== undefined && !(isObj(m.db) && typeof m.db.id === 'string' && /^[\w-]{1,64}$/.test(m.db.id) && typeof m.db.name === 'string')) return null;
   return x as unknown as TournamentDoc;
@@ -259,6 +260,7 @@ export class TournamentStore {
         players: s.players.length,
         rounds: s.settings.rounds,
         clock: meta.clock,
+        ...(meta.mode ? { mode: meta.mode } : {}),
         updated: meta.updated,
         ...(meta.classId ? { classId: meta.classId } : {}),
         progress: p.kind === 'done' ? { kind: 'done', first: p.first.map((x) => names.get(x) ?? '') } : p,
@@ -286,7 +288,10 @@ export class TournamentStore {
     if (duplicateNames(players.map((p) => p.name)).length) bad('DUPLICATE_NAME');
     if (!isClock(body.clock)) bad('BAD_INPUT');
     if (body.date !== undefined && !isDay(body.date)) bad('BAD_INPUT');
+    if (body.mode !== undefined && body.mode !== 'app' && body.mode !== 'otb') bad('BAD_INPUT');
     if (body.classId !== undefined && (typeof body.classId !== 'string' || !ID.test(body.classId))) bad('BAD_INPUT');
+    const mode = body.mode as TournamentMode | undefined;
+    if (mode === 'otb' && players.some((p) => Boolean(p.bot))) bad('BAD_INPUT');
     const res = createTournament({
       name,
       format: body.format as Format,
@@ -305,6 +310,7 @@ export class TournamentStore {
         created: now,
         updated: now,
         clock: { minutes: clock.minutes, increment: clock.increment },
+        ...(mode ? { mode } : {}),
         dates: body.date === undefined ? {} : { 1: body.date as string },
         ...(body.classId !== undefined ? { classId: body.classId as string } : {}),
       },
@@ -371,6 +377,25 @@ export class TournamentStore {
       case 'end':
         out = typeof body.on === 'boolean' ? endRoundRobin(s, body.on) : bad('BAD_INPUT');
         break;
+      case 'setRating': {
+        if (!isInt(body.player, 1, 100000)) bad('BAD_INPUT');
+        const r = body.rating;
+        if (r !== null && !isInt(r, 0, 4000)) bad('BAD_INPUT');
+        const next = structuredClone(s);
+        const pl = next.players.find((x) => x.id === body.player);
+        if (!pl) bad('BAD_INPUT');
+        if (r === null) delete pl!.rating;
+        else pl!.rating = r as number;
+        out = { ok: true, value: next, warn: [] };
+        break;
+      }
+      case 'setMode': {
+        if (body.mode !== 'app' && body.mode !== 'otb') bad('BAD_INPUT');
+        if (body.mode === 'otb' && s.players.some((p) => Boolean(p.bot))) bad('BAD_INPUT');
+        meta.mode = body.mode as TournamentMode;
+        out = { ok: true, value: structuredClone(s), warn: [] };
+        break;
+      }
       case 'rename': {
         const next = structuredClone(s);
         next.name = takeName(body.name, MAX_TITLE);

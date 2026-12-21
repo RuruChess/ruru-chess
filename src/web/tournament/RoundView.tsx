@@ -157,13 +157,14 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
         <span className="tour-pn">
           {p?.bot && <Bot size={13} className="tour-bot-ic" aria-hidden />}
           {p?.name ?? ''}
+          {p?.rating !== undefined && <span className="tour-elo">{p.rating}</span>}
         </span>
         <span className="tour-pts">{half(before.get(id) ?? 0)}</span>
         {right && <Sw white={white} />}
       </span>
     );
   };
-  const pendingBotRefs = gone(sel)
+  const pendingBotRefs = gone(sel) || ctx.isOtb
     ? []
     : round.games
         .map((g, i) => ({ g, board: i + 1 }))
@@ -249,9 +250,9 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                 const wBot = Boolean(playerObj(g.white)?.bot);
                 const bBot = Boolean(playerObj(g.black)?.bot);
                 const openBoard = !ended && !gone(sel) && !g.auto && g.result === null;
-                const canPlayLocal = openBoard && !(wBot && bBot) && Boolean(ctx.playLocalGame);
-                const canPlayOnline = openBoard && !wBot && !bBot && Boolean(ctx.playOnlineGame);
-                const canPlayBotVsBot = openBoard && wBot && bBot;
+                const canPlayLocal = !ctx.isOtb && openBoard && !(wBot && bBot) && Boolean(ctx.playLocalGame);
+                const canPlayOnline = !ctx.isOtb && openBoard && !wBot && !bBot && Boolean(ctx.playOnlineGame);
+                const canPlayBotVsBot = !ctx.isOtb && openBoard && wBot && bBot;
                 const liveMoveNo = ctx.liveMoves?.get(refKey(ref));
                 const hasSavedGame = Boolean(ctx.savedRefs?.has(refKey(ref)));
                 return (
@@ -429,15 +430,25 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
         <div className="kb-callout tour-info">
           <Info size={16} aria-hidden />
           <span>
-            {rr
-              ? L(
-                  'Παίξε τις παρτίδες απευθείας εδώ (με bots, στην ίδια οθόνη ή online με link) ή πέρασε χειροκίνητα το αποτέλεσμα. Όλοι οι γύροι βγήκαν από την αρχή: διάλεξε γύρο πάνω αριστερά.',
-                  'Play games directly here (against bots, on this screen, or online via link) or enter the result manually. Every round was made at the start: choose a round at the top left.',
-                )
-              : L(
-                  'Παίξε τις παρτίδες απευθείας εδώ (με bots, στην ίδια οθόνη ή online με link) ή πέρασε χειροκίνητα το αποτέλεσμα. Για να διορθώσεις έναν παλιό γύρο, διάλεξέ τον πάνω αριστερά.',
-                  'Play games directly here (against bots, on this screen, or online via link) or enter the result manually. To correct an earlier round, choose it at the top left.',
-                )}
+            {ctx.isOtb
+              ? rr
+                ? L(
+                    'Επιτραπέζιο (OTB): τύπωσε τα ζευγάρια από πάνω δεξιά και πέρασε εδώ τα αποτελέσματα. Όλοι οι γύροι βγήκαν από την αρχή: διάλεξε γύρο πάνω αριστερά.',
+                    'Over-the-board (OTB): print the pairings from the top right and enter the results here. Every round was made at the start: choose a round at the top left.',
+                  )
+                : L(
+                    'Επιτραπέζιο (OTB): τύπωσε τα ζευγάρια από πάνω δεξιά και πέρασε εδώ τα αποτελέσματα. Για να διορθώσεις έναν παλιό γύρο, διάλεξέ τον πάνω αριστερά.',
+                    'Over-the-board (OTB): print the pairings from the top right and enter the results here. To correct an earlier round, choose it at the top left.',
+                  )
+              : rr
+                ? L(
+                    'Παίξε τις παρτίδες απευθείας εδώ (με bots, στην ίδια οθόνη ή online με link) ή πέρασε χειροκίνητα το αποτέλεσμα. Όλοι οι γύροι βγήκαν από την αρχή: διάλεξε γύρο πάνω αριστερά.',
+                    'Play games directly here (against bots, on this screen, or online via link) or enter the result manually. Every round was made at the start: choose a round at the top left.',
+                  )
+                : L(
+                    'Παίξε τις παρτίδες απευθείας εδώ (με bots, στην ίδια οθόνη ή online με link) ή πέρασε χειροκίνητα το αποτέλεσμα. Για να διορθώσεις έναν παλιό γύρο, διάλεξέ τον πάνω αριστερά.',
+                    'Play games directly here (against bots, on this screen, or online via link) or enter the result manually. To correct an earlier round, choose it at the top left.',
+                  )}
           </span>
         </div>
       </div>

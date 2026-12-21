@@ -1,11 +1,11 @@
 /**
- * "New tournament" in two steps: who plays (from a class, a study team or by hand, with optional ratings and the
- * seeding order), then the clock, the time available and the format the assistant suggests. A Swiss tournament
- * starts with the pairings of round 1.
+ * "New tournament" in two steps: mode (In-app vs OTB) and who plays (Bots, Friends/teams, saved class, or
+ * typing/pasting names with optional Elo), then the clock, time available, and format the assistant suggests.
  */
 import { useEffect, useState } from 'react';
-import { Bot, Check, ChevronLeft, ChevronRight, CircleAlert, Dices, GripVertical, Minus, Pencil, Plus, School, Users, X } from 'lucide-react';
+import { Bot, Check, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, Dices, GripVertical, Minus, Plus, School, Swords, UserPlus, Users, X } from 'lucide-react';
 import { advise, type Estimate } from '../../core/tournament/advisor.ts';
+import type { TournamentMode } from '../../core/tournament/doc.ts';
 import { bracketSize } from '../../core/tournament/knockout.ts';
 import { localIsoDate } from '../../core/otb.ts';
 import { cleanName, nameKey } from '../../core/tournament/names.ts';
@@ -16,7 +16,7 @@ import { L, Lv } from '../i18n.ts';
 import { ENGINE_BOTS, LEELA_BOT, maiaBot } from '../play/bots.ts';
 import { useLc0 } from '../play/lc0.ts';
 import { useSocial, socialSend } from '../social/social.ts';
-import { MAX_NAME, NameAdd } from './NameAdd.tsx';
+import { MAX_NAME, NameAdd, type ParsedPlayerEntry } from './NameAdd.tsx';
 import { goTo, loadList, useTour } from './store.ts';
 import { errorText, formatName } from './texts.ts';
 
@@ -25,7 +25,7 @@ interface Entry {
   rating: string;
   bot?: TournamentBot;
 }
-type Source = 'class' | 'team' | 'hand' | 'bots';
+type Source = 'bots' | 'friends' | 'class';
 type Seeding = 'lot' | 'rating' | 'manual';
 
 const MAX_PLAYERS = 500;
@@ -34,6 +34,12 @@ const CLOCKS = [
   { minutes: 5, increment: 3 },
   { minutes: 10, increment: 5 },
   { minutes: 15, increment: 10 },
+];
+const OTB_CLOCKS = [
+  { minutes: 15, increment: 10 },
+  { minutes: 30, increment: 30 },
+  { minutes: 60, increment: 30 },
+  { minutes: 90, increment: 30 },
 ];
 const FORMATS: Format[] = ['swiss', 'rr', 'ko', 'dko'];
 
@@ -75,8 +81,10 @@ function Pick({ names, players, onToggle, onAll, onNone }: { names: string[]; pl
   );
 }
 
-function TeamSource({ players, onToggle, setAll }: { players: Entry[]; onToggle: (n: string, on: boolean) => void; setAll: (names: string[], on: boolean) => void }) {
+function FriendsSource({ players, onToggle, setAll }: { players: Entry[]; onToggle: (n: string, on: boolean) => void; setAll: (names: string[], on: boolean) => void }) {
   const status = useSocial((s) => s.status);
+  const me = useSocial((s) => s.me);
+  const friends = useSocial((s) => s.friends).filter((f) => f.state === 'friend');
   const teams = useSocial((s) => s.teams).filter((t) => t.state === 'member');
   const info = useSocial((s) => s.teamInfo);
   const [team, setTeam] = useState('');
@@ -84,22 +92,49 @@ function TeamSource({ players, onToggle, setAll }: { players: Entry[]; onToggle:
   useEffect(() => {
     if (status === 'open' && chosen && !info[chosen]) socialSend({ t: 'team_get', team: chosen });
   }, [status, chosen, info]);
-  if (status !== 'open') return <p className="tour-note">{L('Συνδέσου στους Φίλους για να δεις τις ομάδες σου.', 'Sign in to Friends to see your teams.')}</p>;
-  if (!teams.length) return <p className="tour-note">{L('Δεν είσαι μέλος σε καμία ομάδα μελέτης.', 'You are not a member of any study team.')}</p>;
-  const names = info[chosen]?.members.map((m) => cleanName(m.name).slice(0, MAX_NAME)) ?? null;
+
+  if (status !== 'open') {
+    return <p className="tour-note">{L('Συνδέσου στους Φίλους για να διαλέξεις φίλους εδώ, ή γράψε ονόματα από κάτω.', 'Sign in to Friends to pick friends here, or type names below.')}</p>;
+  }
+
+  const myName = me ? cleanName(me.name).slice(0, MAX_NAME) : '';
+  const keys = new Set(players.map((p) => nameKey(p.name)));
+  const meIn = Boolean(myName && keys.has(nameKey(myName)));
+  const friendNames = [...new Set(friends.map((f) => cleanName(f.name).slice(0, MAX_NAME)).filter(Boolean))];
+  const teamNames = chosen && info[chosen] ? [...new Set(info[chosen].members.map((m) => cleanName(m.name).slice(0, MAX_NAME)).filter(Boolean))] : null;
+
   return (
     <>
-      <select className="kb-input" value={chosen} aria-label={L('Ομάδα', 'Team')} onChange={(e) => setTeam(e.target.value)}>
-        {teams.map((t) => (
-          <option key={t.id} value={t.id}>
-            {t.name}
-          </option>
-        ))}
-      </select>
-      {names ? (
-        <Pick names={[...new Set(names)]} players={players} onToggle={onToggle} onAll={() => setAll(names, true)} onNone={() => setAll(names, false)} />
+      {myName && (
+        <div className="tour-me-row">
+          <span className="tour-muted small">{L('Ο λογαριασμός σου:', 'Your account:')} <b>{myName}</b></span>
+          <button type="button" className="kb-btn sm" disabled={meIn} onClick={() => onToggle(myName, true)}>
+            <UserPlus size={13} aria-hidden />
+            {meIn ? L('Προστέθηκες', 'Added') : L('Πρόσθεσέ με', 'Add me')}
+          </button>
+        </div>
+      )}
+      {friendNames.length > 0 ? (
+        <Pick names={friendNames} players={players} onToggle={onToggle} onAll={() => setAll(friendNames, true)} onNone={() => setAll(friendNames, false)} />
       ) : (
-        <p className="tour-note">{L('Φόρτωση…', 'Loading…')}</p>
+        <p className="tour-note">{L('Δεν έχεις φίλους στη λίστα ακόμα. Πρόσθεσε παίκτες από κάτω.', 'You have no friends in your list yet. Add players below.')}</p>
+      )}
+      {teams.length > 0 && (
+        <div className="tour-team-sub">
+          <span className="tour-muted small b">{L('Ομάδες μελέτης', 'Study teams')}</span>
+          <select className="kb-input" value={chosen} aria-label={L('Ομάδα', 'Team')} onChange={(e) => setTeam(e.target.value)}>
+            {teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          {teamNames ? (
+            <Pick names={teamNames} players={players} onToggle={onToggle} onAll={() => setAll(teamNames, true)} onNone={() => setAll(teamNames, false)} />
+          ) : (
+            <p className="tour-note">{L('Φόρτωση…', 'Loading…')}</p>
+          )}
+        </div>
       )}
     </>
   );
@@ -217,6 +252,14 @@ function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
   const [drag, setDrag] = useState<number | null>(null);
   const has = (n: string) => s.players.some((p) => nameKey(p.name) === nameKey(n));
   const add = (names: string[]) => set({ players: [...s.players, ...names.filter((n) => !has(n)).map((name) => ({ name, rating: '' }))].slice(0, MAX_PLAYERS) });
+  const addWithRating = (items: ParsedPlayerEntry[]) => {
+    const next = [...s.players, ...items.filter((x) => !has(x.name))].slice(0, MAX_PLAYERS);
+    const hasElo = items.some((x) => x.rating !== '');
+    set({
+      players: next,
+      ...(s.mode === 'otb' && hasElo && !s.seedingTouched ? { seeding: 'rating' as Seeding } : {}),
+    });
+  };
   const toggle = (n: string, on: boolean) => (on ? add([n]) : set({ players: s.players.filter((p) => nameKey(p.name) !== nameKey(n)) }));
   const setAll = (names: string[], on: boolean) => {
     const keys = new Set(names.map(nameKey));
@@ -262,6 +305,37 @@ function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
         ? L('Το rating είναι αριθμός από 0 έως 4000.', 'A rating is a number from 0 to 4000.')
         : '';
 
+  const isOtb = s.mode === 'otb';
+  const sourceOptions: Array<{ value: Source; label: string; icon: typeof Bot }> = isOtb
+    ? [
+        ...(list.length > 0 ? [{ value: 'class' as const, label: L('Από τάξη', 'From a class'), icon: School }] : []),
+        { value: 'friends' as const, label: L('Φίλοι', 'Friends'), icon: Users },
+      ]
+    : [
+        { value: 'bots' as const, label: L('Bots', 'Bots'), icon: Bot },
+        { value: 'friends' as const, label: L('Φίλοι', 'Friends'), icon: Users },
+        ...(list.length > 0 ? [{ value: 'class' as const, label: L('Από τάξη', 'From a class'), icon: School }] : []),
+      ];
+  const activeSource: Source = sourceOptions.some((o) => o.value === s.source) ? s.source : sourceOptions[0].value;
+
+  const switchMode = (mode: TournamentMode) => {
+    if (mode === s.mode) return;
+    if (mode === 'otb') {
+      const humansOnly = s.players.filter((p) => !p.bot);
+      set({
+        mode: 'otb',
+        players: humansOnly,
+        source: list.length > 0 ? 'class' : 'friends',
+        ...(humansOnly.some((p) => p.rating.trim()) && !s.seedingTouched ? { seeding: 'rating' as Seeding } : {}),
+      });
+    } else {
+      set({
+        mode: 'app',
+        source: 'bots',
+      });
+    }
+  };
+
   return (
     <>
       <section className="kb-card tour-namecard">
@@ -269,6 +343,19 @@ function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
           {L('Όνομα τουρνουά', 'Tournament name')}
           <input className="kb-input" value={s.name} maxLength={80} autoFocus placeholder={L('π.χ. Όμιλος Β2 · Δεκέμβριος', 'e.g. Group B2 · December')} onChange={(e) => set({ name: e.target.value })} />
         </label>
+        <div className="kb-field">
+          {L('Τύπος', 'Mode')}
+          <Segmented<TournamentMode>
+            kb
+            label={L('Τύπος', 'Mode')}
+            value={s.mode}
+            onChange={switchMode}
+            options={[
+              { value: 'app', label: L('Μέσα στην εφαρμογή', 'In-app'), icon: Swords },
+              { value: 'otb', label: L('Επιτραπέζιο (OTB)', 'OTB'), icon: ClipboardList },
+            ]}
+          />
+        </div>
         <label className="kb-field">
           {L('Ημερομηνία', 'Date')}
           <input className="kb-input" type="date" value={s.date} required onChange={(e) => set({ date: e.target.value || localIsoDate() })} />
@@ -280,51 +367,39 @@ function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
             <h2>{L('Πρόσθεσε παίκτες', 'Add players')}</h2>
           </div>
           <div className="tour-cardb">
-            <Segmented<Source>
-              kb
-              label={L('Από πού', 'From where')}
-              value={s.source}
-              onChange={(source) => set({ source })}
-              options={[
-                { value: 'class', label: L('Από τάξη', 'From a class'), icon: School },
-                { value: 'team', label: L('Από ομάδα', 'From a team'), icon: Users },
-                { value: 'hand', label: L('Με το χέρι', 'By hand'), icon: Pencil },
-                { value: 'bots', label: L('Bots', 'Bots'), icon: Bot },
-              ]}
-            />
-            {s.source === 'class' &&
-              (cls ? (
-                <>
-                  <select className="kb-input" value={cls.id} aria-label={L('Τάξη', 'Class')} onChange={(e) => set({ classId: e.target.value })}>
-                    {list.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {`${c.name} (${c.kids.length})`}
-                      </option>
-                    ))}
-                  </select>
-                  <Pick names={cls.kids} players={s.players} onToggle={toggle} onAll={() => setAll(cls.kids, true)} onNone={() => setAll(cls.kids, false)} />
-                </>
-              ) : (
-                <p className="tour-note">
-                  {classes === 'broken'
-                    ? L('Οι τάξεις δεν διαβάζονται.', 'The classes cannot be read.')
-                    : L('Δεν έχεις τάξη ακόμα. Τη φτιάχνεις από την αρχική των τουρνουά, ή γράφεις τα ονόματα εδώ.', 'You have no class yet. You make one from the tournaments home, or you type the names here.')}
-                </p>
-              ))}
-            {s.source === 'team' && <TeamSource players={s.players} onToggle={toggle} setAll={setAll} />}
-            {s.source === 'bots' && (
+            {sourceOptions.length > 1 && (
+              <Segmented<Source>
+                kb
+                label={L('Από πού', 'From where')}
+                value={activeSource}
+                onChange={(source) => set({ source })}
+                options={sourceOptions}
+              />
+            )}
+            {activeSource === 'class' && cls && (
+              <>
+                <select className="kb-input" value={cls.id} aria-label={L('Τάξη', 'Class')} onChange={(e) => set({ classId: e.target.value })}>
+                  {list.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {`${c.name} (${c.kids.length})`}
+                    </option>
+                  ))}
+                </select>
+                <Pick names={cls.kids} players={s.players} onToggle={toggle} onAll={() => setAll(cls.kids, true)} onNone={() => setAll(cls.kids, false)} />
+              </>
+            )}
+            {activeSource === 'friends' && <FriendsSource players={s.players} onToggle={toggle} setAll={setAll} />}
+            {activeSource === 'bots' && !isOtb && (
               <BotsSource players={s.players} onToggleBot={toggleBot} onSetAllBots={setAllBots} onAddCustomBot={addCustomBot} />
             )}
             <div className="tour-sep" />
-            <NameAdd existing={s.players.map((p) => p.name)} onAdd={add} placeholder={s.source === 'hand' ? undefined : L('Ή γράψε ένα όνομα και πάτα Enter', 'Or type a name and press Enter')} />
-            {s.source === 'team' && (
-              <p className="tour-note">
-                {L(
-                  '«Από ομάδα»: τα μέλη μιας ομάδας μελέτης των Φίλων (λογαριασμοί 16+). Περνούν μόνο τα ψευδώνυμα, χωρίς τον #κωδικό. Τίποτα δεν στέλνεται στην ομάδα.',
-                  '“From a team”: the members of a Friends study team (16+ accounts). Only the nicknames are copied, without the #code. Nothing is sent to the team.',
-                )}
-              </p>
-            )}
+            <NameAdd
+              existing={s.players.map((p) => p.name)}
+              onAdd={add}
+              withRating
+              onAddWithRating={addWithRating}
+              placeholder={isOtb ? L('Όνομα παίκτη (π.χ. Νίκος ή Νίκος 1850)', 'Player name (e.g. Nikos or Nikos 1850)') : L('Ή γράψε όνομα παίκτη (π.χ. Νίκος 1650)', 'Or type a player name (e.g. Nikos 1650)')}
+            />
           </div>
         </section>
         <section className="kb-card">
@@ -332,6 +407,11 @@ function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
             <h2>
               {L('Παίκτες του τουρνουά', 'Tournament players')} <span className="tour-muted">({s.players.length})</span>
             </h2>
+            {s.players.length > 0 && (
+              <button type="button" className="kb-link" onClick={() => set({ players: [] })}>
+                {L('Καθαρισμός', 'Clear')}
+              </button>
+            )}
           </div>
           <div className="tour-cardb tight">
             <div className="tour-seedrow">
@@ -340,7 +420,7 @@ function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
                 kb
                 label={L('Σειρά κλήρωσης', 'Seeding order')}
                 value={s.seeding}
-                onChange={(seeding) => set({ seeding })}
+                onChange={(seeding) => set({ seeding, seedingTouched: true })}
                 options={[
                   { value: 'lot', label: L('Τυχαία', 'By lot'), icon: Dices },
                   { value: 'rating', label: L('Από rating', 'By rating') },
@@ -434,7 +514,8 @@ function FormatStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
   const e = est[format];
   const where = s.many ? `${count} × ${s.session}′` : `${s.session}′`;
   const fits = (x: Estimate) => (x.fits ? Lv('Χωράει σε {w}', 'Fits in {w}', { w: where }) : Lv('Δεν χωράει σε {w}', 'Does not fit in {w}', { w: where }));
-  const custom = !CLOCKS.some((c) => c.minutes === s.clock.minutes && c.increment === s.clock.increment) || s.customClock;
+  const clocks = s.mode === 'otb' ? OTB_CLOCKS : CLOCKS;
+  const custom = !clocks.some((c) => c.minutes === s.clock.minutes && c.increment === s.clock.increment) || s.customClock;
   const byes = bracketSize(n) - n;
 
   const start = async () => {
@@ -451,11 +532,12 @@ function FormatStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
       const out = await api.post<{ ok: true; doc: { id: string } } | { ok: false; code: string; data?: { max?: number } }>('/api/tournaments', {
         name: cleanName(s.name),
         format,
+        mode: s.mode,
         date: s.date,
         players: s.players.map((p) => ({
           name: p.name,
           ...(p.rating.trim() ? { rating: Number(p.rating) } : {}),
-          ...(p.bot ? { bot: p.bot } : {}),
+          ...(p.bot && s.mode !== 'otb' ? { bot: p.bot } : {}),
         })),
         clock: s.clock,
         settings,
@@ -494,7 +576,7 @@ function FormatStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
           <div className="kb-field">
             {L('Ρολόι (λεπτά + δευτερόλεπτα ανά κίνηση)', 'Clock (minutes + seconds per move)')}
             <div className="tour-chips">
-              {CLOCKS.map((c) => (
+              {clocks.map((c) => (
                 <button
                   key={`${c.minutes}+${c.increment}`}
                   type="button"
@@ -745,11 +827,13 @@ function FormatStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
 interface Form {
   step: 1 | 2;
   name: string;
+  mode: TournamentMode;
   date: string;
   source: Source;
   classId: string;
   players: Entry[];
   seeding: Seeding;
+  seedingTouched: boolean;
   clock: { minutes: number; increment: number };
   customClock: boolean;
   many: boolean;
@@ -766,16 +850,16 @@ interface Form {
 }
 
 export function NewTournament() {
-  const classes = useTour((x) => x.classes);
-  const hasClass = Boolean(classes && classes !== 'broken' && classes.classes.length);
   const [s, setS] = useState<Form>(() => ({
     step: 1,
     name: '',
+    mode: 'app',
     date: localIsoDate(),
-    source: hasClass ? 'class' : 'hand',
+    source: 'bots',
     classId: '',
     players: [],
     seeding: 'lot',
+    seedingTouched: false,
     clock: CLOCKS[1],
     customClock: false,
     many: false,

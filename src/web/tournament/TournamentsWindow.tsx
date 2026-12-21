@@ -1,5 +1,5 @@
 /**
- * "Tournaments" category of the "Play" tab: private tournaments on real boards, kept on this computer. Home (list and
+ * "Tournaments" category of the "Play" tab: private in-app and OTB tournaments kept on this computer. Home (list and
  * classes), "New tournament" and one tournament. The breadcrumb sits in the category bar (TournamentCrumb).
  */
 import { useEffect } from 'react';

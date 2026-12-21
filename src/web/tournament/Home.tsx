@@ -42,6 +42,7 @@ function TournamentRow({ t, onDelete }: { t: TournamentListItem; onDelete: (id: 
           <b>{t.name}</b>
           <span className="tour-meta">
             <span>{formatName(t.format)}</span>
+            {t.mode === 'otb' && <span>OTB</span>}
             <span>{playersText(t.players)}</span>
             <span>{clockText(t.clock)}</span>
             <span>{updatedText(t.updated, done)}</span>
@@ -173,10 +174,12 @@ export function Home() {
   const list = useTour((s) => s.list);
   const classes = useTour((s) => s.classes);
   const [del, setDel] = useState<string | null>(null);
+  const [newClass, setNewClass] = useState(false);
   const rows = list ?? [];
+  const hasClassesPanel = classes === 'broken' || Boolean(classes && classes.classes.length > 0);
   const sub = L(
-    'Για την τάξη, τον όμιλο, την παρέα ή bots. Παίξε παρτίδες μέσα στην εφαρμογή (τοπικά, online ή live με bots) ή πέρασε αποτελέσματα. Δουλεύει και χωρίς internet.',
-    'For the class, the club, friends or bots. Play games inside the app (locally, online or live with bots) or enter results. Works without internet too.',
+    'Για την παρέα, τον όμιλο, bots ή επιτραπέζια (OTB) τουρνουά με Elo και κληρώσεις. Δουλεύει και χωρίς internet.',
+    'For friends, clubs, bots or over-the-board (OTB) tournaments with Elo and pairings. Works without internet too.',
   );
   const newBtn = (
     <button type="button" className="kb-btn primary lg" onClick={() => goTo({ page: 'new' })}>
@@ -194,9 +197,17 @@ export function Home() {
           </h1>
           <p className="kb-sub">{sub}</p>
         </div>
-        {rows.length > 0 && newBtn}
+        <div className="tour-hact">
+          {!hasClassesPanel && classes && (
+            <button type="button" className="kb-btn" onClick={() => setNewClass(true)}>
+              <School size={15} aria-hidden />
+              {L('Αποθηκευμένη λίστα', 'Saved player list')}
+            </button>
+          )}
+          {rows.length > 0 && newBtn}
+        </div>
       </header>
-      <div className="tour-grid2">
+      <div className={hasClassesPanel ? 'tour-grid2' : 'tour-grid1'}>
         <section className="kb-card">
           <div className="kb-card-h">
             <h2>{L('Τα τουρνουά μου', 'My tournaments')}</h2>
@@ -226,7 +237,7 @@ export function Home() {
             )}
           </div>
         </section>
-        <ClassesCard classes={classes} list={rows} />
+        {hasClassesPanel && <ClassesCard classes={classes} list={rows} />}
       </div>
       <ul className="kb-steps tour-steps">
         <li className="kb-step">
@@ -235,7 +246,7 @@ export function Home() {
           </span>
           <div>
             <b>{L('1. Παίκτες', '1. Players')}</b>
-            <span>{L('Από μια τάξη, φίλους, bots ή με το χέρι.', 'From a class, friends, bots or by hand.')}</span>
+            <span>{L('Από φίλους, bots ή λίστα με Elo.', 'From friends, bots or a list with Elo.')}</span>
           </div>
         </li>
         <li className="kb-step">
@@ -253,10 +264,13 @@ export function Home() {
           </span>
           <div>
             <b>{L('3. Γύροι', '3. Rounds')}</b>
-            <span>{L('Παίξε τις παρτίδες live, πέρασε αποτελέσματα και δες την κατάταξη.', 'Play the games live, enter results and see the standings.')}</span>
+            <span>{L('Κληρώσεις, παίξιμο live ή OTB, αποτελέσματα και κατάταξη.', 'Pairings, live or OTB play, results and standings.')}</span>
           </div>
         </li>
       </ul>
+      {newClass && classes && classes !== 'broken' && (
+        <ClassDialog entry={null} rev={classes.rev} onClose={() => setNewClass(false)} />
+      )}
       {del && (
         <ConfirmDelete
           title={L('Διαγραφή τουρνουά', 'Delete tournament')}

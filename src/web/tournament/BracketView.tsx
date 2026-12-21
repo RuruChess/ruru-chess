@@ -193,9 +193,9 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
     const wBot = Boolean(playerObj(g.white)?.bot);
     const bBot = Boolean(playerObj(g.black)?.bot);
     const openBoard = !g.auto && g.result === null;
-    const canPlayLocal = openBoard && !(wBot && bBot) && Boolean(ctx.playLocalGame);
-    const canPlayOnline = openBoard && !wBot && !bBot && Boolean(ctx.playOnlineGame);
-    const canPlayBotVsBot = openBoard && wBot && bBot;
+    const canPlayLocal = !ctx.isOtb && openBoard && !(wBot && bBot) && Boolean(ctx.playLocalGame);
+    const canPlayOnline = !ctx.isOtb && openBoard && !wBot && !bBot && Boolean(ctx.playOnlineGame);
+    const canPlayBotVsBot = !ctx.isOtb && openBoard && wBot && bBot;
     const liveMoveNo = ctx.liveMoves?.get(refKey(ref));
     const hasSavedGame = Boolean(ctx.savedRefs?.has(refKey(ref)));
     return (
@@ -204,6 +204,7 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
         <span className="tour-pn">
           {wBot && <Bot size={13} className="tour-bot-ic" aria-hidden />}
           {nameOf(g.white)}
+          {playerObj(g.white)?.rating !== undefined && <span className="tour-elo">{playerObj(g.white)!.rating}</span>}
         </span>
         <Sw white />
       </span>
@@ -307,6 +308,7 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
         <span className="tour-pn">
           {bBot && <Bot size={13} className="tour-bot-ic" aria-hidden />}
           {nameOf(g.black)}
+          {playerObj(g.black)?.rating !== undefined && <span className="tour-elo">{playerObj(g.black)!.rating}</span>}
         </span>
       </span>
     </div>
@@ -355,12 +357,14 @@ function RoundList({ ctx, round, sel, onPick }: { ctx: TourCtx; round: number; s
   const one = s.settings.gamesPerMatch === 1;
   const playerObj = (id: number) => s.players.find((p) => p.id === id);
   const nameOf = (id: number) => playerObj(id)?.name ?? '';
-  const pendingBotRefs = ms.flatMap((m) =>
-    m.games
-      .map((g, idx) => ({ g, game: idx + 1 }))
-      .filter(({ g }) => g.result === null && !g.auto && Boolean(playerObj(g.white)?.bot) && Boolean(playerObj(g.black)?.bot))
-      .map(({ game }) => ({ match: m.id, game })),
-  );
+  const pendingBotRefs = ctx.isOtb
+    ? []
+    : ms.flatMap((m) =>
+        m.games
+          .map((g, idx) => ({ g, game: idx + 1 }))
+          .filter(({ g }) => g.result === null && !g.auto && Boolean(playerObj(g.white)?.bot) && Boolean(playerObj(g.black)?.bot))
+          .map(({ game }) => ({ match: m.id, game })),
+      );
   const runningInRound = pendingBotRefs.some((r) => ctx.liveMoves?.has(refKey(r)));
   return (
     <section className="kb-card">
