@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { START_FEN } from '../../src/core/chess.ts';
+import { Position, START_FEN } from '../../src/core/chess.ts';
 import { parseSpokenMoves } from '../../src/core/assistant/voiceChess.ts';
 import { createTournament } from '../../src/core/tournament/state.ts';
 import { buildWhisperChessPrompt } from '../../src/server/assistant/whisper.ts';
 import { TournamentStore, type TournamentGames } from '../../src/server/tournaments.ts';
 import { botSpecFor, createStepBotMatch, patchTournamentPgnHeaders } from '../../src/web/tournament/botMatch.ts';
-import { getAutoStartedRound, setAutoStartedRound, useLiveBotStore } from '../../src/web/tournament/liveBotStore.ts';
+import { computeThinkDelayMs, getAutoStartedRound, setAutoStartedRound, useLiveBotStore } from '../../src/web/tournament/liveBotStore.ts';
 import { refKey } from '../../src/web/tournament/store.ts';
 
 describe('Board-aware phonetic b/e/p disambiguation and Whisper legal-moves prompting', () => {
@@ -170,5 +170,37 @@ describe('Bot participants in Private Tournaments (mixed and 100% bot tournament
     expect(useLiveBotStore.getState().sessions['tour-bg']?.error).toBe('');
     useLiveBotStore.getState().stopSession('tour-bg');
     expect(useLiveBotStore.getState().sessions['tour-bg']).toBeUndefined();
+
+    // Verify complexity-based thinking delays: instant=0, forced 1-move < opening < sharp complex middlegame
+    const m = createStepBotMatch({
+      whiteName: 'Mark',
+      blackName: 'Leo',
+      whiteBot: { botId: 'beginner', elo: 800 },
+      blackBot: { botId: 'student', elo: 1200 },
+      event: 'Speed Test',
+      roundLabel: '1.1',
+      date: '2026-12-21',
+    });
+    const fixedRng = () => 0.5;
+    expect(computeThinkDelayMs(m, null, 'instant', fixedRng)).toBe(0);
+    const openingMs = computeThinkDelayMs(m, null, 'live', fixedRng);
+
+    // Forced single-move position (king trapped with 1 legal square)
+    m.pos = Position.fromFen('7k/5Q2/6K1/8/8/8/8/8 b - - 0 40');
+    m.fens = [m.pos.fen()];
+    m.moves = new Array(20).fill('e2e4');
+    const forcedMs = computeThinkDelayMs(m, 0, 'live', fixedRng);
+
+    // Complex middlegame with many legal moves and a sharp tactical swing
+    m.pos = Position.fromFen('r1bq1rk1/pp2bppp/2n1pn2/2pp4/2PP4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 10');
+    m.fens = [m.pos.fen()];
+    m.moves = new Array(18).fill('e2e4');
+    m.scoreCp = 220;
+    const complexMs = computeThinkDelayMs(m, 20, 'live', fixedRng);
+    const fastComplexMs = computeThinkDelayMs(m, 20, 'fast', fixedRng);
+
+    expect(forcedMs).toBeLessThan(openingMs);
+    expect(complexMs).toBeGreaterThan(openingMs * 2);
+    expect(fastComplexMs).toBeLessThan(complexMs);
   });
 });

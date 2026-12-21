@@ -6,7 +6,7 @@
  * forfeits of absences and withdrawals; here only the results are entered.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bot, ChevronRight, Eye, Globe, Layers, MoreHorizontal, Swords, X, Zap } from 'lucide-react';
+import { Bot, ChevronRight, Eye, FastForward, Globe, Layers, MoreHorizontal, Swords, X, Zap } from 'lucide-react';
 import { matchOutcome } from '../../core/tournament/knockout.ts';
 import { progress } from '../../core/tournament/progress.ts';
 import { isPlayed, type Game, type Match, type Result, type Slot, type TournamentState } from '../../core/tournament/types.ts';
@@ -269,11 +269,11 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
           <button
             type="button"
             className="kb-btn icon ghost tour-more"
-            title={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
-            aria-label={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
+            title={L('Ολοκλήρωση αυτής της παρτίδας bot άμεσα', 'Finish this bot game immediately')}
+            aria-label={L('Ολοκλήρωση αυτής της παρτίδας bot άμεσα', 'Finish this bot game immediately')}
             onClick={() => ctx.runBotGames?.([ref])}
           >
-            <Bot size={14} aria-hidden />
+            <FastForward size={14} aria-hidden />
           </button>
         )}
         {hasSavedGame && g.result !== null && isPlayed(g.result) && (
@@ -361,30 +361,35 @@ function RoundList({ ctx, round, sel, onPick }: { ctx: TourCtx; round: number; s
       .filter(({ g }) => g.result === null && !g.auto && Boolean(playerObj(g.white)?.bot) && Boolean(playerObj(g.black)?.bot))
       .map(({ game }) => ({ match: m.id, game })),
   );
+  const runningInRound = pendingBotRefs.some((r) => ctx.liveMoves?.has(refKey(r)));
   return (
     <section className="kb-card">
       <div className="kb-card-h">
         <h2>{koRoundName(round, s.settings.rounds)}</h2>
         <div className="tour-inrow end">
           <span className="tour-note">{Lv('{k} από {m} τελείωσαν', '{k} of {m} finished', { k: decided, m: ms.length })}</span>
-          {pendingBotRefs.length > 0 && ctx.watchLiveBots && (
+          {pendingBotRefs.length > 0 && !runningInRound && ctx.watchLiveBots && (
             <button
               type="button"
               className="kb-btn sm primary"
               onClick={() => ctx.watchLiveBots?.(pendingBotRefs)}
             >
               <Eye size={14} aria-hidden />
-              {`${L('Live bots', 'Live bots')} (${pendingBotRefs.length})`}
+              {`${L('Προβολή live', 'Watch live')} (${pendingBotRefs.length})`}
             </button>
           )}
-          {pendingBotRefs.length > 0 && ctx.runBotGames && (
+          {pendingBotRefs.length > 0 && !runningInRound && ctx.runBotGames && (
             <button
               type="button"
               className="kb-btn sm"
+              disabled={Boolean(ctx.botFinishing)}
+              title={L('Ολοκλήρωση των υπόλοιπων παρτίδων των bots άμεσα χωρίς αναμονή', 'Finish the remaining bot games immediately without waiting')}
               onClick={() => ctx.runBotGames?.(pendingBotRefs)}
             >
-              <Bot size={14} aria-hidden />
-              {`${L('Παίξε bots', 'Play bots')} (${pendingBotRefs.length})`}
+              <FastForward size={14} aria-hidden />
+              {ctx.botFinishing
+                ? L('Ολοκληρώνεται…', 'Finishing…')
+                : `${L('Ολοκλήρωση άμεσα', 'Finish instantly')} (${pendingBotRefs.length})`}
             </button>
           )}
         </div>
@@ -464,7 +469,7 @@ export function BracketView({ ctx }: { ctx: TourCtx }) {
           <div className="tour-legend top">
             <span>{L('Όποιος χάσει στον κύριο πίνακα πέφτει στον πίνακα ηττημένων. Βγαίνεις με δύο ήττες.', 'Whoever loses in the main bracket drops to the losers bracket. Two losses and you are out.')}</span>
             <span>{L('Ο δεύτερος τελικός παίζεται μόνο αν κερδίσει ο νικητής του πίνακα ηττημένων.', 'The second final is played only if the winner of the losers bracket wins.')}</span>
-            <span>{L('Πάτα έναν αγώνα για να περάσεις αποτέλεσμα.', 'Click a match to enter a result.')}</span>
+            <span>{L('Πάτα έναν αγώνα για να παίξεις ή να περάσεις αποτέλεσμα.', 'Click a match to play or enter a result.')}</span>
           </div>
           <BracketBox s={s} sel={sel} onPick={setSel} />
         </section>

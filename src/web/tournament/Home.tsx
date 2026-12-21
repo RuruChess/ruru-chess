@@ -1,6 +1,6 @@
 /** Home of the private tournaments: my tournaments, my classes and the three steps. */
 import { useState } from 'react';
-import { Check, ChevronRight, Clock, GitBranch, GitFork, Grid2x2, Lock, Pencil, Plus, Printer, School, Shuffle, Trash2, TriangleAlert, Trophy, Users } from 'lucide-react';
+import { Check, ChevronRight, Clock, GitBranch, GitFork, Grid2x2, Lock, Pencil, Plus, School, Shuffle, Swords, Trash2, TriangleAlert, Trophy, Users } from 'lucide-react';
 import type { ClassEntry, TournamentListItem } from '../../core/tournament/doc.ts';
 import type { Format } from '../../core/tournament/types.ts';
 import { api } from '../api.ts';
@@ -175,8 +175,8 @@ export function Home() {
   const [del, setDel] = useState<string | null>(null);
   const rows = list ?? [];
   const sub = L(
-    'Για την τάξη, τον όμιλο ή την παρέα. Οι παρτίδες παίζονται σε πραγματικές σκακιέρες και εδώ περνάς μόνο τα αποτελέσματα. Δουλεύει και χωρίς internet.',
-    'For the class, the club or friends. The games are played on real boards and here you only enter the results. Works without internet too.',
+    'Για την τάξη, τον όμιλο, την παρέα ή bots. Παίξε παρτίδες μέσα στην εφαρμογή (τοπικά, online ή live με bots) ή πέρασε αποτελέσματα. Δουλεύει και χωρίς internet.',
+    'For the class, the club, friends or bots. Play games inside the app (locally, online or live with bots) or enter results. Works without internet too.',
   );
   const newBtn = (
     <button type="button" className="kb-btn primary lg" onClick={() => goTo({ page: 'new' })}>
@@ -221,8 +221,8 @@ export function Home() {
           <div className="tour-cfoot">
             <Lock size={14} aria-hidden />
             {L(
-              'Μένουν μόνο σε αυτόν τον υπολογιστή. Οι παρτίδες που περνάς μπαίνουν στη Βιβλιοθήκη, σε βάση «Τουρνουά: όνομα».',
-              'They stay only on this computer. The games you enter go to the Library, in a database “Tournament: name”.',
+              'Μένουν μόνο σε αυτόν τον υπολογιστή. Οι παρτίδες αποθηκεύονται στη Βιβλιοθήκη, σε βάση «Τουρνουά: όνομα».',
+              'They stay only on this computer. Games are saved to the Library, in a database “Tournament: name”.',
             )}
           </div>
         </section>
@@ -235,7 +235,7 @@ export function Home() {
           </span>
           <div>
             <b>{L('1. Παίκτες', '1. Players')}</b>
-            <span>{L('Από μια τάξη, μια ομάδα μελέτης ή με το χέρι.', 'From a class, a study team or by hand.')}</span>
+            <span>{L('Από μια τάξη, φίλους, bots ή με το χέρι.', 'From a class, friends, bots or by hand.')}</span>
           </div>
         </li>
         <li className="kb-step">
@@ -249,11 +249,11 @@ export function Home() {
         </li>
         <li className="kb-step">
           <span className="kb-step-ic">
-            <Printer size={18} aria-hidden />
+            <Swords size={18} aria-hidden />
           </span>
           <div>
             <b>{L('3. Γύροι', '3. Rounds')}</b>
-            <span>{L('Τύπωσε τα ζευγάρια, πέρασε τα αποτελέσματα, δες την κατάταξη.', 'Print the pairings, enter the results, see the standings.')}</span>
+            <span>{L('Παίξε τις παρτίδες live, πέρασε αποτελέσματα και δες την κατάταξη.', 'Play the games live, enter results and see the standings.')}</span>
           </div>
         </li>
       </ul>

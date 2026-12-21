@@ -5,7 +5,7 @@
  * forfeits there on their own.
  */
 import { useState } from 'react';
-import { Bot, Check, ChevronRight, Eye, Globe, Info, MoreHorizontal, Swords, Undo2 } from 'lucide-react';
+import { Bot, Check, ChevronRight, Eye, FastForward, Globe, Info, MoreHorizontal, Swords, Undo2 } from 'lucide-react';
 import { missingResult, pairPlan, type PairChoice } from '../../core/tournament/assist.ts';
 import { standings, standingsRound } from '../../core/tournament/standings.ts';
 import { isPlayed, type Game, type Result, type TournamentState } from '../../core/tournament/types.ts';
@@ -169,6 +169,7 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
         .map((g, i) => ({ g, board: i + 1 }))
         .filter(({ g }) => g.result === null && !g.auto && Boolean(playerObj(g.white)?.bot) && Boolean(playerObj(g.black)?.bot))
         .map(({ board }) => ({ round: sel, board }));
+  const runningInRound = pendingBotRefs.some((r) => ctx.liveMoves?.has(refKey(r)));
   const away = roundAway(s, sel);
   const last = sel === n;
   const started = round.games.some((g) => g.result !== null);
@@ -203,7 +204,7 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                 <i style={{ width: `${round.games.length ? (100 * done) / round.games.length : 100}%` }} />
               </span>
             </div>
-            {pendingBotRefs.length > 0 && ctx.watchLiveBots && (
+            {pendingBotRefs.length > 0 && !runningInRound && ctx.watchLiveBots && (
               <button
                 type="button"
                 className="kb-btn primary"
@@ -211,18 +212,21 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                 title={L('Παρακολούθησε ζωντανά όλες τις παρτίδες bot με bot αυτού του γύρου', 'Watch all bot-vs-bot games of this round live')}
               >
                 <Eye size={14} aria-hidden />
-                {`${L('Live bots', 'Live bots')} (${pendingBotRefs.length})`}
+                {`${L('Προβολή live', 'Watch live')} (${pendingBotRefs.length})`}
               </button>
             )}
-            {pendingBotRefs.length > 0 && ctx.runBotGames && (
+            {pendingBotRefs.length > 0 && !runningInRound && ctx.runBotGames && (
               <button
                 type="button"
                 className="kb-btn"
+                disabled={Boolean(ctx.botFinishing)}
                 onClick={() => ctx.runBotGames?.(pendingBotRefs)}
-                title={L('Παίζει αυτόματα όλες τις παρτίδες bot με bot αυτού του γύρου', 'Automatically plays all bot-vs-bot games in this round')}
+                title={L('Ολοκλήρωση των υπόλοιπων παρτίδων των bots άμεσα χωρίς αναμονή', 'Finish the remaining bot games immediately without waiting')}
               >
-                <Bot size={14} aria-hidden />
-                {`${L('Παίξε bots', 'Play bots')} (${pendingBotRefs.length})`}
+                <FastForward size={14} aria-hidden />
+                {ctx.botFinishing
+                  ? L('Ολοκληρώνεται…', 'Finishing…')
+                  : `${L('Ολοκλήρωση άμεσα', 'Finish instantly')} (${pendingBotRefs.length})`}
               </button>
             )}
             {(rr || last) && next}
@@ -318,11 +322,11 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                       <button
                         type="button"
                         className="kb-btn icon ghost tour-more"
-                        title={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
-                        aria-label={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
+                        title={L('Ολοκλήρωση αυτής της παρτίδας bot άμεσα', 'Finish this bot game immediately')}
+                        aria-label={L('Ολοκλήρωση αυτής της παρτίδας bot άμεσα', 'Finish this bot game immediately')}
                         onClick={() => ctx.runBotGames?.([ref])}
                       >
-                        <Bot size={14} aria-hidden />
+                        <FastForward size={14} aria-hidden />
                       </button>
                     )}
                     {hasSavedGame && g.result !== null && isPlayed(g.result) && (
@@ -427,12 +431,12 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
           <span>
             {rr
               ? L(
-                  'Οι παρτίδες παίζονται σε πραγματικές σκακιέρες. Εδώ πατάς το αποτέλεσμα. Τις κινήσεις, αν θέλεις, τις περνάς από το ⋯ της σκακιέρας. Όλοι οι γύροι βγήκαν από την αρχή: διάλεξε γύρο πάνω αριστερά. Μια δηλωμένη απουσία ή αποχώρηση βάζει μόνη της το forfeit.',
-                  'The games are played on real boards. Here you enter the result. If you want, you enter the moves from the ⋯ of the board. Every round was made at the start: choose a round at the top left. An announced absence or a withdrawal puts in the forfeit on its own.',
+                  'Παίξε τις παρτίδες απευθείας εδώ (με bots, στην ίδια οθόνη ή online με link) ή πέρασε χειροκίνητα το αποτέλεσμα. Όλοι οι γύροι βγήκαν από την αρχή: διάλεξε γύρο πάνω αριστερά.',
+                  'Play games directly here (against bots, on this screen, or online via link) or enter the result manually. Every round was made at the start: choose a round at the top left.',
                 )
               : L(
-                  'Οι παρτίδες παίζονται σε πραγματικές σκακιέρες. Εδώ πατάς το αποτέλεσμα. Τις κινήσεις, αν θέλεις, τις περνάς από το ⋯ της σκακιέρας. Για να διορθώσεις έναν παλιό γύρο, διάλεξέ τον πάνω αριστερά: αλλάζει η κατάταξη, όχι τα ζευγάρια που βγήκαν.',
-                  'The games are played on real boards. Here you enter the result. If you want, you enter the moves from the ⋯ of the board. To correct an earlier round, choose it at the top left: the standings change, not the pairings already made.',
+                  'Παίξε τις παρτίδες απευθείας εδώ (με bots, στην ίδια οθόνη ή online με link) ή πέρασε χειροκίνητα το αποτέλεσμα. Για να διορθώσεις έναν παλιό γύρο, διάλεξέ τον πάνω αριστερά.',
+                  'Play games directly here (against bots, on this screen, or online via link) or enter the result manually. To correct an earlier round, choose it at the top left.',
                 )}
           </span>
         </div>

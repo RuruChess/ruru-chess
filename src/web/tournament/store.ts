@@ -46,6 +46,8 @@ export interface TourCtx {
   savedRefs?: Set<string>;
   /** Progress while background Bot vs Bot games are running */
   botProgress?: { done: number; total: number; label: string } | null;
+  /** True while background Bot vs Bot games are accelerating at Instant speed */
+  botFinishing?: boolean;
   /** Cancel an in-progress Bot vs Bot session */
   cancelBots?: () => void;
 }

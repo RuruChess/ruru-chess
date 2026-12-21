@@ -12,11 +12,57 @@ import { createStepBotMatch, stepBotVsBotMatch, type StepBotMatch } from './botM
 
 export type LiveSpeedMode = 'live' | 'fast' | 'instant';
 
-const SPEED_DELAY_MS: Record<LiveSpeedMode, number> = {
-  live: 620,
-  fast: 140,
-  instant: 0,
-};
+/**
+ * Compute realistic per-move thinking time (ms) for a bot board based on actual position complexity:
+ * forced replies and opening moves happen quickly, while sharp or high-branching middlegames take longer.
+ */
+export function computeThinkDelayMs(
+  match: StepBotMatch,
+  prevScoreCp: number | null,
+  speed: LiveSpeedMode,
+  rng: () => number = Math.random,
+): number {
+  if (speed === 'instant') return 0;
+
+  const legalCount = match.pos.legalMoves().length;
+  const ply = match.moves.length;
+  const inCheck = match.pos.inCheck();
+  const lastSan = match.sans[match.sans.length - 1] ?? '';
+  const wasCapture = lastSan.includes('x');
+  const evalSwing = prevScoreCp !== null && match.scoreCp !== null ? Math.abs(match.scoreCp - prevScoreCp) : 0;
+  const curFen = match.fens[match.fens.length - 1] ?? START_FEN;
+  const pieceCount = curFen.split(' ')[0].replace(/[^pnbrqPNBRQ]/g, '').length;
+
+  let ms: number;
+  if (legalCount <= 1) {
+    // Only one legal move (forced reply): near-instant reflex
+    ms = 220 + rng() * 240;
+  } else if (ply < 6) {
+    // Opening theory phase: quick natural tempo
+    ms = 340 + rng() * 580;
+  } else if (legalCount <= 3) {
+    // Very narrow choice / escaping check
+    ms = 420 + rng() * 520;
+  } else {
+    // Branching complexity scales thinking time organically
+    const complexity = Math.min(1, Math.max(0, (legalCount - 8) / 36));
+    ms = 520 + complexity * 1850;
+    if (inCheck) ms += 350 + rng() * 650;
+    if (evalSwing >= 120) ms += 750 + rng() * 1450;
+    if (wasCapture && legalCount <= 28 && evalSwing < 120) ms *= 0.56;
+    if (pieceCount <= 8 && evalSwing < 100) ms *= 0.68;
+    // Occasional deeper middlegame think so individual boards noticeably pause on critical decisions
+    if (ply >= 10 && legalCount >= 24 && rng() < 0.14) {
+      ms += 1200 + rng() * 2400;
+    }
+    // Natural per-move rhythm variance
+    ms *= 0.72 + rng() * 0.62;
+  }
+
+  const liveMs = Math.round(Math.max(220, Math.min(5400, ms)));
+  if (speed === 'fast') return Math.round(Math.max(55, Math.min(1100, liveMs * 0.24)));
+  return liveMs;
+}
 
 export interface LiveBotBoardSpec {
   key: string;
@@ -51,7 +97,13 @@ export interface LiveTourSession {
 
 interface InternalRuntime {
   abort: AbortController;
-  matches: Array<{ spec: LiveBotBoardSpec; match: StepBotMatch; saved: boolean }>;
+  matches: Array<{
+    spec: LiveBotBoardSpec;
+    match: StepBotMatch;
+    saved: boolean;
+    nextMoveAt: number;
+    prevScoreCp: number | null;
+  }>;
   onRecordGame: (ref: GameRef, result: Result, pgn: string) => Promise<string>;
 }
 
@@ -111,9 +163,10 @@ export const useLiveBotStore = create<LiveBotStoreState>((set, get) => ({
     if (existingRt && existingSess?.running) {
       existingRt.onRecordGame = onRecordGame;
       const haveKeys = new Set(existingRt.matches.map((x) => x.spec.key));
+      const now = Date.now();
       const additions = boards
         .filter((spec) => !haveKeys.has(spec.key))
-        .map((spec) => ({
+        .map((spec, idx) => ({
           spec,
           match: createStepBotMatch({
             whiteName: spec.white.name,
@@ -125,6 +178,8 @@ export const useLiveBotStore = create<LiveBotStoreState>((set, get) => ({
             date: spec.date,
           }),
           saved: false,
+          nextMoveAt: existingSess.speed === 'instant' ? 0 : now + 180 + idx * 240 + Math.round(Math.random() * 480),
+          prevScoreCp: null,
         }));
       if (additions.length) {
         existingRt.matches.push(...additions);
@@ -148,7 +203,9 @@ export const useLiveBotStore = create<LiveBotStoreState>((set, get) => ({
     // Start a fresh persistent live session for these boards
     existingRt?.abort.abort();
     const ac = new AbortController();
-    const matches: InternalRuntime['matches'] = boards.map((spec) => ({
+    const initialSpeed: LiveSpeedMode = opts.initialSpeed ?? existingSess?.speed ?? 'live';
+    const startNow = Date.now();
+    const matches: InternalRuntime['matches'] = boards.map((spec, idx) => ({
       spec,
       match: createStepBotMatch({
         whiteName: spec.white.name,
@@ -160,12 +217,19 @@ export const useLiveBotStore = create<LiveBotStoreState>((set, get) => ({
         date: spec.date,
       }),
       saved: false,
+      // Stagger initial move timestamps so boards diverge organically from move 1
+      nextMoveAt:
+        initialSpeed === 'instant'
+          ? 0
+          : initialSpeed === 'fast'
+            ? startNow + 60 + idx * 90 + Math.round(Math.random() * 180)
+            : startNow + 180 + idx * 260 + Math.round(Math.random() * 520),
+      prevScoreCp: null,
     }));
 
     const rt: InternalRuntime = { abort: ac, matches, onRecordGame };
     runtimes.set(tournamentId, rt);
 
-    const initialSpeed: LiveSpeedMode = opts.initialSpeed ?? existingSess?.speed ?? 'live';
     set((st) => ({
       sessions: {
         ...st.sessions,
@@ -195,61 +259,74 @@ export const useLiveBotStore = create<LiveBotStoreState>((set, get) => ({
       });
     };
 
+    const waitAbortable = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, ms);
+        ac.signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(t);
+            resolve();
+          },
+          { once: true },
+        );
+      });
+
     void (async () => {
       try {
+        let instantCursor = 0;
         while (!ac.signal.aborted) {
-          const activeIndices = rt.matches
-            .map((x, idx) => (!x.match.result ? idx : -1))
-            .filter((idx) => idx >= 0);
-          if (!activeIndices.length) break;
+          const activeItems = rt.matches.filter((x) => !x.match.result);
+          if (!activeItems.length) break;
 
           if (get().sessions[tournamentId]?.paused) {
-            await new Promise((r) => setTimeout(r, 140));
+            await waitAbortable(120);
             continue;
           }
 
-          const roundStart = Date.now();
-          for (const idx of activeIndices) {
-            if (ac.signal.aborted) break;
-            while (get().sessions[tournamentId]?.paused && !ac.signal.aborted) {
-              await new Promise((r) => setTimeout(r, 140));
-            }
-            if (ac.signal.aborted) break;
-            const item = rt.matches[idx];
-            if (!item || item.match.result) continue;
-            const finished = await stepBotVsBotMatch(item.match, engineId, leelaId, ac.signal);
-            sync();
-            if (finished && item.match.result && item.match.pgn && !item.saved) {
-              const err = await rt.onRecordGame(item.spec.ref, item.match.result, item.match.pgn);
-              if (err) {
-                set((st) => {
-                  const cur = st.sessions[tournamentId];
-                  if (!cur) return st;
-                  return { sessions: { ...st.sessions, [tournamentId]: { ...cur, error: err } } };
-                });
-              } else {
-                item.saved = true;
-                sync();
+          const curSpeed = get().sessions[tournamentId]?.speed ?? 'live';
+          let chosen: InternalRuntime['matches'][number] | null = null;
+
+          if (curSpeed === 'instant') {
+            chosen = activeItems[instantCursor % activeItems.length];
+            instantCursor++;
+          } else {
+            const now = Date.now();
+            let earliest = Infinity;
+            for (const item of activeItems) {
+              if (item.nextMoveAt <= now) {
+                if (!chosen || item.nextMoveAt < chosen.nextMoveAt) chosen = item;
+              } else if (item.nextMoveAt < earliest) {
+                earliest = item.nextMoveAt;
               }
+            }
+            if (!chosen) {
+              // Sleep in short slices (<= 110ms) so speed changes or pause/stop respond immediately
+              await waitAbortable(Math.min(110, Math.max(25, earliest - now)));
+              continue;
             }
           }
 
-          const curSpeed = get().sessions[tournamentId]?.speed ?? 'live';
-          const targetDelay = SPEED_DELAY_MS[curSpeed];
-          if (targetDelay > 0 && !ac.signal.aborted) {
-            const rem = targetDelay - (Date.now() - roundStart);
-            if (rem > 15) {
-              await new Promise<void>((resolve) => {
-                const t = setTimeout(resolve, rem);
-                ac.signal.addEventListener(
-                  'abort',
-                  () => {
-                    clearTimeout(t);
-                    resolve();
-                  },
-                  { once: true },
-                );
+          if (ac.signal.aborted || !chosen || chosen.match.result) continue;
+
+          const prevScore = chosen.match.scoreCp;
+          const finished = await stepBotVsBotMatch(chosen.match, engineId, leelaId, ac.signal);
+          chosen.prevScoreCp = prevScore;
+          const afterSpeed = get().sessions[tournamentId]?.speed ?? curSpeed;
+          chosen.nextMoveAt = finished ? Infinity : Date.now() + computeThinkDelayMs(chosen.match, prevScore, afterSpeed);
+          sync();
+
+          if (finished && chosen.match.result && chosen.match.pgn && !chosen.saved) {
+            const err = await rt.onRecordGame(chosen.spec.ref, chosen.match.result, chosen.match.pgn);
+            if (err) {
+              set((st) => {
+                const cur = st.sessions[tournamentId];
+                if (!cur) return st;
+                return { sessions: { ...st.sessions, [tournamentId]: { ...cur, error: err } } };
               });
+            } else {
+              chosen.saved = true;
+              sync();
             }
           }
         }
@@ -280,12 +357,27 @@ export const useLiveBotStore = create<LiveBotStoreState>((set, get) => ({
     })();
   },
 
-  setSpeed: (tournamentId, speed) =>
+  setSpeed: (tournamentId, speed) => {
+    const rt = runtimes.get(tournamentId);
+    if (rt) {
+      const now = Date.now();
+      for (const item of rt.matches) {
+        if (item.match.result) continue;
+        if (speed === 'instant') {
+          item.nextMoveAt = 0;
+        } else if (speed === 'fast') {
+          item.nextMoveAt = Math.min(item.nextMoveAt, now + 220 + Math.round(Math.random() * 240));
+        } else if (item.nextMoveAt <= now) {
+          item.nextMoveAt = now + 200 + Math.round(Math.random() * 500);
+        }
+      }
+    }
     set((st) => {
       const cur = st.sessions[tournamentId];
       if (!cur) return st;
       return { sessions: { ...st.sessions, [tournamentId]: { ...cur, speed } } };
-    }),
+    });
+  },
 
   togglePause: (tournamentId) =>
     set((st) => {

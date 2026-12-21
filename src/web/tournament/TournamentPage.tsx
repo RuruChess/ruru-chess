@@ -4,7 +4,7 @@
  * reloads when another window changes the tournament.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, History, MoreVertical, Printer, TriangleAlert, X } from 'lucide-react';
+import { Activity, FastForward, History, MoreVertical, Printer, TriangleAlert, X } from 'lucide-react';
 import { maxSwissRounds } from '../../core/tournament/advisor.ts';
 import { earlyEnd } from '../../core/tournament/assist.ts';
 import { tourGame } from '../../core/tournament/games.ts';
@@ -83,6 +83,7 @@ export function TournamentPage({ id }: { id: string }) {
   const lc0 = useLc0();
   const liveSession = useLiveBotStore((st) => st.sessions[id]);
   const startOrAttachLive = useLiveBotStore((st) => st.startOrAttach);
+  const setLiveSpeed = useLiveBotStore((st) => st.setSpeed);
   const stopLiveSession = useLiveBotStore((st) => st.stopSession);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -501,6 +502,7 @@ export function TournamentPage({ id }: { id: string }) {
     liveMoves,
     savedRefs,
     botProgress,
+    botFinishing: Boolean(liveSession?.running && liveSession.speed === 'instant'),
     cancelBots,
   };
   // the database of its games, while it is in the Library
@@ -707,6 +709,16 @@ export function TournamentPage({ id }: { id: string }) {
           <div className="tour-inrow end">
             <button type="button" className="kb-btn sm primary" onClick={() => setArenaView({ focusKey: null })}>
               {L('Προβολή live', 'Watch live')}
+            </button>
+            <button
+              type="button"
+              className="kb-btn sm"
+              disabled={liveSession?.speed === 'instant'}
+              title={L('Ολοκλήρωση των υπόλοιπων παρτίδων των bots άμεσα χωρίς αναμονή', 'Finish the remaining bot games immediately without waiting')}
+              onClick={() => setLiveSpeed(id, 'instant')}
+            >
+              <FastForward size={13} aria-hidden />
+              {liveSession?.speed === 'instant' ? L('Ολοκληρώνεται…', 'Finishing…') : L('Ολοκλήρωση άμεσα', 'Finish instantly')}
             </button>
             <button type="button" className="kb-btn sm" onClick={cancelBots}>
               <X size={13} aria-hidden />
