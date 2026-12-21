@@ -1,3 +1,4 @@
+import { L, localizeServer } from './i18n.ts';
 import type { AppLang } from '../core/lang.ts';
 
 /** Client communication with the local Ruru server. */
@@ -28,11 +29,12 @@ async function call<T>(method: string, url: string, body?: unknown, opts?: Reque
   const text = await res.text();
   let data: unknown = null;
   try {
-    data = text ? JSON.parse(text) : null;
+    // the server writes its messages in Greek: in the current language from here on
+    data = text ? localizeServer(JSON.parse(text)) : null;
   } catch {
     data = text;
   }
-  if (!res.ok) throw new ApiError(res.status, (data as { error?: string })?.error ?? `Σφάλμα ${res.status}`);
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string })?.error ?? L(`Σφάλμα ${res.status}`, `Error ${res.status}`));
   return data as T;
 }
 
@@ -73,7 +75,7 @@ function connect(): void {
       .catch(() => {});
   });
   ws.addEventListener('message', (ev) => {
-    const { type, data } = JSON.parse((ev as MessageEvent).data as string) as { type: string; data: unknown };
+    const { type, data } = localizeServer(JSON.parse((ev as MessageEvent).data as string) as { type: string; data: unknown });
     for (const l of listeners.get(type) ?? []) l(data);
   });
   // reconnect after 2s (e.g. server restart), matching SSE's built-in behavior

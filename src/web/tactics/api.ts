@@ -49,6 +49,8 @@ export interface CollectionItem {
   title: string;
   /** title in English (lessons) */
   titleEn?: string;
+  /** lesson title in every language its data has */
+  titles?: Record<string, string>;
   rating: number;
   /** solved, failed, or not attempted yet */
   status: 'win' | 'loss' | null;

@@ -1,7 +1,7 @@
 /** Application state: open windows (tabs), settings, databases, messages. */
 import { create } from 'zustand';
 import { api, onServerEvent, onServerOpen, type DbInfo, type JobInfo, type SearchCriteria, type Settings } from './api.ts';
-import { L, loadLanguage } from './i18n.ts';
+import { L, Ls, loadLanguage } from './i18n.ts';
 import { shouldOpenInNewWindow } from './uiPrefs.ts';
 import type { LiveSource } from './watch/useLive.ts';
 
@@ -230,7 +230,8 @@ export const useApp = create<AppState>((set, get) => ({
 
   toast: (text, kind = 'info') => {
     const id = toastId++;
-    set((s) => ({ toasts: [...s.toasts, { id, text, kind }] }));
+    // a message from the server or the core (in Greek) shows in the current language
+    set((s) => ({ toasts: [...s.toasts, { id, text: Ls(text), kind }] }));
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 8000 : 4000);
   },
 }));

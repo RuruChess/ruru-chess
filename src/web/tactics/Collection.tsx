@@ -1,7 +1,7 @@
 /** A standalone collection: its positions in order, grouped by section (file or theme), with their status; click a position to solve it. */
 import { useEffect, useState } from 'react';
 import { Check, Play, X } from 'lucide-react';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, Lpos, Lsec, fmtNum, language } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { Tag } from '../components/ui/Chip.tsx';
@@ -11,7 +11,6 @@ import { solutionText } from './sections.ts';
 const PAGE = 100;
 
 export function CollectionBrowser({ sources, current, file, onSource, onFile, onPick }: { sources: SourceInfo[]; current: string; file: string; onSource: (key: string) => void; onFile: (file: string) => void; onPick: (index: number) => void }) {
-  const el = language() === 'el';
   const [info, setInfo] = useState<CollectionInfo | null>(null);
   const [items, setItems] = useState<CollectionItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -59,14 +58,14 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
             <select id="tx-colv-src" className="select select-sm" value={current} onChange={(e) => onSource(e.target.value)}>
               {sources.map((s) => (
                 <option key={s.key} value={s.key}>
-                  {el ? s.name.el : s.name.en} ({fmtNum(s.count)})
+                  {L(s.name.el, s.name.en)} ({fmtNum(s.count)})
                 </option>
               ))}
             </select>
           </div>
           {info && (
             <>
-              <p className="tx-colv-about">{el ? info.about.el : info.about.en}</p>
+              <p className="tx-colv-about">{L(info.about.el, info.about.en)}</p>
               <div className="tx-colv-meta">
                 <Tag tone={info.solution === 'lines' ? 'ok' : info.solution === 'best' ? 'accent' : 'warn'}>{solutionText(info.solution)}</Tag>
                 <span className="faint tnum">
@@ -80,7 +79,7 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
                   </button>
                   {info.parts.map((x) => (
                     <button key={x.name} type="button" className={`chip${file === x.name ? ' is-on' : ''}`} aria-pressed={file === x.name} onClick={() => onFile(x.name)}>
-                      {(el ? x.name : x.en || x.name) || L('Άλλες', 'Other')} <span className="faint tnum">{fmtNum(x.n)}</span>
+                      {(x.en ? L(x.name, x.en) : Lsec(x.name)) || L('Άλλες', 'Other')} <span className="faint tnum">{fmtNum(x.n)}</span>
                     </button>
                   ))}
                 </div>
@@ -90,7 +89,7 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
                   <Play className="ic" aria-hidden />
                   {L('Λύσε με τη σειρά', 'Solve in order')}
                 </button>
-                <span className="faint">{L(`από τη θέση ${fmtNum(firstOpen + 1)}${file ? ` της ενότητας «${file}»` : ''}`, `from position ${fmtNum(firstOpen + 1)}${file ? ` of “${file}”` : ''}`)}</span>
+                <span className="faint">{L(`από τη θέση ${fmtNum(firstOpen + 1)}${file ? ` της ενότητας «${file}»` : ''}`, `from position ${fmtNum(firstOpen + 1)}${file ? ` of “${Lsec(file)}”` : ''}`)}</span>
               </div>
             </>
           )}
@@ -102,7 +101,7 @@ export function CollectionBrowser({ sources, current, file, onSource, onFile, on
               <span className="tx-colv-st" title={statusName(it.status)} aria-label={statusName(it.status)}>
                 {it.status === 'win' ? <Check className="ic ic-sm" aria-hidden /> : it.status === 'loss' ? <X className="ic ic-sm" aria-hidden /> : '·'}
               </span>
-              <span className="ellipsis">{(language() !== 'el' && it.titleEn) || it.title || L(`Θέση ${it.seq}`, `Position ${it.seq}`)}</span>
+              <span className="ellipsis">{it.titles?.[language()] || (language() !== 'el' && it.titleEn && Lpos(it.titleEn)) || it.title || L(`Θέση ${it.seq}`, `Position ${it.seq}`)}</span>
               <span className="faint tnum">{it.rating}</span>
             </button>
           ))}

@@ -569,7 +569,7 @@ export function registerWatch(r: Router, lib: Library): void {
   const enabled = () => {
     if (lib.settings.watchLive === false) throw new HttpError(403, 'disabled');
   };
-  const el = () => lib.settings.language !== 'en';
+  const el = () => lib.settings.language === 'el';
   const accountInfo = () => ({ enabled: lib.settings.watchLive !== false, connected: Boolean(account), username: account?.username ?? null, expires: account?.expires || null });
   onAuthLost = () => r.broadcast('lichess', accountInfo());
 

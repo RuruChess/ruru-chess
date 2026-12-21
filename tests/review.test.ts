@@ -63,19 +63,19 @@ describe('review: ταξινόμηση κινήσεων', () => {
     const rHold = reviewGame({ startFen: START_FEN, moves: m, evals: evHold });
     expect(rHold.moves[2].cls).toBe('great');
     expect(rHold.moves[2].nag).toBe(7);
-    expect(rHold.moves[2].reason).toEqual({ el: 'Μοναδική κίνηση που κρατάει τη θέση', en: 'The only move that holds' });
+    expect(rHold.moves[2].reason).toEqual({ el: 'Μοναδική κίνηση που κρατάει τη θέση', en: 'The only move that holds', pt: 'O único lance que segura a posição' });
     // 0.25 <= povA < 0.5 (e.g. +2.78 -> winningChances = 0.47) -> keeps the advantage
     const evAdv = evals(START_FEN, m, { 2: { cp: 278, second: { cp: 0 } }, 3: { cp: 278 } });
     const rAdv = reviewGame({ startFen: START_FEN, moves: m, evals: evAdv });
     expect(rAdv.moves[2].cls).toBe('great');
     expect(rAdv.moves[2].nag).toBe(7);
-    expect(rAdv.moves[2].reason).toEqual({ el: 'Η μόνη κίνηση που κρατάει το πλεονέκτημα', en: 'The only move that keeps the advantage' });
+    expect(rAdv.moves[2].reason).toEqual({ el: 'Η μόνη κίνηση που κρατάει το πλεονέκτημα', en: 'The only move that keeps the advantage', pt: 'O único lance que mantém a vantagem' });
     // povA >= 0.5 -> winning
     const evWin = evals(START_FEN, m, { 2: { cp: 350, second: { cp: 0 } }, 3: { cp: 350 } });
     const rWin = reviewGame({ startFen: START_FEN, moves: m, evals: evWin });
     expect(rWin.moves[2].cls).toBe('great');
     expect(rWin.moves[2].nag).toBe(7);
-    expect(rWin.moves[2].reason).toEqual({ el: 'Η μόνη κίνηση που κερδίζει', en: 'The only winning move' });
+    expect(rWin.moves[2].reason).toEqual({ el: 'Η μόνη κίνηση που κερδίζει', en: 'The only winning move', pt: 'O único lance que ganha' });
     // no 2nd line or small eval gap: simply "best"
     const ev2 = evals(START_FEN, m, { 2: { cp: 150, second: { cp: 120 } }, 3: { cp: 150 } });
     expect(reviewGame({ startFen: START_FEN, moves: m, evals: ev2 }).moves[2].cls).toBe('best');

@@ -94,6 +94,7 @@ export type Phase = 'opening' | 'middlegame' | 'endgame';
 export interface Text {
   el: string;
   en: string;
+  pt: string;
 }
 
 export const MOVE_CLASSES: MoveClass[] = ['book', 'brilliant', 'great', 'best', 'good', 'inaccuracy', 'mistake', 'blunder', 'missed'];
@@ -295,6 +296,7 @@ export function sacrifice(before: Position, move: string, reply: string[]): numb
 
 const PIECE_EL = ['', 'ένα πιόνι', 'τον ίππο', 'τον αξιωματικό', 'τον πύργο', 'τη βασίλισσα'];
 const PIECE_EN = ['', 'a pawn', 'the knight', 'the bishop', 'the rook', 'the queen'];
+const PIECE_PT = ['', 'um peão', 'o cavalo', 'o bispo', 'a torre', 'a dama'];
 
 /**
  * What material the player loses by the move along the opponent's best line (up to 4 plies): "Loses a knight",
@@ -317,10 +319,10 @@ export function materialLoss(before: Position, move: string, reply: string[]): (
     for (let k = 0; k < c0[t | myBit] - c1[t | myBit]; k++) mine.push(t);
     for (let k = 0; k < c0[t | opBit] - c1[t | opBit]; k++) theirs.push(t);
   }
-  if (!theirs.length && mine.length === 1) return { el: `Χάνει ${PIECE_EL[mine[0]]}`, en: `Loses ${PIECE_EN[mine[0]]}`, net };
-  if (!theirs.length && mine.length === 2 && mine[0] === PAWN && mine[1] === PAWN) return { el: 'Χάνει δύο πιόνια', en: 'Loses two pawns', net };
-  if (mine.length === 1 && mine[0] === ROOK && theirs.length === 1 && (theirs[0] === KNIGHT || theirs[0] === BISHOP)) return { el: 'Χάνει την ποιότητα', en: 'Loses the exchange', net };
-  return { el: `Χάνει υλικό (−${net})`, en: `Loses material (−${net})`, net };
+  if (!theirs.length && mine.length === 1) return { el: `Χάνει ${PIECE_EL[mine[0]]}`, en: `Loses ${PIECE_EN[mine[0]]}`, pt: `Perde ${PIECE_PT[mine[0]]}`, net };
+  if (!theirs.length && mine.length === 2 && mine[0] === PAWN && mine[1] === PAWN) return { el: 'Χάνει δύο πιόνια', en: 'Loses two pawns', pt: 'Perde dois peões', net };
+  if (mine.length === 1 && mine[0] === ROOK && theirs.length === 1 && (theirs[0] === KNIGHT || theirs[0] === BISHOP)) return { el: 'Χάνει την ποιότητα', en: 'Loses the exchange', pt: 'Perde a qualidade', net };
+  return { el: `Χάνει υλικό (−${net})`, en: `Loses material (−${net})`, pt: `Perde material (−${net})`, net };
 }
 
 // ---------------------------------------------------------------------------
@@ -464,16 +466,16 @@ export function reviewGame(inp: ReviewInput): GameReview {
         if (sac && povA >= -0.1 && povB < 0.9 && (!sec || gap >= 0.1)) {
           cls = 'brilliant';
           nag = 3;
-          reason = povA >= 0.5 ? { el: `Θυσία (−${sac}) που κερδίζει`, en: `A sacrifice (−${sac}) that wins` } : { el: `Θυσία (−${sac}) που κρατάει τη θέση`, en: `A sacrifice (−${sac}) that holds` };
+          reason = povA >= 0.5 ? { el: `Θυσία (−${sac}) που κερδίζει`, en: `A sacrifice (−${sac}) that wins`, pt: `Sacrifício (−${sac}) que ganha` } : { el: `Θυσία (−${sac}) που κρατάει τη θέση`, en: `A sacrifice (−${sac}) that holds`, pt: `Sacrifício (−${sac}) que segura a posição` };
         } else if (isBest && sec && gap >= 0.2 && legal > 2 && !recapture && povB > -0.5 && povB < 0.9) {
           cls = 'great';
           nag = 7;
           reason =
             povA >= 0.5
-              ? { el: 'Η μόνη κίνηση που κερδίζει', en: 'The only winning move' }
+              ? { el: 'Η μόνη κίνηση που κερδίζει', en: 'The only winning move', pt: 'O único lance que ganha' }
               : povA >= 0.25
-                ? { el: 'Η μόνη κίνηση που κρατάει το πλεονέκτημα', en: 'The only move that keeps the advantage' }
-                : { el: 'Μοναδική κίνηση που κρατάει τη θέση', en: 'The only move that holds' };
+                ? { el: 'Η μόνη κίνηση που κρατάει το πλεονέκτημα', en: 'The only move that keeps the advantage', pt: 'O único lance que mantém a vantagem' }
+                : { el: 'Μοναδική κίνηση που κρατάει τη θέση', en: 'The only move that holds', pt: 'O único lance que segura a posição' };
         } else cls = isBest ? 'best' : 'good';
       } else {
         nag = moveNag(wcLoss, cpLoss, i);
@@ -531,7 +533,7 @@ export function reviewGame(inp: ReviewInput): GameReview {
       before: { cp: before.cp, mate: before.mate },
       after: { cp: after.cp, mate: after.mate },
       reason,
-      coach: c ? { el: c.el, en: c.en } : null,
+      coach: c ? { el: c.el, en: c.en, pt: c.pt } : null,
       reply: included && !isBook ? replyOf(pos, mv, after.bestUci[0]) : null,
     });
     prevMove = mv;
@@ -562,7 +564,7 @@ export function reviewGame(inp: ReviewInput): GameReview {
     bookPlies: Math.min(book, moves.length),
     opening: inp.opening ?? null,
     keyMoments: keyMoments(moves),
-    summary: { el: '', en: '' },
+    summary: { el: '', en: '', pt: '' },
   };
   review.summary = ruruSummary(review, story, inp.names);
   return review;
@@ -579,16 +581,16 @@ function errorReason(pos: Position, uci: string, before: GameEval, after: GameEv
   let r: Text | null = null;
   let loss: (Text & { net: number }) | null = null;
   const mate = mateA !== null && mateA < 0;
-  if (mate) r = { el: `Επιτρέπει ματ σε ${-mateA}`, en: `Allows mate in ${-mateA}` };
-  else if (mateB !== null && mateB > 0 && !(mateA !== null && mateA > 0)) r = { el: `Χάνει το ματ σε ${mateB}`, en: `Misses mate in ${mateB}` };
+  if (mate) r = { el: `Επιτρέπει ματ σε ${-mateA}`, en: `Allows mate in ${-mateA}`, pt: `Permite mate em ${-mateA}` };
+  else if (mateB !== null && mateB > 0 && !(mateA !== null && mateA > 0)) r = { el: `Χάνει το ματ σε ${mateB}`, en: `Misses mate in ${mateB}`, pt: `Perde o mate em ${mateB}` };
   else r = loss = materialLoss(pos, uci, after.bestUci);
   const a = evalBand(before, pov);
   const b = evalBand(after, pov);
-  const shift: Text = a.el === b.el ? { el: `η θέση μένει ${b.el}`, en: `the position stays ${b.en}` } : { el: `από ${a.el} σε ${b.el}`, en: `from ${a.en} to ${b.en}` };
+  const shift: Text = a.el === b.el ? { el: `η θέση μένει ${b.el}`, en: `the position stays ${b.en}`, pt: `a posição continua ${b.pt}` } : { el: `από ${a.el} σε ${b.el}`, en: `from ${a.en} to ${b.en}`, pt: `de ${a.pt} para ${b.pt}` };
   let text: Text;
   // for a missed win what matters is losing the win, not a pawn in the line: material is mentioned only for a minor piece or more
-  if (missed) text = r && (!loss || loss.net >= 3) ? { el: `Χαμένη νίκη: ${lcFirst(r.el)}`, en: `Missed win: ${lcFirst(r.en)}` } : { el: `Χαμένη νίκη: ${shift.el}`, en: `Missed win: ${shift.en}` };
-  else text = r ?? (a.el === b.el ? { el: `Χάνει έδαφος (${shift.el})`, en: `Loses ground (${shift.en})` } : { el: `Η θέση πέφτει ${shift.el}`, en: `The position goes ${shift.en}` });
+  if (missed) text = r && (!loss || loss.net >= 3) ? { el: `Χαμένη νίκη: ${lcFirst(r.el)}`, en: `Missed win: ${lcFirst(r.en)}`, pt: `Vitória perdida: ${lcFirst(r.pt)}` } : { el: `Χαμένη νίκη: ${shift.el}`, en: `Missed win: ${shift.en}`, pt: `Vitória perdida: ${shift.pt}` };
+  else text = r ?? (a.el === b.el ? { el: `Χάνει έδαφος (${shift.el})`, en: `Loses ground (${shift.en})`, pt: `Perde terreno (${shift.pt})` } : { el: `Η θέση πέφτει ${shift.el}`, en: `The position goes ${shift.en}`, pt: `A posição vai ${shift.pt}` });
   return { text, mate, loss };
 }
 
@@ -643,11 +645,11 @@ const STORY = { edge: 63, won: 75, even: 60, level: 55 };
 
 /** One of the tactics detected by coach.ts, as a label for the "Game Story". */
 const TACTIC: Record<string, Text> = {
-  allowsFork: { el: 'πιρούνι', en: 'a fork' },
-  allowsPin: { el: 'κάρφωμα', en: 'a pin' },
-  allowsSkewer: { el: 'σούβλα', en: 'a skewer' },
-  allowsDiscovered: { el: 'ανακαλυπτική επίθεση', en: 'a discovered attack' },
-  allowsTrap: { el: 'παγίδευση κομματιού', en: 'a trapped piece' },
+  allowsFork: { el: 'πιρούνι', en: 'a fork', pt: 'um garfo' },
+  allowsPin: { el: 'κάρφωμα', en: 'a pin', pt: 'uma cravada' },
+  allowsSkewer: { el: 'σούβλα', en: 'a skewer', pt: 'um espeto' },
+  allowsDiscovered: { el: 'ανακαλυπτική επίθεση', en: 'a discovered attack', pt: 'um ataque descoberto' },
+  allowsTrap: { el: 'παγίδευση κομματιού', en: 'a trapped piece', pt: 'uma peça presa' },
 };
 
 /** «+3,3» / «−0,9» */
@@ -662,17 +664,17 @@ function fmtCp(cp: number, el: boolean): string {
  * in the endgame, decided by a single mistake / tactical blow, gradual buildup and clean conversion, balanced to the end.
  * `turn`: the turning-point move it referenced (-1: none).
  */
-function gameStory(r: GameReview, d: StoryData): { el: string; en: string; turn: number } | null {
+function gameStory(r: GameReview, d: StoryData): { el: string; en: string; pt: string; turn: number } | null {
   const { wins, cps } = d;
   const n = wins.length - 1;
   if (n < 2) return null;
   const pw = (i: number, white: boolean) => (white ? wins[i] : 100 - wins[i]);
   const no = (ply: number) => parseInt(r.moves[Math.max(0, ply - 1)]?.label ?? '1', 10) || 1;
-  const S = (white: boolean) => (white ? { el: 'τα Λευκά', en: 'White', gen: 'των Λευκών' } : { el: 'τα Μαύρα', en: 'Black', gen: 'των Μαύρων' });
+  const S = (white: boolean) => (white ? { el: 'τα Λευκά', en: 'White', pt: 'as Brancas', ptGen: 'das Brancas', gen: 'των Λευκών' } : { el: 'τα Μαύρα', en: 'Black', pt: 'as Pretas', ptGen: 'das Pretas', gen: 'των Μαύρων' });
   const up = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1);
   const mv = (m: MoveReview) => `${m.label}${NAG_TEXT[m.nag] ?? ''}`;
-  const at = (ply: number): Text => ({ el: `στην ${no(ply)}η κίνηση`, en: `on move ${no(ply)}` });
-  const upTo = (ply: number): Text => (Math.abs(cps[ply]) >= 1000 ? at(ply) : { el: `έως ${fmtCp(cps[ply], true)} ${at(ply).el}`, en: `up to ${fmtCp(cps[ply], false)} ${at(ply).en}` });
+  const at = (ply: number): Text => ({ el: `στην ${no(ply)}η κίνηση`, en: `on move ${no(ply)}`, pt: `no lance ${no(ply)}` });
+  const upTo = (ply: number): Text => (Math.abs(cps[ply]) >= 1000 ? at(ply) : { el: `έως ${fmtCp(cps[ply], true)} ${at(ply).el}`, en: `up to ${fmtCp(cps[ply], false)} ${at(ply).en}`, pt: `até ${fmtCp(cps[ply], true)} ${at(ply).pt}` });
   const worst = (ms: MoveReview[]) => (ms.length ? ms.reduce((a, m) => (m.wcLoss > a.wcLoss ? m : a)) : null);
   /** the side's errors (?! ? ?? missed win) in plies (from, to] */
   const flagged = (white: boolean, from: number, to: number) => r.moves.filter((m) => m.white === white && m.ply > from && m.ply <= to && (m.nag === 2 || m.nag === 4 || m.nag === 6 || m.cls === 'missed'));
@@ -697,10 +699,10 @@ function gameStory(r: GameReview, d: StoryData): { el: string; en: string; turn:
     let even = -1;
     if (turn) for (let i = last + 1; i < turn.ply - 1 && even < 0; i++) if (pw(i, s) <= STORY.even) even = i;
     const o = !s;
-    const tail: Text = winner === o ? { el: ', που τελικά κέρδισαν', en: `, and ${S(o).en} went on to win` } : winner === 'draw' ? { el: ', αν και η παρτίδα έληξε ισόπαλη', en: ', although the game ended in a draw' } : winner === s ? { el: `, αν και στο τέλος κέρδισαν ${S(s).el}`, en: `, though ${S(s).en} won in the end` } : { el: '', en: '' };
+    const tail: Text = winner === o ? { el: ', που τελικά κέρδισαν', en: `, and ${S(o).en} went on to win`, pt: `, e ${S(o).pt} acabaram vencendo` } : winner === 'draw' ? { el: ', αν και η παρτίδα έληξε ισόπαλη', en: ', although the game ended in a draw', pt: ', embora a partida tenha terminado empatada' } : winner === s ? { el: `, αν και στο τέλος κέρδισαν ${S(s).el}`, en: `, though ${S(s).en} won in the end`, pt: `, embora no fim ${S(s).pt} tenham vencido` } : { el: '', en: '', pt: '' };
     return {
       el: `Μεγάλη ανατροπή: ${S(s).el} είχαν κερδισμένη θέση (${upTo(pk).el}), αλλά${even >= 0 ? ` το πλεονέκτημα χάθηκε σταδιακά (ίση θέση ${at(even).el}) και` : ''}${turn ? ` με το ${mv(turn)}` : ''} η παρτίδα γύρισε υπέρ ${S(o).gen}${tail.el}.`,
-      en: `A big turnaround: ${S(s).en} had a winning position (${upTo(pk).en}), but${even >= 0 ? ` the advantage slipped away (level again ${at(even).en}) and` : ''}${turn ? ` with ${mv(turn)}` : ''} the game turned in ${S(o).en}'s favour${tail.en}.`,
+      en: `A big turnaround: ${S(s).en} had a winning position (${upTo(pk).en}), but${even >= 0 ? ` the advantage slipped away (level again ${at(even).en}) and` : ''}${turn ? ` with ${mv(turn)}` : ''} the game turned in ${S(o).en}'s favour${tail.en}.`, pt: `Grande virada: ${S(s).pt} tinham posição ganha (${upTo(pk).pt}), mas${even >= 0 ? ` a vantagem escapou aos poucos (posição igual de novo ${at(even).pt}) e` : ''}${turn ? ` com ${mv(turn)}` : ''} a partida virou a favor ${S(o).ptGen}${tail.pt}.`,
       turn: turn?.ply ?? -1,
     };
   }
@@ -718,14 +720,14 @@ function gameStory(r: GameReview, d: StoryData): { el: string; en: string; turn:
       const e = wins.findIndex((_, x) => x > j && pw(x, s) <= STORY.level);
       const turn = e > 0 ? worst(flagged(s, pk, e)) : null;
       if (j - i + 1 >= 6 && pw(pk, s) >= 65 && turn && winner !== s) {
-        const tail: Text = winner === 'draw' ? { el: '· η παρτίδα έληξε ισόπαλη', en: '; the game ended in a draw' } : winner === !s ? { el: `· τελικά κέρδισαν ${S(!s).el}`, en: `; in the end ${S(!s).en} won` } : { el: '', en: '' };
+        const tail: Text = winner === 'draw' ? { el: '· η παρτίδα έληξε ισόπαλη', en: '; the game ended in a draw', pt: '; a partida terminou empatada' } : winner === !s ? { el: `· τελικά κέρδισαν ${S(!s).el}`, en: `; in the end ${S(!s).en} won`, pt: `; no fim ${S(!s).pt} venceram` } : { el: '', en: '', pt: '' };
         const how: Text =
           turn.ply >= e
-            ? { el: `με το ${mv(turn)} η θέση ισορρόπησε ξανά`, en: `after ${mv(turn)} the position was level again` }
-            : { el: `από το ${mv(turn)} και μετά η θέση ισορρόπησε ξανά (${at(e).el})`, en: `from ${mv(turn)} on, the position levelled out again (${at(e).en})` };
+            ? { el: `με το ${mv(turn)} η θέση ισορρόπησε ξανά`, en: `after ${mv(turn)} the position was level again`, pt: `depois de ${mv(turn)} a posição voltou a ficar igual` }
+            : { el: `από το ${mv(turn)} και μετά η θέση ισορρόπησε ξανά (${at(e).el})`, en: `from ${mv(turn)} on, the position levelled out again (${at(e).en})`, pt: `a partir de ${mv(turn)} a posição voltou a se equilibrar (${at(e).pt})` };
         return {
           el: `${up(S(s).el)} έχτισαν καθαρό πλεονέκτημα (${upTo(pk).el}), αλλά δεν το αξιοποίησαν: ${how.el}${tail.el}.`,
-          en: `${S(s).en} built a clear advantage (${upTo(pk).en}) but didn't make it count: ${how.en}${tail.en}.`,
+          en: `${S(s).en} built a clear advantage (${upTo(pk).en}) but didn't make it count: ${how.en}${tail.en}.`, pt: `${up(S(s).pt)} construíram uma vantagem clara (${upTo(pk).pt}), mas não a aproveitaram: ${how.pt}${tail.pt}.`,
           turn: turn.ply,
         };
       }
@@ -747,7 +749,7 @@ function gameStory(r: GameReview, d: StoryData): { el: string; en: string; turn:
         const acc = eStart > 1 && aw !== null && al !== null && aw > al + 3;
         return {
           el: acc ? `Ίση παρτίδα ως το φινάλε· εκεί ${S(w).el} έπαιξαν πιο ακριβώς (${pct(aw!)} έναντι ${pct(al!)}) και το ${mv(err)} έκρινε το αποτέλεσμα.` : `Ίση παρτίδα ως το φινάλε, όπου το ${mv(err)} έκρινε το αποτέλεσμα υπέρ ${S(w).gen}.`,
-          en: acc ? `Level until the endgame, where ${S(w).en} played more accurately (${pct(aw!)} vs ${pct(al!)}) and ${mv(err)} decided the game.` : `Level until the endgame, where ${mv(err)} decided the game in ${S(w).en}'s favour.`,
+          en: acc ? `Level until the endgame, where ${S(w).en} played more accurately (${pct(aw!)} vs ${pct(al!)}) and ${mv(err)} decided the game.` : `Level until the endgame, where ${mv(err)} decided the game in ${S(w).en}'s favour.`, pt: acc ? `Partida igual até o final, onde ${S(w).pt} jogaram com mais precisão (${pct(aw!)} contra ${pct(al!)}) e ${mv(err)} decidiu a partida.` : `Partida igual até o final, onde ${mv(err)} decidiu a partida a favor ${S(w).ptGen}.`,
           turn: err.ply,
         };
       }
@@ -767,19 +769,19 @@ function gameStory(r: GameReview, d: StoryData): { el: string; en: string; turn:
       // "tactical" only with an actual detected tactic, checkmate, or material gain
       const desc: Text | null =
         er?.mate || key === 'allowsMate'
-          ? { el: `το ${mv(E)} επέτρεψε ματ`, en: `${mv(E)} allowed mate` }
+          ? { el: `το ${mv(E)} επέτρεψε ματ`, en: `${mv(E)} allowed mate`, pt: `${mv(E)} permitiu mate` }
           : TACTIC[key]
-            ? { el: `το ${mv(E)} επέτρεψε ${TACTIC[key].el}`, en: `${mv(E)} allowed ${TACTIC[key].en}` }
+            ? { el: `το ${mv(E)} επέτρεψε ${TACTIC[key].el}`, en: `${mv(E)} allowed ${TACTIC[key].en}`, pt: `${mv(E)} permitiu ${TACTIC[key].pt}` }
             : er?.loss
-              ? { el: `το ${mv(E)} ${er.loss.el.replace(/^Χάνει/, 'έχασε')}`, en: `${mv(E)} ${er.loss.en.replace(/^Loses/, 'lost')}` }
+              ? { el: `το ${mv(E)} ${er.loss.el.replace(/^Χάνει/, 'έχασε')}`, en: `${mv(E)} ${er.loss.en.replace(/^Loses/, 'lost')}`, pt: `${mv(E)} ${er.loss.pt.replace(/^Perde/, 'perdeu')}` }
               : key === 'hanging'
-                ? { el: `το ${mv(E)} άφησε υλικό να χαθεί`, en: `${mv(E)} let material go` }
+                ? { el: `το ${mv(E)} άφησε υλικό να χαθεί`, en: `${mv(E)} let material go`, pt: `${mv(E)} deixou escapar material` }
                 : null;
       return {
         el: desc
           ? `Ισορροπημένη παρτίδα ως την ${no(E.ply)}η κίνηση· την έκρινε τακτικό χτύπημα: ${desc.el}, και ${S(w).el} δεν άφησαν την ευκαιρία.`
           : `Ισορροπημένη παρτίδα ως την ${no(E.ply)}η κίνηση· την έκρινε το λάθος ${mv(E)}, και ${S(w).el} δεν άφησαν την ευκαιρία.`,
-        en: desc ? `Level until move ${no(E.ply)}; a tactical blow decided it: ${desc.en}, and ${S(w).en} took the chance.` : `Level until move ${no(E.ply)}; the mistake ${mv(E)} decided it, and ${S(w).en} took the chance.`,
+        en: desc ? `Level until move ${no(E.ply)}; a tactical blow decided it: ${desc.en}, and ${S(w).en} took the chance.` : `Level until move ${no(E.ply)}; the mistake ${mv(E)} decided it, and ${S(w).en} took the chance.`, pt: desc ? `Partida equilibrada até o lance ${no(E.ply)}; um golpe tático a decidiu: ${desc.pt}, e ${S(w).pt} aproveitaram a chance.` : `Partida equilibrada até o lance ${no(E.ply)}; o erro ${mv(E)} a decidiu, e ${S(w).pt} aproveitaram a chance.`,
         turn: E.ply,
       };
     }
@@ -791,7 +793,7 @@ function gameStory(r: GameReview, d: StoryData): { el: string; en: string; turn:
       if (Math.abs(d.mat[F]) <= 1 && !sudden && !slip) {
         return {
           el: `${up(S(w).el)} κέρδισαν με σταδιακό χτίσιμο: χωρίς ξαφνικό λάθος του αντιπάλου και με ίσο υλικό, το πλεονέκτημα έγινε καθαρό ως την ${no(F)}η κίνηση και μετατράπηκε καθαρά σε νίκη.`,
-          en: `${S(w).en} won by building up gradually: with no sudden mistake by the opponent and level material, the advantage was clear by move ${no(F)} and was converted cleanly.`,
+          en: `${S(w).en} won by building up gradually: with no sudden mistake by the opponent and level material, the advantage was clear by move ${no(F)} and was converted cleanly.`, pt: `${up(S(w).pt)} venceram construindo a vantagem aos poucos: sem erro súbito do adversário e com material igual, a vantagem ficou clara até o lance ${no(F)} e foi convertida com limpeza.`,
           turn: -1,
         };
       }
@@ -800,7 +802,7 @@ function gameStory(r: GameReview, d: StoryData): { el: string; en: string; turn:
 
   // (f) balanced from start to finish
   if (winner !== true && winner !== false && wins.every((x) => Math.abs(x - 50) < STORY.edge - 50)) {
-    return { el: 'Ισορροπημένη παρτίδα από την αρχή ως το τέλος: καμία πλευρά δεν πήρε καθαρό πλεονέκτημα.', en: 'A balanced game from start to finish: neither side ever got a clear advantage.', turn: -1 };
+    return { el: 'Ισορροπημένη παρτίδα από την αρχή ως το τέλος: καμία πλευρά δεν πήρε καθαρό πλεονέκτημα.', en: 'A balanced game from start to finish: neither side ever got a clear advantage.', pt: 'Partida equilibrada do começo ao fim: nenhum lado chegou a ter vantagem clara.', turn: -1 };
   }
   return null;
 }
@@ -812,12 +814,13 @@ function gameStory(r: GameReview, d: StoryData): { el: string; en: string; turn:
 function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; black?: string }): Text {
   const el: string[] = [];
   const en: string[] = [];
+  const pt: string[] = [];
   const who = (white: boolean) => {
     const nm = (white ? names?.white : names?.black)?.trim();
     const ok = nm && nm !== '?';
     return {
       el: `${white ? 'Τα Λευκά' : 'Τα Μαύρα'}${ok ? ` (${nm})` : ''}`,
-      en: `${white ? 'White' : 'Black'}${ok ? ` (${nm})` : ''}`,
+      en: `${white ? 'White' : 'Black'}${ok ? ` (${nm})` : ''}`, pt: `${white ? 'As Brancas' : 'As Pretas'}${ok ? ` (${nm})` : ''}`,
     };
   };
   const pct = (a: number) => `${Math.round(a)}%`;
@@ -827,11 +830,13 @@ function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; blac
     if (Math.abs(w.accuracy - b.accuracy) < 3) {
       el.push(`Και οι δύο πλευρές έπαιξαν σε παρόμοιο επίπεδο (Λευκά ${pct(w.accuracy)}, Μαύρα ${pct(b.accuracy)}).`);
       en.push(`Both sides played at a similar level (White ${pct(w.accuracy)}, Black ${pct(b.accuracy)}).`);
+      pt.push(`Os dois lados jogaram em nível parecido (Brancas ${pct(w.accuracy)}, Pretas ${pct(b.accuracy)}).`);
     } else {
       const wb = w.accuracy > b.accuracy;
       const [hi, lo] = wb ? [w.accuracy, b.accuracy] : [b.accuracy, w.accuracy];
       el.push(`${who(wb).el} έπαιξαν πιο ακριβώς: ${pct(hi)} έναντι ${pct(lo)}.`);
       en.push(`${who(wb).en} played more accurately: ${pct(hi)} against ${pct(lo)}.`);
+      pt.push(`${who(wb).pt} jogaram com mais precisão: ${pct(hi)} contra ${pct(lo)}.`);
     }
   } else {
     const white = w.analysed;
@@ -839,18 +844,20 @@ function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; blac
     if (s.accuracy !== null) {
       el.push(`${who(white).el} έπαιξαν με ακρίβεια ${pct(s.accuracy)} (ACPL ${s.acpl}).`);
       en.push(`${who(white).en} played with ${pct(s.accuracy)} accuracy (ACPL ${s.acpl}).`);
+      pt.push(`${who(white).pt} jogaram com precisão de ${pct(s.accuracy)} (ACPL ${s.acpl}).`);
     }
   }
   const errors = r.moves.filter((m) => m.cls === 'blunder' || m.cls === 'mistake' || m.cls === 'missed');
   const worst = errors.length ? errors.reduce((a, m) => (m.wcLoss > a.wcLoss ? m : a)) : null;
   const worstText = (m: MoveReview) => {
     const sym = NAG_TEXT[m.nag] ?? '';
-    return { el: `${m.label}${sym}${m.reason ? ` — ${lcFirst(m.reason.el)}` : ''}`, en: `${m.label}${sym}${m.reason ? ` — ${lcFirst(m.reason.en)}` : ''}` };
+    return { el: `${m.label}${sym}${m.reason ? ` — ${lcFirst(m.reason.el)}` : ''}`, en: `${m.label}${sym}${m.reason ? ` — ${lcFirst(m.reason.en)}` : ''}`, pt: `${m.label}${sym}${m.reason ? ` — ${lcFirst(m.reason.pt)}` : ''}` };
   };
   const story = w.analysed && b.analysed ? gameStory(r, d) : null;
   if (story) {
     el.push(story.el);
     en.push(story.en);
+    pt.push(story.pt);
     // further turnarounds after the turning point: how many times the position became winning again (for either side)
     const st = (x: number) => (x >= STORY.won ? 1 : x <= 100 - STORY.won ? -1 : 0);
     let more = 0;
@@ -859,9 +866,11 @@ function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; blac
     if (more >= 2) {
       el.push(costly ? `Στη συνέχεια η παρτίδα είχε κι άλλες ανατροπές· το πιο ακριβό λάθος: ${worstText(costly).el}.` : 'Στη συνέχεια η παρτίδα είχε κι άλλες ανατροπές.');
       en.push(costly ? `More swings followed; the costliest mistake: ${worstText(costly).en}.` : 'More swings followed.');
+      pt.push(costly ? `Depois vieram outras viradas; o erro mais caro: ${worstText(costly).pt}.` : 'Depois vieram outras viradas.');
     } else if (costly) {
       el.push(`Το πιο ακριβό λάθος: ${worstText(costly).el}.`);
       en.push(`The costliest mistake: ${worstText(costly).en}.`);
+      pt.push(`O erro mais caro: ${worstText(costly).pt}.`);
     }
   } else if (worst) {
     // turnaround: at some point one side was winning (≥ roughly +3) and later the other
@@ -870,37 +879,44 @@ function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; blac
     const swing = firstW >= 0 && firstB >= 0 && (d.wins.slice(firstW).some((x) => x <= 25) || d.wins.slice(firstB).some((x) => x >= 75));
     el.push(`${swing ? 'Μεγάλη ανατροπή· η' : 'Η'} παρτίδα κρίθηκε στο ${worstText(worst).el}.`);
     en.push(`${swing ? 'A big turnaround; the' : 'The'} game turned on ${worstText(worst).en}.`);
+    pt.push(`${swing ? 'Grande virada; a' : 'A'} partida foi decidida em ${worstText(worst).pt}.`);
   } else {
     el.push('Κανένα σοβαρό λάθος — μια καθαρή παρτίδα.');
     en.push('No serious mistakes — a clean game.');
+    pt.push('Nenhum erro sério: uma partida limpa.');
   }
   const brilliant = r.moves.find((m) => m.cls === 'brilliant');
   const great = r.moves.filter((m) => m.cls === 'great').length;
   const c = (k: MoveClass) => r.white.counts[k] + r.black.counts[k];
   const tally = [
-    c('blunder') ? [plural(c('blunder'), 'σοβαρό λάθος', 'σοβαρά λάθη'), plural(c('blunder'), 'blunder', 'blunders')] : null,
-    c('mistake') + c('missed') ? [plural(c('mistake') + c('missed'), 'λάθος', 'λάθη'), plural(c('mistake') + c('missed'), 'mistake', 'mistakes')] : null,
-    c('inaccuracy') ? [plural(c('inaccuracy'), 'ανακρίβεια', 'ανακρίβειες'), plural(c('inaccuracy'), 'inaccuracy', 'inaccuracies')] : null,
+    c('blunder') ? [plural(c('blunder'), 'σοβαρό λάθος', 'σοβαρά λάθη'), plural(c('blunder'), 'blunder', 'blunders'), plural(c('blunder'), 'capivarada', 'capivaradas')] : null,
+    c('mistake') + c('missed') ? [plural(c('mistake') + c('missed'), 'λάθος', 'λάθη'), plural(c('mistake') + c('missed'), 'mistake', 'mistakes'), plural(c('mistake') + c('missed'), 'erro', 'erros')] : null,
+    c('inaccuracy') ? [plural(c('inaccuracy'), 'ανακρίβεια', 'ανακρίβειες'), plural(c('inaccuracy'), 'inaccuracy', 'inaccuracies'), plural(c('inaccuracy'), 'imprecisão', 'imprecisões')] : null,
   ].filter((x): x is string[] => x !== null);
   const hl: string[] = [];
   const hlEn: string[] = [];
+  const hlPt: string[] = [];
   if (brilliant) {
     hl.push(`Ξεχώρισε η θυσία ${brilliant.label}!!`);
     hlEn.push(`The highlight: the sacrifice ${brilliant.label}!!`);
+    hlPt.push(`O destaque: o sacrifício ${brilliant.label}!!`);
   } else if (great) {
     hl.push(`Βρέθηκ${great === 1 ? 'ε 1 μοναδική κίνηση' : `αν ${great} μοναδικές κινήσεις`} (□)`);
     hlEn.push(`${plural(great, 'only move', 'only moves')} found (□)`);
+    hlPt.push(`${plural(great, 'lance único encontrado', 'lances únicos encontrados')} (□)`);
   }
   if (tally.length) {
     hl.push(`συνολικά ${tally.map((t) => t[0]).join(', ')}`);
     hlEn.push(`${hlEn.length ? 'in total' : 'In total'} ${tally.map((t) => t[1]).join(', ')}`);
+    hlPt.push(`${hlPt.length ? 'no total' : 'No total'} ${tally.map((t) => t[2]).join(', ')}`);
   }
   if (hl.length) {
     const s = hl.join('· ');
     el.push(`${s.charAt(0).toLocaleUpperCase()}${s.slice(1)}.`);
     en.push(`${hlEn.join('; ')}.`);
+    pt.push(`${hlPt.join('; ')}.`);
   }
-  return { el: el.join(' '), en: en.join(' ') };
+  return { el: el.join(' '), en: en.join(' '), pt: pt.join(' ') };
 }
 
 /** Mistakes for "Practise my mistakes" (?, ??, missed win with a known best move) for `side` (null: both sides). */

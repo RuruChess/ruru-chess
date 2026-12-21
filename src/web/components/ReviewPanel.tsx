@@ -9,7 +9,7 @@ import { coachSegments } from '../../core/coach.ts';
 import type { GameNode } from '../../core/game.ts';
 import { ANALYSIS_PRESETS, DEEP_CHECKS, NAG_TEXT, analysisWorkers, bookPlies, parallelEngine, reviewGame, type AnalysisPreset, type GameReview, type MoveClass, type MoveReview, type Phase, type SideReview, type Sides } from '../../core/review.ts';
 import { api, onServerEvent } from '../api.ts';
-import { L, language } from '../i18n.ts';
+import { L, Lt, openingPt } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import type { GameController } from '../gameModel.ts';
 import { addBestLine, annotateGame, clearGameAnalysis, hasGameAnalysis, type GameEval } from '../annotate.ts';
@@ -105,7 +105,7 @@ export function useFullAnalysis(ctrl: GameController, onDone: (r: ReviewResult) 
           else {
             const h = ctrl.game.headers;
             const { opts, startFen, moves, book } = job;
-            const review = reviewGame({ startFen, moves, evals: full.evals, sides: opts.sides, bookPlies: book.plies, opening: book.opening, names: { white: h.White, black: h.Black }, result: h.Result });
+            const review = reviewGame({ startFen, moves, evals: full.evals, sides: opts.sides, bookPlies: book.plies, opening: book.opening && { ...book.opening, pt: openingPt(book.opening.name) ?? undefined }, names: { white: h.White, black: h.Black }, result: h.Result });
             if (opts.evals || opts.symbols || opts.variations) {
               annotateGame(ctrl, full.evals, review, { evals: opts.evals, symbols: opts.symbols, variations: opts.variations });
             }
@@ -268,7 +268,6 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
   const deep = (workers ? Math.ceil(checks / workers) * spec.deep.movetime : checks * spec.movetime * 2.5) / 1000;
   const job = fa.job;
   const busy = Boolean(job);
-  const el = language() === 'el';
   const review = valid?.review ?? null;
   const main = useMemo(() => [ctrl.game.root, ...ctrl.game.mainline()], [ctrl, ctrl.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasAnalysis = useMemo(() => hasGameAnalysis(ctrl), [ctrl, ctrl.version]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -379,7 +378,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
           : !m.coach
             ? L('Αυτή η πλευρά δεν αναλύθηκε.', 'This side was not analysed.')
             : null;
-    const text = msg ?? (m?.coach ? (el ? m.coach.el : m.coach.en) : '');
+    const text = msg ?? (m?.coach ? Lt(m.coach) : '');
     const error = Boolean(m && !quiet && m.best && m.best.uci[0] !== m.uci && (m.nag === 2 || m.nag === 4 || m.nag === 6 || m.cls === 'missed'));
     return (
       <div className={`rv-coach${info && !quiet ? ` q-bd-${info.q}` : ''}`}>
@@ -664,7 +663,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
                       <div className="rv-km-row">
                         <button className="rv-km-main" onClick={() => main[m.ply] && ctrl.goTo(main[m.ply])}>
                           <b className={`q-${q}`}>{moveText(m, style)}</b>
-                          {m.reason && <span className="rv-why">{el ? m.reason.el : m.reason.en}</span>}
+                          {m.reason && <span className="rv-why">{Lt(m.reason)}</span>}
                           {m.best?.san.length ? (
                             <span className="rv-best">
                               {L('καλύτερη', 'best')}: {displaySan(m.best.san[0], style)}

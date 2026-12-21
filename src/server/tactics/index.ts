@@ -119,6 +119,16 @@ function diffOf(v: string | null): number {
 }
 
 /** Short title for a collection position derived from its source: players and tournament, label, or test ID. */
+/** A lesson's title in every language its data has (e.g. { el, en, pt }); undefined for other puzzles. */
+export function itemTitles(metaJson: string | null): Record<string, string> | undefined {
+  try {
+    const t = metaJson ? (JSON.parse(metaJson) as { title?: unknown }).title : undefined;
+    return t && typeof t === 'object' ? (t as Record<string, string>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function itemTitle(metaJson: string | null, lang: 'el' | 'en' = 'el'): string {
   let meta: Record<string, unknown>;
   try {
@@ -473,7 +483,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
       progress,
       items: rows.map((x, i) => {
         const st = status.get(x.id);
-        return { index: offset + i, id: puzzleKey(x.id), seq: x.id - lo, title: itemTitle(x.meta), titleEn: itemTitle(x.meta, 'en'), rating: x.rating, status: st === undefined ? null : st ? 'win' : 'loss', ...lessonInfo(x) };
+        return { index: offset + i, id: puzzleKey(x.id), seq: x.id - lo, title: itemTitle(x.meta), titleEn: itemTitle(x.meta, 'en'), titles: itemTitles(x.meta), rating: x.rating, status: st === undefined ? null : st ? 'win' : 'loss', ...lessonInfo(x) };
       }),
     };
   });

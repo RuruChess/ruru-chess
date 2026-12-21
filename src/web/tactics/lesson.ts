@@ -25,7 +25,7 @@ const text = (v: unknown): string => {
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>;
     const b = baseLang(language());
-    const x = o[b] ?? o.en ?? o.el;
+    const x = o[language()] ?? o[b] ?? o.en ?? o.el;
     if (typeof x === 'string') return x;
   }
   return '';
@@ -35,12 +35,14 @@ export function lessonOf(p: Puzzle): LessonInfo | null {
   const m = p.meta;
   if (!m || m.lesson !== true) return null;
   const en = baseLang(language()) === 'en' && typeof m.solutionEn === 'string';
+  // solutions in further languages ({ pt: … }), from lessons imported by a version that keeps them
+  const own = (m.solutions as Record<string, unknown> | undefined)?.[language()];
   return {
     title: text(m.title),
     goal: m.goal === 'draw' ? 'draw' : 'win',
     intro: text(m.intro),
     summary: text(m.summary),
-    solution: en ? (m.solutionEn as string) : text(m.solution),
+    solution: typeof own === 'string' && own ? own : en ? (m.solutionEn as string) : text(m.solution),
     article: text(m.article),
     url: text(m.url),
     book: text(m.book),

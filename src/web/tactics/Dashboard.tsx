@@ -1,7 +1,7 @@
 /** Tactics statistics (using Lichess PuzzleDashboard math): rating over time, performance by theme with strengths and weaknesses, solve times, fast-mode records, and replay of missed puzzles. */
 import { useEffect, useState } from 'react';
 import { ChartLine, RotateCcw } from 'lucide-react';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, fmtNum } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -76,7 +76,6 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
   const r = d.ratings[series];
   // in chronological order by day (the server returns them in attempt order)
   const points = [...d.ratingHistory].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)).map((h) => ({ day: h.day, value: series === 'standard' ? h.standard : (h.blitz ?? h.standard), n: h.n }));
-  const el = language() === 'el';
   const replayTotal = new Set(d.themes.flatMap((t) => t.replay)).size;
   const runs: Array<[string, string]> = [
     ['storm', L('3 λεπτά', '3 minutes')],
@@ -214,7 +213,7 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
                   </div>
                   {[...d.byPhase, ...d.byColor.map((c) => ({ ...c, el: c.key === 'white' ? 'Με τα λευκά' : 'Με τα μαύρα', en: c.key === 'white' ? 'As White' : 'As Black' }))].map((x) => (
                     <div key={x.key} className="th-row">
-                      <span className="ellipsis">{el ? x.el : x.en}</span>
+                      <span className="ellipsis">{L(x.el, x.en)}</span>
                       <span className="th-bar" aria-hidden>
                         <i style={{ width: `${x.results.firstWinPercent}%` }} />
                       </span>

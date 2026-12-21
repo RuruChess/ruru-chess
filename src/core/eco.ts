@@ -9,6 +9,8 @@ export interface OpeningInfo {
   name: string;
   /** moves of the reference line (SAN, "1. e4 e5 ...") */
   pgn: string;
+  /** the name in Portuguese, when the UI has it (for the coach's comment) */
+  pt?: string;
 }
 
 export class EcoBook {

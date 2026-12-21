@@ -10,7 +10,7 @@ import { Game } from '../../core/game.ts';
 import { writeGame } from '../../core/pgn.ts';
 import { BOARD_THEMES, DEFAULT_BOARD_THEME, pieceUrl } from '../components/Board.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
-import { L } from '../i18n.ts';
+import { L, Lt } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { ENGINE_BOTS, LEELA_BOT, maiaBot, type BotSpec } from './bots.ts';
@@ -213,7 +213,7 @@ function PlayoutList({ onStart, onExercises }: { onStart: (p: Playout, opp: Opp,
                       <Target className="ic ic-sm" aria-hidden />
                       {goalLine(p)}
                     </span>
-                    {p.title && <span className="eg-title">{L(p.title.el, p.title.en)}</span>}
+                    {p.title && <span className="eg-title">{Lt(p.title)}</span>}
                     <span className="eg-mat">{materialLine(p.fen)}</span>
                     <span className="eg-src faint">{sourceLine(p)}</span>
                     <span className="eg-meta faint tnum">
@@ -283,12 +283,12 @@ function PlayoutGame({ p, opp, list, active, onList, onStart }: { p: Playout; op
             <Target className="ic" aria-hidden />
             {goalLine(p)}
           </div>
-          {p.title && <div className="eg-title">{L(p.title.el, p.title.en)}</div>}
+          {p.title && <div className="eg-title">{Lt(p.title)}</div>}
           <div className="muted small">
             {materialLine(p.fen)} · {catName(p.cat)}
             {p.source.kind === 'game' ? ` · ${sourceLine(p)}` : ''}
           </div>
-          {p.idea && <p className="small">{L(p.idea.el, p.idea.en)}</p>}
+          {p.idea && <p className="small">{Lt(p.idea)}</p>}
           <div className="faint small">
             {friend
               ? L('Ο φίλος σου παίζει την άλλη πλευρά στην ίδια σκακιέρα.', 'Your friend plays the other side on the same board.')

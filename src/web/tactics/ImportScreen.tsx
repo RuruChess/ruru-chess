@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, CircleAlert, Download, Library, ListOrdered, Puzzle, RefreshCw, X } from 'lucide-react';
 import { onServerEvent } from '../api.ts';
-import { L, fmtBytes, fmtNum, language } from '../i18n.ts';
+import { L, fmtBytes, fmtNum } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { Progress, Spinner } from '../components/ui/Progress.tsx';
 import { Tag } from '../components/ui/Chip.tsx';
@@ -63,7 +63,6 @@ const NOTES: Record<Section, () => string> = {
 
 /** Collections for a page, grouped by subgroup, with description, import button, progress, and cancel action. */
 function Collections({ info, jobs, onImport, onCancel, onOpen, busy, section }: { info: SourcesInfo; jobs: TacticsJob[]; onImport: (key: string) => void; onCancel: (j: TacticsJob) => void; onOpen?: (key: string) => void; busy: boolean; section: Section }) {
-  const el = language() === 'el';
   const cols = info.sources.filter((s) => s.kind !== 'lichess' && s.kind !== 'mine' && s.section === section);
   // "all" = page collections excluding large packs
   const allKey = `section-${section}`;
@@ -110,12 +109,12 @@ function Collections({ info, jobs, onImport, onCancel, onOpen, busy, section }: 
                 return (
                   <div key={s.key} className="tx-col">
                     <div className="tx-col-t">
-                      {el ? s.name.el : s.name.en}
+                      {L(s.name.el, s.name.en)}
                       {s.count > 0 && <Tag tone="ok">{builtIn ? L(`${fmtNum(s.count)} μαθήματα`, `${fmtNum(s.count)} lessons`) : L(`${fmtNum(s.count)} στη βάση`, `${fmtNum(s.count)} imported`)}</Tag>}
                       {s.optional && <Tag>{L('μεγάλη', 'large')}</Tag>}
                       <Tag tone={s.solution === 'lines' ? 'ok' : s.solution === 'best' ? 'accent' : 'warn'}>{solutionText(s.solution)}</Tag>
                     </div>
-                    <div className="tx-col-about">{el ? s.about.el : s.about.en}</div>
+                    <div className="tx-col-about">{L(s.about.el, s.about.en)}</div>
                     <div className="tx-col-d">
                       {builtIn
                         ? L('Μέσα στην εφαρμογή, χωρίς λήψη · λύση με σχόλια σε κάθε κίνηση', 'Inside the app, no download · solution with a comment on every move')
@@ -215,7 +214,6 @@ export function ImportScreen({ onReady, onBack, onOpen, section = 'tactics' }: {
   const free = info?.totals.freeBytes ?? null;
   const need = (info?.qualityPresets[quality]?.mb ?? 405) * 1024 * 1024 * 2.5 + 320 * 1024 * 1024;
   const lowDisk = free !== null && info !== null && free - need < info.totals.minFreeBytes;
-  const el = language() === 'el';
   const failed = jobs.find((j) => j.status === 'error' && j.source !== 'lichess' && Date.now() - (j.finished ?? j.started) < 10 * 60_000);
 
   return (
@@ -284,7 +282,7 @@ export function ImportScreen({ onReady, onBack, onOpen, section = 'tactics' }: {
                     <label key={k} className={`tx-preset${quality === k ? ' is-on' : ''}`}>
                       <input type="radio" name="tx-quality" value={k} checked={quality === k} onChange={() => setQuality(k)} />
                       <span className="tx-preset-t">
-                        {el ? p.el : p.en}
+                        {L(p.el, p.en)}
                         {k === 'default' && <span className="tag tag-accent">{L('προτείνεται', 'suggested')}</span>}
                       </span>
                       <span className="tnum tx-preset-n">{L(`${fmtNum(p.count)} puzzles · ~${fmtNum(p.mb)} MB`, `${fmtNum(p.count)} puzzles · ~${fmtNum(p.mb)} MB`)}</span>
