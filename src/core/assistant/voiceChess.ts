@@ -501,17 +501,17 @@ export function normalizeSpokenChessInPrompt(transcript: string, startFen = STAR
 }
 
 const VOICE_STOP_RE =
-  /^(?:(?:please|παρακαλω)\s+)?(?:κλεισε|σταματα|σβησε|παυση|τελος|τερματισε|stop|close|end|pause|mute|turn\s+off|shut\s+off)\s+(?:το\s+|την\s+|τη\s+|του\s+|της\s+|the\s+)?(?:record|recording|ρεκορντ|εγγραφη|εγγραφης|ηχογραφηση|ηχογραφησης|μικροφωνο|μικροφωνου|mic|microphone|φωνη|φωνης|voice|listening|να\s+ακους)(?:\s+(?:please|παρακαλω|τωρα|now))?$/i;
+  /^(?:(?:i\s+want\s+to|want\s+to|please|can\s+you|could\s+you|θελω\s+να|μπορεις\s+να|παρακαλω)\s+)*(?:κλεισε|κλεισω|σταματα|σταματησω|σβησε|σβησω|παυση|τελος|τερματισε|τερματισω|βγες|βγω\s+απο|stop|close|end|exit|leave|quit|pause|mute|turn\s+off|shut\s+off|disable)\s+(?:απο\s+)?(?:το\s+|την\s+|τη\s+|του\s+|της\s+|the\s+|my\s+)?(?:record|recording|ρεκορντ|εγγραφη|εγγραφης|ηχογραφηση|ηχογραφησης|μικροφωνο|μικροφωνου|mic|microphone|φωνη|φωνης|φωνητικη\s+λειτουργια|voice(?:\s+mode|\s+input|\s+ended|\s+listening)?|listening|να\s+ακους)(?:\s+(?:mode|ended|off|please|παρακαλω|τωρα|now))*$/i;
 
 /**
  * Returns true when the user spoke an explicit command to stop continuous live voice listening
- * (e.g. "κλείσε το record", "κλείσε το μικρόφωνο", "σταμάτα την εγγραφή", "stop recording", "stop listening").
+ * (e.g. "κλείσε το record", "κλείσε το μικρόφωνο", "θέλω να κλείσω τη φωνή", "stop listening", "I want to leave voice mode").
  */
 export function isVoiceStopCommand(transcript: string): boolean {
   const clean = stripDiacritics(transcript)
     .replace(/[.,!?;:«»"'()]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!clean || clean.length > 64) return false;
+  if (!clean || clean.length > 72) return false;
   return VOICE_STOP_RE.test(clean);
 }

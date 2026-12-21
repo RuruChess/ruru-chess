@@ -4,19 +4,46 @@
  * Supports free-form Model ID entry alongside presets + Ollama `/api/tags` auto-discovery.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Check, PlugZap, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { Check, Download, Loader2, Mic, PlugZap, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
 import {
   ASSISTANT_PROVIDERS,
   providerPreset,
   type AssistantProviderId,
   type AssistantPublicConfig,
 } from '../../core/assistant/types.ts';
-import { api } from '../api.ts';
+import { api, onServerEvent } from '../api.ts';
 import { Field } from '../components/ui.tsx';
 import { L } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { useAssistantStore } from './store.ts';
 import './assistant.css';
+
+interface WhisperModelInfo {
+  id: 'small' | 'turbo';
+  labelEl: string;
+  labelEn: string;
+  descEl: string;
+  descEn: string;
+  sizeMb: number;
+  installed: boolean;
+}
+
+interface WhisperStatusPayload {
+  supported: boolean;
+  binaryInstalled: boolean;
+  installedModels: Array<'small' | 'turbo'>;
+  activeModel: 'small' | 'turbo' | null;
+  ready: boolean;
+  running: boolean;
+  download: {
+    status: 'downloading_bin' | 'extracting' | 'downloading_model' | 'done' | 'error' | 'cancelled';
+    model: 'small' | 'turbo';
+    got: number;
+    total: number;
+    error?: string;
+  } | null;
+  models: WhisperModelInfo[];
+}
 
 export function AssistantSettings() {
   const toast = useApp((s) => s.toast);
@@ -37,6 +64,8 @@ export function AssistantSettings() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; latencyMs?: number; error?: string } | null>(null);
+  const [whisper, setWhisper] = useState<WhisperStatusPayload | null>(null);
+  const [whisperBusy, setWhisperBusy] = useState(false);
 
   const loadConfig = useCallback(async () => {
     try {
@@ -51,9 +80,22 @@ export function AssistantSettings() {
     }
   }, []);
 
+  const loadWhisper = useCallback(async () => {
+    try {
+      const st = await api.get<WhisperStatusPayload>('/api/assistant/whisper/status');
+      setWhisper(st);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     void loadConfig();
-  }, [loadConfig]);
+    void loadWhisper();
+    return onServerEvent('whisperStatus', (st: WhisperStatusPayload) => {
+      if (st) setWhisper(st);
+    });
+  }, [loadConfig, loadWhisper]);
 
   const fetchOllamaModels = useCallback(async (url: string) => {
     setLoadingModels(true);
@@ -171,6 +213,61 @@ export function AssistantSettings() {
       setTesting(false);
     }
   };
+
+  const handleInstallWhisper = async (modelId: 'small' | 'turbo') => {
+    setWhisperBusy(true);
+    try {
+      const st = await api.post<WhisperStatusPayload>('/api/assistant/whisper/install', { model: modelId });
+      setWhisper(st);
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setWhisperBusy(false);
+    }
+  };
+
+  const handleSelectWhisper = async (modelId: 'small' | 'turbo') => {
+    setWhisperBusy(true);
+    try {
+      const st = await api.post<WhisperStatusPayload>('/api/assistant/whisper/select', { model: modelId });
+      setWhisper(st);
+      useAssistantStore.getState().bumpConfig();
+      toast(L('Άλλαξε το ενεργό μοντέλο Whisper.', 'Active Whisper model updated.'), 'ok');
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setWhisperBusy(false);
+    }
+  };
+
+  const handleCancelWhisper = async () => {
+    try {
+      const st = await api.post<WhisperStatusPayload>('/api/assistant/whisper/cancel', {});
+      setWhisper(st);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleUninstallWhisper = async () => {
+    setWhisperBusy(true);
+    try {
+      const st = await api.del<WhisperStatusPayload>('/api/assistant/whisper');
+      setWhisper(st);
+      useAssistantStore.getState().bumpConfig();
+      toast(L('Αφαιρέθηκε το τοπικό Whisper.', 'Local Whisper removed.'), 'info');
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setWhisperBusy(false);
+    }
+  };
+
+  const dl = whisper?.download ?? null;
+  const isDownloadingWhisper = Boolean(
+    dl && (dl.status === 'downloading_bin' || dl.status === 'extracting' || dl.status === 'downloading_model'),
+  );
+  const dlPct = dl && dl.total > 0 ? Math.min(100, Math.round((dl.got / dl.total) * 100)) : 0;
 
   return (
     <div className="ras-box">
@@ -317,6 +414,97 @@ export function AssistantSettings() {
           </span>
         )}
       </div>
+
+      {whisper && (
+        <div className="ras-whisper-card">
+          <div className="ras-whisper-head">
+            <div className="ras-whisper-title">
+              <Mic size={15} aria-hidden />
+              <strong>{L('Τοπική φωνητική αναγνώριση (Whisper)', 'Local voice recognition (Whisper)')}</strong>
+              {whisper.ready ? (
+                <span className="ras-status-ok">
+                  {L('Έτοιμο', 'Ready')} ({whisper.activeModel === 'turbo' ? 'Turbo' : 'Small'})
+                </span>
+              ) : (
+                <span className="muted small">{L('Προαιρετικό (μη εγκατεστημένο)', 'Optional (not installed)')}</span>
+              )}
+            </div>
+            {(whisper.binaryInstalled || whisper.installedModels.length > 0) && !isDownloadingWhisper && (
+              <button type="button" disabled={whisperBusy} onClick={() => void handleUninstallWhisper()}>
+                <Trash2 size={13} aria-hidden />
+                {L('Απεγκατάσταση', 'Uninstall')}
+              </button>
+            )}
+          </div>
+          <p className="muted small" style={{ margin: 0 }}>
+            {L(
+              'Τρέχει 100% τοπικά στον υπολογιστή σου με whisper.cpp (μηδέν API limits, υψηλή ακρίβεια σε Ελληνικά, Αγγλικά και σκάκι, χωρίς να κόβει τις προτάσεις σου σε μικρές παύσεις).',
+              'Runs 100% locally on your machine with whisper.cpp (zero API limits, high accuracy in Greek, English, and chess, without cutting off your sentences on short pauses).',
+            )}
+          </p>
+
+          {isDownloadingWhisper && dl && (
+            <div className="ras-whisper-progress">
+              <div className="ras-whisper-prog-row">
+                <span className="small">
+                  <Loader2 size={13} className="ra-spin" aria-hidden style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                  {dl.status === 'downloading_bin'
+                    ? L('Λήψη whisper.cpp…', 'Downloading whisper.cpp…')
+                    : dl.status === 'extracting'
+                      ? L('Αποσυμπίεση…', 'Extracting…')
+                      : L('Λήψη μοντέλου Whisper…', 'Downloading Whisper model…')}
+                  {dl.total > 0 ? ` ${dlPct}% (${Math.round(dl.got / 1048576)} / ${Math.round(dl.total / 1048576)} MB)` : ''}
+                </span>
+                <button type="button" onClick={() => void handleCancelWhisper()}>
+                  <X size={13} aria-hidden />
+                  {L('Ακύρωση', 'Cancel')}
+                </button>
+              </div>
+              <div className="ras-whisper-bar">
+                <div className="ras-whisper-bar-fill" style={{ width: `${dl.status === 'extracting' ? 100 : dlPct}%` }} />
+              </div>
+            </div>
+          )}
+
+          {dl?.status === 'error' && dl.error && <span className="ras-status-err">{dl.error}</span>}
+
+          <div className="ras-whisper-models">
+            {whisper.models.map((m) => {
+              const isActive = whisper.ready && whisper.activeModel === m.id;
+              return (
+                <div key={m.id} className={`ras-whisper-model${isActive ? ' active' : ''}`}>
+                  <div className="ras-whisper-model-info">
+                    <strong>{L(m.labelEl, m.labelEn)}</strong>
+                    <span className="muted small">{L(m.descEl, m.descEn)}</span>
+                  </div>
+                  <div className="ras-whisper-model-act">
+                    {isActive ? (
+                      <span className="ras-status-ok">
+                        <Check size={13} aria-hidden style={{ verticalAlign: 'middle', marginRight: 3 }} />
+                        {L('Ενεργό', 'Active')}
+                      </span>
+                    ) : m.installed && whisper.binaryInstalled ? (
+                      <button type="button" disabled={whisperBusy || isDownloadingWhisper} onClick={() => void handleSelectWhisper(m.id)}>
+                        {L('Επιλογή', 'Use')}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={m.id === 'small' ? 'primary' : undefined}
+                        disabled={whisperBusy || isDownloadingWhisper}
+                        onClick={() => void handleInstallWhisper(m.id)}
+                      >
+                        <Download size={13} aria-hidden />
+                        {L('Εγκατάσταση', 'Install')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

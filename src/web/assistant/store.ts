@@ -36,10 +36,12 @@ interface AssistantUiState {
   pendingBotGame: PendingBotGameRequest | null;
   pendingTraining: PendingTrainingRequest | null;
   configVersion: number;
+  stopVoiceFn: (() => void) | null;
   openDock: (board?: ActiveBoardBridge | null) => void;
   closeDock: () => void;
   toggleDock: () => void;
   setBoard: (board: ActiveBoardBridge | null) => void;
+  setStopVoiceFn: (fn: (() => void) | null) => void;
   enqueueBoardActions: (actions: AssistantUiAction[]) => void;
   consumeBoardActions: () => AssistantUiAction[];
   pushMessage: (m: AssistantChatMessage) => void;
@@ -68,10 +70,12 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   pendingBotGame: null,
   pendingTraining: null,
   configVersion: 0,
+  stopVoiceFn: null,
   openDock: (board) => set((s) => ({ open: true, ...(board !== undefined ? { board } : { board: s.board }) })),
   closeDock: () => set({ open: false }),
   toggleDock: () => set((s) => ({ open: !s.open })),
   setBoard: (board) => set({ board }),
+  setStopVoiceFn: (stopVoiceFn) => set({ stopVoiceFn }),
   enqueueBoardActions: (actions) => set((s) => ({ pendingBoardActions: [...s.pendingBoardActions, ...actions] })),
   consumeBoardActions: () => {
     const items = get().pendingBoardActions;

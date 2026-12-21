@@ -228,7 +228,8 @@ export type AssistantUiAction =
       tc?: string;
       fen?: string;
     }
-  | { kind: 'start_shared_analysis'; fen?: string; pgn?: string; title?: string };
+  | { kind: 'start_shared_analysis'; fen?: string; pgn?: string; title?: string }
+  | { kind: 'stop_voice' };
 
 export interface AssistantToolBadge {
   name: string;

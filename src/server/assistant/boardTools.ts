@@ -582,7 +582,7 @@ export function createBoardTools(): RegisteredTool[] {
       schema: {
         name: 'board_controls',
         description:
-          'Controls the active board UI: flip board orientation, open/close Engine, Reference, Full Analysis, or Symbols panels, or start Full Game Analysis immediately.',
+          'Controls the active board and assistant UI: flip board orientation, open/close Engine, Reference, Full Analysis, or Symbols panels, start Full Game Analysis immediately, or turn off live voice microphone mode (stopVoice: true).',
         parameters: {
           type: 'object',
           properties: {
@@ -595,6 +595,7 @@ export function createBoardTools(): RegisteredTool[] {
             startFullAnalysis: { type: 'boolean', description: 'Immediately start Full Game Analysis on the open game' },
             analysisPreset: { type: 'string', enum: ['fast', 'normal', 'deep'], description: 'Depth preset when starting Full Analysis (default fast)' },
             analysisSides: { type: 'string', enum: ['both', 'white', 'black'], description: 'Which sides to analyze (default both)' },
+            stopVoice: { type: 'boolean', description: 'Set true to immediately turn off live microphone voice listening' },
           },
           required: [],
         },
@@ -620,18 +621,24 @@ export function createBoardTools(): RegisteredTool[] {
             : undefined;
         if (startFullAnalysis) panes.review = true;
         const flip = args.flip === true;
+        const stopVoice = args.stopVoice === true;
         const orientation = args.orientation === 'white' || args.orientation === 'black' ? args.orientation : undefined;
-        if (!flip && !orientation && !Object.keys(panes).length && !startFullAnalysis) {
+        if (!flip && !orientation && !Object.keys(panes).length && !startFullAnalysis && !stopVoice) {
           return { ok: false, error: 'No board control action specified.' };
         }
-        pushUi(ctx, {
-          kind: 'board_view',
-          ...(flip ? { flip: true } : {}),
-          ...(orientation ? { orientation } : {}),
-          ...(Object.keys(panes).length ? { panes } : {}),
-          ...(startFullAnalysis ? { startFullAnalysis } : {}),
-        });
-        return { ok: true, flip, orientation: orientation ?? null, panes, startedFullAnalysis: Boolean(startFullAnalysis) };
+        if (flip || orientation || Object.keys(panes).length || startFullAnalysis) {
+          pushUi(ctx, {
+            kind: 'board_view',
+            ...(flip ? { flip: true } : {}),
+            ...(orientation ? { orientation } : {}),
+            ...(Object.keys(panes).length ? { panes } : {}),
+            ...(startFullAnalysis ? { startFullAnalysis } : {}),
+          });
+        }
+        if (stopVoice) {
+          pushUi(ctx, { kind: 'stop_voice' });
+        }
+        return { ok: true, flip, orientation: orientation ?? null, panes, startedFullAnalysis: Boolean(startFullAnalysis), stoppedVoice: stopVoice };
       },
     },
     {

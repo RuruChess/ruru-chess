@@ -25,6 +25,7 @@ import {
   transcribeAudioWithProvider,
 } from './providers.ts';
 import { analyzePersonalizedEndgamesServer, type AssistantServices } from './registry.ts';
+import { WhisperManager, type WhisperModelId } from './whisper.ts';
 
 export interface SavedPreviewResult {
   ok: true;
@@ -78,14 +79,28 @@ export function registerAssistant(
 
   const services: AssistantServices = { lib, analysis, explorer, human, previews, ...(tournaments ? { tournaments } : {}) };
 
+  let broadcastConfig = () => {};
+  const whisper = new WhisperManager({
+    onStatusChange: (status) => {
+      r.broadcast('whisperStatus', status);
+      broadcastConfig();
+    },
+  });
+
   const publicStatus = () => {
     const ready = configStore.isReady();
     const resolved = configStore.getResolved();
+    const ws = whisper.getStatus();
     return {
       config: configStore.getPublic(),
       ready,
-      canServerTranscribe: ready && providerSupportsAudioTranscription(resolved.provider),
+      canServerTranscribe: ws.ready || (ready && providerSupportsAudioTranscription(resolved.provider)),
+      whisperReady: ws.ready,
+      whisperModel: ws.activeModel,
     };
+  };
+  broadcastConfig = () => {
+    r.broadcast('assistantConfig', publicStatus());
   };
 
   // 1. Safe masked config GET (NEVER returns apiKey!)
@@ -108,17 +123,28 @@ export function registerAssistant(
     return publicPayload;
   });
 
-  // 2b. Multilingual Voice Transcription via user's configured provider (Gemini native audio / OpenAI Whisper)
+  // 2b. Multilingual Voice Transcription: prefers Local Whisper (offline, 0 API quota), falls back to Gemini / OpenAI
   r.post('/api/assistant/transcribe', async (req) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64 : '';
-    const mimeType = typeof body.mimeType === 'string' ? body.mimeType : 'audio/webm';
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType : 'audio/wav';
     const langHint = typeof body.lang === 'string' ? body.lang : undefined;
     const fen = typeof body.fen === 'string' && body.fen.trim() ? body.fen.trim() : undefined;
     if (!audioBase64) throw new HttpError(400, 'Δεν στάλθηκε ήχος για απομαγνητοφώνηση.');
+
+    if (whisper.isReady() && /wav/i.test(mimeType)) {
+      try {
+        const res = await whisper.transcribeBase64(audioBase64, langHint);
+        const text = res.text ? normalizeSpokenChessInPrompt(res.text, fen) : '';
+        return { ok: true, text, rawText: res.rawText, engine: res.engine };
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+    }
+
     const cfg = configStore.getResolved();
     if (!configStore.isReady() || !providerSupportsAudioTranscription(cfg.provider)) {
-      throw new HttpError(400, 'Ο τρέχων πάροχος AI δεν υποστηρίζει απομαγνητοφώνηση ήχου.');
+      throw new HttpError(400, 'Εγκατέστησε το τοπικό Whisper ή ρύθμισε Gemini / OpenAI στις Ρυθμίσεις Βοηθού AI.');
     }
     try {
       const res = await transcribeAudioWithProvider({
@@ -136,6 +162,29 @@ export function registerAssistant(
       throw new HttpError(400, (err as Error).message);
     }
   });
+
+  // 2c. Local Whisper 1-click installer & model management
+  r.get('/api/assistant/whisper/status', () => whisper.getStatus());
+
+  r.post('/api/assistant/whisper/install', (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const model: WhisperModelId = body.model === 'turbo' ? 'turbo' : 'small';
+    return whisper.startInstall(model);
+  });
+
+  r.post('/api/assistant/whisper/cancel', () => whisper.cancelInstall());
+
+  r.post('/api/assistant/whisper/select', (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const model: WhisperModelId = body.model === 'turbo' ? 'turbo' : 'small';
+    try {
+      return whisper.selectModel(model);
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
+  });
+
+  r.del('/api/assistant/whisper', () => whisper.uninstall());
 
   // 3. Test connection (uses server-stored key or optional unsaved draft key without returning it)
   r.post('/api/assistant/test', async (req) => {
@@ -414,6 +463,7 @@ export function registerAssistant(
       activeChats.clear();
       for (const ac of activeTranslations.values()) ac.abort();
       activeTranslations.clear();
+      whisper.close();
       human.close();
       explorer.flush();
     },

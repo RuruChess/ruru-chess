@@ -52,6 +52,11 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
   let openedNewBoard = false;
 
   for (const action of actions) {
+    if (action.kind === 'stop_voice') {
+      store.stopVoiceFn?.();
+      continue;
+    }
+
     if (action.kind === 'open_app_tab') {
       openSectionTab(action.tab, { fen: action.fen, pgn: action.pgn, engine: action.engine, title: action.title });
       if (action.tab === 'new_board') openedNewBoard = true;

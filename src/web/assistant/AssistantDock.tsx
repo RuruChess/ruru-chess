@@ -19,7 +19,7 @@ import { setUiLater } from '../tactics/store.ts';
 import { reportError, useApp } from '../store.ts';
 import { useAssistantStore } from './store.ts';
 import { executeAssistantUiActions } from './uiActions.ts';
-import { useVoiceInput } from './useVoiceInput.ts';
+import { formatVoiceSeconds, useVoiceInput } from './useVoiceInput.ts';
 import './assistant.css';
 
 function renderMoveChips(
@@ -78,6 +78,7 @@ export function AssistantDock() {
   const updateConfirmation = useAssistantStore((s) => s.updateConfirmation);
   const clearMessages = useAssistantStore((s) => s.clearMessages);
   const setPendingDrill = useAssistantStore((s) => s.setPendingDrill);
+  const setStopVoiceFn = useAssistantStore((s) => s.setStopVoiceFn);
   const configVersion = useAssistantStore((s) => s.configVersion);
 
   const openSocialChats = useSocial((s) => s.chats);
@@ -87,8 +88,11 @@ export function AssistantDock() {
 
   const [ready, setReady] = useState(false);
   const [canServerTranscribe, setCanServerTranscribe] = useState(false);
+  const [whisperReady, setWhisperReady] = useState(false);
+  const [whisperModel, setWhisperModel] = useState<string | null>(null);
   const [voiceAutoSend, setVoiceAutoSend] = useState(true);
   const [voiceLang, setVoiceLang] = useState<'el' | 'en'>(() => (language() === 'el' ? 'el' : 'en'));
+  const [voicePauseMs, setVoicePauseMs] = useState<number>(2200);
   const [cfg, setCfg] = useState<AssistantPublicConfig | null>(null);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -102,13 +106,23 @@ export function AssistantDock() {
 
   const loadStatus = async () => {
     try {
-      const r = await api.get<{ config: AssistantPublicConfig; ready: boolean; canServerTranscribe?: boolean }>('/api/assistant/config');
+      const r = await api.get<{
+        config: AssistantPublicConfig;
+        ready: boolean;
+        canServerTranscribe?: boolean;
+        whisperReady?: boolean;
+        whisperModel?: string | null;
+      }>('/api/assistant/config');
       setCfg(r.config);
       setReady(r.ready);
       setCanServerTranscribe(Boolean(r.canServerTranscribe));
+      setWhisperReady(Boolean(r.whisperReady));
+      setWhisperModel(r.whisperModel ?? null);
     } catch {
       setReady(false);
       setCanServerTranscribe(false);
+      setWhisperReady(false);
+      setWhisperModel(null);
     }
   };
 
@@ -117,12 +131,23 @@ export function AssistantDock() {
   }, [open, configVersion]);
 
   useEffect(() => {
-    return onServerEvent('assistantConfig', (payload: { config: AssistantPublicConfig; ready: boolean; canServerTranscribe?: boolean }) => {
-      if (!payload?.config) return;
-      setCfg(payload.config);
-      setReady(Boolean(payload.ready));
-      setCanServerTranscribe(Boolean(payload.canServerTranscribe));
-    });
+    return onServerEvent(
+      'assistantConfig',
+      (payload: {
+        config: AssistantPublicConfig;
+        ready: boolean;
+        canServerTranscribe?: boolean;
+        whisperReady?: boolean;
+        whisperModel?: string | null;
+      }) => {
+        if (!payload?.config) return;
+        setCfg(payload.config);
+        setReady(Boolean(payload.ready));
+        setCanServerTranscribe(Boolean(payload.canServerTranscribe));
+        setWhisperReady(Boolean(payload.whisperReady));
+        setWhisperModel(payload.whisperModel ?? null);
+      },
+    );
   }, []);
 
   useEffect(() => {
@@ -254,13 +279,21 @@ export function AssistantDock() {
   );
 
   const voice = useVoiceInput({
+    whisperReady,
     canServerTranscribe,
     voiceLang,
+    pauseMs: voicePauseMs,
     fen: board?.fen,
     onTranscript: handleVoiceTranscript,
     onNotice: handleVoiceNotice,
     onError: handleVoiceError,
   });
+
+  // Expose live voice shutoff so `board_controls({ stopVoice: true })` always turns off the mic hardware
+  useEffect(() => {
+    setStopVoiceFn(() => voice.cancel());
+    return () => setStopVoiceFn(null);
+  }, [setStopVoiceFn, voice.cancel]);
 
   // Hands-free shortcut Alt+M to toggle continuous live voice listening while the Assistant dock is open
   useEffect(() => {
@@ -655,7 +688,7 @@ export function AssistantDock() {
                   ) : voice.active ? (
                     <>
                       <Square size={11} />
-                      <span className="ra-mic-sec">{`0:${String(voice.seconds).padStart(2, '0')}`}</span>
+                      <span className="ra-mic-sec">{formatVoiceSeconds(voice.seconds)}</span>
                     </>
                   ) : (
                     <Mic size={14} />
@@ -705,10 +738,22 @@ export function AssistantDock() {
                     >
                       {voiceLang.toUpperCase()}
                     </button>
+                    <button
+                      type="button"
+                      className="ra-lang-pill"
+                      onClick={() => setVoicePauseMs((p) => (p === 2200 ? 3500 : p === 3500 ? 1200 : 2200))}
+                      title={L(
+                        'Αναμονή παύσης πριν την αποστολή (κλικ για εναλλαγή: 2.2s φυσική, 3.5s μεγάλη, 1.2s γρήγορη)',
+                        'Pause wait before sending (click to cycle: 2.2s natural, 3.5s long, 1.2s fast)',
+                      )}
+                    >
+                      {`${(voicePauseMs / 1000).toFixed(1)}s`}
+                    </button>
                   </>
                 )}
               </div>
-              <span>
+              <span title={whisperReady ? `Local Whisper (${whisperModel ?? 'small'})` : undefined}>
+                {whisperReady ? `Whisper · ` : ''}
                 {ready && cfg
                   ? `${cfg.provider} · ${cfg.model}`
                   : cfg?.hasKey && !cfg.enabled

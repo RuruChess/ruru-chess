@@ -1,21 +1,20 @@
 /**
- * Hands-Free Continuous Live Voice Input hook for Ruru Assistant (Phase 4).
- * Zero-quota architecture:
- * 1. PRIMARY: Browser SpeechRecognition (`SpeechRecognition` / `webkitSpeechRecognition`) in continuous streaming mode!
- *    - Uses ZERO Gemini/OpenAI API requests (never hits Free Tier 15 RPM quota!).
- *    - Real-time interim preview as you speak + instant board execution on every pause!
- *    - Built-in neural speech detection (no false triggers on mouse clicks or fan noise).
- *    - Automatically stops on spoken stop phrases ("κλείσε το record", "κλείσε το μικρόφωνο", "stop listening")
- *      or after 25s of silence, or on clicking Mic / pressing Alt+M.
- * 2. FALLBACK: When a browser/runtime does not support Web Speech API (e.g. Firefox or Electron without Speech API),
- *    automatically uses `MediaRecorder` + sustained-speech VAD -> local `POST /api/assistant/transcribe` (Gemini / Whisper).
+ * Hands-Free Continuous Live Voice Input hook for Ruru Assistant (Phase 4 + Local Whisper).
+ * Priority order:
+ * 1. PRIMARY (when installed): Local Offline Whisper (`whisper.cpp` warm server via 16kHz mono PCM WAV, zero ffmpeg,
+ *    zero API quota, natural configurable pause patience so brief mid-sentence breaths never chop your prompt!).
+ * 2. SECONDARY: Browser `SpeechRecognition` with smart sentence-accumulation debounce (`pauseMs` default 2.2s,
+ *    fast 1.0s shortcut for pure legal chess move sequences, instant 0ms for spoken stop commands).
+ * 3. FALLBACK: Cloud server transcription (`MediaRecorder` + VAD -> Gemini / OpenAI) when neither is available.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isVoiceStopCommand, normalizeSpokenChessInPrompt } from '../../core/assistant/voiceChess.ts';
+import { isVoiceStopCommand, normalizeSpokenChessInPrompt, parseSpokenMoves } from '../../core/assistant/voiceChess.ts';
+import { bytesToBase64, encodePcm16kWav } from '../../core/assistant/wav.ts';
 import { api } from '../api.ts';
 import { L, language } from '../i18n.ts';
 
 export type VoiceState = 'idle' | 'listening' | 'speaking' | 'transcribing';
+export type VoiceEngineKind = 'whisper' | 'browser' | 'cloud' | 'none';
 
 const SPEECH_LOCALE: Record<string, string> = {
   el: 'el-GR',
@@ -31,11 +30,21 @@ const SPEECH_LOCALE: Record<string, string> = {
   zh: 'zh-CN',
 };
 
-const SILENCE_FLUSH_MS = 1200;
-const MIN_SPEECH_DURATION_MS = 320;
-const MAX_UTTERANCE_MS = 18_000;
-const IDLE_SHUTOFF_MS = 25_000;
+const DEFAULT_PAUSE_MS = 2200;
+const FAST_MOVE_PAUSE_MS = 1000;
+const MIN_SPEECH_DURATION_MS = 280;
+const MAX_UTTERANCE_MS = 30_000;
+const IDLE_SHUTOFF_MS = 45_000;
 const SILENT_ROLL_MS = 5000;
+const PRE_ROLL_MS = 450;
+
+/** Format elapsed recording seconds cleanly as M:SS (never 0:114). */
+export function formatVoiceSeconds(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
 
 interface BrowserSpeechRecognition {
   lang: string;
@@ -57,8 +66,12 @@ function getSpeechRecognitionCtor(): (new () => BrowserSpeechRecognition) | null
   return typeof ctor === 'function' ? (ctor as new () => BrowserSpeechRecognition) : null;
 }
 
+export function supportsMicAudio(): boolean {
+  return typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
+}
+
 export function supportsMediaRecorder(): boolean {
-  return typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia) && typeof MediaRecorder !== 'undefined';
+  return supportsMicAudio() && typeof MediaRecorder !== 'undefined';
 }
 
 export function supportsBrowserSpeech(): boolean {
@@ -87,8 +100,10 @@ function pickRecorderMime(): string {
 }
 
 export function useVoiceInput(opts: {
+  whisperReady: boolean;
   canServerTranscribe: boolean;
   voiceLang?: 'el' | 'en';
+  pauseMs?: number;
   fen?: string;
   onTranscript: (text: string) => void;
   onNotice?: (message: string) => void;
@@ -102,14 +117,28 @@ export function useVoiceInput(opts: {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
   const speechRef = useRef<BrowserSpeechRecognition | null>(null);
   const vadTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const speechFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSpeechRef = useRef('');
+  const flushManualRef = useRef<(() => void) | null>(null);
   const inFlightRef = useRef(0);
   const optsRef = useRef(opts);
   optsRef.current = opts;
 
+  const clearSpeechBuffer = useCallback(() => {
+    if (speechFlushTimerRef.current) {
+      clearTimeout(speechFlushTimerRef.current);
+      speechFlushTimerRef.current = null;
+    }
+    pendingSpeechRef.current = '';
+  }, []);
+
   const cleanupHardware = useCallback(() => {
+    flushManualRef.current = null;
+    clearSpeechBuffer();
     if (vadTimerRef.current) {
       clearInterval(vadTimerRef.current);
       vadTimerRef.current = null;
@@ -125,6 +154,15 @@ export function useVoiceInput(opts: {
         // ignore
       }
       speechRef.current = null;
+    }
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      processorRef.current.onaudioprocess = null;
+      processorRef.current = null;
     }
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       try {
@@ -148,7 +186,7 @@ export function useVoiceInput(opts: {
       }
       streamRef.current = null;
     }
-  }, []);
+  }, [clearSpeechBuffer]);
 
   const stopSession = useCallback(
     (notice?: string) => {
@@ -183,13 +221,194 @@ export function useVoiceInput(opts: {
     [stopSession],
   );
 
+  const reportMicError = useCallback((err: unknown) => {
+    const name = (err as { name?: string })?.name ?? '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      optsRef.current.onError(L('Δεν δόθηκε άδεια χρήσης μικροφώνου.', 'Microphone permission was denied.'));
+    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      optsRef.current.onError(L('Δεν βρέθηκε μικρόφωνο στη συσκευή.', 'No microphone device was found.'));
+    } else {
+      optsRef.current.onError((err as Error).message || L('Αποτυχία έναρξης μικροφώνου.', 'Could not start microphone.'));
+    }
+  }, []);
+
+  /**
+   * Engine #1: Local Offline Whisper (16kHz mono PCM WAV capture with pre-roll + generous pause patience).
+   * Zero ffmpeg, zero external API calls, zero 429 quota limits!
+   */
+  const startLocalWhisper = useCallback(async () => {
+    if (!supportsMicAudio()) {
+      optsRef.current.onError(L('Δεν υποστηρίζεται μικρόφωνο σε αυτόν τον browser.', 'Microphone input is not supported in this browser.'));
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      streamRef.current = stream;
+      activeRef.current = true;
+
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+      const sampleRate = ctx.sampleRate || 48000;
+      const src = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(2048, 1, 1);
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+      src.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(ctx.destination);
+      processorRef.current = processor;
+
+      const maxPreRollChunks = Math.max(3, Math.ceil(((PRE_ROLL_MS / 1000) * sampleRate) / 2048));
+      const preRoll: Float32Array[] = [];
+      let utteranceChunks: Float32Array[] = [];
+      let noiseFloor = 0.012;
+      let speechDetected = false;
+      let speechMsAccum = 0;
+      let speechStartedAt = 0;
+      let lastSpeechAt = Date.now();
+      let lastActivityAt = Date.now();
+      const sessionStart = Date.now();
+      const frameMs = (2048 / sampleRate) * 1000;
+
+      const sendWavUtterance = (chunks: Float32Array[]) => {
+        if (!chunks.length) return;
+        const wav = encodePcm16kWav(chunks, sampleRate);
+        const audioBase64 = bytesToBase64(wav);
+        inFlightRef.current++;
+        setState('transcribing');
+        void api
+          .post<{ ok: boolean; text: string }>('/api/assistant/transcribe', {
+            audioBase64,
+            mimeType: 'audio/wav',
+            lang: optsRef.current.voiceLang ?? language(),
+            ...(optsRef.current.fen ? { fen: optsRef.current.fen } : {}),
+          })
+          .then((res) => {
+            const txt = (res.text ?? '').trim();
+            if (txt) {
+              lastActivityAt = Date.now();
+              handleRecognizedText(txt);
+            }
+          })
+          .catch((err) => {
+            optsRef.current.onError((err as Error).message);
+          })
+          .finally(() => {
+            inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+            if (!activeRef.current) {
+              setState(inFlightRef.current > 0 ? 'transcribing' : 'idle');
+            } else if (inFlightRef.current === 0) {
+              setState(speechDetected ? 'speaking' : 'listening');
+            }
+          });
+      };
+
+      const flushCurrentUtterance = (allowShort = false) => {
+        const hadSpeech = speechDetected && (allowShort || speechMsAccum >= MIN_SPEECH_DURATION_MS);
+        const toSend = hadSpeech ? utteranceChunks : [];
+        utteranceChunks = [];
+        speechDetected = false;
+        speechMsAccum = 0;
+        speechStartedAt = 0;
+        if (toSend.length) {
+          sendWavUtterance(toSend);
+        } else if (activeRef.current && inFlightRef.current === 0) {
+          setState('listening');
+        }
+      };
+
+      flushManualRef.current = () => {
+        const hadSpeech = speechDetected && utteranceChunks.length > 0 && speechMsAccum >= 140;
+        const toSend = hadSpeech ? utteranceChunks : [];
+        utteranceChunks = [];
+        speechDetected = false;
+        speechMsAccum = 0;
+        activeRef.current = false;
+        cleanupHardware();
+        setInterimText('');
+        setSeconds(0);
+        if (toSend.length) {
+          sendWavUtterance(toSend);
+        } else {
+          setState(inFlightRef.current > 0 ? 'transcribing' : 'idle');
+        }
+      };
+
+      processor.onaudioprocess = (ev) => {
+        if (!activeRef.current) return;
+        const input = ev.inputBuffer.getChannelData(0);
+        const copy = new Float32Array(input.length);
+        copy.set(input);
+
+        let sum = 0;
+        for (let i = 0; i < copy.length; i++) sum += copy[i] * copy[i];
+        const rms = Math.sqrt(sum / copy.length);
+        const now = Date.now();
+
+        const threshold = Math.max(0.018, Math.min(0.07, noiseFloor * 2.4));
+        if (rms >= threshold) {
+          speechMsAccum += frameMs;
+          lastSpeechAt = now;
+          lastActivityAt = now;
+          if (!speechDetected) {
+            preRoll.push(copy);
+            if (preRoll.length > maxPreRollChunks) preRoll.shift();
+            if (speechMsAccum >= 140) {
+              speechDetected = true;
+              speechStartedAt = now;
+              utteranceChunks = [...preRoll];
+              preRoll.length = 0;
+              if (inFlightRef.current === 0) setState('speaking');
+            }
+          } else {
+            utteranceChunks.push(copy);
+          }
+        } else if (speechDetected) {
+          utteranceChunks.push(copy);
+        } else {
+          noiseFloor = noiseFloor * 0.94 + Math.min(rms, 0.025) * 0.06;
+          speechMsAccum = Math.max(0, speechMsAccum - frameMs * 1.5);
+          preRoll.push(copy);
+          if (preRoll.length > maxPreRollChunks) preRoll.shift();
+        }
+      };
+
+      setState('listening');
+      vadTimerRef.current = setInterval(() => {
+        if (!activeRef.current) return;
+        const now = Date.now();
+        setSeconds(Math.floor((now - sessionStart) / 1000));
+        const pauseLimit = optsRef.current.pauseMs ?? DEFAULT_PAUSE_MS;
+
+        if (speechDetected && (now - lastSpeechAt >= pauseLimit || now - speechStartedAt >= MAX_UTTERANCE_MS)) {
+          flushCurrentUtterance(false);
+          return;
+        }
+        if (!speechDetected && inFlightRef.current === 0 && now - lastActivityAt >= IDLE_SHUTOFF_MS) {
+          stopSession(L('Το μικρόφωνο έκλεισε λόγω αδράνειας.', 'Microphone stopped due to inactivity.'));
+        }
+      }, 100);
+    } catch (err) {
+      cleanupHardware();
+      activeRef.current = false;
+      setState('idle');
+      reportMicError(err);
+    }
+  }, [cleanupHardware, handleRecognizedText, reportMicError, stopSession]);
+
+  /**
+   * Engine #3 Fallback: Cloud provider transcription via MediaRecorder + VAD (Gemini / OpenAI).
+   */
   const startServerFallback = useCallback(async () => {
     const { canServerTranscribe, onError } = optsRef.current;
     if (!canServerTranscribe || !supportsMediaRecorder()) {
       onError(
         L(
-          'Για φωνητική αναγνώριση ρύθμισε Gemini ή OpenAI στις Ρυθμίσεις Βοηθού AI (ή άνοιξε σε Chrome/Edge).',
-          'For voice input, configure Gemini or OpenAI in AI Assistant Settings (or use Chrome/Edge).',
+          'Εγκατέστησε το τοπικό Whisper στις Ρυθμίσεις Βοηθού AI ή ρύθμισε Gemini / OpenAI (ή άνοιξε σε Chrome/Edge).',
+          'Install local Whisper in AI Assistant Settings or configure Gemini / OpenAI (or use Chrome/Edge).',
         ),
       );
       return;
@@ -290,7 +509,7 @@ export function useVoiceInput(opts: {
         setState('listening');
       };
 
-      (stream as unknown as { __flushAndStop?: () => void }).__flushAndStop = () => {
+      flushManualRef.current = () => {
         const rec = recorderRef.current;
         activeRef.current = false;
         if (vadTimerRef.current) {
@@ -333,6 +552,7 @@ export function useVoiceInput(opts: {
         if (!activeRef.current) return;
         const now = Date.now();
         setSeconds(Math.floor((now - sessionStart) / 1000));
+        const pauseLimit = optsRef.current.pauseMs ?? DEFAULT_PAUSE_MS;
 
         let rms = 0;
         if (analyser && samples) {
@@ -359,7 +579,7 @@ export function useVoiceInput(opts: {
         const rec = recorderRef.current;
         if (!rec || rec.state !== 'recording') return;
 
-        if (speechDetected && (now - lastSpeechAt >= SILENCE_FLUSH_MS || now - speechStartedAt >= MAX_UTTERANCE_MS)) {
+        if (speechDetected && (now - lastSpeechAt >= pauseLimit || now - speechStartedAt >= MAX_UTTERANCE_MS)) {
           discardNextStop = false;
           try {
             rec.stop();
@@ -391,21 +611,20 @@ export function useVoiceInput(opts: {
       cleanupHardware();
       activeRef.current = false;
       setState('idle');
-      const name = (err as { name?: string })?.name ?? '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        onError(L('Δεν δόθηκε άδεια χρήσης μικροφώνου.', 'Microphone permission was denied.'));
-      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        onError(L('Δεν βρέθηκε μικρόφωνο στη συσκευή.', 'No microphone device was found.'));
-      } else {
-        onError((err as Error).message || L('Αποτυχία έναρξης μικροφώνου.', 'Could not start microphone.'));
-      }
+      reportMicError(err);
     }
-  }, [cleanupHardware, handleRecognizedText, stopSession]);
+  }, [cleanupHardware, handleRecognizedText, reportMicError, stopSession]);
 
   const start = useCallback(async () => {
     if (activeRef.current) return;
 
-    // 1. PRIMARY: Zero-quota continuous streaming Browser SpeechRecognition (instant, 0 API calls, never hits 429!)
+    // 1. PRIMARY: Local Offline Whisper (when installed -> best Greek/English/chess accuracy, 0 API quota, no cutoffs!)
+    if (optsRef.current.whisperReady && supportsMicAudio()) {
+      await startLocalWhisper();
+      return;
+    }
+
+    // 2. SECONDARY: Zero-quota continuous streaming Browser SpeechRecognition with sentence-buffer debounce!
     const Ctor = getSpeechRecognitionCtor();
     if (Ctor) {
       const bumpIdle = () => {
@@ -417,8 +636,41 @@ export function useVoiceInput(opts: {
         }, IDLE_SHUTOFF_MS);
       };
 
+      const flushBufferedSpeech = () => {
+        if (speechFlushTimerRef.current) {
+          clearTimeout(speechFlushTimerRef.current);
+          speechFlushTimerRef.current = null;
+        }
+        const buf = pendingSpeechRef.current.trim();
+        pendingSpeechRef.current = '';
+        setInterimText('');
+        if (activeRef.current) setState('listening');
+        if (buf) {
+          handleRecognizedText(normalizeSpokenChessInPrompt(buf, optsRef.current.fen));
+        }
+      };
+
+      const scheduleBufferedFlush = () => {
+        if (speechFlushTimerRef.current) clearTimeout(speechFlushTimerRef.current);
+        const buf = pendingSpeechRef.current.trim();
+        if (!buf) return;
+        // Stop commands execute instantly
+        if (isVoiceStopCommand(buf)) {
+          flushBufferedSpeech();
+          return;
+        }
+        // Pure legal chess move sequences flush briskly (1.0s); full sentences wait full pauseMs (default 2.2s)
+        const basePause = optsRef.current.pauseMs ?? DEFAULT_PAUSE_MS;
+        const isPureMoves = parseSpokenMoves(buf, optsRef.current.fen) !== null;
+        const delay = isPureMoves ? Math.min(basePause, FAST_MOVE_PAUSE_MS) : basePause;
+        speechFlushTimerRef.current = setTimeout(() => {
+          flushBufferedSpeech();
+        }, delay);
+      };
+
       try {
         activeRef.current = true;
+        pendingSpeechRef.current = '';
         const sr = new Ctor();
         speechRef.current = sr;
         const langCode = optsRef.current.voiceLang ?? language();
@@ -427,6 +679,14 @@ export function useVoiceInput(opts: {
         sr.interimResults = true;
         sr.maxAlternatives = 1;
         const startedAt = Date.now();
+
+        flushManualRef.current = () => {
+          const buf = pendingSpeechRef.current.trim();
+          stopSession();
+          if (buf) {
+            handleRecognizedText(normalizeSpokenChessInPrompt(buf, optsRef.current.fen));
+          }
+        };
 
         sr.onresult = (ev) => {
           if (!activeRef.current) return;
@@ -440,13 +700,28 @@ export function useVoiceInput(opts: {
             if (r.isFinal) finals.push(txt);
             else interims.push(txt);
           }
-          const interim = interims.join(' ').trim();
-          setInterimText(interim);
-          setState(interim ? 'speaking' : 'listening');
-          const finalText = finals.join(' ').trim();
-          if (finalText) {
-            setInterimText('');
-            handleRecognizedText(normalizeSpokenChessInPrompt(finalText, optsRef.current.fen));
+          const finalPart = finals.join(' ').trim();
+          const interimPart = interims.join(' ').trim();
+
+          if (finalPart) {
+            pendingSpeechRef.current = pendingSpeechRef.current
+              ? `${pendingSpeechRef.current} ${finalPart}`
+              : finalPart;
+          }
+
+          // Cancel pending flush while user is still actively speaking interim words
+          if (interimPart && speechFlushTimerRef.current) {
+            clearTimeout(speechFlushTimerRef.current);
+            speechFlushTimerRef.current = null;
+          }
+
+          const combinedPreview = [pendingSpeechRef.current, interimPart].filter(Boolean).join(' ').trim();
+          setInterimText(combinedPreview);
+          setState(combinedPreview ? 'speaking' : 'listening');
+
+          // Only arm the flush timer once we have finalized text and no active mid-word interim speech
+          if (pendingSpeechRef.current && !interimPart) {
+            scheduleBufferedFlush();
           }
         };
 
@@ -456,7 +731,6 @@ export function useVoiceInput(opts: {
             stopSession();
             optsRef.current.onError(L('Δεν δόθηκε άδεια χρήσης μικροφώνου.', 'Microphone permission was denied.'));
           } else if (ev.error === 'network' && optsRef.current.canServerTranscribe && supportsMediaRecorder()) {
-            // Seamless automatic fallback to server transcription if Web Speech service is unavailable (e.g. Electron)
             cleanupHardware();
             activeRef.current = false;
             setInterimText('');
@@ -468,8 +742,10 @@ export function useVoiceInput(opts: {
 
         sr.onend = () => {
           if (activeRef.current && speechRef.current === sr) {
-            setInterimText('');
-            setState('listening');
+            // Preserve pendingSpeechRef across automatic Chrome SpeechRecognition restarts!
+            if (pendingSpeechRef.current && !speechFlushTimerRef.current) {
+              scheduleBufferedFlush();
+            }
             try {
               sr.start();
             } catch {
@@ -491,16 +767,19 @@ export function useVoiceInput(opts: {
       }
     }
 
-    // 2. FALLBACK: Server-side transcription via MediaRecorder + VAD (Gemini / OpenAI Whisper)
+    // 3. FALLBACK: Cloud provider transcription via MediaRecorder + VAD (Gemini / OpenAI)
     await startServerFallback();
-  }, [cleanupHardware, handleRecognizedText, startServerFallback, stopSession]);
+  }, [cleanupHardware, handleRecognizedText, startLocalWhisper, startServerFallback, stopSession]);
 
   const stop = useCallback(() => {
-    const flush = (streamRef.current as unknown as { __flushAndStop?: () => void } | null)?.__flushAndStop;
-    if (flush) {
-      flush();
+    if (flushManualRef.current) {
+      flushManualRef.current();
       return;
     }
+    stopSession();
+  }, [stopSession]);
+
+  const cancel = useCallback(() => {
     stopSession();
   }, [stopSession]);
 
@@ -509,17 +788,25 @@ export function useVoiceInput(opts: {
     else void start();
   }, [start, stop]);
 
-  const available = supportsBrowserSpeech() || (opts.canServerTranscribe && supportsMediaRecorder());
+  const engine: VoiceEngineKind =
+    opts.whisperReady && supportsMicAudio()
+      ? 'whisper'
+      : supportsBrowserSpeech()
+        ? 'browser'
+        : opts.canServerTranscribe && supportsMediaRecorder()
+          ? 'cloud'
+          : 'none';
 
   return {
     state,
     seconds,
     interimText,
+    engine,
     active: state === 'listening' || state === 'speaking',
-    available,
+    available: engine !== 'none',
     start,
     stop,
-    cancel: () => stopSession(),
+    cancel,
     toggle,
   };
 }
