@@ -746,4 +746,63 @@ describe('coach: audit regressions (314 games)', () => {
     const rQuiet = c(loseFile, 'a1d1', { cls: 'good', before: { cp: -300, mate: null }, after: { cp: -320, mate: null } });
     expect(rQuiet.el).toBe('');
   });
+
+  it('Wave 3: defendPiece μόνο σε πραγματικό κίνδυνο, bestCounter (Ng5 h6 e5!), όχι bestKingAttack σε captures, c/f opening lines', () => {
+    // 16. Rac1?! vs 16. Ng5 (e4 is already defended by Qd3, and 16...h6 is met tactically by 17. e5!)
+    const ng5Fen = 'r1bq1rk1/4bppp/p3pn2/1p6/3PP3/3QBNPP/P4PB1/R4RK1 w - - 1 16';
+    const rNoFalseDef = c(ng5Fen, 'a1c1', {
+      cls: 'inaccuracy',
+      best: ['f3g5', 'h7h6', 'e4e5'],
+      reply: ['c8b7'],
+      before: { cp: 111, mate: null },
+      after: { cp: 24, mate: null },
+    });
+    expect(rNoFalseDef.en).not.toContain('defending the pawn on e4');
+    expect(rNoFalseDef.en).toContain('relying on the tactical counter ⟨e5⟩ after ⟨h6⟩');
+    expect(rNoFalseDef.el).toContain('στην τακτική απάντηση ⟨e5⟩');
+
+    // Even when PV doesn't play h6, Ng5 must NEVER falsely claim "defending the pawn on e4"
+    const rBb7 = c(ng5Fen, 'a1c1', {
+      cls: 'inaccuracy',
+      best: ['f3g5', 'c8b7'],
+      reply: ['c8b7'],
+      before: { cp: 111, mate: null },
+      after: { cp: 24, mate: null },
+    });
+    expect(rBb7.en).not.toContain('defending the pawn on e4');
+
+    // Genuine endangered pawn (e4 attacked by Bb7 and Nf6, defended only by Qd3) SHOULD still trigger defendPiece when safe
+    const realDefFen = 'r2q1rk1/1b2bppp/p3pn2/1p6/3PP3/3Q1NPP/P2B1PB1/R4RK1 w - - 1 16';
+    const rRealDef = c(realDefFen, 'a1c1', {
+      cls: 'mistake',
+      best: ['f1e1', 'e6e5'],
+      reply: ['b7e4'],
+      before: { cp: 60, mate: null },
+      after: { cp: -120, mate: null },
+    });
+    expect(rRealDef.en).toContain('defending the pawn on e4');
+
+    // Capture near enemy king must NOT falsely say "adding pressure against the enemy king"
+    const capKingFen = 'r4rk1/ppp2ppp/3p1n2/4p1B1/4P3/3Q4/PPP2PPP/R4RK1 w - - 0 15';
+    const rCapKing = c(capKingFen, 'b2b4', {
+      cls: 'inaccuracy',
+      best: ['g5f6', 'd8f6'],
+      reply: ['a7a5'],
+      before: { cp: 90, mate: null },
+      after: { cp: 20, mate: null },
+    });
+    expect(rCapKing.en).not.toContain('adding pressure against the enemy king');
+
+    // f-file pawn capture says "opening lines on f5", not "opening the centre on f5"
+    const fFileFen = 'r1bq1rk1/ppp3pp/3p4/4pp2/4P3/5N2/PPP2PPP/R1BQ1RK1 w - - 0 12';
+    const rFFile = c(fFileFen, 'c2c3', {
+      cls: 'inaccuracy',
+      best: ['e4f5', 'c8f5'],
+      reply: ['f5e4'],
+      before: { cp: 80, mate: null },
+      after: { cp: 10, mate: null },
+    });
+    expect(rFFile.en).toContain('opening lines on f5');
+    expect(rFFile.en).not.toContain('opening the centre on f5');
+  });
 });

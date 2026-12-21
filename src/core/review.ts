@@ -10,7 +10,7 @@
  *
  * Evaluations are from White's perspective; `evals[i]` is the position after i plies (0 = starting position).
  */
-import { BISHOP, BLACK_BIT, F_CAPTURE, KNIGHT, NULL_MOVE, PAWN, Position, QUEEN, ROOK, START_FEN, moveTo } from './chess.ts';
+import { BISHOP, BLACK_BIT, F_CAPTURE, F_EP, KING, KNIGHT, NULL_MOVE, PAWN, Position, QUEEN, ROOK, START_FEN, moveFrom, moveTo } from './chess.ts';
 import type { OpeningInfo } from './eco.ts';
 import { materialCounts } from './material.ts';
 import { coachMemory, coachMove, evalBand } from './coach.ts';
@@ -89,7 +89,7 @@ export function analysisWorkers(cpus: number): number {
 export function parallelEngine(e: { path: string; args?: string[]; leela?: boolean; human?: unknown }): boolean {
   return !e.leela && !e.human && !/lc0|leela|maia/i.test([e.path, ...(e.args ?? [])].join(' '));
 }
-export type MoveClass = 'book' | 'brilliant' | 'great' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder' | 'missed';
+export type MoveClass = 'book' | 'brilliant' | 'great' | 'only' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder' | 'missed';
 export type Phase = 'opening' | 'middlegame' | 'endgame';
 export interface Text {
   el: string;
@@ -97,7 +97,7 @@ export interface Text {
   pt: string;
 }
 
-export const MOVE_CLASSES: MoveClass[] = ['book', 'brilliant', 'great', 'best', 'good', 'inaccuracy', 'mistake', 'blunder', 'missed'];
+export const MOVE_CLASSES: MoveClass[] = ['book', 'brilliant', 'great', 'only', 'best', 'good', 'inaccuracy', 'mistake', 'blunder', 'missed'];
 const PHASES: Phase[] = ['opening', 'middlegame', 'endgame'];
 
 export interface MoveReview {
@@ -110,7 +110,7 @@ export interface MoveReview {
   uci: string;
   /** null: side was not analyzed ("White / Black only" option) */
   cls: MoveClass | null;
-  /** 3 !!, 1 !, 6 ?!, 2 ?, 4 ?? (0: none) */
+  /** 3 !!, 1 !, 7 □, 6 ?!, 2 ?, 4 ?? (0: none) */
   nag: number;
   phase: Phase;
   /** player's win-probability loss (0..2) and centipawn loss */
@@ -266,32 +266,131 @@ function playLine(pos: Position, uci: string[], max: number): Position[] {
 }
 
 /**
- * Sacrifice: after the move and best reply, the player has ≥2 pawns less material than before, and (if the
- * line reaches) still two plies later, so not a simple trade. Not a sacrifice if the material was already
- * hanging before the move (opponent could capture it anyway; checked via a null move when not in check), nor
- * if on a short line the player recaptures immediately. Returns how much material was given up (0: not a sacrifice).
+ * Sacrifice:
+ * (A) Classic/positional sacrifice: after move + best reply, the player is down >=2 pawns and stays down >=2 two plies later
+ *     (excluding 5-ply same-square chain trades and pieces already hanging before the move).
+ * (B) 2-move tactical sacrifice: opponent captures the moved piece for >=2 material, and our immediate follow-up is NOT a
+ *     simple recapture on the same square (strikes on another square, delivers checkmate, or sacrifices the queen for less material).
+ * (C) Declined sacrifice: a piece (>= knight) moves onto a square where the opponent can legally win >=2 net material even
+ *     after our best recapture on that square, yet the opponent's best reply declines taking it.
+ * Returns how much material was sacrificed (0: not a sacrifice).
  */
 export function sacrifice(before: Position, move: string, reply: string[]): number {
   const me = before.turn;
   const m0 = balance(before, me);
-  const line = playLine(before, [move, ...reply], 4);
-  if (line.length < 2) return 0;
-  const drop1 = m0 - balance(line[1], me);
-  if (drop1 < 2) return 0;
-  if (line.length >= 4 && m0 - balance(line[3], me) < 2) return 0;
-  const mv = before.parseUci(move);
-  const cap = line[0].parseUci(reply[0]);
-  if (!before.inCheck()) {
+  const p = before.clone();
+  const line: Position[] = [];
+  const moves: number[] = [];
+  for (const u of [move, ...reply].slice(0, 5)) {
+    const m = p.parseUci(u);
+    if (!m) break;
+    moves.push(m);
+    p.makeMove(m);
+    line.push(p.clone());
+  }
+  if (!line.length) return 0;
+  const mv = moves[0];
+  const to = moveTo(mv);
+
+  const alreadyHanging = (replyUci: string | undefined, targetSq: number): boolean => {
+    if (before.inCheck() || !replyUci) return false;
     const pass = before.clone();
     pass.makeMove(NULL_MOVE);
-    const already = pass.parseUci(reply[0]);
-    if (already && already & F_CAPTURE && moveTo(already) !== moveTo(mv)) return 0;
+    const already = pass.parseUci(replyUci);
+    return Boolean(already && already & F_CAPTURE && moveTo(already) !== targetSq);
+  };
+
+  if (line.length >= 2) {
+    const drop1 = m0 - balance(line[1], me);
+    if (drop1 >= 2) {
+      if (alreadyHanging(reply[0], to)) return 0;
+      const cap = moves[1];
+      const capSq = moveTo(cap);
+      const drop3 = line.length >= 4 ? m0 - balance(line[3], me) : line.length === 3 ? m0 - balance(line[2], me) : drop1;
+      // reject 5-ply pure same-square chain exchanges (e.g. Nxe4 Qxe4 Qxe4 Nxe4 Rxe4)
+      if (
+        line.length >= 5 &&
+        moveTo(moves[2]) === capSq &&
+        moveTo(moves[3]) === capSq &&
+        moveTo(moves[4]) === capSq &&
+        m0 - balance(line[4], me) < 2
+      ) {
+        return 0;
+      }
+      // (A) classic / positional sacrifice
+      if (drop3 >= 2) {
+        if (line.length === 2 && cap && line[1].isAttacked(capSq, me)) {
+          const back = VALUE[line[1].board[capSq] & 7];
+          if (drop1 - back < 2) return 0;
+        }
+        return drop1;
+      }
+      // (B) 2-move tactical sacrifice (deflection, decoy, clearance, queen sacrifice, forcing mate)
+      if (capSq === to && moves.length >= 3) {
+        const ourNext = moves[2];
+        const diffSqFollowup = moveTo(ourNext) !== capSq;
+        const queenExchangeSac = drop1 >= 4 && drop3 >= 1;
+        const matesSoon = line[2].isCheckmate() || (line.length >= 5 && line[4].isCheckmate());
+        if (diffSqFollowup || queenExchangeSac || matesSoon) return drop1;
+      }
+    }
   }
-  if (line.length < 4 && cap && line[1].isAttacked(moveTo(cap), me)) {
-    const back = VALUE[line[1].board[moveTo(cap)] & 7];
-    if (drop1 - back < 2) return 0;
+
+  // (C) declined sacrifice: offered piece (>= knight) is legally capturable for >=2 net material, yet best reply declines
+  const movedType = line[0].board[to] & 7;
+  if (movedType >= KNIGHT && movedType !== KING) {
+    const capVal = mv & F_CAPTURE ? (mv & F_EP ? 1 : VALUE[before.board[to] & 7]) : 0;
+    const myVal = VALUE[movedType];
+    if (myVal - capVal >= 2) {
+      const fromSq = moveFrom(mv);
+      let wasHangingBefore = false;
+      if (!before.inCheck()) {
+        const pass = before.clone();
+        pass.makeMove(NULL_MOVE);
+        for (const om of pass.legalMoves()) {
+          if (moveTo(om) === fromSq && om & F_CAPTURE) {
+            const pc = pass.clone();
+            pc.makeMove(om);
+            const rec = pc.legalMoves().filter((r) => moveTo(r) === fromSq && r & F_CAPTURE);
+            const recV = rec.length ? VALUE[pc.board[fromSq] & 7] : 0;
+            if (myVal - recV >= 2) {
+              wasHangingBefore = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!wasHangingBefore) {
+        const r0 = moves[1];
+        const r0TakesTo = Boolean(r0 && r0 & F_CAPTURE && moveTo(r0) === to);
+        const r0TakesOther = Boolean(r0 && r0 & F_CAPTURE && VALUE[line[0].board[moveTo(r0)] & 7] >= 3);
+        if (!r0TakesTo && !r0TakesOther) {
+          let maxNetDrop = 0;
+          for (const om of line[0].legalMoves()) {
+            if (moveTo(om) === to && om & F_CAPTURE) {
+              const pCap = line[0].clone();
+              pCap.makeMove(om);
+              const ourRecaps = pCap.legalMoves().filter((r) => moveTo(r) === to && r & F_CAPTURE);
+              const recapGain = ourRecaps.length ? VALUE[pCap.board[to] & 7] : 0;
+              const netDrop = myVal - capVal - recapGain;
+              if (netDrop >= 2) maxNetDrop = Math.max(maxNetDrop, netDrop);
+            }
+          }
+          if (maxNetDrop >= 2) return maxNetDrop;
+        }
+      }
+    }
   }
-  return drop1;
+  return 0;
+}
+
+/** Obvious grab of a completely undefended enemy piece (>= knight), which should not earn ! or □ badges. */
+function isTrivialFreeCapture(before: Position, mv: number): boolean {
+  if (!(mv & F_CAPTURE) || mv & F_EP) return false;
+  const to = moveTo(mv);
+  const victim = before.board[to] & 7;
+  if (victim < KNIGHT) return false;
+  return !before.isAttacked(to, before.turn ^ 1);
 }
 
 const PIECE_EL = ['', 'ένα πιόνι', 'τον ίππο', 'τον αξιωματικό', 'τον πύργο', 'τη βασίλισσα'];
@@ -425,6 +524,8 @@ export function reviewGame(inp: ReviewInput): GameReview {
   let phase = 0;
   let prevMove = 0;
   let prevFen: string | null = null;
+  const seenPositions = new Map<string, number>();
+  const lastBadgePly = [-99, -99];
   /** what Ruru has already told each side, and the evaluations after each of its moves (the game "thread") */
   const mem = [coachMemory(), coachMemory()];
   const trend: number[][] = [[], []];
@@ -453,6 +554,13 @@ export function reviewGame(inp: ReviewInput): GameReview {
     const recapture = Boolean(prevMove && mv & F_CAPTURE && prevMove & F_CAPTURE && moveTo(prevMove) === moveTo(mv));
     const wB = white ? wins[i - 1] : 100 - wins[i - 1];
     const wA = white ? wins[i] : 100 - wins[i];
+    const side = white ? 0 : 1;
+    const pAfter = pos.clone();
+    pAfter.makeMove(mv);
+    const posKey = pAfter.fen().split(' ').slice(0, 4).join(' ');
+    const seenBefore = (seenPositions.get(posKey) ?? 0) > 0;
+    seenPositions.set(posKey, (seenPositions.get(posKey) ?? 0) + 1);
+    const repeatPos = seenBefore || (pAfter.inCheck() && i - lastBadgePly[side] <= 2 && Math.abs(povA) <= 0.08);
     let cls: MoveClass | null = null;
     let nag = 0;
     let reason: Text | null = null;
@@ -461,21 +569,37 @@ export function reviewGame(inp: ReviewInput): GameReview {
       if (isBook) cls = 'book';
       else if (isBest || (cpLoss <= 15 && wcLoss < 0.03)) {
         const sec = before.second;
-        const gap = sec ? povB - pov * winningChances(sec.cp, sec.mate) : 0;
-        const sac = legal > 1 ? sacrifice(pos, uci, after.bestUci) : 0;
-        if (sac && povA >= -0.1 && povB < 0.9 && (!sec || gap >= 0.1)) {
+        const secPov = sec ? pov * winningChances(sec.cp, sec.mate) : null;
+        const gap = secPov !== null ? povB - secPov : 0;
+        const sac = legal > 1 && !repeatPos ? sacrifice(pos, uci, after.bestUci) : 0;
+        const trivialFree = isTrivialFreeCapture(pos, mv);
+        const mateIn1 = before.mate !== null && Math.abs(before.mate) === 1;
+        if (sac && povA >= -0.15 && povB < 0.85 && (!sec || gap >= 0.12)) {
           cls = 'brilliant';
           nag = 3;
+          lastBadgePly[side] = i;
           reason = povA >= 0.5 ? { el: `Θυσία (−${sac}) που κερδίζει`, en: `A sacrifice (−${sac}) that wins`, pt: `Sacrifício (−${sac}) que ganha` } : { el: `Θυσία (−${sac}) που κρατάει τη θέση`, en: `A sacrifice (−${sac}) that holds`, pt: `Sacrifício (−${sac}) que segura a posição` };
-        } else if (isBest && sec && gap >= 0.2 && legal > 2 && !recapture && povB > -0.5 && povB < 0.9) {
-          cls = 'great';
-          nag = 7;
-          reason =
-            povA >= 0.5
-              ? { el: 'Η μόνη κίνηση που κερδίζει', en: 'The only winning move', pt: 'O único lance que ganha' }
-              : povA >= 0.25
-                ? { el: 'Η μόνη κίνηση που κρατάει το πλεονέκτημα', en: 'The only move that keeps the advantage', pt: 'O único lance que mantém a vantagem' }
-                : { el: 'Μοναδική κίνηση που κρατάει τη θέση', en: 'The only move that holds', pt: 'O único lance que segura a posição' };
+        } else if (isBest && sec && secPov !== null && legal > 2 && !recapture && !trivialFree && !mateIn1 && !repeatPos) {
+          const escapesMate = sec.mate !== null && pov * sec.mate < 0 && povA >= -0.35;
+          const savingOnly = povB < 0.55 && (escapesMate || (gap >= 0.35 && secPov <= -0.35 && povA >= -0.35));
+          if (savingOnly) {
+            cls = 'only';
+            nag = 7;
+            lastBadgePly[side] = i;
+            reason = escapesMate
+              ? { el: 'Μοναδική κίνηση που γλιτώνει το ματ', en: 'The only move that avoids mate', pt: 'O único lance que evita o mate' }
+              : { el: 'Μοναδική κίνηση που κρατάει τη θέση', en: 'The only move that holds', pt: 'O único lance que segura a posição' };
+          } else if (gap >= 0.2 && povA >= -0.3 && povB < 0.85 && secPov < 0.5) {
+            cls = 'great';
+            nag = 1;
+            lastBadgePly[side] = i;
+            reason =
+              povA >= 0.5
+                ? { el: 'Δυνατή κίνηση που κρίνει τη θέση', en: 'A strong, decisive move', pt: 'Um lance forte e decisivo' }
+                : povA >= 0.2
+                  ? { el: 'Δυνατή κίνηση που χτίζει πλεονέκτημα', en: 'A strong move that builds an advantage', pt: 'Um lance forte que constrói vantagem' }
+                  : { el: 'Δυνατή κίνηση σε κρίσιμη στιγμή', en: 'A strong move in a critical moment', pt: 'Um lance forte em um momento crítico' };
+          } else cls = 'best';
         } else cls = isBest ? 'best' : 'good';
       } else {
         nag = moveNag(wcLoss, cpLoss, i);
@@ -490,7 +614,6 @@ export function reviewGame(inp: ReviewInput): GameReview {
     }
     const prev = moves.at(-1);
     const fen = pos.fen();
-    const side = white ? 0 : 1;
     const c = cls
       ? coachMove(
           {
@@ -606,6 +729,8 @@ function keyMoments(moves: MoveReview[]): number[] {
         return 0.7;
       case 'mistake':
         return 0.5 + m.wcLoss;
+      case 'only':
+        return 0.45;
       case 'great':
         return 0.4;
       default:
@@ -901,6 +1026,7 @@ function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; blac
   }
   const brilliant = r.moves.find((m) => m.cls === 'brilliant');
   const great = r.moves.filter((m) => m.cls === 'great').length;
+  const only = r.moves.filter((m) => m.cls === 'only').length;
   const c = (k: MoveClass) => r.white.counts[k] + r.black.counts[k];
   const tally = [
     c('blunder') ? [plural(c('blunder'), 'σοβαρό λάθος', 'σοβαρά λάθη'), plural(c('blunder'), 'blunder', 'blunders'), plural(c('blunder'), 'capivarada', 'capivaradas')] : null,
@@ -914,10 +1040,18 @@ function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; blac
     hl.push(`Ξεχώρισε η θυσία ${brilliant.label}!!`);
     hlEn.push(`The highlight: the sacrifice ${brilliant.label}!!`);
     hlPt.push(`O destaque: o sacrifício ${brilliant.label}!!`);
+  } else if (only && great) {
+    hl.push(`Βρέθηκαν ${plural(great, 'δυνατή κίνηση', 'δυνατές κινήσεις')} (!) και ${plural(only, 'μοναδική', 'μοναδικές')} (□)`);
+    hlEn.push(`${plural(great, 'great move', 'great moves')} (!) and ${plural(only, 'only move', 'only moves')} (□) found`);
+    hlPt.push(`${plural(great, 'lance forte', 'lances fortes')} (!) e ${plural(only, 'lance único', 'lances únicos')} (□) encontrados`);
   } else if (great) {
-    hl.push(`Βρέθηκ${great === 1 ? 'ε 1 μοναδική κίνηση' : `αν ${great} μοναδικές κινήσεις`} (□)`);
-    hlEn.push(`${plural(great, 'only move', 'only moves')} found (□)`);
-    hlPt.push(`${plural(great, 'lance único encontrado', 'lances únicos encontrados')} (□)`);
+    hl.push(`Βρέθηκ${great === 1 ? 'ε 1 δυνατή κίνηση' : `αν ${great} δυνατές κινήσεις`} (!)`);
+    hlEn.push(`${plural(great, 'great move', 'great moves')} found (!)`);
+    hlPt.push(`${plural(great, 'lance forte encontrado', 'lances fortes encontrados')} (!)`);
+  } else if (only) {
+    hl.push(`Βρέθηκ${only === 1 ? 'ε 1 μοναδική κίνηση' : `αν ${only} μοναδικές κινήσεις`} (□)`);
+    hlEn.push(`${plural(only, 'only move', 'only moves')} found (□)`);
+    hlPt.push(`${plural(only, 'lance único encontrado', 'lances únicos encontrados')} (□)`);
   }
   if (tally.length) {
     hl.push(`συνολικά ${tally.map((t) => t[0]).join(', ')}`);
@@ -952,6 +1086,8 @@ export function criticalPlies(inp: ReviewInput, max = 8): number[] {
         return 1 + m.wcLoss;
       case 'brilliant':
         return 0.9;
+      case 'only':
+        return 0.55;
       case 'great':
         return 0.5;
       default:

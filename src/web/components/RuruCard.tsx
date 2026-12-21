@@ -12,7 +12,8 @@ import { reportError, useApp } from '../store.ts';
 
 const SYMBOLS: Array<{ cls: MoveClass; sym: string; q: string; el: string; en: string }> = [
   { cls: 'brilliant', sym: '!!', q: 'brilliant', el: 'εξαιρετική', en: 'brilliant' },
-  { cls: 'great', sym: '□', q: 'only', el: 'μοναδική', en: 'only move' },
+  { cls: 'great', sym: '!', q: 'good', el: 'δυνατή', en: 'great move' },
+  { cls: 'only', sym: '□', q: 'only', el: 'μοναδική', en: 'only move' },
   { cls: 'inaccuracy', sym: '?!', q: 'dubious', el: 'ανακρίβεια', en: 'inaccuracy' },
   { cls: 'mistake', sym: '?', q: 'mistake', el: 'λάθος', en: 'mistake' },
   { cls: 'blunder', sym: '??', q: 'blunder', el: 'σοβαρό λάθος', en: 'blunder' },

@@ -162,7 +162,8 @@ const pct = (a: number | null) => (a === null ? '—' : `${Math.round(a)}%`);
 /** Counter columns: symbol, category, color (see --q-* in styles.css), label. */
 const COUNTERS: Array<{ cls: MoveClass; sym: string; q: string; el: string; en: string }> = [
   { cls: 'brilliant', sym: '!!', q: 'brilliant', el: 'Εξαιρετική κίνηση (θυσία)', en: 'Brilliant move (sacrifice)' },
-  { cls: 'great', sym: '□', q: 'only', el: 'Μοναδική κίνηση', en: 'Only move' },
+  { cls: 'great', sym: '!', q: 'good', el: 'Δυνατή κίνηση', en: 'Great move' },
+  { cls: 'only', sym: '□', q: 'only', el: 'Μοναδική κίνηση', en: 'Only move' },
   { cls: 'book', sym: 'Book', q: 'book', el: 'Θεωρία', en: 'Theory' },
   { cls: 'inaccuracy', sym: '?!', q: 'dubious', el: 'Ανακρίβεια', en: 'Inaccuracy' },
   { cls: 'mistake', sym: '?', q: 'mistake', el: 'Λάθος', en: 'Mistake' },
@@ -179,7 +180,8 @@ const PHASES: Array<[Phase, string, string]> = [
 /** Move classifications: symbol (also on the board, see REVIEW_BADGE in Board.tsx), color, label. */
 export const CLASS_INFO: Record<MoveClass, { sym: string; q: string; el: string; en: string }> = {
   brilliant: { sym: '!!', q: 'brilliant', el: 'Εξαιρετική κίνηση', en: 'Brilliant move' },
-  great: { sym: '□', q: 'only', el: 'Μοναδική κίνηση', en: 'Only move' },
+  great: { sym: '!', q: 'good', el: 'Δυνατή κίνηση', en: 'Great move' },
+  only: { sym: '□', q: 'only', el: 'Μοναδική κίνηση', en: 'Only move' },
   best: { sym: '✓', q: 'best', el: 'Η καλύτερη κίνηση', en: 'Best move' },
   good: { sym: '•', q: 'fine', el: 'Καλή κίνηση', en: 'Good move' },
   book: { sym: '', q: 'book', el: 'Θεωρία', en: 'Theory' },
@@ -404,7 +406,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
           <button className="icon-btn" disabled={cur < 0 || cur >= main.length - 1} onClick={() => main[cur + 1] && ctrl.goTo(main[cur + 1])} title={L('Επόμενη κίνηση', 'Next move')}>
             <ChevronRight size={15} />
           </button>
-          <button className="kb-chip rv-next" disabled={quiet} onClick={nextCritical} title={L('Η επόμενη κίνηση με !! □ ?! ? ?? ή χαμένη νίκη', 'The next move with !! □ ?! ? ?? or a missed win')}>
+          <button className="kb-chip rv-next" disabled={quiet} onClick={nextCritical} title={L('Η επόμενη κίνηση με !! ! □ ?! ? ?? ή χαμένη νίκη', 'The next move with !! ! □ ?! ? ?? or a missed win')}>
             <SkipForward size={12} />
             {L('Επόμενη κρίσιμη', 'Next key move')}
           </button>
@@ -485,7 +487,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
         <Activity size={13} />
         {L('Γράφημα', 'Graph')}
       </button>
-      <button className="kb-chip" aria-pressed={badgesOn} onClick={onToggleBadges} title={L('Σήματα κατηγορίας (!! □ ✓ ?! ? ?? ×) στη σκακιέρα', 'Class badges (!! □ ✓ ?! ? ?? ×) on the board')}>
+      <button className="kb-chip" aria-pressed={badgesOn} onClick={onToggleBadges} title={L('Σήματα κατηγορίας (!! ! □ ✓ ?! ? ?? ×) στη σκακιέρα', 'Class badges (!! ! □ ✓ ?! ? ?? ×) on the board')}>
         <Tag size={13} />
         {L('Σήματα', 'Badges')}
       </button>
@@ -621,7 +623,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
           </div>
 
           <div className="rv-actions">
-            <button className="kb-btn sm" onClick={nextCritical} title={L('Η επόμενη κίνηση με !! □ ?! ? ?? ή χαμένη νίκη, με το σχόλιο της Ruru', 'The next move with !! □ ?! ? ?? or a missed win, with Ruru’s comment')}>
+            <button className="kb-btn sm" onClick={nextCritical} title={L('Η επόμενη κίνηση με !! ! □ ?! ? ?? ή χαμένη νίκη, με το σχόλιο της Ruru', 'The next move with !! ! □ ?! ? ?? or a missed win, with Ruru’s comment')}>
               <SkipForward size={14} />
               {L('Επόμενη κρίσιμη', 'Next key move')}
             </button>
@@ -656,7 +658,7 @@ export function ReviewPanel({ ctrl, fa, valid, names, style, graphOn, onToggleGr
               </button>
               {momentsOpen &&
                 moments.map((m) => {
-                  const q = m.cls === 'brilliant' ? 'brilliant' : m.cls === 'great' ? 'only' : m.cls === 'inaccuracy' ? 'dubious' : m.cls === 'mistake' ? 'mistake' : m.cls === 'missed' ? 'missed' : 'blunder';
+                  const q = m.cls === 'brilliant' ? 'brilliant' : m.cls === 'great' ? 'good' : m.cls === 'only' ? 'only' : m.cls === 'inaccuracy' ? 'dubious' : m.cls === 'mistake' ? 'mistake' : m.cls === 'missed' ? 'missed' : 'blunder';
                   const open = Boolean(lines[m.ply]) && Boolean(m.best);
                   return (
                     <div key={m.ply} className={`rv-km${cur === m.ply ? ' on' : ''}`}>

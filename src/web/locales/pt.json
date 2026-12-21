@@ -544,7 +544,6 @@
   "Choose your name to find friends, see who is online, chat, and play or analyse together. No email, no password.": "Escolha seu nome para encontrar amigos, ver quem está online, conversar e jogar ou analisar juntos. Sem e-mail, sem senha.",
   "Choose…": "Escolha…",
   "Christmas (Winter Night)": "Natal (Noite de inverno)",
-  "Class badges (!! □ ✓ ?! ? ?? ×) on the board": "Selos de classificação (!! □ ✓ ?! ? ?? ×) no tabuleiro",
   "Classic endgame positions: famous studies (Lucena, Philidor, Saavedra, Réti, Vančura), the basic mates (queen, rook, two bishops, bishop and knight), pawn breakthroughs, major-piece endings and positions by Capablanca and Nunn.": "Posições clássicas de finais: estudos famosos (Lucena, Philidor, Saavedra, Réti, Vančura), os mates básicos (dama, torre, dois bispos, bispo e cavalo), rupturas de peões, finais de peças pesadas e posições de Capablanca e Nunn.",
   "Classic endgames (Grafino, Pérez, Álvarez)": "Finais clássicos (Grafino, Pérez, Álvarez)",
   "Classic test suites; only the first move is judged.": "Baterias de testes clássicas; só o primeiro lance é avaliado.",
@@ -3034,11 +3033,7 @@
   "The name you type and the moves pass through a server (Cloudflare) and are deleted about a day later.": "O nome que você digita e os lances passam por um servidor (Cloudflare) e são apagados cerca de um dia depois.",
   "The name you type, the moves, the game and the chat pass through a server (Cloudflare) and are deleted about a day after the last activity. No account, cookies or tracking. Contact and reports: ": "O nome que você digitar, os lances, a partida e o chat passam por um servidor (Cloudflare) e são excluídos cerca de um dia após a última atividade. Sem conta, cookies ou rastreamento. Contato e denúncias: ",
   "The new version is downloaded from Ruru’s releases page on GitHub and checked to be the right file before it is installed. Without automatic downloads, the “Update” button downloads and installs with one click.": "A nova versão é baixada da página de versões do Ruru no GitHub e conferida para garantir que é o arquivo certo antes de ser instalada. Sem os downloads automáticos, o botão “Atualizar” baixa e instala com um clique.",
-  "The next move with !! □ ?! ? ?? or a missed win": "O próximo lance com !! □ ?! ? ?? ou uma vitória perdida",
-  "The next move with !! □ ?! ? ?? or a missed win, with Ruru’s comment": "O próximo lance com !! □ ?! ? ?? ou uma vitória perdida, com o comentário do Ruru",
   "The only move that holds": "O único lance que segura a posição",
-  "The only move that keeps the advantage": "O único lance que mantém a vantagem",
-  "The only winning move": "O único lance que ganha",
   "The opponent is moving…": "O adversário está jogando…",
   "The opponent would rather pass: every move makes the position worse.": "O adversário preferiria passar a vez: qualquer lance piora a posição.",
   "The opponent’s seat is already taken; you are watching as a spectator.": "O lugar do adversário já está ocupado; você está assistindo como espectador.",
@@ -3942,5 +3937,10 @@
   "← / → in the list: move back / forward": "← / → na lista: voltar / avançar",
   "←/→ in the game list": "←/→ na lista de partidas",
   "✓ Reference database": "✓ Banco de dados de referência",
-  "✓ in the library": "✓ na biblioteca"
+  "✓ in the library": "✓ na biblioteca",
+  "The next move with !! ! □ ?! ? ?? or a missed win": "O próximo lance com !! ! □ ?! ? ?? ou uma vitória perdida",
+  "Class badges (!! ! □ ✓ ?! ? ?? ×) on the board": "Selos de classificação (!! ! □ ✓ ?! ? ?? ×) no tabuleiro",
+  "The next move with !! ! □ ?! ? ?? or a missed win, with Ruru’s comment": "O próximo lance com !! ! □ ?! ? ?? ou uma vitória perdida, com o comentário do Ruru",
+  "Great move": "Lance forte",
+  "great move": "lance forte"
 }

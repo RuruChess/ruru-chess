@@ -558,7 +558,7 @@ export function BoardWindow({
   const marks = useMemo(() => {
     if (!rv) return null;
     const out = new Map<number, MoveMark>();
-    const CLS: Partial<Record<string, MoveMark>> = { brilliant: 'brilliant', great: 'only', inaccuracy: 'dubious', mistake: 'mistake', blunder: 'blunder', missed: 'missed' };
+    const CLS: Partial<Record<string, MoveMark>> = { brilliant: 'brilliant', great: 'good', only: 'only', inaccuracy: 'dubious', mistake: 'mistake', blunder: 'blunder', missed: 'missed' };
     for (const m of rv.review.moves) {
       const n = mainNodes[m.ply];
       const k = m.cls ? CLS[m.cls] : undefined;
@@ -1345,7 +1345,7 @@ export function BoardWindow({
         const e = src[i];
         if (!e) return null;
         const mv = rv?.review.moves[i - 1];
-        return { ...evalPoint(e), mark: fa.live ? 0 : mv?.cls === 'great' ? 6 : (GRAPH_MARK[mv?.nag ?? 0] ?? 0) };
+        return { ...evalPoint(e), mark: fa.live ? 0 : mv?.cls === 'only' ? 6 : (GRAPH_MARK[mv?.nag ?? 0] ?? 0) };
       });
     } else {
       pts = main.map((n, i) => {

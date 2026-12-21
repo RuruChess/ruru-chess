@@ -55,33 +55,42 @@ describe('review: ταξινόμηση κινήσεων', () => {
     expect(r.white.accuracy).toBeGreaterThan(r.black.accuracy!);
   });
 
-  it('□ μοναδική κίνηση (NAG 7): 3 επίπεδα (κρατάει τη θέση / κρατάει το πλεονέκτημα / κερδίζει)', () => {
+  it('! δυνατή κίνηση (NAG 1) vs □ μοναδική αμυντική κίνηση (NAG 7) χωρίς spam σε επανάληψη', () => {
+    expect(NAG_TEXT[1]).toBe('!');
     expect(NAG_TEXT[7]).toBe('□');
     const m = ['e2e4', 'e7e5', 'g1f3'];
-    // povA < 0.25 -> holds
-    const evHold = evals(START_FEN, m, { 2: { cp: 20, second: { cp: -200 } }, 3: { cp: 20 } });
+    // saving only move: holds (=) while 2nd-best collapses (-2.5) -> □ (only, NAG 7)
+    const evHold = evals(START_FEN, m, { 2: { cp: 20, second: { cp: -250 } }, 3: { cp: 20 } });
     const rHold = reviewGame({ startFen: START_FEN, moves: m, evals: evHold });
-    expect(rHold.moves[2].cls).toBe('great');
+    expect(rHold.moves[2].cls).toBe('only');
     expect(rHold.moves[2].nag).toBe(7);
     expect(rHold.moves[2].reason).toEqual({ el: 'Μοναδική κίνηση που κρατάει τη θέση', en: 'The only move that holds', pt: 'O único lance que segura a posição' });
-    // 0.25 <= povA < 0.5 (e.g. +2.78 -> winningChances = 0.47) -> keeps the advantage
+    // escaping forced mate -> □ (only, NAG 7)
+    const evMateSave = evals(START_FEN, m, { 2: { cp: 0, second: { mate: -2 } }, 3: { cp: 0 } });
+    const rMateSave = reviewGame({ startFen: START_FEN, moves: m, evals: evMateSave });
+    expect(rMateSave.moves[2].cls).toBe('only');
+    expect(rMateSave.moves[2].nag).toBe(7);
+    // strong move building advantage (0.2 <= povA < 0.5, sec=0) -> ! (great, NAG 1)
     const evAdv = evals(START_FEN, m, { 2: { cp: 278, second: { cp: 0 } }, 3: { cp: 278 } });
     const rAdv = reviewGame({ startFen: START_FEN, moves: m, evals: evAdv });
     expect(rAdv.moves[2].cls).toBe('great');
-    expect(rAdv.moves[2].nag).toBe(7);
-    expect(rAdv.moves[2].reason).toEqual({ el: 'Η μόνη κίνηση που κρατάει το πλεονέκτημα', en: 'The only move that keeps the advantage', pt: 'O único lance que mantém a vantagem' });
-    // povA >= 0.5 -> winning
+    expect(rAdv.moves[2].nag).toBe(1);
+    expect(rAdv.moves[2].reason).toEqual({ el: 'Δυνατή κίνηση που χτίζει πλεονέκτημα', en: 'A strong move that builds an advantage', pt: 'Um lance forte que constrói vantagem' });
+    // decisive winning move (povA >= 0.5, sec=0) -> ! (great, NAG 1)
     const evWin = evals(START_FEN, m, { 2: { cp: 350, second: { cp: 0 } }, 3: { cp: 350 } });
     const rWin = reviewGame({ startFen: START_FEN, moves: m, evals: evWin });
     expect(rWin.moves[2].cls).toBe('great');
-    expect(rWin.moves[2].nag).toBe(7);
-    expect(rWin.moves[2].reason).toEqual({ el: 'Η μόνη κίνηση που κερδίζει', en: 'The only winning move', pt: 'O único lance que ganha' });
+    expect(rWin.moves[2].nag).toBe(1);
+    expect(rWin.moves[2].reason).toEqual({ el: 'Δυνατή κίνηση που κρίνει τη θέση', en: 'A strong, decisive move', pt: 'Um lance forte e decisivo' });
+    // both moves already completely winning (secPov >= 0.5): simply "best", no badge spam
+    const evAlreadyWon = evals(START_FEN, m, { 2: { cp: 550, second: { cp: 350 } }, 3: { cp: 550 } });
+    expect(reviewGame({ startFen: START_FEN, moves: m, evals: evAlreadyWon }).moves[2].cls).toBe('best');
     // no 2nd line or small eval gap: simply "best"
     const ev2 = evals(START_FEN, m, { 2: { cp: 150, second: { cp: 120 } }, 3: { cp: 150 } });
     expect(reviewGame({ startFen: START_FEN, moves: m, evals: ev2 }).moves[2].cls).toBe('best');
   });
 
-  it('!! θυσία που κρατάει τη θέση (Bxh7+)', () => {
+  it('!! θυσία: κλασική (Bxh7+), τακτική 2 κινήσεων (Qxe8+ / Ne6), αρνηθείσα θυσία, χωρίς ψευδή chain trades', () => {
     const fen = 'r1bq1rk1/pppn1ppp/4p3/3pP3/3P4/3B1N2/PPP2PPP/RNBQK2R w KQ - 0 8';
     const before = Position.fromFen(fen);
     expect(sacrifice(before, 'd3h7', ['g8h7', 'f3g5', 'h7g8'])).toBe(2);
@@ -95,6 +104,13 @@ describe('review: ταξινόμηση κινήσεων', () => {
     // short line: if the piece is recaptured, it is not a sacrifice
     expect(sacrifice(Position.fromFen('4k3/8/5b2/8/3P4/5N2/8/4K3 w - - 0 1'), 'f3e5', ['f6e5'])).toBe(0);
     expect(sacrifice(Position.fromFen('4k3/8/5b2/8/8/5N2/8/4K3 w - - 0 1'), 'f3e5', ['f6e5'])).toBe(3);
+    // 2-move tactical sacrifice (deflection/decoy: knight offered on e6, after Bxe6 White wins on e5)
+    expect(sacrifice(Position.fromFen('r4rk1/pp3ppp/4b3/4q3/3N4/8/PP2QPPP/R4RK1 w - - 0 19'), 'd4e6', ['e5e6', 'e2e6', 'f7e6'])).toBe(0);
+    expect(sacrifice(Position.fromFen('r4rk1/pp1b1ppp/8/4q3/3N4/8/PP2QPPP/R4RK1 w - - 0 19'), 'd4e6', ['d7e6', 'e2e5', 'f8e8'])).toBe(3);
+    // 2-move queen sacrifice for rook + knight (Qxe8+ Nxe8 Rxe8+)
+    expect(sacrifice(Position.fromFen('4r1k1/pp3ppp/5n2/8/8/8/PP3PPP/4QRK1 w - - 0 26'), 'e1e8', ['f6e8', 'f1e8'])).toBe(4);
+    // declined sacrifice: knight steps en prise on e5, opponent declines because taking loses
+    expect(sacrifice(Position.fromFen('4k3/8/3p4/8/8/5N2/8/4K3 w - - 0 1'), 'f3e5', ['e8e7', 'e5c4', 'e7d7'])).toBe(3);
     const m = ['d3h7'];
     const ev = evals(fen, m, { 0: { cp: 100, second: { cp: -50 } }, 1: { cp: 150, best: ['g8h7', 'f3g5', 'h7g8'] } });
     const r = reviewGame({ startFen: fen, moves: m, evals: ev });

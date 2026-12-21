@@ -228,6 +228,19 @@ function danger(pos: Position, sq: number): 'free' | 'cheaper' | null {
   return att.some((s) => VAL[typeAt(pos, s)] < VAL[typeAt(pos, sq)]) ? 'cheaper' : null;
 }
 
+/** Whether an opponent pawn can legally push 1 square to safely attack `sq` (e.g. h6 kicking Ng5). */
+function pawnCanKick(pos: Position, sq: number, opp: number): boolean {
+  if (pos.turn !== opp) return false;
+  for (const mv of pos.legalMoves()) {
+    if (mv & F_CAPTURE || typeAt(pos, moveFrom(mv)) !== PAWN) continue;
+    const p = pos.clone();
+    p.makeMove(mv);
+    const pt = moveTo(mv);
+    if (p.pieceAttacks(pt, sq) && danger(p, pt) === null) return true;
+  }
+  return false;
+}
+
 /** Material of `color` minus opponent's (pawn = 1, excluding kings). */
 function material(pos: Position, color: number): number {
   let s = 0;
@@ -1203,6 +1216,85 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
         `${S} era melhor, tirando ${pn.po} do perigo.`,
       );
     }
+    // 0b) Tactical counterplay when opponent's best reply kicks the moved piece with a pawn (e.g. 16. Ng5 h6 17. e5!)
+    if (t >= KNIGHT && t !== KING && !(m.move & F_CAPTURE) && m.line.length >= 3) {
+      const rc = play(m.pos, m.line, 3);
+      if (rc.moves.length >= 3) {
+        const oppKick = rc.moves[1];
+        const ourCounter = rc.moves[2];
+        const oppFrom = moveFrom(oppKick);
+        const oppTo = moveTo(oppKick);
+        const kickedByPawn = !(oppKick & F_CAPTURE) && typeAt(rc.pos[0], oppFrom) === PAWN && rc.pos[1].pieceAttacks(oppTo, to);
+        const counterFrom = moveFrom(ourCounter);
+        const counterTo = moveTo(ourCounter);
+        if (kickedByPawn && counterFrom !== to && (rc.pos[2].inCheck() || Boolean(ourCounter & F_CAPTURE) || attackers(rc.pos[2], counterTo, me ^ 1).length === 0)) {
+          let hitsEnemy = rc.pos[2].inCheck() || Boolean(ourCounter & F_CAPTURE);
+          if (!hitsEnemy) {
+            forEachPiece(rc.pos[2], me ^ 1, (es, et) => {
+              if (et >= KNIGHT && rc.pos[2].pieceAttacks(counterTo, es)) hitsEnemy = true;
+            });
+          }
+          if (hitsEnemy) {
+            const sKick = san(rc.pos[0].san(oppKick));
+            const sCnt = san(rc.pos[1].san(ourCounter));
+            say(
+              'bestCounter',
+              '',
+              '',
+              '',
+              `Καλύτερο ήταν το ${S}, που βασίζεται στην τακτική απάντηση ${sCnt} αν ο αντίπαλος παίξει ${sKick}.`,
+              `${S} was better, relying on the tactical counter ${sCnt} after ${sKick}.`,
+              `${S} era melhor, apoiando-se na resposta tática ${sCnt} após ${sKick}.`,
+            );
+          }
+        }
+      }
+    }
+    // 0c) Concrete new threat created by the best move (mate, fork, or winning an undefended piece)
+    if (!m.after.inCheck()) {
+      const rm0 = m.line[1] ? m.after.parseUci(m.line[1]) : 0;
+      const taker0 = rm0 && rm0 & F_CAPTURE && moveTo(rm0) === to ? moveFrom(rm0) : -1;
+      const npB = passTurn(m.after);
+      const thB = npB ? findThreat(npB) : null;
+      const thFrom = thB ? parseSq(thB.uci.slice(0, 2)) : -1;
+      if (npB && thB && !thB.targets.includes(taker0) && !(taker0 >= 0 && thFrom === to) && !threatHolds(m.pos, thB)) {
+        const tsan = san(thB.san);
+        if (thB.kind === 'mate') {
+          say(
+            'bestThreatMate',
+            '',
+            '',
+            '',
+            `Καλύτερο ήταν το ${S}, απειλώντας ματ με το ${tsan}.`,
+            `${S} was better, threatening mate with ${tsan}.`,
+            `${S} era melhor, ameaçando mate com ${tsan}.`,
+          );
+        } else if (thB.kind === 'fork') {
+          const [a, b] = thB.targets.map((s) => NAMES[typeAt(npB, s)]);
+          say(
+            'bestThreatFork',
+            '',
+            '',
+            '',
+            `Καλύτερο ήταν το ${S}, στήνοντας πιρούνι με το ${tsan} (${a.acc} και ${b.acc}).`,
+            `${S} was better, setting up a fork with ${tsan} on the ${a.en} and ${b.en}.`,
+            `${S} era melhor, preparando um garfo com ${tsan} em ${a.po} e ${b.po}.`,
+          );
+        } else if (danger(npB, thB.targets[0]) === 'free' && o.povB >= 100) {
+          const tn = NAMES[typeAt(npB, thB.targets[0])];
+          const tat = squareName(thB.targets[0]);
+          say(
+            'bestThreatWin',
+            '',
+            '',
+            '',
+            `Καλύτερο ήταν το ${S}, απειλώντας ${tn.acc} στο ${tat}.`,
+            `${S} was better, threatening the ${tn.en} on ${tat}.`,
+            `${S} era melhor, ameaçando ${tn.po} em ${tat}.`,
+          );
+        }
+      }
+    }
     // 1) Endgame king activity (advancing king toward the centre / opponent's camp)
     if (o.phase === 'endgame' && t === KING && !(m.move & F_CAPTURE)) {
       const fwd = me === 0 ? rank(to) > rank(from) : rank(to) < rank(from);
@@ -1219,15 +1311,21 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
         );
       }
     }
-    // 1b) Defending an under-defended friendly piece or pawn
-    if (t !== KING && !(m.move & F_CAPTURE) && danger(m.after, to) === null) {
+    // 1b) Defending a genuinely endangered friendly piece or pawn (must be under-defended or in danger BEFORE, safe AFTER, and not immediately kicked by a pawn)
+    if (t !== KING && !(m.move & F_CAPTURE) && danger(m.after, to) === null && !(t >= KNIGHT && pawnCanKick(m.after, to, me ^ 1))) {
       let savedSq = -1;
       forEachPiece(m.after, me, (s, ts) => {
         if (s === to || ts === KING) return;
         const attB = attackers(m.pos, s, me ^ 1).length;
         const defB = defenders(m.pos, s, me).length;
-        if (attB > 0 && attB >= defB && !m.pos.pieceAttacks(from, s) && m.after.pieceAttacks(to, s) && defenders(m.after, s, me).length > defB) {
-          if (savedSq < 0 || VAL[ts] > VAL[typeAt(m.after, savedSq)]) savedSq = s;
+        const endangeredBefore = danger(m.pos, s) !== null || attB > defB;
+        if (!endangeredBefore) return;
+        if (!m.pos.pieceAttacks(from, s) && m.after.pieceAttacks(to, s)) {
+          const defA = defenders(m.after, s, me).length;
+          const attA = attackers(m.after, s, me ^ 1).length;
+          if (defA > defB && defA >= attA && danger(m.after, s) === null) {
+            if (savedSq < 0 || VAL[ts] > VAL[typeAt(m.after, savedSq)]) savedSq = s;
+          }
         }
       });
       if (savedSq >= 0) {
@@ -1244,8 +1342,8 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
         );
       }
     }
-    // 2) Bringing an extra piece into the attack against an exposed enemy king
-    if (t !== PAWN && t !== KING && queens(m.after, me) && kingZoneAttackers(m.after, me) > kingZoneAttackers(m.pos, me) && kingZoneAttackers(m.after, me) >= 2) {
+    // 2) Bringing an extra piece into the attack against the enemy king (quiet safe move only, never routine captures)
+    if (t !== PAWN && t !== KING && !(m.move & F_CAPTURE) && danger(m.after, to) === null && queens(m.after, me) && kingZoneAttackers(m.after, me) > kingZoneAttackers(m.pos, me) && kingZoneAttackers(m.after, me) >= 2) {
       say(
         'bestKingAttack',
         '',
@@ -1298,17 +1396,18 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
         );
       }
     }
-    // 4) Central pawn tension release / capture (e.g. cxd5, dxe5, dxc4)
+    // 4) Central / key-file pawn tension release / capture (d/e = centre, c/f = lines)
     if (t === PAWN && m.move & F_CAPTURE && !(m.move & F_EP) && !isRecapture && file(to) >= 2 && file(to) <= 5) {
       const at = squareName(to);
+      const isCenter = file(to) === 3 || file(to) === 4;
       say(
         'centralCapture',
         '',
         '',
         '',
-        `Καλύτερο ήταν το ${S}, ανοίγοντας τη θέση στο κέντρο (${at}).`,
-        `${S} was better, opening the centre on ${at}.`,
-        `${S} era melhor, abrindo o centro em ${at}.`,
+        isCenter ? `Καλύτερο ήταν το ${S}, ανοίγοντας τη θέση στο κέντρο (${at}).` : `Καλύτερο ήταν το ${S}, ανοίγοντας γραμμές στο ${at}.`,
+        isCenter ? `${S} was better, opening the centre on ${at}.` : `${S} was better, opening lines on ${at}.`,
+        isCenter ? `${S} era melhor, abrindo o centro em ${at}.` : `${S} era melhor, abrindo linhas em ${at}.`,
       );
     }
     // 5) Pushing a pawn to challenge the opponent's central pawns (e.g. c5, f6, c6)
@@ -1851,7 +1950,7 @@ export function coachLeelaNote(inp: CoachInput): CoachText | null {
   if (!leela && !humanTrap) return null;
 
   const isError = inp.cls === 'inaccuracy' || inp.cls === 'mistake' || inp.cls === 'blunder' || inp.cls === 'missed';
-  const isStrong = inp.cls === 'good' || inp.cls === 'best' || inp.cls === 'great' || inp.cls === 'brilliant';
+  const isStrong = inp.cls === 'good' || inp.cls === 'best' || inp.cls === 'great' || inp.cls === 'only' || inp.cls === 'brilliant';
 
   // Practical human trap set by a sound move (strictly board-verified on the resulting position)
   if (isStrong && humanTrap && humanTrap.errorProb >= 0.25 && humanTrap.punishCp >= 150 && humanTrap.errorSan) {
@@ -2062,8 +2161,8 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
     return done(problem, better);
   }
 
-  // good / best / ! / !!
-  const reason: Fact | null = inp.reason && (inp.cls === 'brilliant' || inp.cls === 'great') ? { key: inp.cls, el: `${inp.reason.el}.`, en: `${inp.reason.en}.`, pt: `${inp.reason.pt}.` } : null;
+  // good / best / ! / □ / !!
+  const reason: Fact | null = inp.reason && (inp.cls === 'brilliant' || inp.cls === 'great' || inp.cls === 'only') ? { key: inp.cls, el: `${inp.reason.el}.`, en: `${inp.reason.en}.`, pt: `${inp.reason.pt}.` } : null;
   if (mA !== null && mA < 0) return done(reason);
   if (mA !== null && mA > 0 && !m.after.isCheckmate()) {
     // checkmate on the horizon: stated once, and Ruru stays quiet while the move sequence continues

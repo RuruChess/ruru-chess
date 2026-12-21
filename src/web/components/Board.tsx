@@ -83,7 +83,8 @@ const BADGE: Record<number, BadgeStyle> = {
  * "good" has no badge and falls back to any NAG on the node */
 const REVIEW_BADGE: Record<string, BadgeStyle> = {
   brilliant: BADGE[3],
-  great: BADGE[7],
+  great: BADGE[1],
+  only: BADGE[7],
   best: { fill: '#2e7d32', text: '#fff', sym: '✓', icon: 'check' },
   book: { fill: '#4b6478', text: '#fff', sym: '', icon: 'book' },
   inaccuracy: BADGE[6],
