@@ -1665,6 +1665,9 @@ class Builder {
   }
   /** game from diagram: side to move and move number are inferred from the first move in the text */
   private lazy: { placement: string; turn: 'w' | 'b' | null; fen?: string } | null = null;
+  get hasLazyFen(): boolean {
+    return this.lazy !== null;
+  }
   /** named player game (`withPlayers`): never insert null moves ("--") */
   isPlayerGame = false;
   /** nodes created or touched while parsing a cited foreign miniature inside a player game's commentary */
@@ -3921,6 +3924,25 @@ class Builder {
           altDemoted = true;
         }
       }
+      // Digital EPUB/PDF annotated games: bold commentary alternative inside prose (e.g. "After 16...f5? 17.exf5",
+      // "Here too Black should try 36...f6 37.gxf6", or "14.Ne3!? Nf8 15.c4..." with non-bold continuation)
+      // when `parent` already has a bold main-line move: demote to variation so it never hijacks `mainTip`.
+      if (
+        !imageText &&
+        this.isPlayerGame &&
+        !stack.length &&
+        !label &&
+        !labelNext &&
+        tokMain &&
+        spot.parent.children.length > 0 &&
+        this.mainNodes.has(spot.parent.children[0]) &&
+        spot.parent.children[0].move !== spot.move
+      ) {
+        const nextMv = toks.slice(i + 1).find((q): q is Extract<Token, { k: 'move' }> => q.k === 'move');
+        const hasProseBefore = /\p{L}{2,}/u.test(pending);
+        const hasNonBoldContinuation = Boolean(nextMv && !nextMv.main) || (!nextMv && /\p{L}{3,}/u.test(afterMoveRaw));
+        if (hasProseBefore || hasNonBoldContinuation) altDemoted = true;
+      }
       if (!inProseVar && !t.main && !stack.length && !label && !labelNext && this.cursor !== this.game.root && pending.trim() && PROSE_VAR_INTRO_RE.test(pending)) {
         inProseVar = true;
         proseSavedCursor = this.cursor;
@@ -4107,7 +4129,7 @@ class Builder {
    * (≥ 3 bold nodes and ≥ 2× the first), promote the true main line to `children[0]`.
    */
   reconcileMainline(playerGame = false): void {
-    if (imageText) {
+    if (imageText || playerGame) {
       const memo = new Map<GameNode, number>();
       const boldDepth = (n: GameNode): number => {
         const hit = memo.get(n);
@@ -4452,10 +4474,13 @@ const DIAGRAM_THREAT_PREV_RE =
 
 /** True when a move immediately under a diagram is introduced as a prose threat/plan in the current sentence. */
 function isDiagramThreatMove(beforeText: string): boolean {
-  const clause = beforeText.replace(/^[\s\S]*?[.!?]\s+/, '');
+  const parts = beforeText.split(/(?:[.!?]\s+(?=[A-Z\d])|[:;]\s*)/);
+  const clause = parts[parts.length - 1] ?? beforeText;
+  if (DIAGRAM_THREAT_PREV_RE.test(clause)) return true;
+  if (/,\s*(?:so|but|however|therefore|hence|thus|now|here)\b/i.test(clause)) return false;
   return (
-    DIAGRAM_THREAT_PREV_RE.test(clause) ||
-    /\b(?:threatens?|threat\s+is|intending|aiming\s+(?:at|for)|idea\s+(?:of|is)|plan\s+(?:is|of))\b[^.!?]{0,55}\bby\s*$/i.test(clause)
+    /\b(?:threatens?|threat\s+(?:is|of)|intending|aiming\s+(?:at|for)|idea\s+(?:of|is)|plan\s+(?:is|of))\b[^.!?:;]{0,90}\b(?:by|and|or|then)\s*$/i.test(clause) ||
+    /\b(?:threatens?|threat\s+(?:is|of))\b[^:;,!?]{0,90}\b(?:followed\s+by|and|then)\s*$/i.test(clause)
   );
 }
 
@@ -9582,6 +9607,58 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     return INDEX_ENTRY_RE.test(t) && !/\s[A-Za-z]{1,2}\s?\d{0,6}\s?[)}]\s/.test(t);
   };
   const indexEntry = (k: number) => isIndexLine(k) && (isIndexLine(k - 1) || isIndexLine(k + 1));
+  // End-of-chapter tabular Variation-Tree / ECO move-grid pages (cells with superscript footnote numbers glued onto
+  // moves like "Bd312 Bb214 exd5!15 0-024 Rae119", no dot after the digits, and almost no normal prose).
+  const varTableSkipped = new Set<number>();
+  {
+    const GLUED_FN_MOVE_RE =
+      /(?:^|[\s…])(?:[KQRBN\u2654-\u265F\uE000-\uF8FF][a-h1-8]?x?[a-h][1-8]|[a-h]x?[a-h]?[1-8]|O-O(?:-O)?|0-0(?:-0)?)[+#†‡!?]{0,2}(\d{2,3})(?![.\d])(?=[\s,;∞=±∓⩲⩱/]|$)/g;
+    const proseWordCount = (s: string): number =>
+      (s.match(/\b[A-Za-z]{4,}\b/g) ?? []).filter((w) => !/^(?:[a-h]x[a-h][1-8]|cxd[1-8]|dxc[1-8]|exd[1-8]|dxe[1-8]|fxe[1-8]|exf[1-8]|gxf[1-8]|fxg[1-8]|hxg[1-8]|gxh[1-8]|axb[1-8]|bxa[1-8]|bxc[1-8]|cxb[1-8])$/.test(w)).length;
+    const dottedMovesCount = (s: string): number => (s.match(/\b\d{1,2}\.(?:\.\.)?\s*[KQRBN\u2654-\u265F\uE000-\uF8FFa-h]/g) ?? []).length;
+    const pageRows = new Map<number, number>();
+    const strongRow = new Set<number>();
+    for (let k = 0; k < paragraphs.length; k++) {
+      const q = paragraphs[k];
+      if (q.diagram) continue;
+      const t = q.text.trim();
+      if (!t || t.length > 600) continue;
+      const fnMatches = [...t.matchAll(GLUED_FN_MOVE_RE)];
+      if (fnMatches.length < 2) continue;
+      const pw = proseWordCount(t);
+      const dm = dottedMovesCount(t);
+      const nums = fnMatches.map((m) => Number(m[1]));
+      const nonMono = nums.some((n, idx) => idx > 0 && (n < nums[idx - 1] || n - nums[idx - 1] > 1)) || nums.some((n) => n >= 40);
+      const isStrong =
+        (fnMatches.length >= 3 && pw <= 3 && dm <= 1) ||
+        (fnMatches.length >= 2 && pw <= 2 && dm === 0 && (nonMono || /…|[!?]\d{2,3}|0-0\d{2,3}/.test(t)));
+      if (isStrong) {
+        strongRow.add(k);
+        pageRows.set(q.page, (pageRows.get(q.page) ?? 0) + 1);
+      }
+      if (fnMatches.length >= 5 && pw <= 3 && dm <= 2) {
+        varTableSkipped.add(k);
+      }
+    }
+    const tablePages = new Set<number>([...pageRows.entries()].filter(([, cnt]) => cnt >= 2).map(([pg]) => pg));
+    if (tablePages.size) {
+      for (let k = 0; k < paragraphs.length; k++) {
+        const q = paragraphs[k];
+        if (!tablePages.has(q.page) || q.diagram) continue;
+        if (strongRow.has(k)) {
+          varTableSkipped.add(k);
+          continue;
+        }
+        const t = q.text.trim();
+        if (!t) continue;
+        if (chapterOf(t) !== null && !/^\d{1,2}\s+[KQRBN\uE000-\uF8FFa-h…]/.test(t)) continue;
+        const pw = proseWordCount(t);
+        const dm = dottedMovesCount(t);
+        if (pw <= 4 && dm <= 2) varTableSkipped.add(k);
+      }
+    }
+  }
+  let inlineExerciseNo = 0;
   // inline game in text: line with players ("Kochiev - Ivanov USSR 1976") followed by moves from move 1
   const FIRST_NUM_RE = new RegExp(String.raw`(?:^|\s)(\d{1,3})\s?\.?\s?(?:\.\.\.)?\s?(?=${SAN_SRC})`);
   const startsGame = (at: number): boolean => {
@@ -11332,8 +11409,8 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
     }
     if (inToc) continue;
     // variation index with page numbers at the start of the chapter ("A2) 7.cxd5 Nxd5 8.Qb3 216"): neither
-    // moves nor labels (the index's "B)" is not section B yet)
-    if (indexEntry(pi)) continue;
+    // moves nor labels (the index's "B)" is not section B yet), plus tabular ECO/variation-tree pages
+    if (indexEntry(pi) || varTableSkipped.has(pi)) continue;
     if (p.heading && waitChapterTitle && gameChapter && !inToc) {
       const pl = gamePlayers(text);
       if (pl) {
@@ -11392,7 +11469,22 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       continue;
     }
     titleOpen = false;
-    if (SKIP_RE.test(text)) continue;
+    if (SKIP_RE.test(text)) {
+      const curB = builder as Builder | null;
+      if (
+        curB &&
+        !curB.game.headers.Exercise &&
+        (/^show\/hide(?:\s+solution)?$/i.test(text) ||
+          (/^solution$/i.test(text) &&
+            (exercises ||
+              /\bexercise\b/i.test(`${curB.game.headers.White ?? ''} ${curB.game.headers.Black ?? ''}`) ||
+              /(?:■|\b(?:white|black)\s+to\s+move\b)/i.test(curB.game.root.comment))))
+      ) {
+        curB.game.headers.Exercise = String(++inlineExerciseNo);
+        if (!curB.game.isStandardStart || curB.hasLazyFen) curB.exercise = true;
+      }
+      continue;
+    }
     // "Conclusion" (centered title or heading): text up to the next heading is the chapter's
     // conclusion, at the end of the main line, and any moves it mentions stay text (used to split into fragments, one per
     // move mentioned)

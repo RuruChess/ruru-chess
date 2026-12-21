@@ -3827,4 +3827,105 @@ describe('Wave 11: drift-proof Global Gold-Anchor exercise matcher, zero bogus n
     expect(mainMoves(g2)).toContain('2. c4 c5 3. d5 b5 4. cxb5 a6');
     expect(mainMoves(g2)).toContain('9... Bg7 10. Nf3 O-O 11. Bd3 1-0'.replace('9... ', ''));
   });
+
+  it('demotes bold commentary alternatives in digital player games, reconciles deep bold mainlines, skips tabular variation trees, marks Show/Hide Solution exercises, and guards multi-move diagram threats', () => {
+    const mainMoves = (g: string) => {
+      let m = moves(g);
+      for (let prev = ''; prev !== m; ) {
+        prev = m;
+        m = m.replace(/\([^()]*\)/g, '');
+      }
+      return m.replace(/\d+\.\.\.\s+/g, '').replace(/\s+/g, ' ').trim();
+    };
+    const mix = (runs: Array<{ text: string; main: boolean }>, page = 1): BookParagraph => ({
+      page,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs,
+      text: runs.map((r) => r.text).join(''),
+    });
+
+    // 1) Bold commentary alternative inside prose ("After 4...Nf6? ..." / "5.Be2!? d6 ...") must NOT steal mainTip in digital player games
+    const resAlt = parseBook(
+      [
+        headOn('Game 1', 1),
+        para('Mercer - Kovac', true, 1),
+        para('Harbor 2005', false, 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4', true, 1),
+        mix([{ text: 'After ', main: false }, { text: '4.Bxc6', main: true }, { text: ' dxc6 5.O-O Bd6 Black is solid.', main: false }], 1),
+        para('4...Nf6 5.O-O', true, 1),
+        mix([{ text: '5.Qe2', main: true }, { text: ' b5 6.Bb3 Be7 is quieter.', main: false }], 1),
+        para('5...Be7 6.Re1 b5 7.Bb3 d6 8.c3 O-O 1-0', true, 1),
+      ],
+      opts,
+    );
+    const gAlt = games(resAlt.pgn)[0];
+    expect(mainMoves(gAlt)).toBe('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 1-0');
+    expect(moves(gAlt)).toMatch(/\(\s*4\. Bxc6 dxc6 5\. O-O Bd6\s*\)/);
+    expect(moves(gAlt)).toMatch(/\(\s*5\. Qe2 b5 6\. Bb3 Be7\s*\)/);
+
+    // 2) Bold prose suggestion BEFORE the real bold mainline ("should have played 1.h4. Instead he played 1.d4 ..."): boldDepth promotes real mainline
+    const resRec = parseBook(
+      [
+        headOn('Game 2', 2),
+        para('Varga - Solis', true, 2),
+        para('Harbor 2006', false, 2),
+        mix([{ text: 'Here White should have played ', main: false }, { text: '1.c4', main: true }, { text: ' instead. He played', main: false }], 2),
+        para('1.e4', true, 2),
+        para('and after', false, 2),
+        para('1...e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5', true, 2),
+      ],
+      opts,
+    );
+    expect(mainMoves(games(resRec.pgn)[0])).toBe('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 *');
+
+    // 3) Tabular Variation-Tree page (glued footnote digits like Bd312, Bb214, exd5!15, 0-024) is cleanly skipped
+    const resTab = parseBook(
+      [
+        headOn('Chapter 1: Open Lines', 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5', true, 1),
+        para('Bd312 Bb214 exd5!15 Qe2+17 Bc418 d6 Bxb4 Bc510 exd4 Bb611', false, 2),
+        para('… d427 Bc420 Bxd522 Nc323 0-024 Ba5 Bxc325', false, 2),
+        para('… … Na334 d336 h338 fxe540 Nc441', false, 2),
+      ],
+      opts,
+    );
+    expect(resTab.pgn).not.toContain('Bd312');
+    expect(resTab.pgn).not.toContain('Bxd522');
+
+    // 4) Interactive "Show/Hide Solution" marks the entry as Exercise while preserving standard-start seedLine moves
+    const resEx = parseBook(
+      [
+        headOn('Chapter 1: Spanish Lines', 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3', true, 1),
+        headOn('Chapter 2: Exercises', 5),
+        para('Nolan, A. - Turek, B.', true, 5),
+        para('Punish White.', false, 5),
+        para('Show/Hide Solution', false, 5),
+        para('6...b5 7.Bb3 d6', true, 5),
+      ],
+      { ...opts, fullBook: true },
+    );
+    const exG = games(resEx.pgn).find((g) => header(g).includes('Nolan'));
+    expect(exG).toBeDefined();
+    expect(header(exG!)).toContain('[Exercise "1"]');
+    expect(header(exG!)).toContain('[BookKind "exercise"]');
+    expect(exG).not.toContain('Show/Hide Solution');
+
+    // 5) Multi-move diagram threat sentence ("White threatens 1.h7+ followed by 2.Rb8+ and 3.f7.") keeps lazyFen turn for actual 1...Rg1+
+    const threatPl = '6k1/1R6/5P1P/6K1/8/8/8/r7';
+    const resThr = parseBook(
+      [
+        headOn('Chapter 3: Rook Endings', 1),
+        diag(91, threatPl, null, 1),
+        para('White threatens 1.h7+ followed by 2.Rb8+ and 3.f7. Checks are the only option.', false, 1),
+        para('1...Rg1+ 2.Kf5 Rf1+ 3.Ke6', true, 1),
+      ],
+      opts,
+    );
+    const gThr = games(resThr.pgn)[0];
+    expect(gThr).toContain(`[FEN "${threatPl} b - - 0 1"]`);
+    expect(mainMoves(gThr)).toBe('Rg1+ 2. Kf5 Rf1+ 3. Ke6 *');
+  });
 });
