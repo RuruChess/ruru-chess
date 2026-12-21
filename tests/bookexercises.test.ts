@@ -228,6 +228,33 @@ describe('ασκήσεις με ετικέτα «Ex. 1-1» και σελίδα �
   });
 });
 
+describe('ετικέτα λύσης με τον αριθμό της καρτέλας του κεφαλαίου μπροστά («20 Ex. 1-1»)', () => {
+  it('είναι η ετικέτα της λύσης', () => {
+    const res = parseBook(
+      [
+        para('Ex. 1-1', { page: 1 }),
+        diagram({ placement: '6k1/5ppp/8/8/8/8/8/R5K1', turn: 'w' }),
+        para('Ex. 1-2', { page: 1 }),
+        diagram({ placement: '6k1/8/8/8/8/8/r4PPP/6K1', turn: 'b' }),
+        para('Ex. 1-3', { page: 1 }),
+        diagram({ placement: '7k/8/6K1/8/8/8/8/R7', turn: 'w' }),
+        para('Solutions', { heading: true }),
+        para('20 Ex. 1-1'),
+        para('1.Ra8#'),
+        para('Ex. 1-2'),
+        para('1...Ra1#'),
+      ],
+      { title: 'Test', author: '' },
+    );
+    const ex = res.games.filter((g) => g.headers.Exercise);
+    expect(ex.map((g) => [g.headers.Exercise, g.mainline().map((n) => n.san).join(' ')])).toEqual([
+      ['1-1', 'Ra8#'],
+      ['1-2', 'Ra1#'],
+      ['1-3', ''],
+    ]);
+  });
+});
+
 describe('τάβλες μετά την τελευταία λύση, χωρίς επικεφαλίδα ανάμεσα', () => {
   it('δεν είναι ασκήσεις: το κείμενο κάτω από την καθεμία μένει δικό της και οι παρτίδες δεν χάνονται', () => {
     const res = parseBook(
@@ -401,6 +428,34 @@ describe('σημάδι «Diagram 1-1» χωρίς «Ex.» στη λύση που
     const g = res.games.find((x) => x.headers.Exercise === '1-1')!;
     expect(line(g)).toEqual(['c4', 'e6', 'Nc3', 'c6', 'Qb3']);
     expect(g.root.comment).toMatch(/1\.Nf3 d5/);
+  });
+});
+
+describe('λύση με κινήσεις σε κεντραρισμένη γραμμή ή με χαμένο κομμάτι', () => {
+  const others = [
+    diagram({ placement: '6k1/8/8/8/8/8/r4PPP/6K1', label: '1-2', turn: 'b' }),
+    diagram({ placement: '8/8/4k3/8/8/4K3/4P3/8', label: '1-3', turn: 'w' }),
+  ];
+  const rest = [para('Ex. 1-2'), para('T.Brown - J.Green Paris 1910'), para('1...Ra1 mate (1 point)')];
+  const book = (board: string, lines: BookParagraph[]) =>
+    parseBook([diagram({ placement: board, label: '1-1', turn: 'w' }), ...others, para('Solutions', { heading: true }), para('Ex. 1-1'), para('J.Smith - B.Jones London 1900'), ...lines, ...rest], { title: 'Test', author: '' });
+
+  it('οι κινήσεις σε κεντραρισμένη γραμμή μένουν στη λύση', () => {
+    const g = book('6k1/5p2/p5np/4B3/3P4/1PP1q3/P3r1QP/6RK', [para('1.Qa8+ Kh7 2.Qh8+!! Nxh8 3.Rg7#', { centered: true }), para('(1 point)')]).games.find((x) => x.headers.Exercise === '1-1')!;
+    expect(g.headers.White).toBe('J.Smith');
+    expect(g.root.children[0]?.san).toBe('Qa8+');
+  });
+
+  it('κίνηση με χαμένο κομμάτι σε κοντή γραμμή δεν είναι μέρος της κεφαλίδας', () => {
+    const g = book('6k1/2p2p2/p3rn2/2p5/2N2B2/P2r3P/1PR2PPK/8', [para('1.xc7??'), para('1...Ng4+! 2.hxg4 Rh6+ 3.Kg1 Rd1#')]).games.find((x) => x.headers.Exercise === '1-1')!;
+    expect(g.headers.White).toBe('J.Smith');
+    // (not lost into the header: in a digital import the text keeps it)
+    expect(g.root.comment).toContain('1.xc7??');
+  });
+
+  it('κίνηση κομματιού που διαβάστηκε ως κίνηση πιονιού («1.h6!» = 1.♖h6!): η λύση μένει της άσκησης', () => {
+    const g = book('5Kbk/6pp/6P1/8/8/8/8/7R', [para('1.h6! gxh6 2.g7# (1 point)')]).games.find((x) => x.headers.Exercise === '1-1')!;
+    expect(g.headers.White).toBe('J.Smith');
   });
 });
 
