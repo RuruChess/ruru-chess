@@ -717,4 +717,33 @@ describe('coach: audit regressions (314 games)', () => {
     expect(rFork.key).toBe('allowsFork');
     expect(rFork.en).toContain('Allows a fork');
   });
+
+  it('Wave 2: 1-ply missed free piece, 2-move skewer, trapped queen for bishop, shield vs attack, και σιωπή σε good routine', () => {
+    // 1-ply TT-truncated best move Qxe2 winning a free knight
+    const qxe2Fen = 'r5k1/pp2prn1/2p2p1B/3pn3/6q1/6Q1/PPP1NPP1/R4RK1 b - - 7 21';
+    const rFree = c(qxe2Fen, 'g7f5', { cls: 'blunder', best: ['g4e2'], reply: ['g3g4'], before: { cp: -692, mate: null }, after: { cp: -206, mate: null } });
+    expect(rFree.en).toContain('You missed a free knight on e2');
+
+    // 2-move skewer setup (Rc8+ Ke7 Rc7+ Kd6 Rxh7)
+    const skFen = '4k3/2R1P2r/p7/8/6K1/8/8/8 w - - 2 52';
+    const rSk = c(skFen, 'c7c8', { reply: ['e8e7', 'c8c7', 'e7d6', 'c7h7'], after: { cp: 500, mate: null } });
+    expect(rSk.key).toBe('skewer');
+    expect(rSk.en).toContain('skewer');
+
+    // Trapped queen won for bishop (+6 gain) must be detected as trapped
+    const trapFen = 'r3kbnr/pppb1ppp/2np1q2/4pP2/4P3/3P1N2/PPP3PP/RNBQKB1R w KQkq - 1 6';
+    const rTrap = c(trapFen, 'c1g5', { reply: ['g7g6', 'g5f6'], after: { cp: 600, mate: null } });
+    expect(rTrap.key).toBe('trapped');
+
+    // Weakening king shield without reply attacking king must not falsely blame reply as an attack
+    const h4Fen = 'r3n1k1/ppq1b1pp/2n5/2p5/3pNN2/1P1P2P1/PBP4P/4RQK1 w - - 2 19';
+    const rShield = c(h4Fen, 'h2h4', { cls: 'blunder', best: ['f1h3'], reply: ['c7d7'], before: { cp: 179, mate: null }, after: { cp: -24, mate: null } });
+    expect(rShield.key).toBe('weakensKing');
+    expect(rShield.en).not.toContain('invites an attack with ⟨Qd7⟩');
+
+    // Non-best 'good' rook move to an open file while losing must stay silent
+    const loseFile = '4k3/pp6/8/8/8/8/PP6/R3K3 w - - 0 1';
+    const rQuiet = c(loseFile, 'a1d1', { cls: 'good', before: { cp: -300, mate: null }, after: { cp: -320, mate: null } });
+    expect(rQuiet.el).toBe('');
+  });
 });

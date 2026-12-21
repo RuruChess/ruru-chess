@@ -858,7 +858,8 @@ function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; blac
   const worst = turningPool.length ? turningPool.reduce((a, m) => (m.wcLoss > a.wcLoss ? m : a)) : null;
   const worstText = (m: MoveReview) => {
     const sym = NAG_TEXT[m.nag] ?? '';
-    return { el: `${m.label}${sym}${m.reason ? `: ${lcFirst(m.reason.el)}` : ''}`, en: `${m.label}${sym}${m.reason ? `: ${lcFirst(m.reason.en)}` : ''}`, pt: `${m.label}${sym}${m.reason ? `: ${lcFirst(m.reason.pt)}` : ''}` };
+    const fmt = (s: string) => (s.includes(':') ? ` (${lcFirst(s)})` : `: ${lcFirst(s)}`);
+    return { el: `${m.label}${sym}${m.reason ? fmt(m.reason.el) : ''}`, en: `${m.label}${sym}${m.reason ? fmt(m.reason.en) : ''}`, pt: `${m.label}${sym}${m.reason ? fmt(m.reason.pt) : ''}` };
   };
   const story = w.analysed && b.analysed ? gameStory(r, d) : null;
   if (story) {
