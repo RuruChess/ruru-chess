@@ -263,7 +263,17 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
       expect(String(res.note)).toContain('official');
       const items = res.tournaments as Array<Record<string, unknown>>;
       expect(items[0].id).toBe('gr-test-1');
-      expect(ctx.uiActions).toEqual([{ kind: 'open_app_tab', tab: 'otb' }]);
+      expect(ctx.uiActions?.[0]).toMatchObject({
+        kind: 'apply_otb_filters',
+        selectedId: 'gr-test-1',
+        resetFirst: true,
+        showOngoing: false,
+        filters: expect.objectContaining({
+          countries: ['GR'],
+          fideOnly: true,
+          normsOnly: true,
+        }),
+      });
     } finally {
       if (prevEnv === undefined) delete process.env.RURU_OTB_INDEX_FILE;
       else process.env.RURU_OTB_INDEX_FILE = prevEnv;

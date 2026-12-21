@@ -10,8 +10,13 @@ import {
   DEFAULT_OTB_FILTERS,
   cardPrizeSummary,
   filterOtbTournaments,
+  isTournamentPast,
+  isTournamentStarted,
+  localIsoDate,
   tournamentFeeRangeEur,
+  type OtbAgeGroup,
   type OtbFilters,
+  type OtbSort,
   type OtbTitle,
 } from '../../core/otb.ts';
 import { parseGames } from '../../core/pgn.ts';
@@ -514,7 +519,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
       schema: {
         name: 'search_otb_tournaments',
         description:
-          'Searches the local OTB Tournaments directory by country, city/query, dates, time control, FIDE rating, max entry fee, min prize, norms, or personal offers (free entry/accommodation). Always remind the user to double-check final details in the official tournament brochure.',
+          'Searches the OTB Tournaments directory AND applies the requested filters directly inside the OTB Tournaments screen (by default openOtbTab is true). Supports country, city/query, dates, time control, FIDE rating, max entry fee, min prize, norms, age group, personal Elo/title/age/female offers, hotel discounts, women prizes, short weekend events, and sorting. Always remind the user to verify final details in the official tournament brochure.',
         parameters: {
           type: 'object',
           properties: {
@@ -534,8 +539,20 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
             dateTo: { type: 'string', description: 'Latest start date (YYYY-MM-DD)' },
             myElo: { type: 'number', description: 'Player Elo for personal fee/offer matching' },
             myTitle: { type: 'string', description: 'FIDE title (GM, IM, FM, CM, WGM, WIM, WFM, WCM)' },
+            myAge: { type: 'number', description: 'Player age for youth/senior fee discounts' },
+            isWoman: { type: 'boolean', description: 'Whether the player is a woman (for women prizes/offers)' },
+            ageGroup: { type: 'string', enum: ['all', 'adult', 'u12', 'u16', 'u18', 'u20', 's50', 's65'], description: 'Age category filter' },
+            freeForMe: { type: 'boolean', description: 'Only tournaments with free entry for my profile' },
+            freeAccommodationForMe: { type: 'boolean', description: 'Only tournaments with free accommodation for my profile' },
             offersForMe: { type: 'boolean', description: 'Only tournaments with free entry, free accommodation, or discounts for my profile' },
-            openOtbTab: { type: 'boolean', description: 'If true, also switches to the OTB Tournaments tab' },
+            hotelDiscountsForAll: { type: 'boolean', description: 'Only tournaments with hotel discounts for all players' },
+            feeDiscounts: { type: 'boolean', description: 'Only tournaments offering entry fee discounts' },
+            womenPrizes: { type: 'boolean', description: 'Only tournaments with women prizes' },
+            eloCategoryPrizes: { type: 'boolean', description: 'Only tournaments with Elo rating-category prizes' },
+            shortOnly: { type: 'boolean', description: 'Only short tournaments (1-3 days / weekend)' },
+            sort: { type: 'string', enum: ['soonest', 'prizes', 'firstPrize', 'womenPrizes', 'fee', 'bestOffers'], description: 'Sort order for results' },
+            showOngoing: { type: 'boolean', description: 'Include tournaments that have already started and are currently ongoing (default false)' },
+            openOtbTab: { type: 'boolean', description: 'Apply filters live in the OTB Tournaments tab and switch to it (default true)' },
           },
           required: [],
         },
@@ -551,6 +568,12 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           args.timeControl === 'classical' || args.timeControl === 'rapid' || args.timeControl === 'blitz' || args.timeControl === 'mixed'
             ? args.timeControl
             : 'all';
+        const validAgeGroups = new Set<OtbAgeGroup>(['all', 'adult', 'u12', 'u16', 'u18', 'u20', 's50', 's65']);
+        const ageGroup: OtbAgeGroup =
+          typeof args.ageGroup === 'string' && validAgeGroups.has(args.ageGroup as OtbAgeGroup) ? (args.ageGroup as OtbAgeGroup) : 'all';
+        const validSorts = new Set<OtbSort>(['soonest', 'prizes', 'firstPrize', 'womenPrizes', 'fee', 'bestOffers']);
+        const sort: OtbSort = typeof args.sort === 'string' && validSorts.has(args.sort as OtbSort) ? (args.sort as OtbSort) : 'soonest';
+        const showOngoing = args.showOngoing === true;
 
         const filters: OtbFilters = {
           ...DEFAULT_OTB_FILTERS,
@@ -566,15 +589,47 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           dateTo: typeof args.dateTo === 'string' ? args.dateTo.trim() : '',
           myElo: typeof args.myElo === 'number' && Number.isFinite(args.myElo) ? Math.round(args.myElo) : null,
           myTitle,
+          myAge: typeof args.myAge === 'number' && Number.isFinite(args.myAge) ? Math.round(args.myAge) : null,
+          isWoman: args.isWoman === true || Boolean(myTitle?.startsWith('W')),
+          ageGroup,
+          freeForMe: args.freeForMe === true,
+          freeAccommodationForMe: args.freeAccommodationForMe === true,
           offersForMe: args.offersForMe === true,
+          hotelDiscountsForAll: args.hotelDiscountsForAll === true,
+          feeDiscounts: args.feeDiscounts === true,
+          womenPrizes: args.womenPrizes === true,
+          eloCategoryPrizes: args.eloCategoryPrizes === true,
+          shortOnly: args.shortOnly === true,
+          sort,
         };
 
-        const matches = filterOtbTournaments(catalog.tournaments, filters);
-        if (args.openOtbTab === true) {
-          pushUi(ctx, { kind: 'open_app_tab', tab: 'otb' });
+        // Match the exact active/upcoming filtering shown by OtbWindow so counts match 1:1
+        const today = localIsoDate();
+        const visible = catalog.tournaments.filter((t) => {
+          if (!t.dates.start_date || isTournamentPast(t, today)) return false;
+          if (!showOngoing && isTournamentStarted(t, today)) return false;
+          return true;
+        });
+        const matches = filterOtbTournaments(visible, filters, new Set(), today);
+
+        if (args.openOtbTab !== false) {
+          const uiFilters: Record<string, unknown> = { ...filters };
+          // Keep the user's saved OTB profile (Elo/age/title/female) untouched unless explicitly passed in this query
+          if (args.myElo === undefined) delete uiFilters.myElo;
+          if (args.myAge === undefined) delete uiFilters.myAge;
+          if (args.myTitle === undefined) delete uiFilters.myTitle;
+          if (args.isWoman === undefined && !myTitle?.startsWith('W')) delete uiFilters.isWoman;
+          pushUi(ctx, {
+            kind: 'apply_otb_filters',
+            filters: uiFilters,
+            ...(matches[0] ? { selectedId: matches[0].id } : {}),
+            showOngoing,
+            resetFirst: true,
+          });
         }
         return {
           ok: true,
+          appliedInUi: args.openOtbTab !== false,
           totalMatches: matches.length,
           note: 'Always remind the user to verify final dates, fees, and rules in the official tournament announcement.',
           tournaments: matches.slice(0, 10).map((t) => {

@@ -229,6 +229,24 @@ export type AssistantUiAction =
       fen?: string;
     }
   | { kind: 'start_shared_analysis'; fen?: string; pgn?: string; title?: string }
+  | {
+      kind: 'open_live_game';
+      gameId: string;
+      roundId?: string;
+      title: string;
+      orientation?: 'white' | 'black';
+      shared?: boolean;
+      engine?: boolean;
+    }
+  | { kind: 'open_watch_round'; roundId: string; query?: string }
+  | {
+      kind: 'apply_otb_filters';
+      filters: Record<string, unknown>;
+      selectedId?: string;
+      showOngoing?: boolean;
+      openFiltersPanel?: boolean;
+      resetFirst?: boolean;
+    }
   | { kind: 'stop_voice' };
 
 export interface AssistantToolBadge {

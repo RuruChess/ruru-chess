@@ -16,6 +16,7 @@ import type {
 import { createBoardTools } from './boardTools.ts';
 import { createDbAndOtbTools } from './dbOtbTools.ts';
 import { createTrainingPlayTools } from './trainingPlayTools.ts';
+import { createWatchTools } from './watchTools.ts';
 import type { TournamentStore } from '../tournaments.ts';
 import { langDisplayName } from '../../core/assistant/bookAi.ts';
 import { isAppLang, type AppLang } from '../../core/lang.ts';
@@ -789,6 +790,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
     ...createBoardTools(),
     ...createDbAndOtbTools(services),
     ...createTrainingPlayTools(services),
+    ...createWatchTools(services),
   ];
 
   return new Map(tools.map((t) => [t.schema.name, t]));

@@ -106,6 +106,7 @@ import type { AppLang } from '../../core/lang.ts';
 import { api } from '../api.ts';
 import { L, fmtNum, language } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 import { OtbCountryPicker, continentLabel } from './OtbCountryPicker.tsx';
 import { OtbXlsxScout } from './OtbXlsxScout.tsx';
 import { loadOtbFavorites, loadOtbProfile, saveOtbFavorites, saveOtbProfile } from './otbStorage.ts';
@@ -572,6 +573,40 @@ function OtbWindow({ active }: { active: boolean }) {
 
   const [today, setToday] = useState(() => localIsoDate());
   const [showOngoing, setShowOngoing] = useState(false);
+
+  // Consume live filter requests dispatched by Ruru Assistant (`search_otb_tournaments`)
+  const pendingOtb = useAssistantStore((s) => s.pendingOtb);
+  const setPendingOtb = useAssistantStore((s) => s.setPendingOtb);
+  useEffect(() => {
+    if (!pendingOtb) return;
+    setPendingOtb(null);
+    const base = pendingOtb.resetFirst
+      ? {
+          ...DEFAULT_OTB_FILTERS,
+          myElo: applied.myElo,
+          myAge: applied.myAge,
+          myTitle: applied.myTitle,
+          isWoman: applied.isWoman,
+        }
+      : { ...applied };
+    const next: OtbFilters = { ...base, ...pendingOtb.filters };
+    setDraft(next);
+    setApplied(next);
+    saveOtbProfile(next);
+    setEloText(next.myElo !== null ? String(next.myElo) : '');
+    setAgeText(next.myAge !== null ? String(next.myAge) : '');
+    setMaxFeeText(next.maxFeeEur !== null ? String(next.maxFeeEur) : '');
+    setMinPrizeText(next.minPrizeEur !== null ? String(next.minPrizeEur) : '');
+    if (pendingOtb.selectedId !== undefined) setSelectedId(pendingOtb.selectedId);
+    if (pendingOtb.showOngoing !== undefined) setShowOngoing(pendingOtb.showOngoing);
+    if (pendingOtb.openFiltersPanel !== undefined) setFiltersOpen(pendingOtb.openFiltersPanel);
+    else setFiltersOpen(false);
+    // Ensure catalog is loaded even if OtbWindow mounted directly from an assistant command
+    if (!loadedOnce.current) {
+      loadedOnce.current = true;
+      void fetchCatalog();
+    }
+  }, [pendingOtb, setPendingOtb, applied, fetchCatalog]);
 
   // Load only the first time the tab becomes active (zero startup impact) + silent refresh if >6 hours have passed (remote/cache only, with a 5-min cooldown so it never loops)
   const loadedOnce = useRef(false);

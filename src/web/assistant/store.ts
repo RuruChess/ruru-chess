@@ -3,6 +3,7 @@
  */
 import { create } from 'zustand';
 import type { AssistantChatMessage, AssistantUiAction, ChatBoardContext } from '../../core/assistant/types.ts';
+import type { OtbFilters } from '../../core/otb.ts';
 import type { PersonalizedEndgameDrill } from '../../core/repertoire/endgames.ts';
 
 export interface ActiveBoardBridge extends ChatBoardContext {
@@ -27,6 +28,19 @@ export interface PendingTrainingRequest {
   endgameView?: 'course' | 'play' | 'practice';
 }
 
+export interface PendingOtbRequest {
+  filters: Partial<OtbFilters>;
+  selectedId?: string | null;
+  showOngoing?: boolean;
+  openFiltersPanel?: boolean;
+  resetFirst?: boolean;
+}
+
+export interface PendingWatchRequest {
+  roundId: string;
+  query?: string;
+}
+
 interface AssistantUiState {
   open: boolean;
   messages: AssistantChatMessage[];
@@ -35,6 +49,8 @@ interface AssistantUiState {
   pendingDrill: PersonalizedEndgameDrill | null;
   pendingBotGame: PendingBotGameRequest | null;
   pendingTraining: PendingTrainingRequest | null;
+  pendingOtb: PendingOtbRequest | null;
+  pendingWatch: PendingWatchRequest | null;
   configVersion: number;
   stopVoiceFn: (() => void) | null;
   openDock: (board?: ActiveBoardBridge | null) => void;
@@ -58,6 +74,8 @@ interface AssistantUiState {
   setPendingDrill: (drill: PersonalizedEndgameDrill | null) => void;
   setPendingBotGame: (req: PendingBotGameRequest | null) => void;
   setPendingTraining: (req: PendingTrainingRequest | null) => void;
+  setPendingOtb: (req: PendingOtbRequest | null) => void;
+  setPendingWatch: (req: PendingWatchRequest | null) => void;
   bumpConfig: () => void;
 }
 
@@ -69,6 +87,8 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   pendingDrill: null,
   pendingBotGame: null,
   pendingTraining: null,
+  pendingOtb: null,
+  pendingWatch: null,
   configVersion: 0,
   stopVoiceFn: null,
   openDock: (board) => set((s) => ({ open: true, ...(board !== undefined ? { board } : { board: s.board }) })),
@@ -98,5 +118,7 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   setPendingDrill: (pendingDrill) => set({ pendingDrill }),
   setPendingBotGame: (pendingBotGame) => set({ pendingBotGame }),
   setPendingTraining: (pendingTraining) => set({ pendingTraining }),
+  setPendingOtb: (pendingOtb) => set({ pendingOtb }),
+  setPendingWatch: (pendingWatch) => set({ pendingWatch }),
   bumpConfig: () => set((s) => ({ configVersion: s.configVersion + 1 })),
 }));

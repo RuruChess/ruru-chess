@@ -4,6 +4,7 @@
  * automatically opening a fresh board tab and queueing actions if no board tab is currently active.
  */
 import type { AssistantAppTab, AssistantUiAction } from '../../core/assistant/types.ts';
+import type { OtbFilters } from '../../core/otb.ts';
 import { api, type SearchCriteria } from '../api.ts';
 import { L } from '../i18n.ts';
 import { requestPrep } from '../prep/request.ts';
@@ -169,6 +170,41 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         ...(action.pgn ? { pgn: action.pgn } : action.fen ? { fen: action.fen } : {}),
       });
       openedNewBoard = true;
+      continue;
+    }
+
+    if (action.kind === 'open_live_game') {
+      app.openTab({
+        id: newTabId('live'),
+        kind: 'game',
+        title: action.title,
+        live: { game: action.gameId, ...(action.roundId ? { round: action.roundId } : {}) },
+        ...(action.orientation ? { orientation: action.orientation } : {}),
+        ...(action.shared ? { share: 'new' } : {}),
+        ...(action.engine ? { engine: true } : {}),
+      });
+      openedNewBoard = true;
+      continue;
+    }
+
+    if (action.kind === 'open_watch_round') {
+      store.setPendingWatch({
+        roundId: action.roundId,
+        ...(action.query ? { query: action.query } : {}),
+      });
+      openSectionTab('watch');
+      continue;
+    }
+
+    if (action.kind === 'apply_otb_filters') {
+      store.setPendingOtb({
+        filters: action.filters as Partial<OtbFilters>,
+        ...(action.selectedId ? { selectedId: action.selectedId } : {}),
+        ...(action.showOngoing !== undefined ? { showOngoing: action.showOngoing } : {}),
+        ...(action.openFiltersPanel !== undefined ? { openFiltersPanel: action.openFiltersPanel } : {}),
+        ...(action.resetFirst !== undefined ? { resetFirst: action.resetFirst } : {}),
+      });
+      openSectionTab('otb');
       continue;
     }
 

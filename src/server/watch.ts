@@ -538,6 +538,45 @@ const trimTour = (x: any) => ({
 const trimPlayer = (p: any) => ({ name: String(p?.name ?? '?'), title: p?.title ?? null, rating: p?.rating ?? null, fed: p?.fed ?? null, clock: typeof p?.clock === 'number' ? p.clock : null });
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+export type WatchTourSummary = ReturnType<typeof trimTour>;
+export type WatchPlayerSummary = ReturnType<typeof trimPlayer>;
+
+export interface WatchRoundSummary extends WatchTourSummary {
+  games: Array<{
+    id: string;
+    players: WatchPlayerSummary[];
+    fen: string | null;
+    lastMove: string | null;
+    status: string;
+    thinkTime: number | null;
+  }>;
+}
+
+/** Shared server helper: fetch active & upcoming official Lichess broadcasts through the rate-limited queue. */
+export async function fetchWatchBroadcasts(): Promise<{ active: WatchTourSummary[]; upcoming: WatchTourSummary[] }> {
+  const top = await lichessGet<{ active?: unknown[]; upcoming?: unknown[] }>('/api/broadcast/top?page=1', 60_000);
+  return { active: (top.active ?? []).map(trimTour), upcoming: (top.upcoming ?? []).slice(0, 20).map(trimTour) };
+}
+
+/** Shared server helper: fetch a single broadcast round's games through the rate-limited queue. */
+export async function fetchWatchRound(roundId: string): Promise<WatchRoundSummary> {
+  if (!ID.test(roundId)) throw new HttpError(400, 'notfound');
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+  const x = await lichessGet<any>(`/api/broadcast/-/-/${roundId}`, 15_000);
+  return {
+    ...trimTour(x),
+    /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+    games: (Array.isArray(x?.games) ? x.games : []).map((g: any) => ({
+      id: String(g.id),
+      players: Array.isArray(g.players) ? g.players.map(trimPlayer) : [],
+      fen: g.fen ?? null,
+      lastMove: g.lastMove ?? null,
+      status: String(g.status ?? '*'),
+      thinkTime: g.thinkTime ?? null,
+    })),
+  };
+}
+
 function callbackPage(res: ServerResponse, el: boolean, ok: boolean, text: string): typeof HANDLED {
   res.writeHead(ok ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   const esc = text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -649,27 +688,12 @@ export function registerWatch(r: Router, lib: Library): void {
   // lists
   r.get('/api/watch/broadcasts', async () => {
     enabled();
-    const top = await lichessGet<{ active?: unknown[]; upcoming?: unknown[] }>('/api/broadcast/top?page=1', 60_000);
-    return { active: (top.active ?? []).map(trimTour), upcoming: (top.upcoming ?? []).slice(0, 20).map(trimTour) };
+    return fetchWatchBroadcasts();
   });
 
   r.get('/api/watch/round/:id', async (req) => {
     enabled();
-    if (!ID.test(req.params.id)) throw new HttpError(400, 'notfound');
-    /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-    const x = await lichessGet<any>(`/api/broadcast/-/-/${req.params.id}`, 15_000);
-    return {
-      ...trimTour(x),
-      /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
-      games: (Array.isArray(x?.games) ? x.games : []).map((g: any) => ({
-        id: String(g.id),
-        players: Array.isArray(g.players) ? g.players.map(trimPlayer) : [],
-        fen: g.fen ?? null,
-        lastMove: g.lastMove ?? null,
-        status: String(g.status ?? '*'),
-        thinkTime: g.thinkTime ?? null,
-      })),
-    };
+    return fetchWatchRound(req.params.id);
   });
 
   // Lichess friends: who is online and which game they are playing (up to 100 names, no token)

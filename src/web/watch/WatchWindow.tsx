@@ -11,6 +11,7 @@ import { Board } from '../components/Board.tsx';
 import { useBoardSettings } from '../tactics/common.tsx';
 import { L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 import type { LiveSource } from './useLive.ts';
 import { liveError } from './useLive.ts';
 import { usePoll } from './usePoll.ts';
@@ -68,6 +69,17 @@ export function WatchWindow({ active }: { active: boolean }) {
   const [query, setQuery] = useState('');
   const [searchFocus, setSearchFocus] = useState(false);
   const q = norm(query.trim());
+
+  // Consume broadcast-round navigation dispatched by Ruru Assistant (`open_live_game` with browseRoundOnly)
+  const pendingWatch = useAssistantStore((s) => s.pendingWatch);
+  const setPendingWatch = useAssistantStore((s) => s.setPendingWatch);
+  useEffect(() => {
+    if (!pendingWatch) return;
+    setPendingWatch(null);
+    setOpen(pendingWatch.roundId);
+    setQuery(pendingWatch.query ?? '');
+    setSearchFocus(false);
+  }, [pendingWatch, setPendingWatch]);
 
   const social = useSocial((s) => s.status);
   const myAcc = useSocial((s) => s.myAcc);
