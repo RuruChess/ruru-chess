@@ -67,6 +67,7 @@ const APP_TABS = new Set<AssistantAppTab>([
   'library',
   'tactics',
   'bots',
+  'tournaments',
   'books',
   'friend',
   'share',
@@ -640,13 +641,13 @@ export function createBoardTools(): RegisteredTool[] {
       schema: {
         name: 'open_app_section',
         description:
-          'Opens or switches to any top-level section of Ruru Chess: Databases (library), Improve/Tactics (tactics), Play with Bots (bots), Books (books), Play a Friend (friend), Shared Analysis (share), Watch Live (watch), Opponent Prep (prep), OTB Tournaments (otb), Settings (settings), Patch Notes (notes), or a fresh Board tab (new_board).',
+          'Opens or switches to any top-level section of Ruru Chess: Databases (library), Improve/Tactics (tactics), Play with Bots (bots), Private Tournaments & Classes (tournaments), Books (books), Play a Friend (friend), Shared Analysis (share), Watch Live (watch), Opponent Prep (prep), OTB Tournaments (otb), Settings (settings), Patch Notes (notes), or a fresh Board tab (new_board).',
         parameters: {
           type: 'object',
           properties: {
             section: {
               type: 'string',
-              enum: ['library', 'tactics', 'bots', 'books', 'friend', 'share', 'watch', 'prep', 'otb', 'settings', 'notes', 'new_board'],
+              enum: ['library', 'tactics', 'bots', 'tournaments', 'books', 'friend', 'share', 'watch', 'prep', 'otb', 'settings', 'notes', 'new_board'],
               description: 'Target screen/tab to open',
             },
             fen: { type: 'string', description: 'Optional FEN when section is "new_board"' },

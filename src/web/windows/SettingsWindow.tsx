@@ -21,13 +21,12 @@ import { MyGamesSetting } from '../components/MyGamesSetting.tsx';
 import { previewSound, soundThemeName, soundThemeNote } from '../components/SoundControl.tsx';
 import { CUSTOM_SLOTS, SOUND_THEMES, playSound, soundConfig, type CustomSlot, type SoundConfig } from '../sounds.ts';
 import { boardFrameOf, snowOf, themeOf } from '../themes.ts';
-import { HIDEABLE_TABS, UI_ZOOM_OPTIONS, hiddenTabsOf, notationPrefsOf, uiZoomOf, windowPrefsOf, type HideableTabId } from '../uiPrefs.ts';
+import { HIDEABLE_TABS, UI_ZOOM_OPTIONS, hiddenTabsList, hiddenTabsOf, notationPrefsOf, uiZoomOf, windowPrefsOf, type HideableTabId } from '../uiPrefs.ts';
 
 const HIDEABLE_TAB_LABELS: Record<HideableTabId, [string, string]> = {
   tactics: ['Βελτίωση', 'Improve'],
-  bots: ['Παίξε με bots', 'Play bots'],
   books: ['Βιβλία', 'Books'],
-  friend: ['Παίξε με φίλο', 'Play a friend'],
+  friend: ['Παίξε', 'Play'],
   share: ['Κοινή ανάλυση', 'Shared analysis'],
   watch: ['Ζωντανά', 'Watch Live'],
   prep: ['Προετοιμασία', 'Prepare for opponent'],
@@ -147,7 +146,7 @@ export function SettingsWindow() {
     const next = new Set(hiddenTabs);
     if (visible) next.delete(id);
     else next.add(id);
-    const list = HIDEABLE_TABS.filter((t) => next.has(t));
+    const list = hiddenTabsList(next);
     setUi('hiddenTabs', list.length ? list : undefined);
   };
   const set = (patch: Partial<Draft>) => setDraft((d) => d && { ...d, ...patch });
@@ -526,6 +525,24 @@ export function SettingsWindow() {
                 <span>{L('Ζωντανά: παρτίδες από το Lichess (όσο είναι ανοιχτό, ρωτά το Lichess και για μεγάλα τουρνουά σε εξέλιξη)', 'Watch Live: games from Lichess (while on, it also asks Lichess about big tournaments in progress)')}</span>
               </label>
               <MyGamesSetting value={draft.myGames} saved={saved.myGames} onChange={(v) => set({ myGames: v })} />
+              <label className="check wide">
+                <input type="checkbox" checked={ui.autoSave !== false} onChange={(e) => setUi('autoSave', e.target.checked ? undefined : false)} />
+                <span>{L('Αυτόματη αποθήκευση: οι παρτίδες με φίλο και οι κοινές αναλύσεις μπαίνουν σε βάση μία φορά και μετά ενημερώνονται στη θέση τους', 'Automatic saving: games with a friend and shared analyses go to a database once and are then updated in place')}</span>
+              </label>
+              {ui.autoSave !== false && (
+                <Field wide label={L('Βάση για την αυτόματη αποθήκευση', 'Database for automatic saving')}>
+                  <select value={(ui.autoSaveDb as string) ?? ''} onChange={(e) => setUi('autoSaveDb', e.target.value || undefined)}>
+                    <option value="">{L('«Οι παρτίδες μου» (προεπιλογή)', '“My games” (default)')}</option>
+                    {library
+                      .filter((d) => d.kind !== 'clipboard' && d.kind !== 'mygames')
+                      .map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.games.toLocaleString(intlLocale(language()))})
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+              )}
             </div>
           </section>
 

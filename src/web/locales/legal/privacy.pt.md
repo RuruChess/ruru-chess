@@ -11,7 +11,7 @@ Evangelos Polymeras, Grécia. Contato e denúncias: ruruchessofficial@gmail.com
 ## Em resumo
 
 - Uma conta só se você quiser usar Amigos (um apelido, sem e-mail nem senha). Sem anúncios, sem estatísticas de uso, sem cookies nas nossas páginas. A página de um link guarda seu nome, idioma e chave da sala naquele navegador.
-- Seus bancos de dados, livros, configurações e progresso nos treinos ficam no seu computador.
+- Seus bancos de dados, livros, torneios privados e turmas, configurações e progresso nos treinos ficam no seu computador.
 - A internet é usada apenas pelas funções online listadas abaixo. Algumas vêm ativadas por padrão e podem ser desativadas em Configurações.
 
 ## Uma partida ou análise compartilhada por link
@@ -20,12 +20,16 @@ Se você cria ou abre um link desses, nosso servidor (Cloudflare Workers) recebe
 
 - o nome que você digita (pode ser um apelido),
 - os lances e o relógio da partida, ou a partida compartilhada com suas variantes, comentários, setas e linhas do motor,
-- as mensagens de chat de uma análise compartilhada, com o nome e o horário de cada uma,
+- as mensagens de chat de uma partida ou análise compartilhada, com o nome e o horário de cada uma,
 - seu endereço IP e dados do navegador, que a Cloudflare trata para entregar e proteger a conexão.
 
 Qualquer pessoa que tenha o link pode abri-lo, então compartilhe-o apenas com as pessoas que você deseja. Uma sala é excluída cerca de um dia após sua última atividade, quando não houver mais ninguém conectado. Cópias podem permanecer nos backups automáticos de recuperação da Cloudflare por até 30 dias. Não vendemos esses dados nem os usamos para nenhuma outra finalidade, e só examinamos o conteúdo em caso de denúncia, obrigação legal ou problema de segurança.
 
 Base legal: fornecimento da função que você solicitou (artigo 6(1)(b) do RGPD (GDPR)) e manutenção da segurança do serviço (artigo 6(1)(f)). A Cloudflare atua como nossa operadora (processor) e pode tratar dados fora da UE, com as salvaguardas do seu contrato de tratamento de dados.
+
+## Chat em uma partida
+
+Somente os dois jogadores podem ler o chat de uma partida. Espectadores que abrem o link não o recebem. Ele não tem criptografia de ponta a ponta. A sala guarda as 80 mensagens mais recentes e as exclui junto com a sala, cerca de 24 horas após o último lance ou mensagem, quando não houver mais ninguém conectado. Para denunciar uma mensagem, escreva para o endereço acima com o link, o texto e o horário, antes que a sala seja excluída.
 
 ## Chat em uma análise compartilhada
 
@@ -47,7 +51,7 @@ Somente se você criar uma conta. Você precisa ter pelo menos 16 anos e aceitar
 - seus amigos, solicitações, usuários bloqueados, equipes, funções e convites,
 - seus nomes de usuário no Lichess e no Chess.com, se você os adicionar. Seus amigos os veem, e os aplicativos deles podem consultar suas partidas públicas nesses sites,
 - se você está online, ausente, em uma partida ou em uma análise compartilhada. Seus amigos e os membros das suas equipes veem essa informação, exceto as pessoas que você bloqueou, e os amigos podem entrar nessa sala ou assistir a ela,
-- mensagens e convites. Eles não têm criptografia de ponta a ponta, então tecnicamente podemos acessá-los. Não os monitoramos e só os examinamos em caso de denúncia, obrigação legal ou problema de segurança,
+- mensagens e convites. Eles não têm criptografia de ponta a ponta, então tecnicamente podemos acessá-los. Não os monitoramos e só os examinamos em caso de denúncia, obrigação legal ou problema de segurança. Um convite aberto de partida enviado a uma equipe chega a todos os membros. O primeiro membro a aceitar joga, e outros membros que o abrirem assistem aos lances, mas não ao chat,
 - os arquivos que você envia (apenas partidas, em PGN de texto simples de até 1 MB; nosso servidor verifica o formato automaticamente antes de armazená-los), que podem ser lidos pelas pessoas daquela conversa,
 - suas denúncias: motivo, seu texto e uma cópia da mensagem denunciada.
 
@@ -72,6 +76,10 @@ Amigos → ⋮ → Excluir conta. A conta é encerrada na hora e, em poucos minu
 O que não podemos recolher: cópias que outras pessoas já baixaram ou salvaram. Os backups automáticos de recuperação da Cloudflare expiram em até 30 dias e não são usados para restaurar contas excluídas. As salas por link são independentes da conta e expiram sozinhas.
 
 Se você não tiver acesso ao aplicativo, escreva para o endereço acima informando seu Nome#TAG. Podemos pedir algo que mostre que a conta é sua. Nunca nos envie seu código de recuperação.
+
+## Torneios privados e turmas
+
+Torneios e turmas (listas de nomes de jogadores) ficam armazenados apenas no seu computador e não são enviados a nenhum lugar. Para alunos, escreva o primeiro nome ou um apelido. Você pode excluí-los no aplicativo quando quiser. “De uma equipe” copia para o torneio apenas os apelidos dos membros de uma equipe de Amigos. As partidas que você registra vão para um banco de dados da Biblioteca no seu computador. O banco permanece quando você exclui o torneio, e você o exclui separadamente.
 
 ## Feedback
 

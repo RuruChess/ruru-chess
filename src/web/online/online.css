@@ -428,6 +428,10 @@
   height: 38px;
   font-size: 15px;
 }
+.ol-code-err {
+  font-size: 13px;
+  color: var(--danger-text);
+}
 
 /* mobile / narrow window: board on top, sidebar below */
 @media (max-width: 900px) {

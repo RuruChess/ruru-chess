@@ -9,6 +9,7 @@ import type { PvLine } from '../api.ts';
 import type { GameController } from '../gameModel.ts';
 import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
+import { autoSaveOn } from '../autosave.ts';
 import { Dialog } from '../components/ui.tsx';
 import { playServer, serverBusy, serverDown } from '../online/server.ts';
 import { ShareChat, ShareHead } from './SharePanel.tsx';
@@ -226,6 +227,7 @@ function ShareLive({
   const [chatOpen, setChatOpen] = useState(true);
   const [leaveDialog, setLeaveDialog] = useState(false);
   const toast = useApp((s) => s.toast);
+  const autoOn = autoSaveOn(useApp((s) => s.settings?.ui as Record<string, unknown> | undefined));
 
   // someone joined (e.g. a friend who accepted the invite): show notice
   const seen = useRef<Set<string> | null>(null);
@@ -413,7 +415,9 @@ function ShareLive({
             </button>
             {ctrl.dirty && (
               <p className="faint small" style={{ margin: 0 }}>
-                {L('Σημείωση: η παρτίδα έχει μη αποθηκευμένες αλλαγές (Ctrl+S για αποθήκευση σε βάση).', 'Note: the game has unsaved changes (Ctrl+S to save to a database).')}
+                {autoOn
+                  ? L('Σημείωση: η ανάλυση αποθηκεύεται αυτόματα στη βάση σου όταν βγεις. Αν η παρτίδα ήρθε από βάση, μπαίνει αντίγραφο· το πρωτότυπο αλλάζει μόνο με Ctrl+S.', 'Note: the analysis is saved to your database automatically when you leave. If the game came from a database, a copy is saved; the original changes only with Ctrl+S.')
+                  : L('Σημείωση: η παρτίδα έχει μη αποθηκευμένες αλλαγές (Ctrl+S για αποθήκευση σε βάση).', 'Note: the game has unsaved changes (Ctrl+S to save to a database).')}
               </p>
             )}
           </div>

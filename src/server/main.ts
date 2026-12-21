@@ -27,6 +27,7 @@ import { registerTactics } from './tactics/index.ts';
 import { registerSounds } from './sounds.ts';
 import { registerRepertoire } from './repertoire.ts';
 import { registerAssistant } from './assistant/routes.ts';
+import { registerTournaments, TournamentStore } from './tournaments.ts';
 import { connectBrowser, maximizeOnOpen } from './browser.ts';
 import { discoverEngines } from './engine.ts';
 import { openAppWindow } from './window.ts';
@@ -51,7 +52,7 @@ analysis.onUpdate = (session, u) => router.broadcast('analysis', { session, ...u
 analysis.onJob = (job, updated) => router.broadcast('gameAnalysis', { id: job.id, status: job.status, done: job.done, total: job.total, pass: job.pass, error: job.error, updated });
 
 let syncStagedUpdate: (() => void) | null = null;
-registerApi(router, lib, analysis, { onSettingsSaved: () => syncStagedUpdate?.() });
+const tournamentGames = registerApi(router, lib, analysis, { onSettingsSaved: () => syncStagedUpdate?.() });
 registerTraining(router, lib);
 registerDownloads(router, lib);
 registerLc0(router, lib, analysis);
@@ -71,6 +72,7 @@ registerPrep(router, lib);
 registerOtb(router);
 registerSounds(router);
 const repertoire = registerRepertoire(router, lib, analysis);
+registerTournaments(router, new TournamentStore({ games: tournamentGames }));
 // new main window (when the app is launched again while already running)
 let appUrl = `http://127.0.0.1:${PORT}`;
 router.post('/api/window/main', () => {

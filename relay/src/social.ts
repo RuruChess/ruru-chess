@@ -39,6 +39,7 @@ import {
   hashKey,
   nameKey,
   randomKey,
+  teamInvite,
   validConsent,
   type Accounts,
   type Activity,
@@ -222,8 +223,9 @@ export class Directory extends DurableObject<SocialEnv> {
     const now = Date.now();
     this.sql.exec('DELETE FROM regs WHERE at < ?', now - HOUR);
     const n = this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM regs WHERE ip = ?', ip).one().n;
+    // 40 per IP per hour: a whole school class behind one public IP can sign up in one lesson
     // (locally under wrangler dev, IP is localhost: no rate limit, for multi-user testing)
-    if (n >= 5 && !['local', '127.0.0.1', '::1'].includes(ip)) return { error: 'rate' };
+    if (n >= 40 && !['local', '127.0.0.1', '::1'].includes(ip)) return { error: 'rate' };
     const key = randomKey();
     const keyHash = await hashKey(key);
     const id = randomId(16);
@@ -872,7 +874,8 @@ export class UserHub extends DurableObject<SocialEnv> {
         return;
       }
       case 'team_send':
-      case 'team_analysis': {
+      case 'team_analysis':
+      case 'team_game': {
         const t = this.myTeam(m.team);
         if (!t) return err('notmember');
         let kind: DmMsg['kind'] = 'text';
@@ -883,7 +886,7 @@ export class UserHub extends DurableObject<SocialEnv> {
           if (!text) return;
         } else {
           if (!this.allow('invite', 20, 10 * 60_000)) return err('rate');
-          const inv = cleanInvite({ kind: 'analysis', room: m.room, title: m.title });
+          const inv = teamInvite(m);
           if (!inv) return err('bad');
           kind = 'invite';
           text = JSON.stringify(inv);

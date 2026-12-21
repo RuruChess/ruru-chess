@@ -33,6 +33,7 @@ import {
   randomId,
   requestRematch,
   resign,
+  spectatorState,
   type ClientMsg,
   type Color,
   type OnlineChatMsg,
@@ -82,6 +83,7 @@ interface Env extends SocialEnv {
   ASSETS: Fetcher;
   ROOMS_LIMIT: RateLimit;
   SOCIAL_LIMIT: RateLimit;
+  VOICE_LIMIT: RateLimit;
   /** Admin secret (npx wrangler secret put ADMIN_KEY) */
   ADMIN_KEY?: string;
   /** Cloudflare Realtime TURN (optional secrets: wrangler secret put TURN_KEY_ID / TURN_API_TOKEN) */
@@ -135,12 +137,15 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
+    // voice (/ice) has its own counter: a class joining voice together must not use up the new rooms
     const limiter =
-      url.pathname === '/api/new' || url.pathname === '/api/analysis/new' || url.pathname === '/api/feedback' || /^\/api\/analysis\/[^/]+\/ice$/.test(url.pathname)
+      url.pathname === '/api/new' || url.pathname === '/api/analysis/new' || url.pathname === '/api/feedback'
         ? env.ROOMS_LIMIT
-        : url.pathname === '/social' || url.pathname === '/api/admin' || url.pathname.startsWith('/api/social/')
-          ? env.SOCIAL_LIMIT
-          : null;
+        : /^\/api\/analysis\/[^/]+\/ice$/.test(url.pathname)
+          ? env.VOICE_LIMIT
+          : url.pathname === '/social' || url.pathname === '/api/admin' || url.pathname.startsWith('/api/social/')
+            ? env.SOCIAL_LIMIT
+            : null;
     // GET on room endpoints returns a plain 405 and is not counted
     if (limiter && (req.method === 'POST' || limiter === env.SOCIAL_LIMIT)) {
       const { success } = await limiter.limit({ key: req.headers.get('CF-Connecting-IP') ?? 'local' });
@@ -493,12 +498,26 @@ export class GameRoom extends DurableObject<Env> {
 
   private broadcast(): void {
     if (!this.room) return;
-    this.broadcastMsg({
-      t: 'state',
-      state: this.room,
-      online: { host: this.sockets('host').length > 0, guest: this.sockets('guest').length > 0 },
-      now: Date.now(),
-    });
+    const hosts = this.sockets('host');
+    const guests = this.sockets('guest');
+    const players = [...hosts, ...guests];
+    const viewers = this.sockets('spectator');
+    const online = { host: hosts.length > 0, guest: guests.length > 0 };
+    const now = Date.now();
+    // the chat stays between the two players: spectators get the game without it (PRIVACY.md)
+    const send = (list: WebSocket[], state: RoomState) => {
+      if (!list.length) return;
+      const text = JSON.stringify({ t: 'state', state, online, now } satisfies ServerMsg);
+      for (const w of list) {
+        try {
+          w.send(text);
+        } catch {
+          // already closing
+        }
+      }
+    };
+    send(players, this.room);
+    send(viewers, spectatorState(this.room));
   }
 
   private sendTo(ws: WebSocket, msg: ServerMsg): void {

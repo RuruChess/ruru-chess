@@ -175,6 +175,12 @@ function bareKing(fen: string, side: Color): boolean {
   return true;
 }
 
+/** What spectators receive: the game without the players' chat (PRIVACY.md). */
+export function spectatorState(s: RoomState): RoomState {
+  const { chat: _chat, ...rest } = s;
+  return rest;
+}
+
 export type Outcome = { ok: true; state: RoomState } | { ok: false; error: string };
 const fail = (error: string): Outcome => ({ ok: false, error });
 
@@ -317,21 +323,23 @@ function clkText(ms: number): string {
   return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export function roomPgn(s: RoomState, event: string, date = new Date()): string {
+/** PGN of the room's current game. `site`: the relay's host (e.g. play.ruruchess.com). */
+export function roomPgn(s: RoomState, event: string, date = new Date(), site = 'Ruru Chess'): string {
   const white = s.hostColor === 'w' ? s.names.host : s.names.guest || '?';
   const black = s.hostColor === 'b' ? s.names.host : s.names.guest || '?';
   const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   const result = s.result ?? '*';
   const tags: Array<[string, string]> = [
     ['Event', event],
-    ['Site', 'Ruru Chess'],
+    ['Site', site],
     ['Date', pgnDate(date)],
     ['Round', String(s.game)],
     ['White', white],
     ['Black', black],
     ['Result', result],
   ];
-  if (s.tc) tags.push(['TimeControl', `${s.tc.base}+${s.tc.inc}`]);
+  // PGN standard: "-" for a game without a clock
+  tags.push(['TimeControl', s.tc ? `${s.tc.base}+${s.tc.inc}` : '-']);
   if (s.reason === 'flag') tags.push(['Termination', 'time forfeit']);
   const head = tags.map(([k, v]) => `[${k} "${esc(v)}"]`).join('\n');
   const parts: string[] = [];
@@ -354,6 +362,15 @@ export function roomPgn(s: RoomState, event: string, date = new Date()): string 
   return `${head}\n\n${lines.join('\n')}\n`;
 }
 
+/**
+ * Wait before reconnect attempt n (0, 1, 2, ...): 1, 2, 4 ... seconds up to max, then a random 50 to 100%
+ * of that, so a class that lost Wi-Fi together does not hit the server again in the same second.
+ */
+export function retryDelay(n: number, max: number): number {
+  const d = Math.min(max, 1000 * 2 ** n);
+  return d / 2 + Math.random() * (d / 2);
+}
+
 /** Random identifier (room, key) from a cryptographically secure generator. */
 export function randomId(len: number): string {
   const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -362,4 +379,13 @@ export function randomId(len: number): string {
   let s = '';
   for (const b of bytes) s += abc[b % abc.length];
   return s;
+}
+
+/** A match room id as a code to type in (shown under the QR code, e.g. on a projector): "abcd efgh". */
+export const roomCode = (id: string): string => `${id.slice(0, 4)} ${id.slice(4)}`;
+
+/** A typed code back to the room id (any case, spaces and dashes ignored), or null if it cannot be one. */
+export function parseRoomCode(text: string): string | null {
+  const id = text.toLowerCase().replace(/[\s-]+/g, '');
+  return /^[a-z2-9]{8}$/.test(id) ? id : null;
 }

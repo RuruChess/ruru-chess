@@ -27,6 +27,10 @@ function openSectionTab(tab: AssistantAppTab, opts?: { fen?: string; pgn?: strin
     app.openTab({ id: 'settings', kind: 'settings', title: L('Ρυθμίσεις', 'Settings') });
     return;
   }
+  if (tab === 'bots' || tab === 'friend' || tab === 'tournaments') {
+    app.openPlay(tab === 'bots' ? 'bots' : tab === 'tournaments' ? 'tournaments' : 'match');
+    return;
+  }
   const existing = app.tabs.find((t) => t.id === tab || t.kind === tab);
   if (existing) {
     app.activate(existing.id);

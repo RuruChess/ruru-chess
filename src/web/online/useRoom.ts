@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { OwlEmoteId } from '../../core/emotes.ts';
-import type { ClientMsg, RoomState, ServerMsg } from '../../core/online.ts';
+import { retryDelay, type ClientMsg, type RoomState, type ServerMsg } from '../../core/online.ts';
 
 export type Role = 'host' | 'guest' | 'spectator';
 
@@ -99,7 +99,7 @@ export function useOnlineRoom(server: string, id: string, token: string | null, 
         // 4404: room does not exist (expired or invalid link)
         if (ev.code === 4404) return setStatus('gone');
         setStatus('retrying');
-        timer = setTimeout(connect, Math.min(10_000, 1000 * 2 ** retry++));
+        timer = setTimeout(connect, retryDelay(retry++, 10_000));
       };
     };
     connect();

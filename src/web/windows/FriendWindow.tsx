@@ -1,16 +1,15 @@
 /**
- * "Play with a friend" tab: create a link, send it to your friend, and play. Your friend opens the link
+ * "Match" in the "Play" tab: create a link, send it to your friend, and play. Your friend opens the link
  * in their browser (no Ruru needed). Moves go through the lightweight relay/ server (Cloudflare).
  */
 import { useEffect, useRef, useState } from 'react';
 import { Activity, Check, Copy, Dices, Eye, Link2, LogOut, Radio, RotateCcw, Save, Send, SlidersHorizontal, Users, X, type LucideIcon } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
-import { api } from '../api.ts';
 import { Board } from '../components/Board.tsx';
 import { Dialog } from '../components/ui.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L } from '../i18n.ts';
-import { newTabId, reportError, useApp } from '../store.ts';
+import { newTabId, useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { useBoardSettings } from '../tactics/common.tsx';
 import { OnlineGame } from '../online/OnlineGame.tsx';
@@ -20,8 +19,11 @@ import '../play/play.css';
 import '../online/online.css';
 import '../online/friend.css';
 import { accountOf, activityOf, setActivity, useSocial } from '../social/social.ts';
-import { GameFriendList } from '../social/FriendPick.tsx';
-import { randomId } from '../../core/online.ts';
+import { InvitePanel, type InviteVia } from '../play/InvitePanel.tsx';
+import { randomId, roomCode, roomPgn } from '../../core/online.ts';
+import { qrSvg } from '../../core/qr.ts';
+import { gameSaveKey, hostOf, type AutoSaved } from '../../core/autosave.ts';
+import { autoSaveOn, saveFor, savedFor } from '../autosave.ts';
 
 import { DEFAULT_PLAY_SERVER, playServer, serverBusy, serverDown } from '../online/server.ts';
 import { lastShare, rememberShare } from '../share/ShareHost.tsx';
@@ -33,6 +35,8 @@ interface Remembered {
   name?: string;
   color?: 'white' | 'black' | 'random';
   tc?: string;
+  /** last way of inviting (InvitePanel) */
+  via?: InviteVia;
 }
 
 interface Room {
@@ -45,8 +49,9 @@ interface Room {
   name?: string;
   /** spectating a friend's game only */
   watch?: boolean;
-  /** created to invite this friend (name) */
+  /** created to invite this friend (name), or this team (open challenge) */
   invited?: string;
+  team?: boolean;
 }
 
 function loadRoom(): Room | null {
@@ -56,6 +61,11 @@ function loadRoom(): Room | null {
   } catch {
     return null;
   }
+}
+
+/** A match room is remembered: waiting for the opponent, in progress, or over but not left yet. */
+export function hasSavedRoom(): boolean {
+  return loadRoom() !== null;
 }
 
 function saveRoom(r: Room | null): void {
@@ -92,7 +102,7 @@ export function FriendWindow({ active }: { active: boolean }) {
   useEffect(() => {
     if (!host) return;
     useSocial.setState({ hostGame: null });
-    open({ server: host.server, id: host.id, token: host.token, invited: host.invited });
+    open({ server: host.server, id: host.id, token: host.token, invited: host.invited, ...(host.team ? { team: true } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host]);
   return room ? (
@@ -141,7 +151,7 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
     }
     setBusy(true);
     setError(null);
-    setUiLater({ friend: { name: name.trim(), color, tc } satisfies Remembered, ...(srv !== DEFAULT_PLAY_SERVER ? { playServer: srv } : { playServer: '' }) });
+    setUiLater({ friend: { name: name.trim(), color, tc, via: 'link' } satisfies Remembered, ...(srv !== DEFAULT_PLAY_SERVER ? { playServer: srv } : { playServer: '' }) });
     try {
       const res = await fetch(`${srv}/api/new`, {
         method: 'POST',
@@ -186,8 +196,8 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
           </h1>
           <p className="kb-sub">
             {L(
-              'Φτιάξε ένα link και στείλ’ το. Ο φίλος σου παίζει από τον browser, στον υπολογιστή ή στο κινητό, χωρίς Ruru και χωρίς λογαριασμό.',
-              'Create a link and send it. Your friend plays in the browser, on a computer or a phone, with no Ruru and no account.',
+              'Κάλεσε έναν φίλο, μια ομάδα ή όποιον θέλεις με link. Με το link παίζει από τον browser, στον υπολογιστή ή στο κινητό, χωρίς Ruru και χωρίς λογαριασμό.',
+              'Invite a friend, a team or anyone you like by link. With the link they play in the browser, on a computer or a phone, with no Ruru and no account.',
             )}
           </p>
         </div>
@@ -277,15 +287,8 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
               </details>
               {error && <div className="kb-callout danger">{error}</div>}
             </div>
-            <div className="kb-card-foot">
-              <button type="button" className="kb-btn primary lg" disabled={busy} onClick={() => void create()}>
-                <Link2 aria-hidden />
-                {busy ? L('Δημιουργία…', 'Creating…') : L('Φτιάξε link', 'Create link')}
-              </button>
-              <span className="faint small">{L('Το όνομα που γράφεις και οι κινήσεις περνούν από server (Cloudflare) και σβήνουν περίπου μία μέρα μετά.', 'The name you type and the moves pass through a server (Cloudflare) and are deleted about a day later.')}</span>
-            </div>
           </section>
-          <GameFriendList color={color} tc={tc} onSend={() => setUiLater({ friend: { name: name.trim(), color, tc } satisfies Remembered })} />
+          <InvitePanel color={color} tc={tc} creating={busy} onLink={() => void create()} onSend={(via) => setUiLater({ friend: { name: name.trim(), color, tc, via } satisfies Remembered })} />
         </div>
       </div>
 
@@ -342,7 +345,7 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
     if (joined === null) return;
     if (seen.current === false && joined && conn.role === 'host') {
       toast(L(`Ο/Η ${s?.names.guest || 'φίλος σου'} μπήκε στην παρτίδα.`, `${s?.names.guest || 'Your friend'} joined the game.`), 'ok');
-      if (!active) useApp.getState().activate('friend');
+      if (!active) useApp.getState().openPlay('match');
     }
     seen.current = joined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -361,26 +364,47 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
   }, [savePgn, saveDbId, writableDbs]);
 
   const openSaveDialog = (pgn: string) => {
-    const def = writableDbs.find((d) => d.kind === 'mygames')?.id ?? writableDbs[0]?.id ?? '';
+    // the database chosen for automatic saving, otherwise My Games
+    const def = writableDbs.find((d) => d.id === ui.autoSaveDb)?.id ?? writableDbs.find((d) => d.kind === 'mygames')?.id ?? writableDbs[0]?.id ?? '';
     setSaveDbId(def);
     setSavePgn(pgn);
     if (!writableDbs.length) void refreshLibrary().catch(() => {});
   };
 
+  // Save: same key as the automatic saving, so pressing it again never adds a second copy
   const saveGameToDb = async () => {
-    if (!savePgn || !saveDbId || savingDb) return;
+    if (!savePgn || !saveDbId || savingDb || !gameKey) return;
     setSavingDb(true);
-    try {
-      await api.post(`/api/db/${encodeURIComponent(saveDbId)}/games`, { pgn: savePgn });
-      await refreshLibrary();
-      setSavePgn(null);
-      toast(L('Η παρτίδα αποθηκεύτηκε.', 'Game saved.'), 'ok');
-    } catch (e) {
-      reportError(e);
-    } finally {
-      setSavingDb(false);
-    }
+    const r = await saveFor(gameKey, savePgn, { dbId: saveDbId });
+    setSavingDb(false);
+    if (!r) return;
+    setSaved(r);
+    setSavePgn(null);
   };
+
+  // automatic saving (Settings, on by default): the finished game once, to "My Games" or the chosen database
+  // (core/autosave.ts). Spectators and aborted games are not saved.
+  const event = L('Παρτίδα με φίλο', 'Game with a friend');
+  const site = hostOf(room.server);
+  const gameKey = s ? gameSaveKey(room.server, room.id, s.game) : '';
+  const [saved, setSaved] = useState<AutoSaved | null>(null);
+  const savedKey = useRef('');
+  const finished = Boolean(s?.result && s.reason !== 'abort' && s.moves.length > 0 && (conn.role === 'host' || conn.role === 'guest'));
+  useEffect(() => setSaved(null), [gameKey]);
+  useEffect(() => {
+    if (!finished || !s || savedKey.current === gameKey) return;
+    savedKey.current = gameKey;
+    const pgn = roomPgn(s, event, new Date(), site);
+    void (async () => {
+      // already saved (e.g. the window was reopened): show it, never write a second copy
+      const prev = await savedFor(gameKey).catch(() => null);
+      if (prev) return setSaved(prev);
+      if (!autoSaveOn(ui)) return;
+      const r = await saveFor(gameKey, pgn, { auto: true });
+      if (r) setSaved(r);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finished, gameKey]);
 
   useEffect(() => {
     if (!copied) return;
@@ -439,7 +463,9 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
       {waiting && room.invited && (
         <div className="friend-invited" role="status">
           <Send size={16} aria-hidden />
-          {L(`Στάλθηκε πρόσκληση στον/στην ${room.invited}. Μόλις πατήσει ✓, ξεκινάτε.`, `Invitation sent to ${room.invited}. As soon as they press ✓, you start.`)}
+          {room.team
+            ? L(`Ανοιχτή πρόκληση στην ομάδα ${room.invited}. Παίζει όποιος δεχτεί πρώτος, οι άλλοι βλέπουν.`, `Open challenge to the team ${room.invited}. Whoever accepts first plays, the others watch.`)
+            : L(`Στάλθηκε πρόσκληση στον/στην ${room.invited}. Μόλις πατήσει ✓, ξεκινάτε.`, `Invitation sent to ${room.invited}. As soon as they press ✓, you start.`)}
         </div>
       )}
       <div className={`friend-link${waiting && !room.invited ? ' is-waiting' : ''}`}>
@@ -457,6 +483,20 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
             {copied ? L('Αντιγράφηκε', 'Copied') : L('Αντιγραφή', 'Copy')}
           </button>
         </div>
+        {waiting && !room.guest && !room.invited && (
+          <div className="friend-qr">
+            {/* always dark on white (also in the dark theme), so any phone can scan it */}
+            <img src={`data:image/svg+xml,${encodeURIComponent(qrSvg(link))}`} width={148} height={148} alt={L('QR με το link της παρτίδας', 'QR code with the game link')} />
+            <div className="friend-qr-txt">
+              <span className="friend-link-lbl">{L('Σκάναρε με το κινητό', 'Scan with a phone')}</span>
+              <span className="friend-link-note">{L('ή άνοιξε τη διεύθυνση και γράψε τον κωδικό:', 'or open this address and type the code:')}</span>
+              <b className="friend-qr-host">{hostOf(room.server)}</b>
+              <span className="friend-code tnum" aria-label={`${L('Κωδικός', 'Code')}: ${roomCode(room.id)}`}>
+                {roomCode(room.id)}
+              </span>
+            </div>
+          </div>
+        )}
         {waiting && room.server.startsWith('http://localhost') && (
           <span className="friend-link-note">{L('Τοπική δοκιμή: το link ανοίγει μόνο σε αυτόν τον υπολογιστή.', 'Local test: the link only opens on this computer.')}</span>
         )}
@@ -511,7 +551,8 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
       <OnlineGame
         conn={conn}
         active={active}
-        event={L('Παρτίδα με φίλο', 'Game with a friend')}
+        event={event}
+        site={site}
         look={{ ...bs, figurines: (ui.notation ?? 'figurine') === 'figurine' }}
         head={head}
         onJoinAnalysis={(aid, pgn) => void openSharedAnalysis(pgn, aid)}
@@ -538,10 +579,26 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
               <Activity className="ic ic-sm" aria-hidden />
               {L('Ανάλυση της παρτίδας', 'Analyse the game')}
             </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openSaveDialog(pgn)}>
-              <Save className="ic ic-sm" aria-hidden />
-              {L('Αποθήκευση σε βάση', 'Save to database')}
-            </button>
+            {saved ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                title={library.find((d) => d.id === saved.dbId)?.name}
+                onClick={() => {
+                  const w = /\[White "([^"]*)"\]/.exec(pgn)?.[1] ?? '';
+                  const b = /\[Black "([^"]*)"\]/.exec(pgn)?.[1] ?? '';
+                  openTab({ id: newTabId('game'), kind: 'game', title: `${w} - ${b}`, source: { dbId: saved.dbId, gameId: saved.gameId } });
+                }}
+              >
+                <Check className="ic ic-sm" aria-hidden />
+                {L('Αποθηκεύτηκε · Άνοιγμα', 'Saved · Open')}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => openSaveDialog(pgn)}>
+                <Save className="ic ic-sm" aria-hidden />
+                {L('Αποθήκευση σε βάση', 'Save to database')}
+              </button>
+            )}
           </>
         )}
       />

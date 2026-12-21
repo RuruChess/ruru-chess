@@ -311,6 +311,11 @@ export function Lt(t: Texts): string {
   return typeof own === 'string' && own !== '' ? own : L(t.el, t.en);
 }
 
+/** L with values: each `{key}` in the text (and in its translations) becomes vars.key, so the text can be translated. */
+export function Lv(el: string, en: string, vars: Record<string, string | number>): string {
+  return L(el, en).replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+}
+
 const nf = () => new Intl.NumberFormat([intlLocale(lang), 'en']);
 
 export function fmtNum(n: number): string {

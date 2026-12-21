@@ -93,13 +93,13 @@ export function SocialNotices() {
           return note(
             key,
             <TeamAvatar t={t} size={34} />,
-            <Radio size={12} aria-hidden />,
-            L('Κοινή ανάλυση ομάδας', 'Team shared analysis'),
+            inv.kind === 'game' ? <Swords size={12} aria-hidden /> : <Radio size={12} aria-hidden />,
+            inv.kind === 'game' ? L('Ανοιχτή πρόκληση στην ομάδα', 'Open challenge to the team') : L('Κοινή ανάλυση ομάδας', 'Team shared analysis'),
             <>
               {nameTag(i.m.name ?? '', i.m.tag)}
               <span className="fr-tag"> · {t.name}</span>
             </>,
-            'nt-analysis',
+            `nt-${inv.kind}`,
             () => acceptInvite(i.m, i.team),
             () => declineInvite(i.m, i.team),
             L('Όχι τώρα', 'Not now'),
@@ -418,6 +418,8 @@ function ChatWin({ ckey, min, unread, avatar, title, sub, label, empty, names, t
                     team={team}
                     onDelete={() => onDelete(m.id)}
                     onReport={() => openReport(team ? { team, mid: m.id } : { id: ckey, mid: m.id }, `${L('Μήνυμα από', 'Message from')} ${names ? (m.name ?? '?') : title}`)}
+                    // the window would cover the game's own chat in "Play", even minimised
+                    onJoinGame={() => closeChat(ckey)}
                   />
                 </div>
               );
@@ -462,7 +464,7 @@ function ChatWin({ ckey, min, unread, avatar, title, sub, label, empty, names, t
   );
 }
 
-function Bubble({ m, mine, team, onDelete, onReport }: { m: DmMsg; mine: boolean; team?: string; onDelete: () => void; onReport: () => void }) {
+function Bubble({ m, mine, team, onDelete, onReport, onJoinGame }: { m: DmMsg; mine: boolean; team?: string; onDelete: () => void; onReport: () => void; onJoinGame: () => void }) {
   const inv = parseInvite(m);
   const file = parseFile(m);
   const del = mine ? (
@@ -502,7 +504,9 @@ function Bubble({ m, mine, team, onDelete, onReport }: { m: DmMsg; mine: boolean
         {inv.kind === 'game' ? <Swords size={15} aria-hidden /> : <Radio size={15} aria-hidden />}
         <span>
           {inv.kind === 'game'
-            ? L('Πρόσκληση σε παρτίδα', 'Invitation to a game')
+            ? team
+              ? L('Ανοιχτή πρόκληση στην ομάδα', 'Open challenge to the team')
+              : L('Πρόσκληση σε παρτίδα', 'Invitation to a game')
             : team
               ? L('Κοινή ανάλυση για την ομάδα', 'Shared analysis for the team')
               : L('Πρόσκληση σε κοινή ανάλυση', 'Invitation to a shared analysis')}
@@ -519,7 +523,14 @@ function Bubble({ m, mine, team, onDelete, onReport }: { m: DmMsg; mine: boolean
           )}
         </span>
         {!mine && fresh && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => acceptInvite(m, team)}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              acceptInvite(m, team);
+              if (inv.kind === 'game') onJoinGame();
+            }}
+          >
             {L('Μπες', 'Join')}
           </button>
         )}

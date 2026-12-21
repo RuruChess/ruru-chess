@@ -1,6 +1,6 @@
 /**
  * "Game with ...": one-step game invite. Color and clock (as used last time) and "Send
- * invite": creates the game, sends the invite, and opens "Play with a friend" waiting for the friend.
+ * invite": creates the game, sends the invite, and opens "Play" waiting for the friend.
  */
 import { useState } from 'react';
 import { Swords } from 'lucide-react';
@@ -39,7 +39,7 @@ function InviteGame({ peer }: { peer: string }) {
     setBusy(true);
     setError(null);
     setUiLater({ friend: { ...(ui.friend as object | undefined), color, tc } });
-    const e = await inviteToGame(peer, { color, tc });
+    const e = await inviteToGame({ peer }, { color, tc });
     setBusy(false);
     if (e) setError(e);
   };
@@ -94,7 +94,7 @@ function InviteGame({ peer }: { peer: string }) {
             })}
           </select>
         </label>
-        {playing && <div className="play-note">{L('Έχεις παρτίδα σε εξέλιξη στην «Παίξε με φίλο». Τελείωσέ την (ή πάτα εκεί «Νέα πρόσκληση») και ξαναδοκίμασε.', 'You have a game in progress in “Play a friend”. Finish it (or press “New invitation” there) and try again.')}</div>}
+        {playing && <div className="play-note">{L('Έχεις παρτίδα σε εξέλιξη στο «Παίξε». Τελείωσέ την ή βγες από αυτήν και ξαναδοκίμασε.', 'You have a game in progress in “Play”. Finish or leave it and try again.')}</div>}
         {error && <div className="play-note">{error}</div>}
       </div>
     </Dialog>

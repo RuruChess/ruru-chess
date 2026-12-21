@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   HIDEABLE_TABS,
   commentColorValue,
+  hiddenTabsList,
   hiddenTabsOf,
   notationFontFamily,
   notationPrefsOf,
+  playCatOf,
   shouldOpenInNewWindow,
   uiZoomOf,
   windowPrefsOf,
@@ -25,6 +27,29 @@ describe('uiPrefs', () => {
     expect([...hiddenTabsOf(undefined)]).toEqual([]);
     expect([...hiddenTabsOf({ hiddenTabs: ['library', 'unknown', 'notes', 'otb'] })]).toEqual(['notes', 'otb']);
     expect(HIDEABLE_TABS).not.toContain('library');
+  });
+
+  it('"Play" is hidden only if both "Play a friend" and "Play bots" were hidden', () => {
+    expect(HIDEABLE_TABS).not.toContain('bots');
+    expect(hiddenTabsOf({ hiddenTabs: ['friend'] }).has('friend')).toBe(false);
+    expect(hiddenTabsOf({ hiddenTabs: ['bots'] }).has('friend')).toBe(false);
+    expect([...hiddenTabsOf({ hiddenTabs: ['friend', 'otb'] })]).toEqual(['otb']);
+    expect([...hiddenTabsOf({ hiddenTabs: ['friend', 'bots', 'otb'] })]).toEqual(['friend', 'otb']);
+  });
+
+  it('hiding "Play" in Settings writes both ids, and reads back as hidden', () => {
+    expect(hiddenTabsList(new Set(['friend', 'otb']))).toEqual(['friend', 'otb', 'bots']);
+    expect(hiddenTabsList(new Set(['otb']))).toEqual(['otb']);
+    expect(hiddenTabsList(new Set())).toEqual([]);
+    expect(hiddenTabsOf({ hiddenTabs: hiddenTabsList(new Set(['friend'])) }).has('friend')).toBe(true);
+  });
+
+  it('playCatOf: the last category, else Bots for whoever had hidden only "Play a friend"', () => {
+    expect(playCatOf(undefined)).toBe('match');
+    expect(playCatOf({ playCat: 'bots' })).toBe('bots');
+    expect(playCatOf({ playCat: 'match', hiddenTabs: ['friend'] })).toBe('match');
+    expect(playCatOf({ playCat: 'nope', hiddenTabs: ['friend'] })).toBe('bots');
+    expect(playCatOf({ hiddenTabs: ['bots'] })).toBe('match');
   });
 
   it('notationPrefsOf normalizes font, size, and comment color', () => {

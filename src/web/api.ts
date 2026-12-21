@@ -42,7 +42,7 @@ export const api = {
   get: <T>(url: string, opts?: RequestOptions) => call<T>('GET', url, undefined, opts),
   post: <T>(url: string, body: unknown = {}, opts?: RequestOptions) => call<T>('POST', url, body, opts),
   put: <T>(url: string, body: unknown = {}, opts?: RequestOptions) => call<T>('PUT', url, body, opts),
-  del: <T>(url: string, opts?: RequestOptions) => call<T>('DELETE', url, undefined, opts),
+  del: <T>(url: string, body?: unknown, opts?: RequestOptions) => call<T>('DELETE', url, body, opts),
 };
 
 // ---------------------------------------------------------------------------

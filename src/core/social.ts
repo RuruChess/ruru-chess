@@ -148,6 +148,13 @@ export function cleanInvite(v: unknown): Invite | null {
   return inv;
 }
 
+/** The invite inside a team-wide message (shared analysis or open game challenge), cleaned like any other. */
+export function teamInvite(m: { t: string; room?: unknown; title?: unknown; tc?: unknown; color?: unknown }): Invite | null {
+  if (m.t === 'team_game') return cleanInvite({ kind: 'game', room: m.room, tc: m.tc, color: m.color });
+  if (m.t === 'team_analysis') return cleanInvite({ kind: 'analysis', room: m.room, title: m.title });
+  return null;
+}
+
 /** Games (plain-text PGN) sent to a friend or team; the file stays on the server for 7 days. */
 export interface FileShare {
   id: string;
@@ -224,6 +231,8 @@ export type SocialClientMsg =
   | { t: 'team_send'; team: string; text: string }
   /** team-wide shared analysis: send "Join" prompt to all members */
   | { t: 'team_analysis'; team: string; room: string; title?: string }
+  /** open game challenge to the team: every member gets "Join", the first to join plays */
+  | { t: 'team_game'; team: string; room: string; tc?: string; color?: 'white' | 'black' | 'random' }
   | { t: 'team_history'; team: string; before?: number }
   | { t: 'team_delmsg'; team: string; mid: number }
   | { t: 'team_clear'; team: string }

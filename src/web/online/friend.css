@@ -186,6 +186,33 @@
   font-size: 13px;
   color: var(--muted);
 }
+/* waiting for a guest with a link: QR code and the code to type in */
+.tx.friend .friend-qr {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+.tx.friend .friend-qr img {
+  flex: none;
+  border-radius: 6px;
+}
+.tx.friend .friend-qr-txt {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.tx.friend .friend-qr-host {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.tx.friend .friend-code {
+  margin-top: var(--sp-1);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
 .tx.friend .bots-side .play-status {
   padding: 0;
   background: none;

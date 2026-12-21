@@ -33,6 +33,8 @@ import { parseManeuver } from '../core/maneuver.ts';
 import { parseMaterial } from '../core/material.ts';
 import { parsePawns, type PawnMode } from '../core/pawns.ts';
 import { tiebreakOrder, tiebreaks } from '../core/tiebreak.ts';
+import { AUTOSAVE_KEY_RE, sameGame, type AutoSaved } from '../core/autosave.ts';
+import { AutoSaves } from './autosave.ts';
 import { computeFills, planRenames, type Fills, type ImproveOptions, type RenamePlan } from './improve.ts';
 import { HOST_CAPS, askHostScreenSnip, hasHostCap, normalizeZoomFactor, openAppWindow, resolveHostReply, resolveHostSnipReply, setHostZoom, setWindowDelegate, showItem, type HostCap } from './window.ts';
 import { fileDialog, listFolder, revealCommand } from './fileDialog.ts';
@@ -41,6 +43,7 @@ import { spawnDetached } from './desktop.ts';
 import { VERSION } from './about.ts';
 import { browserStatus, markAsked, maximizeOnOpen } from './browser.ts';
 import { lichessStudyPath, lichessStudyPgn } from './watch.ts';
+import type { TournamentGames } from './tournaments.ts';
 
 const OPENINGS_TSV = new URL('../data/openings.tsv', import.meta.url);
 
@@ -222,7 +225,7 @@ export function registerApi(
   lib: Library,
   analysis: AnalysisManager,
   opts?: { onSettingsSaved?: () => void },
-): void {
+): TournamentGames {
   const views = new Map<string, CachedView>();
 
   const db = (req: Req): GameDatabase => lib.handle(req.params.id).db;
@@ -386,7 +389,12 @@ export function registerApi(
   });
 
   r.post('/api/library/new', (req) => ({ entry: lib.create(String(req.body?.name ?? 'Νέα βάση'), req.body?.file ? String(req.body.file) : undefined) }));
-  r.post('/api/library/:id/rename', (req) => ({ entry: lib.rename(req.params.id, String(req.body?.name ?? '')) }));
+  r.post('/api/library/:id/rename', (req) => {
+    const entry = lib.rename(req.params.id, String(req.body?.name ?? ''));
+    // other windows show the new name too (e.g. a tournament's database of games)
+    r.broadcast('library', lib.list());
+    return { entry };
+  });
   r.post('/api/library/:id/remove', async (req) => {
     const file = lib.find(req.params.id).file;
     releaseQueryDb(file);
@@ -536,6 +544,101 @@ export function registerApi(
   // and for "My Games" (mygames.ts)
   lib.addPgn = (id, pgn) => insertPgn(id, pgn).length;
 
+  // Automatic saving (friend games, shared analyses; core/autosave.ts): one database game per key, updated in
+  // place on every later save. New games go to the chosen database (Settings), otherwise "My Games".
+  const autoSaves = new AutoSaves();
+  lib.onRemove = (id) => autoSaves.forget((r) => r.dbId === id);
+  /**
+   * The database of the game a key points to, only while that row is certainly still ours: the database is in the
+   * library, the game is there and not deleted, with the same White, Black and Date. SQLite gives a permanently
+   * deleted game's id to the next new game, and a database created again at the same path gets the same id.
+   */
+  const ownGame = (rec: AutoSaved | null, write: boolean): GameDatabase | null => {
+    if (!rec || !lib.entries.some((e) => e.id === rec.dbId)) return null;
+    const gdb = (write ? lib.handle(rec.dbId) : lib.read(rec.dbId)).db;
+    const row = gdb.rows([rec.gameId])[0];
+    if (!row || row.flags & GF_DELETED) return null;
+    return sameGame(rec, gdb.getGame(rec.gameId)?.headers) ? gdb : null;
+  };
+  /** Points the key to this game, with its headers as the database keeps them. */
+  const remember = (key: string, dbId: string, gameId: number): AutoSaved => {
+    const h = lib.handle(dbId).db.getGame(gameId)?.headers ?? {};
+    const rec = { dbId, gameId, at: Date.now(), white: h.White ?? '', black: h.Black ?? '', date: h.Date ?? '' };
+    autoSaves.set(key, rec);
+    return rec;
+  };
+  const autoTarget = (want: unknown): string | null => {
+    const ok = (id: unknown): id is string => typeof id === 'string' && lib.entries.some((e) => e.id === id && e.kind !== 'clipboard');
+    const ui = (lib.settings.ui ?? {}) as Record<string, unknown>;
+    if (ok(want)) return want;
+    if (ok(ui.autoSaveDb)) return ui.autoSaveDb;
+    return lib.entries.find((e) => e.kind === 'mygames')?.id ?? null;
+  };
+  r.get('/api/autosave', (req) => {
+    const rec = autoSaves.get(req.query.get('key') ?? '');
+    // a game that is no longer ours counts as not saved: it is saved again, and "Open" never opens another game
+    return { saved: ownGame(rec, false) ? rec : null };
+  });
+  r.post('/api/autosave', (req) => {
+    const key = String(req.body?.key ?? '');
+    if (!AUTOSAVE_KEY_RE.test(key)) throw new HttpError(400, 'key');
+    const pgn = String(req.body?.pgn ?? '');
+    const [g] = gameFromPgn(pgn);
+    if (!g) throw new HttpError(400, 'pgn');
+    const prev = autoSaves.get(key);
+    // already saved and certainly still our game: update it in place
+    const gdb = ownGame(prev, true);
+    if (prev && gdb) {
+      gdb.replaceGame(prev.gameId, g);
+      lib.markChanged(prev.dbId);
+      invalidateViews(prev.dbId);
+      return { ...remember(key, prev.dbId, prev.gameId), updated: true };
+    }
+    // otherwise a new game, and the key points to it from now on
+    const dbId = autoTarget(req.body?.dbId);
+    if (!dbId) throw new HttpError(409, 'nodb');
+    const [gameId] = insertPgn(dbId, pgn);
+    return { ...remember(key, dbId, gameId), updated: false };
+  });
+
+  // the games of private tournaments (tournaments.ts), linked to their database games in the same file, with the
+  // same check that the game is still ours
+  const tournamentGames: TournamentGames = {
+    dbName: (id) => lib.entries.find((e) => e.id === id)?.name ?? null,
+    createDb: (name) => {
+      // the file gets a safe name; the Library shows the name as it is
+      const e = lib.rename(lib.create(name).id, name);
+      r.broadcast('library', lib.list());
+      return e.id;
+    },
+    renameDb: (id, name) => {
+      lib.rename(id, name);
+      r.broadcast('library', lib.list());
+    },
+    linked: (key) => {
+      const rec = autoSaves.get(key);
+      const gdb = ownGame(rec, false);
+      return rec && gdb ? { ...rec, result: gdb.getGame(rec.gameId)?.headers.Result ?? '*' } : null;
+    },
+    add: (key, dbId, pgn) => {
+      const [gameId] = insertPgn(dbId, pgn);
+      return remember(key, dbId, gameId);
+    },
+    setResult: (key, result) => {
+      const rec = autoSaves.get(key);
+      const gdb = ownGame(rec, true);
+      const g = rec && gdb?.getGame(rec.gameId);
+      if (!rec || !gdb || !g) return false;
+      gdb.replaceGame(rec.gameId, { headers: { ...g.headers, Result: result }, tokens: g.tokens, comments: g.comments, fen: g.fen, flags: g.row.flags, plies: g.row.plies });
+      lib.markChanged(rec.dbId);
+      invalidateViews(rec.dbId);
+      remember(key, rec.dbId, rec.gameId);
+      return true;
+    },
+    keys: (prefix) => autoSaves.keys(prefix),
+    forget: (prefix) => autoSaves.forget((_, k) => k.startsWith(prefix)),
+  };
+
   r.post('/api/db/:id/games', (req) => ({ ids: insertPgn(req.params.id, String(req.body?.pgn ?? '')) }));
 
   // "Merge games": new game in the same database
@@ -552,13 +655,16 @@ export function registerApi(
   r.post('/api/db/:id/erase', (req) => {
     const ids: number[] = (req.body?.ids ?? []).map(Number).filter(Number.isInteger);
     const n = db(req).deleteGames(ids);
+    autoSaves.forget((r) => r.dbId === req.params.id && ids.includes(r.gameId));
     lib.markChanged(req.params.id);
     invalidateViews(req.params.id);
     return { removed: n };
   });
 
   r.post('/api/db/:id/purge', (req) => {
-    const n = db(req).purgeDeleted();
+    const gdb = db(req);
+    const n = gdb.purgeDeleted();
+    autoSaves.forget((r) => r.dbId === req.params.id && !gdb.rows([r.gameId])[0]);
     lib.markChanged(req.params.id);
     invalidateViews(req.params.id);
     return { removed: n };
@@ -1580,4 +1686,5 @@ export function registerApi(
   });
 
   void RESULT_TEXT;
+  return tournamentGames;
 }

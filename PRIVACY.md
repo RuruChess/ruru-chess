@@ -9,7 +9,7 @@ Evangelos Polymeras, Greece. Contact and reports: ruruchessofficial@gmail.com
 ## In short
 
 - An account only if you want Friends (a nickname, no email or password). No adverts, no usage statistics, no cookies on our pages. The page of a link keeps your name, language and room key in that browser.
-- Your databases, books, settings and training progress stay on your computer.
+- Your databases, books, private tournaments and classes, settings and training progress stay on your computer.
 - The internet is used only by the online functions listed below. Some are on by default and can be turned off in Settings.
 
 ## A game or shared analysis by link
@@ -18,12 +18,16 @@ If you create or open such a link, our server (Cloudflare Workers) receives:
 
 - the name you type (it can be a nickname),
 - the moves and clock of the game, or the shared game with its variations, comments, arrows and engine lines,
-- the chat messages of a shared analysis, with the name and time of each,
+- the chat messages of a game or a shared analysis, with the name and time of each,
 - your IP address and browser details, which Cloudflare processes to deliver and protect the connection.
 
 Anyone who has the link can open it, so share it only with the people you mean to. A room is deleted about one day after its last activity, once nobody is connected. Copies may remain in Cloudflare’s automatic recovery backups for up to 30 days. We do not sell this data or use it for anything else, and we look at content only for a report, a legal obligation or a security problem.
 
 Legal basis: providing the function you asked for (GDPR article 6(1)(b)) and keeping the service secure (article 6(1)(f)). Cloudflare acts as our processor and may process data outside the EU, under the safeguards of its data processing agreement.
+
+## Chat in a game
+
+Only the two players can read the chat of a game. Spectators who open the link do not receive it. It is not end-to-end encrypted. The room keeps the latest 80 messages and deletes them with the room, about 24 hours after the last move or message once nobody is connected. To report a message, write to the address above with the link, the text and the time, before the room is deleted.
 
 ## Chat in a shared analysis
 
@@ -45,7 +49,7 @@ Only if you create an account. You must be at least 16 and accept the terms of u
 - your friends, requests, blocked users, teams, roles and invitations,
 - your Lichess and Chess.com usernames if you add them. Your friends see them, and their apps may look up your public games there,
 - whether you are online, away, in a game or in a shared analysis. Your friends and team members see it, except people you have blocked, and friends can join or watch that room,
-- messages and invitations. They are not end-to-end encrypted, so we are technically able to access them. We do not monitor them and look only for a report, a legal obligation or a security problem,
+- messages and invitations. They are not end-to-end encrypted, so we are technically able to access them. We do not monitor them and look only for a report, a legal obligation or a security problem. An open game invitation sent to a team reaches every member. The first member to accept plays, and other members who open it watch the moves but not the chat,
 - the files you send (games only, as plain-text PGN up to 1 MB; our server checks their format automatically before storing them), readable by the people in that conversation,
 - your reports: reason, your text, and a copy of the reported message.
 
@@ -70,6 +74,10 @@ Friends → ⋮ → Delete account. The account closes at once and within minute
 What we cannot recall: copies that others already downloaded or saved. Cloudflare’s automatic recovery backups expire within 30 days and are not used to restore deleted accounts. Rooms by link are separate from the account and expire by themselves.
 
 If you have no access to the app, write to the address above with your Name#TAG. We may ask for something that shows the account is yours. Never send us your recovery code.
+
+## Private tournaments and classes
+
+Tournaments and classes (lists of player names) are stored only on your computer and are not sent anywhere. For pupils, write a first name or a nickname. You can delete them from the app whenever you want. “From a team” copies into the tournament only the nicknames of the members of a Friends team. The games you enter go into a Library database on your computer. The database stays when you delete the tournament, and you delete it separately.
 
 ## Feedback
 
@@ -109,7 +117,7 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 ## Με λίγα λόγια
 
 - Λογαριασμός μόνο αν θέλεις τους Φίλους (ψευδώνυμο, χωρίς email και κωδικό). Χωρίς διαφημίσεις, στατιστικά χρήσης και cookies στις σελίδες μας. Η σελίδα ενός link κρατά στον browser το όνομά σου, τη γλώσσα και το κλειδί του δωματίου.
-- Οι βάσεις, τα βιβλία, οι ρυθμίσεις και η πρόοδός σου μένουν στον υπολογιστή σου.
+- Οι βάσεις, τα βιβλία, τα ιδιωτικά τουρνουά και οι τάξεις, οι ρυθμίσεις και η πρόοδός σου μένουν στον υπολογιστή σου.
 - Το διαδίκτυο το χρησιμοποιούν μόνο οι online λειτουργίες παρακάτω. Μερικές είναι ανοιχτές από την αρχή και κλείνουν από τις Ρυθμίσεις.
 
 ## Παρτίδα ή κοινή ανάλυση με link
@@ -118,12 +126,16 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 
 - το όνομα που γράφεις (μπορεί να είναι ψευδώνυμο),
 - τις κινήσεις και το ρολόι της παρτίδας, ή την παρτίδα της κοινής ανάλυσης με βαριάντες, σχόλια, βέλη και γραμμές της μηχανής,
-- τα μηνύματα του chat της κοινής ανάλυσης, με το όνομα και την ώρα του καθενός,
+- τα μηνύματα του chat της παρτίδας ή της κοινής ανάλυσης, με το όνομα και την ώρα του καθενός,
 - τη διεύθυνση IP και στοιχεία του browser σου, που επεξεργάζεται η Cloudflare για να λειτουργεί και να προστατεύεται η σύνδεση.
 
 Όποιος έχει το link μπορεί να το ανοίξει, γι’ αυτό δώσ’ το μόνο σε όσους θέλεις. Το δωμάτιο σβήνει περίπου μία μέρα μετά την τελευταία δραστηριότητα, όταν δεν είναι κανείς συνδεδεμένος. Αντίγραφα μπορεί να μείνουν στα αυτόματα αντίγραφα ασφαλείας της Cloudflare έως 30 μέρες. Δεν πουλάμε και δεν χρησιμοποιούμε αυτά τα δεδομένα για τίποτε άλλο, και βλέπουμε περιεχόμενο μόνο για αναφορά, νομική υποχρέωση ή πρόβλημα ασφάλειας.
 
 Νομική βάση: η παροχή της λειτουργίας που ζήτησες (ΓΚΠΔ άρθρο 6 παρ. 1 β) και η ασφάλεια της υπηρεσίας (άρθρο 6 παρ. 1 στ). Η Cloudflare είναι εκτελούσα την επεξεργασία και μπορεί να επεξεργάζεται δεδομένα εκτός ΕΕ, με τις εγγυήσεις της σύμβασης επεξεργασίας της.
+
+## Chat στην παρτίδα
+
+Το chat μιας παρτίδας το διαβάζουν μόνο οι δύο παίκτες. Οι θεατές που ανοίγουν το link δεν το λαμβάνουν. Δεν είναι κρυπτογραφημένο end-to-end. Το δωμάτιο κρατά τα τελευταία 80 μηνύματα και τα σβήνει μαζί του, περίπου 24 ώρες μετά την τελευταία κίνηση ή το τελευταίο μήνυμα, όταν δεν είναι κανείς συνδεδεμένος. Για αναφορά μηνύματος γράψε στη διεύθυνση πιο πάνω με το link, το κείμενο και την ώρα, πριν σβήσει το δωμάτιο.
 
 ## Chat στην κοινή ανάλυση
 
@@ -145,7 +157,7 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 - φίλους, αιτήματα, μπλοκαρισμένους, ομάδες, ρόλους και προσκλήσεις,
 - τα usernames σου σε Lichess και Chess.com, αν τα δηλώσεις. Τα βλέπουν οι φίλοι σου και η εφαρμογή τους μπορεί να ψάξει εκεί τις δημόσιες παρτίδες σου,
 - αν είσαι online, λείπεις, είσαι σε παρτίδα ή σε κοινή ανάλυση. Το βλέπουν φίλοι και μέλη των ομάδων σου, εκτός από όσους έχεις μπλοκάρει, και οι φίλοι μπορούν να μπουν ή να δουν το δωμάτιο,
-- μηνύματα και προσκλήσεις. Δεν είναι κρυπτογραφημένα end-to-end, άρα τεχνικά έχουμε δυνατότητα πρόσβασης. Δεν τα παρακολουθούμε και τα βλέπουμε μόνο για αναφορά, νομική υποχρέωση ή πρόβλημα ασφάλειας,
+- μηνύματα και προσκλήσεις. Δεν είναι κρυπτογραφημένα end-to-end, άρα τεχνικά έχουμε δυνατότητα πρόσβασης. Δεν τα παρακολουθούμε και τα βλέπουμε μόνο για αναφορά, νομική υποχρέωση ή πρόβλημα ασφάλειας. Μια ανοιχτή πρόσκληση σε παρτίδα που στέλνεται σε ομάδα φτάνει σε όλα τα μέλη. Παίζει το πρώτο μέλος που τη δέχεται, και όσα μέλη την ανοίξουν μετά βλέπουν τις κινήσεις αλλά όχι το chat,
 - τα αρχεία που στέλνεις (μόνο παρτίδες, σε PGN απλού κειμένου έως 1 MB· ο server μας ελέγχει αυτόματα τη μορφή τους πριν τα αποθηκεύσει), που τα διαβάζουν όσοι είναι στη συνομιλία,
 - τις αναφορές σου: λόγο, κείμενο και αντίγραφο του μηνύματος που ανέφερες.
 
@@ -170,6 +182,10 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 Τι δεν μπορούμε να πάρουμε πίσω: αντίγραφα που κατέβασαν ή αποθήκευσαν ήδη άλλοι. Τα αυτόματα αντίγραφα ασφαλείας της Cloudflare λήγουν μέσα σε 30 μέρες και δεν χρησιμοποιούνται για επαναφορά διαγραμμένων λογαριασμών. Τα δωμάτια με link είναι άσχετα με τον λογαριασμό και λήγουν μόνα τους.
 
 Αν δεν έχεις πρόσβαση στην εφαρμογή, γράψε στη διεύθυνση πιο πάνω με το Όνομα#TAG σου. Μπορεί να σου ζητήσουμε κάτι που δείχνει ότι ο λογαριασμός είναι δικός σου. Μη μας στείλεις ποτέ τον κωδικό ανάκτησης.
+
+## Ιδιωτικά τουρνουά και τάξεις
+
+Τα τουρνουά και οι τάξεις (λίστες με ονόματα παικτών) αποθηκεύονται μόνο στον υπολογιστή σου και δεν στέλνονται πουθενά. Για μαθητές γράψε μικρό όνομα ή ψευδώνυμο. Τα σβήνεις όποτε θέλεις από την εφαρμογή. Το «Από ομάδα» αντιγράφει στο τουρνουά μόνο τα ψευδώνυμα των μελών μιας ομάδας των Φίλων. Οι παρτίδες που περνάς μπαίνουν σε βάση της Βιβλιοθήκης στον υπολογιστή σου. Η βάση μένει και όταν σβήσεις το τουρνουά, και τη σβήνεις χωριστά.
 
 ## Feedback
 
