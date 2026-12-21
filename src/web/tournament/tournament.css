@@ -1628,3 +1628,169 @@ button.tour-rchip[aria-pressed='true']:hover:not(:disabled) {
   height: 100%;
   min-height: 0;
 }
+
+/* ---- Live Bot Arena (Multi-Board Grid & Focus View) ---- */
+.tour-arena-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.tour-arena-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.tour-arena-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.tour-arena-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.tour-arena-cardhead,
+.tour-arena-cardfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.tour-arena-pname {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.tour-arena-cardact {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.tour-arena-minibtn {
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 1;
+}
+.tour-arena-minibtn:hover {
+  border-color: var(--accent);
+}
+.tour-arena-focus {
+  display: grid;
+  grid-template-columns: minmax(280px, 540px) minmax(240px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.tour-arena-boardcol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tour-arena-pbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.tour-arena-bigboard {
+  width: 100%;
+  aspect-ratio: 1;
+}
+.tour-arena-side {
+  display: flex;
+  flex-direction: column;
+  max-height: 600px;
+}
+.tour-arena-moves {
+  padding: 10px 14px;
+  overflow: auto;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: var(--mono, monospace);
+  font-size: 12.5px;
+}
+.tour-arena-mrow {
+  display: grid;
+  grid-template-columns: 36px 1fr 1fr;
+  gap: 6px;
+}
+.tour-arena-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* ---- Online Live Tournament Room Header ---- */
+.tour-online-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.tour-online-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tour-online-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.tour-online-linkrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tour-online-linkrow > .kb-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  font-size: 12px;
+}
+.tour-online-qr {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+  background: #fff;
+  border-radius: 8px;
+}
+.tour-online-qr svg {
+  width: 150px;
+  height: 150px;
+}
+
+@media (max-width: 900px) {
+  .tour-arena-focus {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

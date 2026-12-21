@@ -16,11 +16,15 @@ import { api, ApiError, onServerEvent } from '../api.ts';
 import { ContextMenu, Dialog, type MenuItem } from '../components/ui.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv } from '../i18n.ts';
+import { playServer, serverBusy, serverDown } from '../online/server.ts';
+import { ENGINE_BOTS } from '../play/bots.ts';
 import { useLc0 } from '../play/lc0.ts';
 import { BotAvatar, PlayGame } from '../play/PlayGame.tsx';
 import { NO_HINTS, type PlayResult, type PlaySettings } from '../play/session.ts';
 import { newTabId, useApp } from '../store.ts';
 import { botSpecFor, patchTournamentPgnHeaders, playBotVsBotGame } from './botMatch.ts';
+import { LiveBotArena, type LiveBotBoardSpec } from './LiveBotArena.tsx';
+import { OnlineTourMatch, type OnlineTourRoom } from './OnlineTourMatch.tsx';
 import { BracketView } from './BracketView.tsx';
 import { ConfirmDelete, deleteTournamentText } from './ConfirmDelete.tsx';
 import { CrossView } from './CrossView.tsx';
@@ -29,7 +33,7 @@ import { PlayersView } from './PlayersView.tsx';
 import { PrintView } from './PrintView.tsx';
 import { RoundView } from './RoundView.tsx';
 import { StandingsView } from './StandingsView.tsx';
-import { goTo, loadList, type OpenDoc, type TourCtx, type TourTab } from './store.ts';
+import { goTo, loadList, refKey, type OpenDoc, type TourCtx, type TourTab } from './store.ts';
 import { clockText, errorText, formatName, matchGamesText, playersText, progressText, refusedText, tourDbName } from './texts.ts';
 
 type ChangeOut = { ok: true; doc: Omit<OpenDoc, 'fromBak'> } | { ok: false; code: ErrCode; data?: Record<string, unknown> };
@@ -37,14 +41,19 @@ type EnterOut = { ok: true; dbId: string; gameId: number; doc?: Omit<OpenDoc, 'f
 
 type Ask = 'rename' | 'rounds' | 'end' | 'delete' | null;
 
-interface ActiveBotMatch {
+interface ActiveLocalMatch {
   ref: GameRef;
   white: Player;
   black: Player;
-  botPlayer: Player;
+  friend: boolean;
   playSettings: PlaySettings;
   roundLabel: string;
   date: string;
+}
+
+interface ActiveArena {
+  boards: LiveBotBoardSpec[];
+  focusKey: string | null;
 }
 
 export function TournamentPage({ id }: { id: string }) {
@@ -58,7 +67,10 @@ export function TournamentPage({ id }: { id: string }) {
   const [ask, setAsk] = useState<Ask>(null);
   // the print page (mockup 12) in place of the tournament page
   const [printing, setPrinting] = useState(false);
-  const [activeMatch, setActiveMatch] = useState<ActiveBotMatch | null>(null);
+  const [activeMatch, setActiveMatch] = useState<ActiveLocalMatch | null>(null);
+  const [onlineRoom, setOnlineRoom] = useState<OnlineTourRoom | null>(null);
+  const [arena, setArena] = useState<ActiveArena | null>(null);
+  const [savedRefs, setSavedRefs] = useState<Set<string>>(() => new Set());
   const [botProgress, setBotProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const botAbortRef = useRef<AbortController | null>(null);
   const latest = useRef<OpenDoc | null>(null);
@@ -73,6 +85,13 @@ export function TournamentPage({ id }: { id: string }) {
     },
     [],
   );
+
+  const loadSavedRefs = useCallback(() => {
+    void api
+      .get<{ games: Array<{ ref: GameRef }> }>(`/api/tournaments/${id}/games`)
+      .then((r) => setSavedRefs(new Set((r.games ?? []).map((x) => refKey(x.ref)))))
+      .catch(() => {});
+  }, [id]);
 
   const show = (d: OpenDoc) => {
     latest.current = d;
@@ -92,13 +111,17 @@ export function TournamentPage({ id }: { id: string }) {
   );
   useEffect(() => {
     void load();
+    loadSavedRefs();
     return onServerEvent('tournaments', (m: { id: string; rev: number | null }) => {
       if (m.id !== id) return;
       // deleted (here or in another window): back to the list
       if (m.rev === null) goTo({ page: 'home' });
-      else if (m.rev !== latest.current?.rev) void load();
+      else if (m.rev !== latest.current?.rev) {
+        void load();
+        loadSavedRefs();
+      }
     });
-  }, [id, load]);
+  }, [id, load, loadSavedRefs]);
 
   const change = useCallback(
     (body: Record<string, unknown>, rev?: number): Promise<string> => {
@@ -157,6 +180,13 @@ export function TournamentPage({ id }: { id: string }) {
         });
         if (!out.ok) return refusedText(out.code, out.data);
         show({ ...out.doc, fromBak: false });
+        if (pgn.trim()) {
+          setSavedRefs((prev) => {
+            const next = new Set(prev);
+            next.add(refKey(ref));
+            return next;
+          });
+        }
         setError('');
         return '';
       } catch (e) {
@@ -173,7 +203,7 @@ export function TournamentPage({ id }: { id: string }) {
     return settings?.defaultEngine && engines.some((e) => e.id === settings.defaultEngine) ? settings.defaultEngine : engines[0].id;
   };
 
-  const playHumanBot = useCallback(
+  const playLocalGame = useCallback(
     (ref: GameRef) => {
       const cur = latest.current;
       if (!cur) return;
@@ -182,7 +212,32 @@ export function TournamentPage({ id }: { id: string }) {
       const white = cur.state.players.find((x) => x.id === g.white);
       const black = cur.state.players.find((x) => x.id === g.black);
       if (!white || !black) return;
-      if (Boolean(white.bot) === Boolean(black.bot)) return;
+      if (white.bot && black.bot) return;
+      const rn = 'round' in ref ? ref.round : cur.state.matches.find((m) => m.id === ref.match)?.round ?? 1;
+      const date = cur.meta.dates[rn] || cur.meta.created.slice(0, 10);
+      const roundLabel = 'round' in ref ? `${ref.round}.${ref.board}` : `${ref.match}.${ref.game}`;
+      const clock = { base: cur.meta.clock.minutes * 60, inc: cur.meta.clock.increment };
+
+      if (!white.bot && !black.bot) {
+        // Human vs Human: Pass & Play on the same board inside Ruru
+        setActiveMatch({
+          ref,
+          white,
+          black,
+          friend: true,
+          roundLabel,
+          date,
+          playSettings: {
+            color: 'white',
+            bot: { ...ENGINE_BOTS[0], name: [black.name, black.name] },
+            engineId: '',
+            clock,
+            hints: NO_HINTS,
+          },
+        });
+        return;
+      }
+
       const engineId = defaultEngineId();
       const botPlayer = white.bot ? white : black;
       const spec = botSpecFor(botPlayer.bot!, botPlayer.name);
@@ -191,23 +246,96 @@ export function TournamentPage({ id }: { id: string }) {
         return;
       }
       const userColor: 'white' | 'black' = white.bot ? 'black' : 'white';
-      const rn = 'round' in ref ? ref.round : cur.state.matches.find((m) => m.id === ref.match)?.round ?? 1;
-      const date = cur.meta.dates[rn] || cur.meta.created.slice(0, 10);
       setActiveMatch({
         ref,
         white,
         black,
-        botPlayer,
-        roundLabel: 'round' in ref ? `${ref.round}.${ref.board}` : `${ref.match}.${ref.game}`,
+        friend: false,
+        roundLabel,
         date,
         playSettings: {
           color: userColor,
           bot: spec,
           engineId: spec.kind === 'leela' ? (lc0?.leela ?? '') : engineId,
-          clock: { base: cur.meta.clock.minutes * 60, inc: cur.meta.clock.increment },
+          clock,
           hints: NO_HINTS,
         },
       });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [id, settings, lc0],
+  );
+
+  const playOnlineGame = useCallback(
+    (ref: GameRef) => {
+      const cur = latest.current;
+      if (!cur) return;
+      const g = tourGame(id, cur.state, ref);
+      if (!g) return;
+      const white = cur.state.players.find((x) => x.id === g.white);
+      const black = cur.state.players.find((x) => x.id === g.black);
+      if (!white || !black) return;
+      const rn = 'round' in ref ? ref.round : cur.state.matches.find((m) => m.id === ref.match)?.round ?? 1;
+      const date = cur.meta.dates[rn] || cur.meta.created.slice(0, 10);
+      const roundLabel = 'round' in ref ? `${ref.round}.${ref.board}` : `${ref.match}.${ref.game}`;
+      const ui = (settings?.ui ?? {}) as Record<string, unknown>;
+      const srv = playServer(ui).trim().replace(/\/+$/, '');
+      setError('');
+      void fetch(`${srv}/api/new`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: white.name,
+          color: 'white',
+          tc: { base: cur.meta.clock.minutes * 60, inc: cur.meta.clock.increment },
+        }),
+      })
+        .then(async (res) => {
+          if (res.status === 429) throw new Error(serverBusy());
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return (await res.json()) as { id: string; token: string };
+        })
+        .then((r) => {
+          setOnlineRoom({ ref, roundLabel, date, white, black, server: srv, roomId: r.id, token: r.token });
+        })
+        .catch((err) => {
+          setError((err as Error).message || serverDown(srv));
+        });
+    },
+    [id, settings],
+  );
+
+  const watchLiveBots = useCallback(
+    (refs: GameRef[], focusRef?: GameRef) => {
+      const cur = latest.current;
+      if (!cur || !refs.length) return;
+      const engineId = defaultEngineId();
+      if (!engineId && !lc0?.leela) {
+        setError(L('Χρειάζεται εγκατεστημένη μηχανή (π.χ. Stockfish) για παρτίδες bots.', 'An installed engine (e.g. Stockfish) is needed to run bot games.'));
+        return;
+      }
+      const specs: LiveBotBoardSpec[] = [];
+      for (const ref of refs) {
+        const g = tourGame(id, cur.state, ref);
+        if (!g || g.result !== null) continue;
+        const white = cur.state.players.find((x) => x.id === g.white);
+        const black = cur.state.players.find((x) => x.id === g.black);
+        if (!white?.bot || !black?.bot) continue;
+        const rn = 'round' in ref ? ref.round : cur.state.matches.find((m) => m.id === ref.match)?.round ?? 1;
+        const date = cur.meta.dates[rn] || cur.meta.created.slice(0, 10);
+        const boardNo = 'round' in ref ? ref.board : ref.game;
+        specs.push({
+          key: refKey(ref),
+          ref,
+          boardNo,
+          roundLabel: 'round' in ref ? `${ref.round}.${ref.board}` : `${ref.match}.${ref.game}`,
+          date,
+          white,
+          black,
+        });
+      }
+      if (!specs.length) return;
+      setArena({ boards: specs, focusKey: focusRef ? refKey(focusRef) : null });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [id, settings, lc0],
@@ -303,8 +431,11 @@ export function TournamentPage({ id }: { id: string }) {
     act: (body) => void change(body).then(setError),
     go: setTab,
     enter,
-    playHumanBot,
+    playLocalGame,
+    playOnlineGame,
+    watchLiveBots,
     runBotGames,
+    savedRefs,
     botProgress,
     cancelBots,
   };
@@ -344,6 +475,31 @@ export function TournamentPage({ id }: { id: string }) {
     );
   }
 
+  if (arena) {
+    return (
+      <LiveBotArena
+        tournamentName={s.name}
+        boards={arena.boards}
+        engineId={defaultEngineId()}
+        leelaId={lc0?.leela ?? ''}
+        initialFocusKey={arena.focusKey}
+        onRecordGame={recordGame}
+        onClose={() => setArena(null)}
+      />
+    );
+  }
+
+  if (onlineRoom) {
+    return (
+      <OnlineTourMatch
+        tournamentName={s.name}
+        room={onlineRoom}
+        onRecordGame={recordGame}
+        onBack={() => setOnlineRoom(null)}
+      />
+    );
+  }
+
   if (activeMatch) {
     const m = activeMatch;
     const handleFinish = (r: PlayResult, rawPgn: string) => {
@@ -367,19 +523,20 @@ export function TournamentPage({ id }: { id: string }) {
         <PlayGame
           s={m.playSettings}
           active
+          friend={m.friend}
           event={s.name}
           backLabel={L('Πίσω στο τουρνουά', 'Back to tournament')}
           onBack={() => setActiveMatch(null)}
           head={
             <div className="bot-head">
-              <BotAvatar bot={m.playSettings.bot} />
+              {!m.friend && <BotAvatar bot={m.playSettings.bot} />}
               <div>
                 <div className="bot-head-n">{`${m.white.name} - ${m.black.name}`}</div>
                 <div className="muted small">{`${s.name} · ${L('Γύρος', 'Round')} ${m.roundLabel}`}</div>
               </div>
             </div>
           }
-          speech
+          speech={!m.friend}
           onFinish={handleFinish}
           endActions={(_r, rawPgn) => (
             <>

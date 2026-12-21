@@ -7,7 +7,8 @@ import { parseSpokenMoves } from '../../src/core/assistant/voiceChess.ts';
 import { createTournament } from '../../src/core/tournament/state.ts';
 import { buildWhisperChessPrompt } from '../../src/server/assistant/whisper.ts';
 import { TournamentStore, type TournamentGames } from '../../src/server/tournaments.ts';
-import { botSpecFor, patchTournamentPgnHeaders } from '../../src/web/tournament/botMatch.ts';
+import { botSpecFor, createStepBotMatch, patchTournamentPgnHeaders } from '../../src/web/tournament/botMatch.ts';
+import { refKey } from '../../src/web/tournament/store.ts';
 
 describe('Board-aware phonetic b/e/p disambiguation and Whisper legal-moves prompting', () => {
   it('resolves b/e/p phonetic STT confusions legally against the board', () => {
@@ -125,5 +126,19 @@ describe('Bot participants in Private Tournaments (mixed and 100% bot tournament
     const mid = botSpecFor({ botId: 'custom', elo: 1750 }, 'Bot 1750');
     expect(mid.strength.elo).toBe(1750);
     expect(mid.name[0]).toBe('Bot 1750');
+
+    const stepMatch = createStepBotMatch({
+      whiteName: 'Mark',
+      blackName: 'Bot 1750',
+      whiteBot: { botId: 'beginner', elo: 800 },
+      blackBot: { botId: 'custom', elo: 1750 },
+      event: 'All Bots Swiss',
+      roundLabel: '1.1',
+      date: '2026-12-21',
+    });
+    expect(stepMatch.result).toBeNull();
+    expect(stepMatch.fens).toEqual([START_FEN]);
+    expect(refKey({ round: 2, board: 3 })).toBe('r2-b3');
+    expect(refKey({ match: 'W1-2', game: 1 })).toBe('mW1-2-g1');
   });
 });

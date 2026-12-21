@@ -5,14 +5,14 @@
  * forfeits there on their own.
  */
 import { useState } from 'react';
-import { Bot, Check, ChevronRight, Info, MoreHorizontal, Swords, Undo2 } from 'lucide-react';
+import { Bot, Check, ChevronRight, Eye, Globe, Info, MoreHorizontal, Swords, Undo2 } from 'lucide-react';
 import { missingResult, pairPlan, type PairChoice } from '../../core/tournament/assist.ts';
 import { standings, standingsRound } from '../../core/tournament/standings.ts';
 import { isPlayed, type Game, type Result, type TournamentState } from '../../core/tournament/types.ts';
 import { ContextMenu, type MenuItem } from '../components/ui.tsx';
 import { L, Lv } from '../i18n.ts';
 import { PairingDialog } from './PairingDialog.tsx';
-import type { TourCtx } from './store.ts';
+import { refKey, type TourCtx } from './store.ts';
 import { half, resultLabel, roundAway } from './texts.ts';
 
 const nameOf = (s: TournamentState, id: number) => s.players.find((p) => p.id === id)?.name ?? '';
@@ -203,6 +203,18 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                 <i style={{ width: `${round.games.length ? (100 * done) / round.games.length : 100}%` }} />
               </span>
             </div>
+            {pendingBotRefs.length > 0 && ctx.watchLiveBots && (
+              <button
+                type="button"
+                className="kb-btn primary"
+                disabled={Boolean(ctx.botProgress)}
+                onClick={() => ctx.watchLiveBots?.(pendingBotRefs)}
+                title={L('Παρακολούθησε ζωντανά όλες τις παρτίδες bot με bot αυτού του γύρου', 'Watch all bot-vs-bot games of this round live')}
+              >
+                <Eye size={14} aria-hidden />
+                {`${L('Live bots', 'Live bots')} (${pendingBotRefs.length})`}
+              </button>
+            )}
             {pendingBotRefs.length > 0 && ctx.runBotGames && (
               <button
                 type="button"
@@ -231,10 +243,14 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
             </thead>
             <tbody>
               {round.games.map((g, i) => {
+                const ref = { round: sel, board: i + 1 };
                 const wBot = Boolean(playerObj(g.white)?.bot);
                 const bBot = Boolean(playerObj(g.black)?.bot);
-                const canPlayHumanBot = !ended && !gone(sel) && !g.auto && g.result === null && wBot !== bBot && Boolean(ctx.playHumanBot);
-                const canPlayBotVsBot = !ended && !gone(sel) && !g.auto && g.result === null && wBot && bBot && Boolean(ctx.runBotGames);
+                const openBoard = !ended && !gone(sel) && !g.auto && g.result === null;
+                const canPlayLocal = openBoard && !(wBot && bBot) && Boolean(ctx.playLocalGame);
+                const canPlayOnline = openBoard && !wBot && !bBot && Boolean(ctx.playOnlineGame);
+                const canPlayBotVsBot = openBoard && wBot && bBot;
+                const hasSavedGame = Boolean(ctx.savedRefs?.has(refKey(ref)));
                 return (
                 <tr key={i}>
                   <td className="tour-bn">{i + 1}</td>
@@ -251,28 +267,67 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                         {resultLabel(g.result)}
                       </span>
                     )}
-                    {canPlayHumanBot && (
+                    {canPlayLocal && (
                       <button
                         type="button"
                         className="kb-btn sm primary tour-play-btn"
                         disabled={Boolean(ctx.botProgress)}
-                        title={L('Παίξε αυτή την παρτίδα ενάντια στο bot', 'Play this game against the bot')}
-                        onClick={() => ctx.playHumanBot?.({ round: sel, board: i + 1 })}
+                        title={
+                          wBot || bBot
+                            ? L('Παίξε αυτή την παρτίδα ενάντια στο bot', 'Play this game against the bot')
+                            : L('Παίξε αυτή την παρτίδα στην ίδια οθόνη', 'Play this game on this screen')
+                        }
+                        onClick={() => ctx.playLocalGame?.(ref)}
                       >
                         <Swords size={13} aria-hidden />
                         {L('Παίξε', 'Play')}
                       </button>
                     )}
-                    {canPlayBotVsBot && (
+                    {canPlayOnline && (
+                      <button
+                        type="button"
+                        className="kb-btn icon ghost tour-more"
+                        disabled={Boolean(ctx.botProgress)}
+                        title={L('Άνοιγμα online σκακιέρας με link (live)', 'Open online live board with link')}
+                        aria-label={L('Άνοιγμα online σκακιέρας με link (live)', 'Open online live board with link')}
+                        onClick={() => ctx.playOnlineGame?.(ref)}
+                      >
+                        <Globe size={14} aria-hidden />
+                      </button>
+                    )}
+                    {canPlayBotVsBot && ctx.watchLiveBots && (
+                      <button
+                        type="button"
+                        className="kb-btn icon ghost tour-more"
+                        disabled={Boolean(ctx.botProgress)}
+                        title={L('Παρακολούθηση παρτίδας bot live', 'Watch this bot game live')}
+                        aria-label={L('Παρακολούθηση παρτίδας bot live', 'Watch this bot game live')}
+                        onClick={() => ctx.watchLiveBots?.([ref], ref)}
+                      >
+                        <Eye size={14} aria-hidden />
+                      </button>
+                    )}
+                    {canPlayBotVsBot && ctx.runBotGames && (
                       <button
                         type="button"
                         className="kb-btn icon ghost tour-more"
                         disabled={Boolean(ctx.botProgress)}
                         title={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
                         aria-label={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
-                        onClick={() => ctx.runBotGames?.([{ round: sel, board: i + 1 }])}
+                        onClick={() => ctx.runBotGames?.([ref])}
                       >
                         <Bot size={14} aria-hidden />
+                      </button>
+                    )}
+                    {hasSavedGame && g.result !== null && isPlayed(g.result) && (
+                      <button
+                        type="button"
+                        className="kb-btn icon ghost tour-more"
+                        title={L('Άνοιγμα παρτίδας', 'Open game')}
+                        aria-label={L('Άνοιγμα παρτίδας', 'Open game')}
+                        onClick={() => ctx.enter(ref)}
+                      >
+                        <Eye size={14} aria-hidden />
                       </button>
                     )}
                     {!g.auto && !ended && (

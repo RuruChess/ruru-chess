@@ -32,14 +32,24 @@ export interface TourCtx {
   go: (tab: TourTab) => void;
   /** "Enter the game": opens the game of a board on a board of its own (an error shows above the page) */
   enter: (ref: GameRef) => void;
-  /** Play a Human vs Bot board right inside the tournament */
-  playHumanBot?: (ref: GameRef) => void;
-  /** Run one or more Bot vs Bot boards automatically via local engine and save their real PGNs */
+  /** Play a board locally inside the app (Human vs Bot OR Human vs Human Pass & Play) */
+  playLocalGame?: (ref: GameRef) => void;
+  /** Create and open a live online room on play.ruruchess.com for a Human vs Human board */
+  playOnlineGame?: (ref: GameRef) => void;
+  /** Open the Live Bot Broadcast Arena for one or more Bot vs Bot boards (move-by-move live!) */
+  watchLiveBots?: (refs: GameRef[], focusRef?: GameRef) => void;
+  /** Run one or more Bot vs Bot boards fast in the background via local engine */
   runBotGames?: (refs: GameRef[]) => void;
-  /** Progress while Bot vs Bot games are running */
+  /** Set of board keys (`r1-b2` or `mW1-1-g1`) that already have a saved PGN in the tournament DB */
+  savedRefs?: Set<string>;
+  /** Progress while fast Bot vs Bot games are running */
   botProgress?: { done: number; total: number; label: string } | null;
-  /** Cancel an in-progress Bot vs Bot batch */
+  /** Cancel an in-progress fast Bot vs Bot batch */
   cancelBots?: () => void;
+}
+
+export function refKey(ref: GameRef): string {
+  return 'round' in ref ? `r${ref.round}-b${ref.board}` : `m${ref.match}-g${ref.game}`;
 }
 
 interface TourState {

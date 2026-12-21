@@ -206,8 +206,17 @@ async function fastBotMove(
   return { uci, score: line ? lineScore(line, whiteToMove) : null };
 }
 
+export interface LiveBotSnap {
+  fen: string;
+  lastMove?: string;
+  sans: string[];
+  plies: number;
+  scoreCp: number | null;
+}
+
 /**
  * Play a complete Bot-vs-Bot chess game using the user's local engine and return the verified result & PGN.
+ * Supports live move-by-move callbacks (`onUpdate`) and dynamic pacing (`getDelayMs`) for Live Spectator mode.
  */
 export async function playBotVsBotGame(opts: {
   whiteName: string;
@@ -220,7 +229,9 @@ export async function playBotVsBotGame(opts: {
   engineId: string;
   leelaId?: string;
   signal?: AbortSignal;
+  getDelayMs?: () => number;
   onPly?: (ply: number) => void;
+  onUpdate?: (snap: LiveBotSnap) => void;
 }): Promise<{ result: Result; pgn: string; plies: number }> {
   const wSpec = botSpecFor(opts.whiteBot, opts.whiteName);
   const bSpec = botSpecFor(opts.blackBot, opts.blackName);
@@ -229,6 +240,7 @@ export async function playBotVsBotGame(opts: {
   const game = new Game();
   let node = game.root;
   const moves: string[] = [];
+  const sans: string[] = [];
   const fens: string[] = [START_FEN];
   const repCounts = new Map<string, number>([[repetitionKey(START_FEN), 1]]);
 
@@ -237,6 +249,8 @@ export async function playBotVsBotGame(opts: {
   let bLostStreak = 0;
   let drawStreak = 0;
   const MAX_PLIES = 200;
+
+  opts.onUpdate?.({ fen: START_FEN, sans: [], plies: 0, scoreCp: 0 });
 
   while (moves.length < MAX_PLIES) {
     if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -254,6 +268,7 @@ export async function playBotVsBotGame(opts: {
       break;
     }
 
+    const stepStart = Date.now();
     const isWhite = pos.turn === 0;
     const spec = isWhite ? wSpec : bSpec;
     const picked = await fastBotMove(spec, pos, moves, fens, opts.engineId, opts.leelaId ?? '', opts.signal);
@@ -263,8 +278,11 @@ export async function playBotVsBotGame(opts: {
     pos.makeMove(mv);
     const nextFen = pos.fen();
     moves.push(uci);
+    sans.push(node.san);
     fens.push(nextFen);
     opts.onPly?.(moves.length);
+    const whiteCp = picked.score === null ? null : isWhite ? picked.score : -picked.score;
+    opts.onUpdate?.({ fen: nextFen, lastMove: uci, sans: [...sans], plies: moves.length, scoreCp: whiteCp });
 
     const rk = repetitionKey(nextFen);
     const cnt = (repCounts.get(rk) ?? 0) + 1;
@@ -299,6 +317,24 @@ export async function playBotVsBotGame(opts: {
         drawStreak = 0;
       }
     }
+
+    const delay = opts.getDelayMs ? opts.getDelayMs() : 0;
+    if (delay > 0) {
+      const rem = delay - (Date.now() - stepStart);
+      if (rem > 15) {
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, rem);
+          opts.signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(t);
+              resolve();
+            },
+            { once: true },
+          );
+        });
+      }
+    }
   }
 
   if (!result) result = '1/2';
@@ -315,4 +351,149 @@ export async function playBotVsBotGame(opts: {
     Result: pgnRes,
   };
   return { result, pgn: writeGame(game), plies: moves.length };
+}
+
+/** Single-ply stepper state so multiple Bot-vs-Bot boards can progress simultaneously in Live Grid View. */
+export interface StepBotMatch {
+  whiteName: string;
+  blackName: string;
+  whiteBot: TournamentBot;
+  blackBot: TournamentBot;
+  event: string;
+  roundLabel: string;
+  date: string;
+  wSpec: BotSpec;
+  bSpec: BotSpec;
+  pos: Position;
+  game: Game;
+  node: ReturnType<Game['addMove']>;
+  moves: string[];
+  sans: string[];
+  fens: string[];
+  repCounts: Map<string, number>;
+  wLostStreak: number;
+  bLostStreak: number;
+  drawStreak: number;
+  scoreCp: number | null;
+  lastMove?: string;
+  result: Result | null;
+  pgn: string | null;
+}
+
+export function createStepBotMatch(opts: {
+  whiteName: string;
+  blackName: string;
+  whiteBot: TournamentBot;
+  blackBot: TournamentBot;
+  event: string;
+  roundLabel: string;
+  date: string;
+}): StepBotMatch {
+  const game = new Game();
+  return {
+    ...opts,
+    wSpec: botSpecFor(opts.whiteBot, opts.whiteName),
+    bSpec: botSpecFor(opts.blackBot, opts.blackName),
+    pos: Position.fromFen(START_FEN),
+    game,
+    node: game.root,
+    moves: [],
+    sans: [],
+    fens: [START_FEN],
+    repCounts: new Map([[repetitionKey(START_FEN), 1]]),
+    wLostStreak: 0,
+    bLostStreak: 0,
+    drawStreak: 0,
+    scoreCp: 0,
+    result: null,
+    pgn: null,
+  };
+}
+
+function finalizeStepMatch(m: StepBotMatch, result: Result): void {
+  m.result = result;
+  const pgnRes = result === '1/2' ? '1/2-1/2' : result;
+  m.game.headers = {
+    Event: m.event,
+    Site: 'Ruru Chess',
+    Date: m.date.replace(/-/g, '.'),
+    Round: m.roundLabel,
+    White: m.whiteName,
+    Black: m.blackName,
+    WhiteElo: String(m.whiteBot.elo),
+    BlackElo: String(m.blackBot.elo),
+    Result: pgnRes,
+  };
+  m.pgn = writeGame(m.game);
+}
+
+/** Advance a live Bot-vs-Bot match by 1 ply; returns true if the match just finished. */
+export async function stepBotVsBotMatch(
+  m: StepBotMatch,
+  engineId: string,
+  leelaId = '',
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (m.result) return true;
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const legal = m.pos.legalMoves();
+  if (!legal.length) {
+    finalizeStepMatch(m, m.pos.inCheck() ? (m.pos.turn === 0 ? '0-1' : '1-0') : '1/2');
+    return true;
+  }
+  if (m.pos.insufficientMaterial() || m.pos.halfmove >= 100 || m.moves.length >= 200) {
+    finalizeStepMatch(m, '1/2');
+    return true;
+  }
+
+  const isWhite = m.pos.turn === 0;
+  const spec = isWhite ? m.wSpec : m.bSpec;
+  const picked = await fastBotMove(spec, m.pos, m.moves, m.fens, engineId, leelaId, signal);
+  const mv = (picked.uci ? m.pos.parseUci(picked.uci) : null) ?? legal[0];
+  const uci = m.pos.moveToUci(mv);
+  m.node = m.game.addMove(m.node, mv, m.pos);
+  m.pos.makeMove(mv);
+  const nextFen = m.pos.fen();
+  m.moves.push(uci);
+  m.sans.push(m.node.san);
+  m.fens.push(nextFen);
+  m.lastMove = uci;
+  m.scoreCp = picked.score === null ? null : isWhite ? picked.score : -picked.score;
+
+  const rk = repetitionKey(nextFen);
+  const cnt = (m.repCounts.get(rk) ?? 0) + 1;
+  m.repCounts.set(rk, cnt);
+  if (cnt >= 3) {
+    finalizeStepMatch(m, '1/2');
+    return true;
+  }
+
+  if (picked.score !== null) {
+    if (isWhite) m.wLostStreak = picked.score <= -900 ? m.wLostStreak + 1 : 0;
+    else m.bLostStreak = picked.score <= -900 ? m.bLostStreak + 1 : 0;
+    if (m.moves.length >= 30 && m.wLostStreak >= 4) {
+      finalizeStepMatch(m, '0-1');
+      return true;
+    }
+    if (m.moves.length >= 30 && m.bLostStreak >= 4) {
+      finalizeStepMatch(m, '1-0');
+      return true;
+    }
+    if (m.moves.length >= 90 && Math.abs(picked.score) <= 18) {
+      m.drawStreak++;
+      if (m.drawStreak >= 14) {
+        finalizeStepMatch(m, '1/2');
+        return true;
+      }
+    } else {
+      m.drawStreak = 0;
+    }
+  }
+
+  // Check if the move just delivered checkmate / stalemate
+  if (!m.pos.legalMoves().length) {
+    finalizeStepMatch(m, m.pos.inCheck() ? (m.pos.turn === 0 ? '0-1' : '1-0') : '1/2');
+    return true;
+  }
+  return false;
 }
