@@ -25,6 +25,11 @@ Free, open-source chess database, live shared analysis, book study, screen scann
 
 Ruru Chess is a desktop chess workspace for Windows, macOS, and Linux built around a local SQLite database. It opens .pgn, .cbh, .cbv, .si4, and .si5 files read-only (including inside .7z and .zip archives; you bring your own files, not affiliated with ChessBase GmbH) and includes live shared analysis rooms, PDF and DRM-free EPUB book study, a screen scanner, offline game review with Stockfish/Lc0/Maia, an OTB tournament finder, and training tools. No ads, subscriptions, or telemetry.
 
+## What's New in v4.2.1
+
+- Fixed Linux `.AppImage` and `.deb` packaging, including sandbox launch handling and architecture validation.
+- Added native `.rpm` packages for Fedora and Nobara with x64 and arm64 support.
+
 ## What's New in v4.2.0
 
 - 10 interface languages (English, Greek, French, German, Spanish, Russian, Ukrainian, Turkish, Uzbek, and Chinese) across both the desktop app and browser guest rooms.
@@ -56,6 +61,7 @@ Full notes: [v4.2.0 release](https://github.com/RuruChess/ruru-chess/releases/ta
 - **Linux (x64 & arm64):**
   - AppImage (`Ruru-Chess-Linux-x64.AppImage` / `arm64.AppImage`): mark executable (`chmod +x`) and run.
   - Debian / Ubuntu (.deb): install with `sudo apt install ./Ruru-Chess-Linux-x64.deb`.
+  - Fedora / Nobara (.rpm): install with `sudo dnf install ./Ruru-Chess-Linux-x64.rpm`.
 - **Checksums:** `SHA256SUMS.txt` is published on every GitHub Release.
 
 ## Features & Guides
@@ -87,7 +93,7 @@ Or double-click `Ruru.cmd` on Windows.
 
 - Windows release: `node scripts/make-release.mjs` builds `Ruru-Chess-Setup.exe`, `Ruru-Chess-Portable.zip`, and `SHA256SUMS.txt` into `release/ruru`.
 - macOS release (on macOS): `node scripts/make-release-mac.mjs` builds `Ruru-Chess-macOS-<arch>.dmg` and `SHA256SUMS.txt` into `release/ruru-mac`.
-- Linux release (on Linux): `node scripts/make-release-linux.mjs` builds `Ruru-Chess-Linux-<arch>.AppImage`, `Ruru-Chess-Linux-<arch>.deb`, and `SHA256SUMS.txt` into `release/ruru-linux`.
+- Linux release (on Linux): `node scripts/make-release-linux.mjs` builds `Ruru-Chess-Linux-<arch>.AppImage`, `Ruru-Chess-Linux-<arch>.deb`, `Ruru-Chess-Linux-<arch>.rpm`, and `SHA256SUMS.txt` into `release/ruru-linux`.
 - Static website: `node scripts/build-site.mjs --check` builds the English (`/`) and Greek (`/el/`) site (guides, `sitemap.xml`, `robots.txt`, `_headers`, and `llms.txt`) into `site/dist`.
 
 ## Data Storage
