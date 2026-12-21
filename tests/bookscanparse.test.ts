@@ -2,7 +2,7 @@
 // numbered full games inside a theory chapter, missing piece symbol in image-extracted text, and
 // "W" / "B" to the left of the board.
 import { describe, expect, it } from 'vitest';
-import { canFollow, exerciseHeaders, isValidDiagramPlacement, numberedGameHead, parseBook, subsetBoardDiff, swapColors, swapQueenPair, type BookParagraph } from '../src/core/bookparse.ts';
+import { canFollow, exerciseHeaders, extractTrappedVariations, isValidDiagramPlacement, numberedGameHead, parseBook, subsetBoardDiff, swapColors, swapQueenPair, type BookParagraph } from '../src/core/bookparse.ts';
 import { annotateDiagrams } from '../src/server/books/diagrams.ts';
 import { dropStrayLabels } from '../src/server/books/pdf.ts';
 
@@ -3927,5 +3927,87 @@ describe('Wave 11: drift-proof Global Gold-Anchor exercise matcher, zero bogus n
     const gThr = games(resThr.pgn)[0];
     expect(gThr).toContain(`[FEN "${threatPl} b - - 0 1"]`);
     expect(mainMoves(gThr)).toBe('Rg1+ 2. Kf5 Rf1+ 3. Ke6 *');
+  });
+
+  it('merges split bare move numbers with OCR "O" for Queen, stops post-resignation prose after standalone result without hurting mid-game cited results, avoids "--" in custom-FEN diagrams, and extracts same-game trapped variations', () => {
+    const mainMoves = (g: string) => {
+      let m = moves(g);
+      for (let prev = ''; prev !== m; ) {
+        prev = m;
+        m = m.replace(/\([^()]*\)/g, '');
+      }
+      return m.replace(/\d+\.\.\.\s+/g, '').replace(/\s+/g, ' ').trim();
+    };
+    const mix = (runs: Array<{ text: string; main: boolean }>, page = 1): BookParagraph => ({
+      page,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs,
+      text: runs.map((r) => r.text).join(''),
+    });
+
+    // 1) Split bare move number before OCR "O" for Queen ("5" + " Od1+" -> "5 Qd1+")
+    const resO = parseBook(
+      [
+        headOn('Game 1', 1),
+        para('Mercer - Kovac', true, 1),
+        para('Harbor 2003', false, 1),
+        mix([
+          { text: '1 e4 e5 2 Nf3 Nc6 3 Bb5 a6 4 Ba4 Nf6 5', main: true },
+          { text: ' Oe2 b5 6 Bb3 1-0', main: true },
+        ], 1),
+      ],
+      { ...opts, bareMin: 1 },
+    );
+    expect(mainMoves(games(resO.pgn)[0])).toBe('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. Qe2 b5 6. Bb3 1-0');
+
+    // 2) Standalone "0-1" paragraph ends named player game cleanly so post-resignation prose stays in comment,
+    //    while a cited "1-0" inside a mid-game comment (with more bold moves ahead) does NOT block later variations
+    const resEnd = parseBook(
+      [
+        headOn('Game 2', 2),
+        para('Varga - Solis', true, 2),
+        para('Harbor 2004', false, 2),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4', true, 2),
+        para('White won in a cited game 1-0. Alternatively 4...b5 5.Bb3 Nf6 is sharp.', false, 2),
+        para('4...Nf6 5.O-O Be7', true, 2),
+        para('0-1', true, 2),
+        para('As 6.Re1 b5 7.Bb3 loses a piece, White resigned.', false, 2),
+      ],
+      opts,
+    );
+    const gEnd = games(resEnd.pgn)[0];
+    expect(header(gEnd)).toContain('[Result "0-1"]');
+    expect(mainMoves(gEnd)).toBe('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 0-1');
+    expect(moves(gEnd)).toMatch(/\(\s*4\.\.\. b5 5\. Bb3 Nf6\s*\)/);
+    expect(gEnd).toContain('As 6.Re1 b5 7.Bb3 loses a piece');
+
+    // 3) Custom-FEN diagram never inserts bogus null move "--" when a White move number skips Black
+    const endPl = '8/5k2/4p3/4P3/4K3/8/8/8';
+    const resNoNull = parseBook(
+      [
+        headOn('Chapter 4: King Endings', 3),
+        diag(95, endPl, 'w', 3),
+        para('1.Kf4', true, 3),
+        para('White activates the king.', false, 3),
+        para('2.Ke4', true, 3),
+      ],
+      opts,
+    );
+    expect(resNoNull.pgn).not.toContain('--');
+
+    // 4) extractTrappedVariations strict same-game anchor rescues a 3+ move variation trapped on root comment
+    const resTrap = parseBook(
+      [
+        headOn('Chapter 5: Spanish Tree', 4),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7', true, 4),
+      ],
+      opts,
+    );
+    resTrap.games[0].root.comment = 'Side note on move 3: 3...Nf6 4.O-O Nxe4 5.d4 Be7 equalizes cleanly.';
+    const ext = extractTrappedVariations(resTrap.games, false);
+    expect(ext.addedMoves).toBeGreaterThanOrEqual(5);
+    expect(resTrap.games[0].root.children[0].children[0].children[0].children[0].children[0].children.some((c) => c.san === 'Nf6')).toBe(true);
   });
 });

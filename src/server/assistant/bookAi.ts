@@ -345,8 +345,26 @@ export function repairSingleMoveOcrWithRefDb(games: Game[], lib?: Library): numb
         if (!m1 || m1 !== refMain[idx + 1].move) continue;
         testPos.makeMove(m1);
         const m2 = testPos.parseSan(gMain[idx + 2].san);
-        if (!m2 || m2 !== refMain[idx + 2].move) continue;
-        testPos.makeMove(m2);
+        let confirmed = Boolean(m2 && m2 === refMain[idx + 2].move);
+        // Handle paired nearby OCR typos (e.g. idx = Qf6->Nf6, idx+1 = e4 exact, idx+2 = Ne7->Be7, idx+3 exact):
+        // require idx+1 exact AND idx+3 (plus idx+4 if present) exact after applying refMain[idx+2].move.
+        if (!confirmed && idx + 3 < gMain.length && idx + 3 < refMain.length) {
+          const r2 = refMain[idx + 2].move;
+          if (testPos.legalMoves().includes(r2)) {
+            testPos.makeMove(r2);
+            const m3 = testPos.parseSan(gMain[idx + 3].san);
+            if (m3 && m3 === refMain[idx + 3].move) {
+              if (idx + 4 < gMain.length && idx + 4 < refMain.length) {
+                testPos.makeMove(m3);
+                const m4 = testPos.parseSan(gMain[idx + 4].san);
+                confirmed = Boolean(m4 && m4 === refMain[idx + 4].move);
+              } else {
+                confirmed = true;
+              }
+            }
+          }
+        }
+        if (!confirmed) continue;
         agreeingMoves.add(refMove);
         bestRefMain = refMain;
       }
@@ -362,6 +380,7 @@ export function repairSingleMoveOcrWithRefDb(games: Game[], lib?: Library): numb
         continue;
       }
       dryPos.makeMove(fixMove);
+      const extraFixes = new Map<number, number>();
       let dryOk = true;
       for (let t = idx + 1; t < gMain.length; t++) {
         const nodeT = gMain[t];
@@ -370,16 +389,21 @@ export function repairSingleMoveOcrWithRefDb(games: Game[], lib?: Library): numb
           dryPos.makeMove(mvT);
           continue;
         }
-        if (t + 2 < gMain.length && t + 2 < bestRefMain.length) {
+        if (t + 1 < gMain.length && t + 1 < bestRefMain.length) {
           const altMv = bestRefMain[t].move;
           if (dryPos.legalMoves().includes(altMv)) {
             const p2 = dryPos.clone();
             p2.makeMove(altMv);
             const n1 = p2.parseSan(gMain[t + 1].san);
             if (n1 && n1 === bestRefMain[t + 1].move) {
-              p2.makeMove(n1);
-              const n2 = p2.parseSan(gMain[t + 2].san);
-              if (n2 && n2 === bestRefMain[t + 2].move) {
+              let ok2 = true;
+              if (t + 2 < gMain.length && t + 2 < bestRefMain.length) {
+                p2.makeMove(n1);
+                const n2 = p2.parseSan(gMain[t + 2].san);
+                ok2 = Boolean(n2 && n2 === bestRefMain[t + 2].move);
+              }
+              if (ok2) {
+                extraFixes.set(t, altMv);
                 dryPos.makeMove(altMv);
                 continue;
               }
@@ -391,14 +415,31 @@ export function repairSingleMoveOcrWithRefDb(games: Game[], lib?: Library): numb
       }
       if (!dryOk) continue;
 
+      // Apply any paired secondary RefDB-confirmed mainline fixes before rebuilding FENs so no tail moves are lost
       const applyPos = Position.fromFen(parent.fen);
       const newSan = applyPos.san(fixMove);
       applyPos.makeMove(fixMove);
       curNode.move = fixMove;
       curNode.san = newSan;
       curNode.fen = applyPos.fen();
+      if (extraFixes.size) {
+        let walkPos = applyPos.clone();
+        for (let t = idx + 1; t < gMain.length; t++) {
+          const nt = gMain[t];
+          const fixT = extraFixes.get(t);
+          if (fixT !== undefined) {
+            nt.san = walkPos.san(fixT);
+            nt.move = fixT;
+            walkPos.makeMove(fixT);
+          } else {
+            const mvT = (nt.move & F_NULL) !== 0 ? NULL_MOVE : walkPos.parseSan(nt.san);
+            if (!mvT) break;
+            walkPos.makeMove(mvT);
+          }
+        }
+      }
       rebuildSubtree(curNode, applyPos);
-      totalFixed++;
+      totalFixed += 1 + extraFixes.size;
     }
   }
   return totalFixed;
@@ -820,6 +861,9 @@ export function stitchSplitGamesWithRefDb(games: Game[], lib?: Library): number 
     games.splice(0, games.length, ...kept);
     renumberBookOrder(games);
   }
+
+  // Run single-move OCR repair a second time after split games are stitched into full games
+  if (lib && totalMerged > 0) repairSingleMoveOcrWithRefDb(games, lib);
 
   return totalMerged;
 }

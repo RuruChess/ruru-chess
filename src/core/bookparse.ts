@@ -1277,7 +1277,7 @@ export function tokenize(runs: BookRun[], bare = false): Token[] {
     // (dotless number, "...exd4 4" + " Nxd4", when OCR stroke weight changes mid-way,
     // and "...b5 9 " + "Nd5" in the same bold run)
     const glued = !m?.[2] && /^\d{0,2}\s?(?:\.|…)/.test(runs[i].text);
-    if (!m || !(glued || (bare && /^\s?(?:[KQRBN-][a-h1-8]?x?[a-h][1-8]|[a-h]x?[a-h]?[1-8]|O-O|0-0)/.test(runs[i].text) && (m[2] ? runs[i].main === runs[i - 1].main && !/^\s/.test(runs[i].text) : /^\s/.test(runs[i].text))))) continue;
+    if (!m || !(glued || (bare && /^\s?(?:(?:[KQRBN-]|O(?=[a-h1-8x]))[a-h1-8]?x?[a-h][1-8]|[a-h]x?[a-h]?[1-8]|O-O|0-0)/.test(runs[i].text) && (m[2] ? runs[i].main === runs[i - 1].main && !/^\s/.test(runs[i].text) : /^\s/.test(runs[i].text))))) continue;
     runs[i - 1].text = runs[i - 1].text.slice(0, runs[i - 1].text.length - m[1].length - m[2].length);
     runs[i].text = m[1] + m[2] + runs[i].text;
   }
@@ -1286,7 +1286,7 @@ export function tokenize(runs: BookRun[], bare = false): Token[] {
   // otherwise the move would lose its number and the game would be lost
   for (let i = 1; i < runs.length; i++) {
     const m = /(?:^|[\s(\[;,])(\d{1,3}\s?(?:\.\.\.|…|\.))\s?$/.exec(runs[i - 1].text);
-    if (!m || !/^\s?(?:[KQRBN-♔-♟][a-h1-8]?x?[a-h][1-8]|[a-h]x?[a-h]?[1-8]|O-O|0-0)/.test(runs[i].text) || (/^\s/.test(runs[i].text) && !/…|\.\.\./.test(m[1]))) continue;
+    if (!m || !/^\s?(?:(?:[KQRBN-♔-♟]|O(?=[a-h1-8x]))[a-h1-8]?x?[a-h][1-8]|[a-h]x?[a-h]?[1-8]|O-O|0-0)/.test(runs[i].text) || (/^\s/.test(runs[i].text) && !/…|\.\.\./.test(m[1]))) continue;
     runs[i - 1].text = runs[i - 1].text.slice(0, m.index + m[0].length - m[0].trimStart().length);
     runs[i].text = m[1] + runs[i].text;
   }
@@ -1670,6 +1670,8 @@ class Builder {
   }
   /** named player game (`withPlayers`): never insert null moves ("--") */
   isPlayerGame = false;
+  /** set once a named player game has received an explicit standalone result paragraph ("1-0", "0-1", "1/2-1/2") */
+  private gameEnded = false;
   /** nodes created or touched while parsing a cited foreign miniature inside a player game's commentary */
   citedMiniatureNodes = new Set<GameNode>();
   /** exercise: included in games even without a solution */
@@ -2931,6 +2933,23 @@ class Builder {
     }
     const text = p.text.trim();
     if (!text || turnMarks.has(p)) return;
+    if (
+      !citedMiniature &&
+      this.isPlayerGame &&
+      this.mainNodes.size >= 4 &&
+      !this.mainTip.isRoot &&
+      (this.cursor === this.mainTip || p.runs.some((r) => r.main)) &&
+      /^(?:\((1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2)\)|(1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2))\.?$/.test(text) &&
+      ![...this.upcoming, ...this.nextParas]
+        .slice(0, 12)
+        .some((up) => !up.diagram && upcomingTokens(up, this.bare).some((tk) => tk.k === 'move' && tk.main && tk.num !== null))
+    ) {
+      this.gameEnded = true;
+      if (this.game.headers.Result === '*') {
+        this.game.headers.Result = text.replace(/[().]/g, '').replace(/\u2013/g, '-').replace('½-½', '1/2-1/2');
+      }
+      return;
+    }
     if (this.isCaption(p)) return this.caption(p);
     const section = this.bare ? SECTION_RE.exec(text) : null;
     const label = LABEL_RE.exec(text) ?? (this.bare ? PAREN_LABEL_RE.exec(text) : null) ?? (imageText ? DOT_LABEL_RE.exec(text) : null) ?? section;
@@ -3810,7 +3829,7 @@ class Builder {
           // moves… 4.♘f3"; Black has no move in the book yet, so insert a null move "--", not an arbitrary legal move.
           // Never insert a null move "--" inside a named player game (`isPlayerGame`), an exercise, or any game where Black has already played.)
           const blackAlreadyMoved = this.game.mainline().some((n, idx) => idx % 2 === 1 && (n.move & F_NULL) === 0);
-          if (!fill && !this.isPlayerGame && !this.exercise && !blackAlreadyMoved && t.main && !t.black && !shift && !ocrText && !letterCipher && !nextIsSeq(i) && this.nullFits(anchor, t.san)) fill = NULL_MOVE;
+          if (!fill && this.game.isStandardStart && !this.isPlayerGame && !this.exercise && !blackAlreadyMoved && t.main && !t.black && !shift && !ocrText && !letterCipher && !nextIsSeq(i) && this.nullFits(anchor, t.san)) fill = NULL_MOVE;
           if (fill) {
             before = put({ parent: anchor, move: fill }, before, t.main);
             last = before;
@@ -3879,11 +3898,12 @@ class Builder {
       }
       // variation starting from another point in the analysis: where at least 3 of its moves are playable in sequence
       if (!spot && t.num !== null) spot = this.anchor(ply, [t.san, ...aheadOf(i)]);
-      // the game has ended ("40. a2-a3 Black resigned."): the analysis after it ("For instance: 40...Kf8 41.Kg6 …", "Black
-      // resigned in view of 42...Rxf2") does not continue the main line, it stays text
-      if (spot && !t.main && this.gaveUp(spot.parent, !last || last === this.mainTip ? pending : '')) spot = null;
+      // the game has ended ("40. a2-a3 Black resigned.", or named player game after "1-0"/"0-1"):
+      // the analysis after it does not continue the main line and stays cleanly as comment text (not an unplaced warning)
+      const stoppedAtGameEnd = Boolean(spot && !t.main && this.gaveUp(spot.parent, !last || last === this.mainTip ? pending : ''));
+      if (stoppedAtGameEnd) spot = null;
       if (!spot) {
-        if (t.num !== null) this.unplaced.push({ page: p.page, text: snippet(text, t.raw) });
+        if (t.num !== null && !stoppedAtGameEnd) this.unplaced.push({ page: p.page, text: snippet(text, t.raw) });
         pending += t.raw;
         seq = false;
         if (labelNext) {
@@ -3949,6 +3969,7 @@ class Builder {
       }
       const keepMain = !citedMiniature && !stack.length && ((t.main && !altDemoted) || (unnumberedBlackReply && spot.parent === this.mainTip && !inProseVar));
       const node = put(spot, before, keepMain, inProseVar || citedMiniature);
+      if (keepMain && this.mainNodes.has(node)) this.gameEnded = false;
       if (citedMiniature && !this.mainNodes.has(node)) this.citedMiniatureNodes.add(node);
       if (hasInlineGameRef && !this.mainNodes.has(node)) this.gameRefNodes.add(node);
       if (t.top) this.topTip = node;
@@ -4236,6 +4257,13 @@ class Builder {
         const tok = res[1] ?? res[2];
         if (this.game.headers.Result === '*') this.game.headers.Result = tok.replace(/\u2013/g, '-').replace('½-½', '1/2-1/2');
         n.comment = n.comment.slice(res[0].length);
+      } else if (main && !n.children.length && !this.citedMiniatureNodes.has(n) && this.game.headers.Result === '*') {
+        const trailRes = /\s+(?:\((1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2)\)|(1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2))\.?$/.exec(n.comment);
+        if (trailRes) {
+          const tok = trailRes[1] ?? trailRes[2];
+          this.game.headers.Result = tok.replace(/\u2013/g, '-').replace('½-½', '1/2-1/2');
+          n.comment = n.comment.slice(0, trailRes.index).trimEnd();
+        }
       }
       n.children.forEach((c, i) => walk(c, main && i === 0));
     };
@@ -4267,11 +4295,27 @@ class Builder {
   private gaveUp(n: GameNode, before = ''): boolean {
     if (n !== this.mainTip || n.children.length) return false;
     if (longNotation && GAVE_UP_RE.test(`${n.comment} ${before}`)) return true;
-    // Named player game ended with an explicit bold-move result token ("44.h4 1-0 44...Bxh4 is met by 45.Qh8+"):
-    // keep post-resignation analysis as comment text instead of extending the mainline past the game's end.
+    // Named player game ended with an explicit result token ("44.h4 1-0 ...", standalone "0-1" paragraph,
+    // or resignation prose right before a standalone result paragraph): keep post-resignation analysis as comment text.
     if (this.isPlayerGame && this.mainNodes.has(n)) {
-      const resRe = /^\s*(?:1-0|0-1|1\/2-1\/2|½-½)(?=[\s.,;)]|$)/;
-      if (resRe.test(n.comment) || resRe.test(before)) return true;
+      const hasUpcomingBoldMove = [...this.upcoming, ...this.nextParas]
+        .slice(0, 12)
+        .some((up) => !up.diagram && upcomingTokens(up, this.bare).some((tk) => tk.k === 'move' && tk.main && tk.num !== null));
+      if (hasUpcomingBoldMove) return false;
+      if (this.gameEnded) return true;
+      const startResRe = /^\s*(?:\((?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½)\)|(?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½))(?=$|[\s.,;)])/;
+      if (startResRe.test(n.comment) || startResRe.test(before)) return true;
+      // Bare result token after sentence punctuation (e.g. "Threatening 20...Qg2#. 0-1 There is no defence:"), excluding cited years ("2008 1-0")
+      const midResRe = /(?:[.!?]\s+)(?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½)(?=$|[\s.,;)])/;
+      if (midResRe.test(n.comment) || midResRe.test(before)) return true;
+      const nextBareRes =
+        this.upcoming.length > 0 &&
+        /^(?:\((?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½)\)|(?:1[\u2013-]0|0[\u2013-]1|1\/2[\u2013-]1\/2|½[\u2013-]½))\.?$/.test(
+          this.upcoming[0].text.trim(),
+        );
+      if (nextBareRes && /\b(?:resign(?:s|ed)?|capitulat(?:ion|ed|es)?|gives?\s+up|gave\s+up|no\s+defen[cs]e|no\s+escape|throws?\s+in\s+the\s+towel)\b/i.test(`${n.comment} ${before}`)) {
+        return true;
+      }
     }
     return false;
   }
@@ -5352,11 +5396,70 @@ export function extractTrappedVariations(
     for (let pass = 0; pass < 2; pass++) {
       let passAdded = 0;
       const snapshot: GameNode[] = [];
+      const byAbsPly = new Map<number, GameNode[]>();
+      const nodeOrd = new Map<GameNode, number>();
       const collect = (n: GameNode) => {
+        nodeOrd.set(n, snapshot.length);
         snapshot.push(n);
+        const ap = n.ply + basePly;
+        const list = byAbsPly.get(ap);
+        if (list) list.push(n);
+        else byAbsPly.set(ap, [n]);
         for (const c of n.children) collect(c);
       };
       collect(g.root);
+
+      const tryExtractAt = (
+        anchor: GameNode,
+        tail: string,
+        trappedBefore: number,
+        strictSameGame: boolean,
+      ): { sub: Builder; placed: number; remainingSuffix: string } | null => {
+        if (isFinished && anchor === mainEnd && !anchor.children.length) return null;
+        let sub = parseAnchoredSubtree(anchor.fen, tail, bare);
+        if (!sub) return null;
+
+        let { nodes: placed, maxDepth } = countSubtreeMetrics(sub.game.root);
+        let remainingSuffix = '';
+        const minNodes = strictSameGame ? 3 : 2;
+        const maxUnplaced = (p: number) => (strictSameGame ? Math.floor(p / 3) : Math.max(1, Math.floor(p / 2)));
+
+        // If a valid variation was followed by unrelated unplaced moves later in the comment, isolate the clean prefix span
+        if (placed >= minNodes && maxDepth >= minNodes && sub.unplaced.length > maxUnplaced(placed)) {
+          const firstBad = (sub.unplaced[0]?.text ?? '').split(' \u2014 ')[0].trim();
+          const badM = /(\d{1,3})\s*(\.{1,3}|\u2026)?\s*(\S+)/.exec(firstBad);
+          let cutIdx = -1;
+          if (badM) {
+            const esc = badM[3].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const flexRe = new RegExp(`(?:^|[\\s([;,])${badM[1]}\\s*(?:\\.{1,3}|\\u2026)?\\s*${esc}`);
+            const hit = flexRe.exec(tail);
+            if (hit) cutIdx = hit.index + (hit[0].length - hit[0].trimStart().length);
+          }
+          if (cutIdx > 4) {
+            const subTrim = parseAnchoredSubtree(anchor.fen, tail.slice(0, cutIdx).trimEnd(), bare);
+            if (subTrim) {
+              const tm = countSubtreeMetrics(subTrim.game.root);
+              if (tm.nodes >= minNodes && tm.maxDepth >= minNodes && subTrim.unplaced.length <= maxUnplaced(tm.nodes)) {
+                sub = subTrim;
+                placed = tm.nodes;
+                maxDepth = tm.maxDepth;
+                remainingSuffix = tail.slice(cutIdx).trimStart();
+              }
+            }
+          }
+        }
+
+        if (placed < minNodes || maxDepth < minNodes) return null;
+        if (sub.unplaced.length > maxUnplaced(placed)) return null;
+
+        const trappedInSub = countTrappedMoves([sub.game]);
+        if (trappedInSub >= trappedBefore) return null;
+
+        const newNodes = countNewMergeNodes(anchor, sub.game.root);
+        if (newNodes < minNodes) return null;
+
+        return { sub, placed, remainingSuffix };
+      };
 
       for (const node of snapshot) {
         for (const field of ['preComment', 'comment'] as const) {
@@ -5366,7 +5469,7 @@ export function extractTrappedVariations(
           const trappedBefore = countTrappedMovesInText(src);
           if (trappedBefore < 2) continue;
 
-          const cands: Array<{ moveStart: number; end: number; absPly: number }> = [];
+          const cands: Array<{ moveStart: number; end: number; absPly: number; san: string }> = [];
           RAW_TRAPPED_MOVE_START_RE.lastIndex = 0;
           let m: RegExpExecArray | null;
           while ((m = RAW_TRAPPED_MOVE_START_RE.exec(src)) !== null) {
@@ -5377,7 +5480,8 @@ export function extractTrappedVariations(
             const full = m[0];
             const digitOff = full.indexOf(m[1]);
             const moveStart = m.index + (digitOff >= 0 ? digitOff : 0);
-            cands.push({ moveStart, end: m.index + full.length, absPly });
+            const san = full.slice(digitOff + m[1].length).replace(/^\s*(?:\.+\s*|\u2026\s*)/, '').trim();
+            cands.push({ moveStart, end: m.index + full.length, absPly, san });
           }
           if (cands.length < 2) continue;
 
@@ -5406,53 +5510,64 @@ export function extractTrappedVariations(
               if (!nextIsMove) continue;
             }
 
-            // Find matching anchor node: self -> parent -> ancestors up to 6 half-moves back
             const wantParentPly = cand.absPly - 1;
+            const tail = src.slice(cand.moveStart);
+
+            // 1) Primary anchor: self -> parent -> linear ancestors up to 6 half-moves back
             let anchor: GameNode | null = null;
+            let hit: { sub: Builder; placed: number; remainingSuffix: string } | null = null;
             let cur: GameNode | null = node;
             for (let step = 0; cur && step <= 6; step++, cur = cur.parent) {
               if (cur.ply + basePly === wantParentPly) {
                 anchor = cur;
+                hit = tryExtractAt(cur, tail, trappedBefore, false);
                 break;
               }
             }
-            if (!anchor) continue;
-            if (isFinished && anchor === mainEnd && !anchor.children.length) continue;
 
-            const tail = src.slice(cand.moveStart);
-            let sub = parseAnchoredSubtree(anchor.fen, tail, bare);
-            if (!sub) continue;
-
-            let { nodes: placed, maxDepth } = countSubtreeMetrics(sub.game.root);
-            let remainingSuffix = '';
-
-            // If a valid variation was followed by unrelated unplaced moves later in the comment, isolate the clean prefix span
-            if (placed >= 2 && maxDepth >= 2 && sub.unplaced.length > Math.max(1, Math.floor(placed / 2))) {
-              const firstBad = sub.unplaced[0]?.text ?? '';
-              const badHit = /\d{1,3}\s*(?:\.{1,3}|\u2026)\s*\S+/.exec(firstBad)?.[0];
-              const cutIdx = badHit ? tail.indexOf(badHit) : -1;
-              if (cutIdx > 4) {
-                const subTrim = parseAnchoredSubtree(anchor.fen, tail.slice(0, cutIdx).trimEnd(), bare);
-                if (subTrim) {
-                  const tm = countSubtreeMetrics(subTrim.game.root);
-                  if (tm.nodes >= 2 && tm.maxDepth >= 2 && subTrim.unplaced.length <= Math.max(1, Math.floor(tm.nodes / 2))) {
-                    sub = subTrim;
-                    placed = tm.nodes;
-                    maxDepth = tm.maxDepth;
-                    remainingSuffix = tail.slice(cutIdx).trimStart();
+            // 2) Strict same-game anchor fallback: when comment sits on a sibling/root/other branch in the same game
+            //    and >= 3 consecutive moves play 100% legally at `wantParentPly` with low unplaced ratio.
+            if (!hit) {
+              const pool = byAbsPly.get(wantParentPly);
+              if (pool?.length) {
+                const selfOrd = nodeOrd.get(node) ?? 0;
+                const legalCands: GameNode[] = [];
+                for (const candNode of pool) {
+                  if (candNode === anchor) continue;
+                  if (isFinished && candNode === mainEnd && !candNode.children.length) continue;
+                  try {
+                    const pTest = Position.fromFen(candNode.fen);
+                    if (sanIn(pTest, normalizeBookText(cand.san))) legalCands.push(candNode);
+                  } catch {
+                    // invalid FEN
+                  }
+                }
+                if (legalCands.length) {
+                  legalCands.sort((a, b) => Math.abs((nodeOrd.get(a) ?? 0) - selfOrd) - Math.abs((nodeOrd.get(b) ?? 0) - selfOrd));
+                  let bestAnchor: GameNode | null = null;
+                  let bestHit: { sub: Builder; placed: number; remainingSuffix: string } | null = null;
+                  for (const candNode of legalCands.slice(0, 6)) {
+                    const resHit = tryExtractAt(candNode, tail, trappedBefore, true);
+                    if (!resHit) continue;
+                    if (
+                      !bestHit ||
+                      resHit.placed > bestHit.placed ||
+                      (resHit.placed === bestHit.placed && resHit.sub.unplaced.length < bestHit.sub.unplaced.length)
+                    ) {
+                      bestAnchor = candNode;
+                      bestHit = resHit;
+                    }
+                  }
+                  if (bestAnchor && bestHit) {
+                    anchor = bestAnchor;
+                    hit = bestHit;
                   }
                 }
               }
             }
 
-            if (placed < 2 || maxDepth < 2) continue;
-            if (sub.unplaced.length > Math.max(1, Math.floor(placed / 2))) continue;
-
-            const trappedInSub = countTrappedMoves([sub.game]);
-            if (trappedInSub >= trappedBefore) continue;
-
-            const newNodes = countNewMergeNodes(anchor, sub.game.root);
-            if (newNodes < 2) continue;
+            if (!anchor || !hit) continue;
+            const { sub, remainingSuffix } = hit;
 
             // Preserve prose before the variation; move only a short dangling lead-in ("Better is", "Or") to variation preComment
             let keptPrefix = prefix.trim();

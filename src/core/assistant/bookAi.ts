@@ -1450,7 +1450,7 @@ export function extractPlayerSurname(name?: string): string {
     .replace(/^(?:\p{Lu}\p{Ll}?\.\s*)+/u, '')
     .trim();
   const words = base
-    .split(/\s+/)
+    .split(/[\s.]+/)
     .map((w) => w.replace(/^[^a-z\p{L}'-]+|[^a-z\p{L}'-]+$/giu, ''))
     .filter((w) => w.length >= 2);
   if (!words.length) return '';
