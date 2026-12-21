@@ -328,18 +328,29 @@ export function clipPath(args: unknown[], ctm: Mat, rule: Clip['rule']): Clip | 
  */
 export function layeredFrame(base: Frame, layers: Array<{ frame: Frame; clip?: Clip | null }>, view: Mat): Frame {
   const scale = Math.min(4, Math.max(base.img.w / base.w, ...layers.map((l) => l.frame.img.w / l.frame.w)));
-  const W = Math.max(1, Math.round(base.w * scale));
-  const H = Math.max(1, Math.round(base.h * scale));
-  const px = new Uint8Array(W * H);
+  // (the page's whole picture: a layer may lie outside the background, the two lowest boards of an exercise page
+  // under a background that holds the four above; around them, paper)
+  const ux0 = Math.min(base.x0, ...layers.map((l) => l.frame.x0));
+  const uy0 = Math.min(base.y0, ...layers.map((l) => l.frame.y0));
+  const ux1 = Math.max(base.x0 + base.w, ...layers.map((l) => l.frame.x0 + l.frame.w));
+  const uy1 = Math.max(base.y0 + base.h, ...layers.map((l) => l.frame.y0 + l.frame.h));
+  const out = { x0: ux0, y0: uy0, w: ux1 - ux0, h: uy1 - uy0 };
+  const W = Math.max(1, Math.round(out.w * scale));
+  const H = Math.max(1, Math.round(out.h * scale));
+  const px = new Uint8Array(W * H).fill(255);
   for (let y = 0; y < H; y++) {
-    const sy = Math.min(base.img.h - 1, Math.floor(((y + 0.5) / H) * base.img.h));
-    for (let x = 0; x < W; x++) px[y * W + x] = base.img.px[sy * base.img.w + Math.min(base.img.w - 1, Math.floor(((x + 0.5) / W) * base.img.w))];
+    const sy = Math.floor(((out.y0 + ((y + 0.5) / H) * out.h - base.y0) / base.h) * base.img.h);
+    if (sy < 0 || sy >= base.img.h) continue;
+    for (let x = 0; x < W; x++) {
+      const sx = Math.floor(((out.x0 + ((x + 0.5) / W) * out.w - base.x0) / base.w) * base.img.w);
+      if (sx >= 0 && sx < base.img.w) px[y * W + x] = base.img.px[sy * base.img.w + sx];
+    }
   }
   const toView = (p: [number, number]): [number, number] => [view[0] * p[0] + view[2] * p[1] + view[4], view[1] * p[0] + view[3] * p[1] + view[5]];
   for (const { frame: f, clip } of layers) {
     const polys = clip ? clip.polys.map((q) => q.map(toView)) : null;
     for (let y = 0; y < H; y++) {
-      const vy = base.y0 + ((y + 0.5) / H) * base.h;
+      const vy = out.y0 + ((y + 0.5) / H) * out.h;
       const fy = Math.floor(((vy - f.y0) / f.h) * f.img.h);
       if (fy < 0 || fy >= f.img.h) continue;
       // the row's spans inside the clipping path (crossings of its edges, with their direction)
@@ -362,17 +373,17 @@ export function layeredFrame(base: Frame, layers: Array<{ frame: Frame; clip?: C
         }
       }
       for (const [a, b] of spans) {
-        const x0 = Math.max(0, Math.ceil(((Math.max(a, f.x0) - base.x0) / base.w) * W - 0.5));
-        const x1 = Math.min(W - 1, Math.floor(((Math.min(b, f.x0 + f.w) - base.x0) / base.w) * W - 0.5));
+        const x0 = Math.max(0, Math.ceil(((Math.max(a, f.x0) - out.x0) / out.w) * W - 0.5));
+        const x1 = Math.min(W - 1, Math.floor(((Math.min(b, f.x0 + f.w) - out.x0) / out.w) * W - 0.5));
         for (let x = x0; x <= x1; x++) {
-          const vx = base.x0 + ((x + 0.5) / W) * base.w;
+          const vx = out.x0 + ((x + 0.5) / W) * out.w;
           const fx = Math.floor(((vx - f.x0) / f.w) * f.img.w);
           if (fx >= 0 && fx < f.img.w) px[y * W + x] = f.img.px[fy * f.img.w + fx];
         }
       }
     }
   }
-  return { img: { w: W, h: H, px }, x0: base.x0, y0: base.y0, w: base.w, h: base.h };
+  return { img: { w: W, h: H, px }, ...out };
 }
 
 /** Images on a page (pdf.js) with their transform matrix; images inside forms (XObject) as well. */
@@ -1226,13 +1237,16 @@ export async function readPdfLines(file: string, opts: ReadOptions = {}): Promis
         const vp = page.getViewport({ scale: 1 });
         const view = vp.transform as Mat;
         const frame = frameOf(g, big!.ctm, view);
-        // (layers over it: images of at least 5% of the page drawn after it, except where their clip cannot be followed)
+        // (layers over it: images of at least 5% of the page drawn after it, except where their clip cannot be followed;
+        // only over a background that is the page's picture, not a heading strip on a text page whose other images
+        // would together pass for one)
         const layers: Array<{ frame: Frame; clip?: Clip | null }> = [];
-        for (const im of imgs.slice(imgs.indexOf(big!) + 1)) {
-          if (area(im.ctm) < 0.05 * vp.width * vp.height || im.clip === null) continue;
-          const li = await im.get();
-          if (li) layers.push({ frame: frameOf(li, im.ctm, view), clip: im.clip });
-        }
+        if (area(big!.ctm) >= 0.5 * vp.width * vp.height)
+          for (const im of imgs.slice(imgs.indexOf(big!) + 1)) {
+            if (area(im.ctm) < 0.05 * vp.width * vp.height || im.clip === null) continue;
+            const li = await im.get();
+            if (li) layers.push({ frame: frameOf(li, im.ctm, view), clip: im.clip });
+          }
         return layers.length ? layeredFrame(frame, layers, view) : frame;
       } finally {
         page.cleanup();
