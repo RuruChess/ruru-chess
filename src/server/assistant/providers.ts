@@ -602,12 +602,13 @@ export async function transcribeAudioWithProvider(opts: {
   if (!key) throw new Error('Λείπει το API key στις Ρυθμίσεις Βοηθού AI.');
 
   if (opts.provider === 'gemini') {
-    const model = opts.model.trim() || providerPreset('gemini').defaultModel;
-    const url = `${urlCheck.url}/models/${encodeURIComponent(model)}:generateContent`;
+    const base = urlCheck.url.replace(/\/+$/, '').replace(/\/v1beta$/i, '');
+    const model = (opts.model.trim() || providerPreset('gemini').defaultModel).replace(/^models\//, '');
+    const url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const prompt = [
       'Transcribe the spoken chess command or question accurately in the exact language spoken (e.g. Greek, English, German, French, Spanish, Russian, Portuguese, Turkish).',
       'When chess moves are clearly spoken, normalize them cleanly into standard algebraic notation (e.g. "άλογο φ3" or "knight f3" -> "Nf3", "μικρό ροκέ" or "castles kingside" -> "O-O", "ε4" -> "e4"), while keeping all surrounding words in the spoken language.',
-      'Output ONLY the clean transcript text with no quotes, no preamble, and no explanation. If the audio is silent or unintelligible, return an empty string.',
+      'Output ONLY the clean transcript text with no quotes, no preamble, and no explanation. If the audio contains only silence, breathing, or background noise with no speech, return an empty string.',
     ].join(' ');
 
     const body = {

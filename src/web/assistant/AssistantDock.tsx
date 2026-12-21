@@ -95,6 +95,7 @@ export function AssistantDock() {
   const [aiCommentToggle, setAiCommentToggle] = useState<Record<string, boolean>>({});
   const [confirmingIds, setConfirmingIds] = useState<Record<string, boolean>>({});
   const confirmingRef = useRef<Set<string>>(new Set());
+  const busyRef = useRef(false);
   const reqIdRef = useRef<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -136,40 +137,43 @@ export function AssistantDock() {
 
   const sendPrompt = async (rawText: string) => {
     const text = rawText.trim();
-    if (!text || busy) return;
+    if (!text || busyRef.current) return;
     setInput('');
+    const liveState = useAssistantStore.getState();
+    const liveBoard = liveState.board;
     const userMsg: AssistantChatMessage = {
       id: `u_${Date.now()}`,
       role: 'user',
       text,
       createdAt: Date.now(),
     };
-    const history = messages.slice(-10).map((m) => ({ role: m.role, text: m.text }));
+    const history = liveState.messages.slice(-10).map((m) => ({ role: m.role, text: m.text }));
     pushMessage(userMsg);
+    busyRef.current = true;
     setBusy(true);
     const reqId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     reqIdRef.current = reqId;
 
     try {
       const lang = language() === 'el' ? 'el' : 'en';
-      const boardPayload = board
+      const boardPayload = liveBoard
         ? {
-            fen: board.fen,
-            ...(board.pgn ? { pgn: board.pgn.slice(0, 6000) } : {}),
-            ...(board.ply !== undefined ? { ply: board.ply, totalPlies: board.totalPlies } : {}),
-            ...(board.lastMoveSan ? { lastMoveSan: board.lastMoveSan } : {}),
-            ...(board.currentComment ? { currentComment: board.currentComment } : {}),
-            ...(board.currentNags?.length ? { currentNags: board.currentNags } : {}),
-            ...(board.white ? { white: board.white } : {}),
-            ...(board.black ? { black: board.black } : {}),
-            ...(board.event ? { event: board.event } : {}),
-            ...(board.result ? { result: board.result } : {}),
-            ...(board.orientation ? { orientation: board.orientation } : {}),
-            ...(board.panes ? { panes: board.panes } : {}),
-            ...(board.sourceDbId ? { sourceDbId: board.sourceDbId, sourceGameId: board.sourceGameId } : {}),
-            eco: board.eco,
-            openingName: board.openingName,
-            tabId: board.tabId,
+            fen: liveBoard.fen,
+            ...(liveBoard.pgn ? { pgn: liveBoard.pgn.slice(0, 6000) } : {}),
+            ...(liveBoard.ply !== undefined ? { ply: liveBoard.ply, totalPlies: liveBoard.totalPlies } : {}),
+            ...(liveBoard.lastMoveSan ? { lastMoveSan: liveBoard.lastMoveSan } : {}),
+            ...(liveBoard.currentComment ? { currentComment: liveBoard.currentComment } : {}),
+            ...(liveBoard.currentNags?.length ? { currentNags: liveBoard.currentNags } : {}),
+            ...(liveBoard.white ? { white: liveBoard.white } : {}),
+            ...(liveBoard.black ? { black: liveBoard.black } : {}),
+            ...(liveBoard.event ? { event: liveBoard.event } : {}),
+            ...(liveBoard.result ? { result: liveBoard.result } : {}),
+            ...(liveBoard.orientation ? { orientation: liveBoard.orientation } : {}),
+            ...(liveBoard.panes ? { panes: liveBoard.panes } : {}),
+            ...(liveBoard.sourceDbId ? { sourceDbId: liveBoard.sourceDbId, sourceGameId: liveBoard.sourceGameId } : {}),
+            eco: liveBoard.eco,
+            openingName: liveBoard.openingName,
+            tabId: liveBoard.tabId,
           }
         : undefined;
       const r = await api.post<{ reply: AssistantChatMessage }>('/api/assistant/chat', {
@@ -195,24 +199,50 @@ export function AssistantDock() {
       }
     } finally {
       reqIdRef.current = null;
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const sendPromptRef = useRef<(rawText: string) => Promise<void>>(async () => {});
   sendPromptRef.current = sendPrompt;
+  const voiceQueueRef = useRef<string[]>([]);
+  const drainingVoiceRef = useRef(false);
+
+  const drainVoiceQueue = useCallback(async () => {
+    if (drainingVoiceRef.current) return;
+    drainingVoiceRef.current = true;
+    try {
+      while (voiceQueueRef.current.length > 0) {
+        const next = voiceQueueRef.current.shift()!;
+        await sendPromptRef.current(next);
+        // Yield briefly so BoardWindow flushes updated FEN into Assistant store before any next queued command
+        await new Promise((res) => setTimeout(res, 50));
+      }
+    } finally {
+      drainingVoiceRef.current = false;
+    }
+  }, []);
 
   const handleVoiceTranscript = useCallback(
     (transcript: string) => {
       const clean = transcript.trim();
       if (!clean) return;
       if (voiceAutoSend) {
-        void sendPromptRef.current(clean);
+        voiceQueueRef.current.push(clean);
+        void drainVoiceQueue();
       } else {
         setInput((prev) => (prev.trim() ? `${prev.trim()} ${clean}` : clean));
       }
     },
-    [voiceAutoSend],
+    [voiceAutoSend, drainVoiceQueue],
+  );
+
+  const handleVoiceNotice = useCallback(
+    (message: string) => {
+      toast(message, 'info');
+    },
+    [toast],
   );
 
   const handleVoiceError = useCallback(
@@ -226,21 +256,22 @@ export function AssistantDock() {
     canServerTranscribe,
     fen: board?.fen,
     onTranscript: handleVoiceTranscript,
+    onNotice: handleVoiceNotice,
     onError: handleVoiceError,
   });
 
-  // Hands-free shortcut Alt+M to toggle microphone while the Assistant dock is open
+  // Hands-free shortcut Alt+M to toggle continuous live voice listening while the Assistant dock is open
   useEffect(() => {
     if (!open || !voice.available) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm') {
         e.preventDefault();
-        if (!busy) voice.toggle();
+        voice.toggle();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, busy, voice]);
+  }, [open, voice]);
 
   const cancelTurn = async () => {
     const id = reqIdRef.current;
@@ -590,34 +621,36 @@ export function AssistantDock() {
               <input
                 type="text"
                 value={input}
-                disabled={busy || voice.state === 'transcribing'}
+                disabled={busy && !voice.active}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={
-                  voice.state === 'recording'
-                    ? L('Ακούω… πάτα ξανά το μικρόφωνο για αποστολή', 'Listening… click mic again to send')
-                    : voice.state === 'transcribing'
-                      ? L('Απομαγνητοφώνηση φωνής…', 'Transcribing voice…')
-                      : ready
-                        ? L('Γράψε ή μίλα (Alt+M) για κινήσεις, βάση, φινάλε…', 'Type or speak (Alt+M) moves, DB, endgames…')
-                        : L('Γράψε κινήσεις (π.χ. e4 e5 Nf3) ή ρύθμισε AI key…', 'Type moves (e.g. e4 e5 Nf3) or configure an AI key…')
+                  voice.state === 'speaking'
+                    ? L('Σε ακούω… (κάνει παύση αυτόματα μόλις τελειώσεις)', 'Hearing you… (auto-executes when you pause)')
+                    : voice.state === 'listening'
+                      ? L('Ζωντανή φωνή ενεργή… μίλα ή πες «κλείσε το μικρόφωνο»', 'Live voice active… speak or say "stop listening"')
+                      : voice.state === 'transcribing'
+                        ? L('Απομαγνητοφώνηση φωνής…', 'Transcribing voice…')
+                        : ready
+                          ? L('Γράψε ή μίλα (Alt+M) για κινήσεις, βάση, φινάλε…', 'Type or speak (Alt+M) moves, DB, endgames…')
+                          : L('Γράψε κινήσεις (π.χ. e4 e5 Nf3) ή ρύθμισε AI key…', 'Type moves (e.g. e4 e5 Nf3) or configure an AI key…')
                 }
               />
-              {voice.available && !busy && (
+              {voice.available && (
                 <button
                   type="button"
-                  className={`ra-mic-btn${voice.state === 'recording' ? ' is-rec' : ''}`}
+                  className={`ra-mic-btn${voice.state === 'speaking' ? ' is-speak' : voice.state === 'listening' ? ' is-rec' : ''}`}
                   disabled={voice.state === 'transcribing'}
                   onClick={voice.toggle}
                   title={
-                    voice.state === 'recording'
-                      ? L('Διακοπή εγγραφής (Alt+M)', 'Stop recording (Alt+M)')
-                      : L('Φωνητική εντολή / κινήσεις (Alt+M)', 'Voice command / moves (Alt+M)')
+                    voice.active
+                      ? L('Κλείσιμο ζωντανής φωνής (Alt+M)', 'Stop live voice (Alt+M)')
+                      : L('Ζωντανή φωνή hands-free (Alt+M)', 'Hands-free live voice (Alt+M)')
                   }
                   aria-label={L('Μικρόφωνο', 'Microphone')}
                 >
                   {voice.state === 'transcribing' ? (
                     <Loader2 size={14} className="ra-spin" />
-                  ) : voice.state === 'recording' ? (
+                  ) : voice.active ? (
                     <>
                       <Square size={11} />
                       <span className="ra-mic-sec">{`0:${String(voice.seconds).padStart(2, '0')}`}</span>
@@ -635,7 +668,7 @@ export function AssistantDock() {
                 <button
                   type="submit"
                   className="primary"
-                  disabled={!input.trim() || voice.state !== 'idle'}
+                  disabled={!input.trim()}
                   title={L('Αποστολή', 'Send')}
                 >
                   <Send size={14} />

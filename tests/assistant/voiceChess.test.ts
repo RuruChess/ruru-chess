@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Position, START_FEN } from '../../src/core/chess.ts';
-import { normalizeSpokenChessInPrompt, parseSpokenMoves } from '../../src/core/assistant/voiceChess.ts';
+import { isVoiceStopCommand, normalizeSpokenChessInPrompt, parseSpokenMoves } from '../../src/core/assistant/voiceChess.ts';
 import { tryFastPathBoardMoves } from '../../src/server/assistant/agent.ts';
 import { providerSupportsAudioTranscription, transcribeAudioWithProvider } from '../../src/server/assistant/providers.ts';
 
@@ -67,8 +67,9 @@ describe('Phase 4 Voice Control: Multilingual Spoken Chess & Audio Transcription
     const fakeAudio = Buffer.from('0'.repeat(256)).toString('base64');
     const origFetch = globalThis.fetch;
 
-    // 1. Gemini native audio path
-    globalThis.fetch = vi.fn(async (_url, init) => {
+    // 1. Gemini native audio path (MUST include /v1beta/models/...:generateContent even when baseUrl omits /v1beta!)
+    globalThis.fetch = vi.fn(async (url, init) => {
+      expect(String(url)).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
       const parsed = JSON.parse(String(init?.body ?? '{}')) as { contents: Array<{ parts: Array<Record<string, unknown>> }> };
       expect(parsed.contents[0].parts[1]).toEqual({ inlineData: { mimeType: 'audio/webm', data: fakeAudio } });
       return new Response(
@@ -80,8 +81,8 @@ describe('Phase 4 Voice Control: Multilingual Spoken Chess & Audio Transcription
     try {
       const gRes = await transcribeAudioWithProvider({
         provider: 'gemini',
-        model: 'gemini-2.5-flash',
-        baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        model: 'gemini-3.5-flash-lite',
+        baseUrl: 'https://generativelanguage.googleapis.com',
         apiKey: 'AIzaTestSecret123456',
         audioBase64: fakeAudio,
         mimeType: 'audio/webm;codecs=opus',
@@ -114,7 +115,7 @@ describe('Phase 4 Voice Control: Multilingual Spoken Chess & Audio Transcription
         transcribeAudioWithProvider({
           provider: 'gemini',
           model: 'gemini-2.5-flash',
-          baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          baseUrl: 'https://generativelanguage.googleapis.com',
           apiKey: 'AIzaTestSecret123456',
           audioBase64: '',
           mimeType: 'audio/webm',
@@ -123,5 +124,18 @@ describe('Phase 4 Voice Control: Multilingual Spoken Chess & Audio Transcription
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('isVoiceStopCommand detects Greek and English stop-listening commands without false positives', () => {
+    expect(isVoiceStopCommand('κλείσε το record')).toBe(true);
+    expect(isVoiceStopCommand('Κλείσε το μικρόφωνο.')).toBe(true);
+    expect(isVoiceStopCommand('σταμάτα την εγγραφή')).toBe(true);
+    expect(isVoiceStopCommand('stop recording')).toBe(true);
+    expect(isVoiceStopCommand('Stop listening please')).toBe(true);
+    expect(isVoiceStopCommand('turn off mic')).toBe(true);
+
+    expect(isVoiceStopCommand('e4 e5 Nf3')).toBe(false);
+    expect(isVoiceStopCommand('βάλε σχόλιο κλείσε το κέντρο')).toBe(false);
+    expect(isVoiceStopCommand('stop the opponent from castling')).toBe(false);
   });
 });

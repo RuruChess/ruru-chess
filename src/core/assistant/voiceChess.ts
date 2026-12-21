@@ -486,3 +486,19 @@ export function normalizeSpokenChessInPrompt(transcript: string, startFen = STAR
   out = rebuilt.join(' ').trim();
   return out;
 }
+
+const VOICE_STOP_RE =
+  /^(?:(?:please|παρακαλω)\s+)?(?:κλεισε|σταματα|σβησε|παυση|τελος|τερματισε|stop|close|end|pause|mute|turn\s+off|shut\s+off)\s+(?:το\s+|την\s+|τη\s+|του\s+|της\s+|the\s+)?(?:record|recording|ρεκορντ|εγγραφη|εγγραφης|ηχογραφηση|ηχογραφησης|μικροφωνο|μικροφωνου|mic|microphone|φωνη|φωνης|voice|listening|να\s+ακους)(?:\s+(?:please|παρακαλω|τωρα|now))?$/i;
+
+/**
+ * Returns true when the user spoke an explicit command to stop continuous live voice listening
+ * (e.g. "κλείσε το record", "κλείσε το μικρόφωνο", "σταμάτα την εγγραφή", "stop recording", "stop listening").
+ */
+export function isVoiceStopCommand(transcript: string): boolean {
+  const clean = stripDiacritics(transcript)
+    .replace(/[.,!?;:«»"'()]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean || clean.length > 64) return false;
+  return VOICE_STOP_RE.test(clean);
+}

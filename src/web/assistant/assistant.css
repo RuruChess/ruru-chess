@@ -369,9 +369,16 @@
 
 .ra-mic-btn.is-rec {
   border-color: #ef4444;
-  background: rgba(239, 68, 68, 0.16);
+  background: rgba(239, 68, 68, 0.14);
   color: #ef4444;
-  animation: ra-mic-pulse 1.3s ease-in-out infinite;
+  animation: ra-mic-pulse 1.5s ease-in-out infinite;
+}
+
+.ra-mic-btn.is-speak {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.18);
+  color: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.28);
 }
 
 .ra-mic-sec {
