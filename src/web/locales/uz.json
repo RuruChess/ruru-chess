@@ -1258,5 +1258,7 @@
   "your positions": "vaziyatlaringiz",
   "✓ Reference database": "✓ Ma'lumotnoma bazasi",
   "Great move": "Kuchli yurish",
-  "great move": "kuchli yurish"
+  "great move": "kuchli yurish",
+  "Triggered game save.": "Partiyani saqlash boshlandi.",
+  "No active board open to save.": "Saqlash uchun ochiq faol taxta yoʻq."
 }

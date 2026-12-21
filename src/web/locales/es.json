@@ -1258,5 +1258,7 @@
   "your positions": "tus posiciones",
   "✓ Reference database": "✓ Base de referencia",
   "Great move": "Gran jugada",
-  "great move": "gran jugada"
+  "great move": "gran jugada",
+  "Triggered game save.": "Guardado de la partida iniciado.",
+  "No active board open to save.": "No hay ningún tablero activo abierto para guardar."
 }

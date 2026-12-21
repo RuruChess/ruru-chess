@@ -1258,5 +1258,7 @@
   "your positions": "你的局面",
   "✓ Reference database": "✓ 参考棋谱库",
   "Great move": "妙招",
-  "great move": "妙招"
+  "great move": "妙招",
+  "Triggered game save.": "已触发保存对局。",
+  "No active board open to save.": "没有可保存的活动棋盘。"
 }

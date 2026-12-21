@@ -155,11 +155,58 @@ export function validateProviderUrl(provider: AssistantProviderId, rawUrl: strin
 export interface ChatBoardContext {
   fen: string;
   pgn?: string;
+  ply?: number;
+  totalPlies?: number;
+  lastMoveSan?: string;
+  currentComment?: string;
+  currentNags?: number[];
+  white?: string;
+  black?: string;
+  event?: string;
+  result?: string;
+  orientation?: 'white' | 'black';
+  panes?: { engine: boolean; tree: boolean; review: boolean; symbols: boolean };
+  sourceDbId?: string;
+  sourceGameId?: number;
   eco?: string;
   openingName?: string;
   tabId?: string;
   targetElo?: number;
 }
+
+export type AssistantShapeColor = 'R' | 'G' | 'Y' | 'B';
+
+export type AssistantAppTab =
+  | 'library'
+  | 'tactics'
+  | 'bots'
+  | 'books'
+  | 'friend'
+  | 'share'
+  | 'watch'
+  | 'prep'
+  | 'otb'
+  | 'settings'
+  | 'notes'
+  | 'new_board';
+
+export type AssistantUiAction =
+  | { kind: 'play_moves'; ucis: string[]; asVariation?: boolean }
+  | { kind: 'navigate'; target: 'start' | 'end' | 'back' | 'forward' | 'ply'; ply?: number; steps?: number }
+  | { kind: 'set_comment'; text: string; mode?: 'replace' | 'append'; before?: boolean }
+  | { kind: 'set_nags'; nags: number[]; mode?: 'add' | 'replace' | 'clear' }
+  | { kind: 'draw_shapes'; shapes: Array<{ color: AssistantShapeColor; from: number; to: number }>; clearFirst?: boolean }
+  | { kind: 'edit_tree'; op: 'promote' | 'make_mainline' | 'delete_variation' | 'delete_remaining' | 'undo' | 'redo' }
+  | { kind: 'load_game'; fen?: string; pgn?: string; orientation?: 'white' | 'black'; newTab?: boolean; title?: string }
+  | { kind: 'set_headers'; headers: Record<string, string> }
+  | {
+      kind: 'board_view';
+      flip?: boolean;
+      orientation?: 'white' | 'black';
+      panes?: Partial<Record<'engine' | 'tree' | 'review' | 'symbols', boolean>>;
+      startFullAnalysis?: { preset?: 'fast' | 'normal' | 'deep'; sides?: 'both' | 'white' | 'black' };
+    }
+  | { kind: 'open_app_tab'; tab: AssistantAppTab; fen?: string; pgn?: string; engine?: boolean; title?: string };
 
 export interface AssistantToolBadge {
   name: string;
@@ -173,7 +220,8 @@ export type ConfirmationActionKind =
   | 'save_repertoire_to_db'
   | 'annotate_repertoire_with_ai'
   | 'open_endgame_drill'
-  | 'translate_database_comments';
+  | 'translate_database_comments'
+  | 'save_active_game';
 
 export interface ConfirmationCard {
   id: string;
@@ -195,6 +243,7 @@ export interface AssistantChatMessage {
   createdAt: number;
   tools?: AssistantToolBadge[];
   confirmations?: ConfirmationCard[];
+  uiActions?: AssistantUiAction[];
   verifiedMoves?: Array<{ san: string; uci: string; from: number; to: number }>;
   warning?: string;
 }

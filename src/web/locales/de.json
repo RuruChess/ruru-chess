@@ -1258,5 +1258,7 @@
   "your positions": "deine Stellungen",
   "✓ Reference database": "✓ Referenzdatenbank",
   "Great move": "Starker Zug",
-  "great move": "starker Zug"
+  "great move": "starker Zug",
+  "Triggered game save.": "Speichern der Partie ausgelöst.",
+  "No active board open to save.": "Kein aktives Brett zum Speichern geöffnet."
 }

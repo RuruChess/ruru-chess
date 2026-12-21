@@ -1258,5 +1258,7 @@
   "your positions": "ваші позиції",
   "✓ Reference database": "✓ Довідкова база",
   "Great move": "Сильний хід",
-  "great move": "сильний хід"
+  "great move": "сильний хід",
+  "Triggered game save.": "Запущено збереження партії.",
+  "No active board open to save.": "Немає відкритої активної дошки для збереження."
 }

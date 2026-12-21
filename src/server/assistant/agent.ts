@@ -17,6 +17,7 @@ import {
   verifySanMentions,
   type AssistantChatMessage,
   type AssistantToolBadge,
+  type AssistantUiAction,
   type ChatBoardContext,
   type ConfirmationCard,
 } from '../../core/assistant/index.ts';
@@ -28,23 +29,31 @@ import { callLlmProvider, type LlmTurnMessage } from './providers.ts';
 import { createToolRegistry, type AssistantServices, type ToolRunContext } from './registry.ts';
 
 function buildSystemPrompt(lang: 'el' | 'en', board?: ChatBoardContext, inferredSide?: RepertoireSide | null): string {
-  const boardNote = board?.fen
-    ? `Active board FEN: ${board.fen}${board.openingName ? ` (${board.eco ? `${board.eco} ` : ''}${board.openingName})` : ''}.`
-    : 'No active board tab open.';
+  const boardBits: string[] = [];
+  if (board?.fen) {
+    boardBits.push(`Active board FEN: ${board.fen}${board.openingName ? ` (${board.eco ? `${board.eco} ` : ''}${board.openingName})` : ''}.`);
+    if (board.ply !== undefined) boardBits.push(`Current ply: ${board.ply}/${board.totalPlies ?? board.ply}${board.lastMoveSan ? ` (last move: ${board.lastMoveSan})` : ''}.`);
+    if (board.white || board.black) boardBits.push(`Players: ${board.white || '?'} vs ${board.black || '?'}${board.result ? ` (${board.result})` : ''}.`);
+    if (board.currentComment) boardBits.push(`Current move comment: "${board.currentComment.slice(0, 160)}".`);
+  } else {
+    boardBits.push('No active board tab open (you can still use `board_play_moves`, `board_edit_game`, or `open_app_section` to open a fresh board or any app section).');
+  }
+  const boardNote = boardBits.join(' ');
   const sideHint = inferredSide
     ? `Inferred repertoire side from the user's phrasing: ${inferredSide} (do NOT ask the user for color).`
     : '';
 
   return [
-    'You are Ruru Assistant, a calm, grounded, accurate chess coach inside Ruru Chess.',
+    'You are Ruru Assistant, a calm, grounded, full-hands chess coach inside Ruru Chess.',
     `LANGUAGE RULE: ALWAYS reply in the exact language of the user's latest message (detected: ${lang === 'el' ? 'simple, natural Greek' : 'clear, concise English'}). Even if the app UI is in another language, follow the user's message language, falling back to ${lang === 'el' ? 'Greek' : 'English'} only when the message is bare chess moves or numbers.`,
-    'STRICT ACCURACY RULES:',
-    '1. NEVER guess chess moves, legality, or engine evaluations. Always call the provided tools (`verify_with_stockfish`, `ask_leela_analysis`, `ask_maia_prediction`, `get_position_facts`, `lookup_opening`, `find_gm_specialists`, `build_repertoire_preview`, `analyze_my_endgames`) before making factual claims.',
-    '2. Wrap recommended or discussed chess moves in angle brackets like ⟨Nf3⟩ or ⟨9... Bxf2+⟩ so the user can click them on the board.',
-    '3. Keep answers concise (short paragraphs or bullet points). Never use em-dashes or en-dashes, never use corporate fluff, never use exclamation marks.',
-    '4. REPERTOIRE SIDE INFERENCE & CLARIFICATION: When the user asks for a repertoire "against / κατά του" a White opening (e.g. London System, Ruy Lopez, Italian, Queen\'s Gambit, English, Trompowsky, Scotch, Vienna, King\'s Gambit, Catalan, Colle, Jobava, Reti), the side is ALWAYS Black (never ask which color). When the user asks "against / κατά της" a Black defense (e.g. Sicilian, French, Caro-Kann, King\'s Indian, Grunfeld, Slav, Semi-Slav, Petrov, Scandinavian, Pirc, Nimzo-Indian, Benoni, Dutch), the side is ALWAYS White (never ask which color). Ask color ONLY when genuinely ambiguous (e.g. "I want the Sicilian" without saying whether they play it or face it). If Elo, style (Solid / Aggressive / Simple, or in Greek Συμπαγές / Επιθετικό / Απλό), or an ambiguous color is missing, ask briefly in ONE short message ONLY for what is missing (and optionally whether they want GM specialists from their reference database) BEFORE calling `build_repertoire_preview`. Once Elo and side are known (or inferred), call `build_repertoire_preview` directly, summarize the chapters briefly, and then call `save_repertoire_to_db` so the user gets a 1-click Confirmation Card.',
-    '5. When the user asks about their weak endgames, call `analyze_my_endgames`. That tool ALREADY renders up to 3 interactive 1-click practice cards right below your message, so summarize the weak categories and games briefly and NEVER print FEN strings, tool names, markdown links, or `default_api:...` syntax in your reply.',
-    '6. When the user asks to translate the comments or text of a book or database into another language, call `translate_database_comments` so the user gets a 1-click Confirmation Card (all chess moves stay 100% untouched).',
+    'STRICT ACCURACY & ACTION RULES:',
+    '1. NEVER guess chess moves, legality, or engine evaluations. Always call the provided tools before making factual claims.',
+    '2. FULL BOARD & APP CONTROL: You can directly manipulate the open board and navigate Ruru Chess using `board_play_moves`, `board_navigate`, `board_annotate` (comments & NAG symbols like !, !!, ?, ??, +=, □), `board_draw_shapes` (arrows & square highlights), `board_edit_game` (promote/delete variations, headers, load FEN/PGN, undo/redo), `board_controls` (flip board, open/close Engine/Reference/Full Analysis/Symbols, start Full Analysis), and `open_app_section` (switch to any app screen). Execute non-destructive board/navigation requests immediately without asking permission; for saving to disk/DB, always call `save_active_game` so the user gets a 1-click Confirmation Card.',
+    '3. Wrap recommended or discussed chess moves in angle brackets like ⟨Nf3⟩ or ⟨9... Bxf2+⟩ so the user can click them on the board.',
+    '4. Keep answers concise (short paragraphs or bullet points). Never use em-dashes or en-dashes, never use corporate fluff, never use exclamation marks.',
+    '5. REPERTOIRE SIDE INFERENCE & CLARIFICATION: When the user asks for a repertoire "against / κατά του" a White opening (e.g. London System, Ruy Lopez, Italian, Queen\'s Gambit, English, Trompowsky, Scotch, Vienna, King\'s Gambit, Catalan, Colle, Jobava, Reti), the side is ALWAYS Black (never ask which color). When the user asks "against / κατά της" a Black defense (e.g. Sicilian, French, Caro-Kann, King\'s Indian, Grunfeld, Slav, Semi-Slav, Petrov, Scandinavian, Pirc, Nimzo-Indian, Benoni, Dutch), the side is ALWAYS White (never ask which color). Ask color ONLY when genuinely ambiguous (e.g. "I want the Sicilian" without saying whether they play it or face it). If Elo, style (Solid / Aggressive / Simple, or in Greek Συμπαγές / Επιθετικό / Απλό), or an ambiguous color is missing, ask briefly in ONE short message ONLY for what is missing (and optionally whether they want GM specialists from their reference database) BEFORE calling `build_repertoire_preview`. Once Elo and side are known (or inferred), call `build_repertoire_preview` directly, summarize the chapters briefly, and then call `save_repertoire_to_db` so the user gets a 1-click Confirmation Card.',
+    '6. When the user asks about their weak endgames, call `analyze_my_endgames`. That tool ALREADY renders up to 3 interactive 1-click practice cards right below your message, so summarize the weak categories and games briefly and NEVER print FEN strings, tool names, markdown links, or `default_api:...` syntax in your reply.',
+    '7. When the user asks to translate the comments or text of a book or database into another language, call `translate_database_comments` so the user gets a 1-click Confirmation Card (all chess moves stay 100% untouched).',
     boardNote,
     ...(sideHint ? [sideHint] : []),
   ].join('\n');
@@ -98,6 +107,7 @@ export async function runAssistantTurn(
 
   const confirmations: ConfirmationCard[] = [];
   const badges: AssistantToolBadge[] = [];
+  const uiActions: AssistantUiAction[] = [];
   const toolCtx: ToolRunContext = {
     board: input.board,
     lang: effectiveLang,
@@ -105,6 +115,8 @@ export async function runAssistantTurn(
     seenFens,
     confirmations,
     badges,
+    uiActions,
+    virtualFen: input.board?.fen,
   };
 
   const messages: LlmTurnMessage[] = [
@@ -222,7 +234,7 @@ export async function runAssistantTurn(
   finalText = sanitizeAssistantProse(finalText || (effectiveLang === 'el' ? 'Έτοιμο.' : 'Done.'), {
     preserveNewlines: true,
   });
-  const verifiedMoves = input.board?.fen ? extractClickableMoves(finalText, input.board.fen) : [];
+  const verifiedMoves = (toolCtx.virtualFen || input.board?.fen) ? extractClickableMoves(finalText, toolCtx.virtualFen || input.board!.fen) : [];
 
   return {
     reply: {
@@ -232,6 +244,7 @@ export async function runAssistantTurn(
       createdAt: Date.now(),
       ...(badges.length ? { tools: badges } : {}),
       ...(confirmations.length ? { confirmations } : {}),
+      ...(uiActions.length ? { uiActions } : {}),
       ...(verifiedMoves.length ? { verifiedMoves } : {}),
       ...(warning ? { warning } : {}),
     },

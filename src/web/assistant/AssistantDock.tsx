@@ -18,6 +18,7 @@ import { useSocial } from '../social/social.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { reportError, useApp } from '../store.ts';
 import { useAssistantStore } from './store.ts';
+import { executeAssistantUiActions } from './uiActions.ts';
 import './assistant.css';
 
 function renderMoveChips(
@@ -145,13 +146,36 @@ export function AssistantDock() {
 
     try {
       const lang = language() === 'el' ? 'el' : 'en';
+      const boardPayload = board
+        ? {
+            fen: board.fen,
+            ...(board.pgn ? { pgn: board.pgn.slice(0, 6000) } : {}),
+            ...(board.ply !== undefined ? { ply: board.ply, totalPlies: board.totalPlies } : {}),
+            ...(board.lastMoveSan ? { lastMoveSan: board.lastMoveSan } : {}),
+            ...(board.currentComment ? { currentComment: board.currentComment } : {}),
+            ...(board.currentNags?.length ? { currentNags: board.currentNags } : {}),
+            ...(board.white ? { white: board.white } : {}),
+            ...(board.black ? { black: board.black } : {}),
+            ...(board.event ? { event: board.event } : {}),
+            ...(board.result ? { result: board.result } : {}),
+            ...(board.orientation ? { orientation: board.orientation } : {}),
+            ...(board.panes ? { panes: board.panes } : {}),
+            ...(board.sourceDbId ? { sourceDbId: board.sourceDbId, sourceGameId: board.sourceGameId } : {}),
+            eco: board.eco,
+            openingName: board.openingName,
+            tabId: board.tabId,
+          }
+        : undefined;
       const r = await api.post<{ reply: AssistantChatMessage }>('/api/assistant/chat', {
         requestId: reqId,
         message: text,
         history,
         lang,
-        ...(board ? { board: { fen: board.fen, eco: board.eco, openingName: board.openingName, tabId: board.tabId } } : {}),
+        ...(boardPayload ? { board: boardPayload } : {}),
       });
+      if (r.reply.uiActions?.length) {
+        executeAssistantUiActions(r.reply.uiActions);
+      }
       pushMessage(r.reply);
     } catch (err) {
       const msg = (err as Error).message;
@@ -258,6 +282,20 @@ export function AssistantDock() {
           status: 'confirmed',
           resultMessage: L('Άνοιξε στο «Παίξε τη θέση».', 'Opened in "Play it out".'),
         });
+      } else if (card.kind === 'save_active_game') {
+        const activeBoard = useAssistantStore.getState().board;
+        if (activeBoard?.onSaveGame) {
+          activeBoard.onSaveGame();
+          updateConfirmation(msgId, card.id, {
+            status: 'confirmed',
+            resultMessage: L('Ενεργοποιήθηκε η αποθήκευση παρτίδας.', 'Triggered game save.'),
+          });
+        } else {
+          updateConfirmation(msgId, card.id, {
+            status: 'error',
+            resultMessage: L('Δεν υπάρχει ανοιχτή σκακιέρα για αποθήκευση.', 'No active board open to save.'),
+          });
+        }
       } else if (card.kind === 'translate_database_comments') {
         await refreshLibrary();
         const dbIdStr = String(card.payload.dbId ?? r.dbId ?? '');

@@ -9,9 +9,11 @@ import fs from 'node:fs';
 import { Position, START_FEN } from '../../core/chess.ts';
 import type {
   AssistantToolBadge,
+  AssistantUiAction,
   ChatBoardContext,
   ConfirmationCard,
 } from '../../core/assistant/types.ts';
+import { createBoardTools } from './boardTools.ts';
 import { langDisplayName } from '../../core/assistant/bookAi.ts';
 import { isAppLang, type AppLang } from '../../core/lang.ts';
 import {
@@ -68,6 +70,10 @@ export interface ToolRunContext {
   confirmations: ConfirmationCard[];
   /** Accumulates UI badges shown in the chat message */
   badges: AssistantToolBadge[];
+  /** Accumulates verified client UI actions (moves, annotations, shapes, navigation, tabs) to execute on return */
+  uiActions?: AssistantUiAction[];
+  /** Running FEN cursor updated by board_play_moves / board_navigate / board_edit_game within the same turn */
+  virtualFen?: string;
 }
 
 export interface RegisteredTool {
@@ -220,7 +226,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         parameters: { type: 'object', properties: {}, required: [] },
       },
       execute: async (_args, ctx) => {
-        const fen = ctx.board?.fen || START_FEN;
+        const fen = ctx.virtualFen || ctx.board?.fen || START_FEN;
         const pos = Position.fromFen(fen);
         ctx.seenFens.add(pos.fen());
         const side: RepertoireSide = pos.turn === 0 ? 'white' : 'black';
@@ -231,6 +237,14 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
           fullmove: pos.fullmove,
           eco: ctx.board?.eco ?? '',
           openingName: ctx.board?.openingName ?? '',
+          ...(ctx.board?.ply !== undefined ? { ply: ctx.board.ply, totalPlies: ctx.board.totalPlies ?? ctx.board.ply } : {}),
+          ...(ctx.board?.lastMoveSan ? { lastMoveSan: ctx.board.lastMoveSan } : {}),
+          ...(ctx.board?.currentComment ? { currentComment: ctx.board.currentComment } : {}),
+          ...(ctx.board?.currentNags?.length ? { currentNags: ctx.board.currentNags } : {}),
+          ...(ctx.board?.white || ctx.board?.black ? { white: ctx.board.white ?? '', black: ctx.board.black ?? '', event: ctx.board.event ?? '', result: ctx.board.result ?? '*' } : {}),
+          ...(ctx.board?.orientation ? { orientation: ctx.board.orientation } : {}),
+          ...(ctx.board?.panes ? { panes: ctx.board.panes } : {}),
+          ...(ctx.board?.pgn ? { pgn: ctx.board.pgn.slice(0, 1800) } : {}),
           legalMoves: pos.legalMoves().slice(0, 35).map((m) => pos.san(m)),
           structures: facts.structures,
           openFiles: facts.openFiles,
@@ -283,7 +297,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
       execute: async (args, ctx) => {
         const refId = bestIndexedRefDbId(lib);
         if (!refId) return { available: false, reason: 'No indexed local reference database installed.' };
-        const fen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : (ctx.board?.fen || START_FEN);
+        const fen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : (ctx.virtualFen || ctx.board?.fen || START_FEN);
         const side: RepertoireSide = args.side === 'black' ? 'black' : 'white';
         const minElo = typeof args.minElo === 'number' && Number.isFinite(args.minElo) ? args.minElo : 2500;
         ctx.seenFens.add(fen);
@@ -320,7 +334,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
       execute: async (args, ctx) => {
         const leela = findLeelaEngine(lib.settings.engines);
         if (!leela) return { available: false, reason: 'Leela is not installed locally.' };
-        const fen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : (ctx.board?.fen || START_FEN);
+        const fen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : (ctx.virtualFen || ctx.board?.fen || START_FEN);
         ctx.seenFens.add(fen);
         const nodes = typeof args.nodes === 'number' ? Math.max(40, Math.min(400, Math.round(args.nodes))) : 150;
         const res = await analysis.leelaAnalysis(leela.id, fen, { nodes, multipv: 3 });
@@ -355,7 +369,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         },
       },
       execute: async (args, ctx) => {
-        const fen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : (ctx.board?.fen || START_FEN);
+        const fen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : (ctx.virtualFen || ctx.board?.fen || START_FEN);
         const elo = typeof args.elo === 'number' ? Math.max(600, Math.min(2600, Math.round(args.elo))) : (ctx.board?.targetElo ?? 1600);
         ctx.seenFens.add(fen);
         const res = await human.predict(fen, elo, elo, { signal: ctx.signal });
@@ -386,7 +400,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
       execute: async (args, ctx) => {
         const sf = findStockfishEngine(lib.settings.engines, lib.settings.defaultEngine);
         if (!sf) return { available: false, reason: 'Stockfish is not installed locally.' };
-        const fen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : (ctx.board?.fen || START_FEN);
+        const fen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : (ctx.virtualFen || ctx.board?.fen || START_FEN);
         const pos = Position.fromFen(fen);
         ctx.seenFens.add(pos.fen());
         const multipv = typeof args.multipv === 'number' ? Math.max(1, Math.min(5, Math.round(args.multipv))) : 3;
@@ -439,7 +453,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         },
       },
       execute: async (args, ctx) => {
-        const fen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : (ctx.board?.fen || START_FEN);
+        const fen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : (ctx.virtualFen || ctx.board?.fen || START_FEN);
         const pos = Position.fromFen(fen);
         ctx.seenFens.add(pos.fen());
         const side: RepertoireSide = args.side === 'white' || args.side === 'black' ? args.side : pos.turn === 0 ? 'white' : 'black';
@@ -767,6 +781,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         return { queuedForConfirmation: true, cardId: card.id, dbId: target.id, dbName: target.name, targetLang };
       },
     },
+    ...createBoardTools(),
   ];
 
   return new Map(tools.map((t) => [t.schema.name, t]));

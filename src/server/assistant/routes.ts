@@ -202,6 +202,10 @@ export function registerAssistant(
       return { ok: true, drill: payload };
     }
 
+    if (kind === 'save_active_game') {
+      return { ok: true, clientAction: 'save_active_game' };
+    }
+
     if (kind === 'translate_database_comments') {
       const dbId = String(payload.dbId ?? '').trim();
       const rawLang = String(payload.targetLang ?? lang).trim().toLowerCase();

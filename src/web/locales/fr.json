@@ -1258,5 +1258,7 @@
   "your positions": "vos positions",
   "✓ Reference database": "✓ Base de référence",
   "Great move": "Très bon coup",
-  "great move": "très bon coup"
+  "great move": "très bon coup",
+  "Triggered game save.": "Enregistrement de la partie lancé.",
+  "No active board open to save.": "Aucun échiquier actif ouvert à enregistrer."
 }

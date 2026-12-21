@@ -3941,5 +3941,7 @@
   "Class badges (!! ! □ ✓ ?! ? ?? ×) on the board": "Selos de classificação (!! ! □ ✓ ?! ? ?? ×) no tabuleiro",
   "The next move with !! ! □ ?! ? ?? or a missed win, with Ruru’s comment": "O próximo lance com !! ! □ ?! ? ?? ou uma vitória perdida, com o comentário do Ruru",
   "Great move": "Lance forte",
-  "great move": "lance forte"
+  "great move": "lance forte",
+  "Triggered game save.": "Salvamento da partida iniciado.",
+  "No active board open to save.": "Nenhum tabuleiro ativo aberto para salvar."
 }

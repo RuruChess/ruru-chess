@@ -47,6 +47,7 @@ import { openingAt, useEcoBook } from '../eco.ts';
 import { practiceItems, winningChances, type GameReview } from '../../core/review.ts';
 import { printGame, printScoresheet } from '../print.ts';
 import { OpeningReportDialog } from '../components/OpeningReport.tsx';
+import type { AssistantUiAction } from '../../core/assistant/types.ts';
 import { useAssistantStore } from '../assistant/store.ts';
 
 type GameTab = Extract<Tab, { kind: 'game' }>;
@@ -568,6 +569,126 @@ export function BoardWindow({
   }, [rv, mainNodes]);
   const pos = useMemo(() => Position.fromFen(fen), [fen]);
   const opening = useMemo(() => openingAt(eco, ctrl, node), [eco, ctrl, node]);
+  const assistantActionsRef = useRef<{
+    execute: (action: AssistantUiAction) => void;
+    save: () => void;
+  }>({ execute: () => {}, save: () => {} });
+  assistantActionsRef.current = {
+    execute: (action) => {
+      if (action.kind === 'play_moves') {
+        ctrl.edit(() => {
+          let cur = ctrl.node;
+          if (action.asVariation && cur.children.length > 0) {
+            // Branch cleanly as a new variation from the current position
+            const p = Position.fromFen(cur.fen);
+            for (const u of action.ucis) {
+              const m = p.parseUci(u);
+              if (!m) break;
+              cur = ctrl.game.addMove(cur, m, p);
+              p.makeMove(m);
+            }
+            ctrl.goTo(cur);
+            return;
+          }
+          for (const u of action.ucis) {
+            const p = Position.fromFen(ctrl.node.fen);
+            const m = p.parseUci(u);
+            if (!m) break;
+            ctrl.play(m);
+          }
+        });
+        return;
+      }
+      if (action.kind === 'navigate') {
+        if (action.target === 'start') ctrl.toStart();
+        else if (action.target === 'end') ctrl.toEnd();
+        else if (action.target === 'back') {
+          const steps = Math.max(1, action.steps ?? 1);
+          for (let i = 0; i < steps; i++) ctrl.back();
+        } else if (action.target === 'forward') {
+          const steps = Math.max(1, action.steps ?? 1);
+          for (let i = 0; i < steps; i++) ctrl.forward();
+        } else if (action.target === 'ply' && typeof action.ply === 'number') {
+          const line = [ctrl.game.root, ...ctrl.game.mainline()];
+          const idx = Math.max(0, Math.min(line.length - 1, action.ply));
+          ctrl.goTo(line[idx]);
+        }
+        return;
+      }
+      if (action.kind === 'set_comment') {
+        const before = Boolean(action.before);
+        const existing = before ? ctrl.node.preComment : ctrl.node.comment;
+        const nextText = action.mode === 'append' && existing ? `${existing} ${action.text}`.trim() : action.text;
+        ctrl.setComment(ctrl.node, nextText, before);
+        return;
+      }
+      if (action.kind === 'set_nags') {
+        ctrl.edit(() => {
+          if (action.mode === 'clear' || action.mode === 'replace') ctrl.clearNags(ctrl.node);
+          for (const g of action.nags) ctrl.setNag(ctrl.node, g);
+        });
+        return;
+      }
+      if (action.kind === 'draw_shapes') {
+        ctrl.edit(() => {
+          if (action.clearFirst) ctrl.clearShapes(ctrl.node);
+          for (const s of action.shapes) {
+            const exists = ctrl.node.shapes.some((x) => x.from === s.from && x.to === s.to && x.color === s.color);
+            if (!exists) ctrl.toggleShape(ctrl.node, s);
+          }
+        });
+        return;
+      }
+      if (action.kind === 'edit_tree') {
+        if (action.op === 'promote') ctrl.promote();
+        else if (action.op === 'make_mainline') ctrl.makeMainline();
+        else if (action.op === 'delete_variation') ctrl.deleteVariation();
+        else if (action.op === 'delete_remaining') ctrl.deleteRemaining();
+        else if (action.op === 'undo') ctrl.undo();
+        else if (action.op === 'redo') ctrl.redo();
+        return;
+      }
+      if (action.kind === 'load_game') {
+        if (action.pgn) ctrl.loadPgn(action.pgn);
+        else if (action.fen) ctrl.newGame(action.fen, false);
+        if (action.orientation) setOrientation(action.orientation);
+        return;
+      }
+      if (action.kind === 'set_headers') {
+        ctrl.setHeaders({ ...ctrl.game.headers, ...action.headers });
+        return;
+      }
+      if (action.kind === 'board_view') {
+        if (action.flip) setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+        else if (action.orientation) setOrientation(action.orientation);
+        if (action.panes) {
+          setPanes((prev) => ({ ...prev, ...action.panes }));
+          if (action.panes.engine === false) {
+            setHints({});
+            setRunning({});
+          }
+        }
+        if (action.startFullAnalysis) {
+          setPanes((prev) => ({ ...prev, review: true }));
+          const engList = (settings?.engines ?? []).filter((e) => !e.human);
+          const engId = settings?.defaultEngine ?? engList[0]?.id ?? '';
+          if (engId && ctrl.game.mainline().length > 0 && !fa.job) {
+            void fa.start({
+              engineId: engId,
+              preset: action.startFullAnalysis.preset ?? 'fast',
+              sides: action.startFullAnalysis.sides ?? 'both',
+              evals: true,
+              symbols: true,
+              variations: false,
+            });
+          }
+        }
+      }
+    },
+    save: () => {
+      void requestSave(false, false);
+    },
+  };
   const playFromAssistant = useCallback(
     (uci: string) => {
       const p = Position.fromFen(ctrl.node.fen);
@@ -576,16 +697,41 @@ export function BoardWindow({
     },
     [ctrl],
   );
+  const executeFromAssistant = useCallback((action: AssistantUiAction) => {
+    assistantActionsRef.current.execute(action);
+  }, []);
+  const saveFromAssistant = useCallback(() => {
+    assistantActionsRef.current.save();
+  }, []);
   useEffect(() => {
     if (!active) return;
+    const h = ctrl.game.headers;
     useAssistantStore.getState().setBoard({
       fen,
+      pgn: ctrl.pgn(),
+      ply: node.ply,
+      totalPlies: mainNodes.length - 1,
+      lastMoveSan: node.san || undefined,
+      currentComment: node.comment || undefined,
+      currentNags: node.nags.length ? [...node.nags] : undefined,
+      white: h.White && h.White !== '?' ? h.White : undefined,
+      black: h.Black && h.Black !== '?' ? h.Black : undefined,
+      event: h.Event && h.Event !== '?' ? h.Event : undefined,
+      result: h.Result && h.Result !== '*' ? h.Result : undefined,
+      orientation,
+      panes,
+      sourceDbId: source?.dbId,
+      sourceGameId: source?.gameId,
       eco: opening?.eco,
       openingName: opening?.name,
       tabId: tab.id,
       onPlayUci: playFromAssistant,
+      onExecuteAction: executeFromAssistant,
+      onSaveGame: saveFromAssistant,
     });
-  }, [active, fen, opening?.eco, opening?.name, tab.id, playFromAssistant]);
+    const queued = useAssistantStore.getState().consumeBoardActions();
+    for (const act of queued) assistantActionsRef.current.execute(act);
+  }, [active, fen, node, mainNodes.length, orientation, panes, source?.dbId, source?.gameId, opening?.eco, opening?.name, tab.id, ctrl, playFromAssistant, executeFromAssistant, saveFromAssistant]);
   useEffect(() => {
     return () => {
       if (useAssistantStore.getState().board?.tabId === tab.id) useAssistantStore.getState().setBoard(null);

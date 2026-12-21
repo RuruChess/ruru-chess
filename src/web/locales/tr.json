@@ -1258,5 +1258,7 @@
   "your positions": "konumların",
   "✓ Reference database": "✓ Referans veritabanı",
   "Great move": "Harika hamle",
-  "great move": "harika hamle"
+  "great move": "harika hamle",
+  "Triggered game save.": "Oyun kaydetme başlatıldı.",
+  "No active board open to save.": "Kaydedilecek açık aktif tahta yok."
 }
