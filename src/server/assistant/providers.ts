@@ -540,3 +540,147 @@ export async function testProviderConnection(opts: {
     return { ok: false, latencyMs: Date.now() - t0, error: (err as Error).message };
   }
 }
+
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/webm',
+  'audio/ogg',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/flac',
+]);
+
+const MAX_AUDIO_BASE64_CHARS = 8 * 1024 * 1024; // ~6 MB binary audio (~2+ minutes opus)
+
+/** Whether the configured provider supports direct server-side multilingual audio transcription. */
+export function providerSupportsAudioTranscription(provider: AssistantProviderId): boolean {
+  return provider === 'gemini' || provider === 'openai';
+}
+
+function cleanAudioMime(raw: string): string {
+  const base = raw.split(';')[0].trim().toLowerCase();
+  return ALLOWED_AUDIO_MIMES.has(base) ? base : 'audio/webm';
+}
+
+function extForMime(mime: string): string {
+  if (mime.includes('ogg')) return 'ogg';
+  if (mime.includes('mp4')) return 'm4a';
+  if (mime.includes('mpeg') || mime.includes('mp3')) return 'mp3';
+  if (mime.includes('wav')) return 'wav';
+  if (mime.includes('flac')) return 'flac';
+  return 'webm';
+}
+
+/**
+ * Transcribe a short spoken chess command or prompt via the user's configured provider:
+ * - Gemini: native audio `inlineData` on `generateContent` (multilingual, chess-aware prompt, auto 503 retry).
+ * - OpenAI: Whisper (`/audio/transcriptions`) with chess notation hint prompt.
+ */
+export async function transcribeAudioWithProvider(opts: {
+  provider: AssistantProviderId;
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+  audioBase64: string;
+  mimeType: string;
+  langHint?: string;
+  signal?: AbortSignal;
+}): Promise<{ text: string; engine: 'gemini' | 'whisper' }> {
+  const cleanB64 = opts.audioBase64.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+  if (!cleanB64 || cleanB64.length < 64) {
+    throw new Error('Κενή εγγραφή ήχου.');
+  }
+  if (cleanB64.length > MAX_AUDIO_BASE64_CHARS) {
+    throw new Error('Η εγγραφή ήχου είναι πολύ μεγάλη (όριο 30 δευτερόλεπτα).');
+  }
+  const mime = cleanAudioMime(opts.mimeType || 'audio/webm');
+  const urlCheck = validateProviderUrl(opts.provider, opts.baseUrl);
+  if (!urlCheck.ok) throw new Error(urlCheck.error);
+  const key = opts.apiKey.trim();
+  if (!key) throw new Error('Λείπει το API key στις Ρυθμίσεις Βοηθού AI.');
+
+  if (opts.provider === 'gemini') {
+    const model = opts.model.trim() || providerPreset('gemini').defaultModel;
+    const url = `${urlCheck.url}/models/${encodeURIComponent(model)}:generateContent`;
+    const prompt = [
+      'Transcribe the spoken chess command or question accurately in the exact language spoken (e.g. Greek, English, German, French, Spanish, Russian, Portuguese, Turkish).',
+      'When chess moves are clearly spoken, normalize them cleanly into standard algebraic notation (e.g. "άλογο φ3" or "knight f3" -> "Nf3", "μικρό ροκέ" or "castles kingside" -> "O-O", "ε4" -> "e4"), while keeping all surrounding words in the spoken language.',
+      'Output ONLY the clean transcript text with no quotes, no preamble, and no explanation. If the audio is silent or unintelligible, return an empty string.',
+    ].join(' ');
+
+    const body = {
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: prompt },
+            { inlineData: { mimeType: mime, data: cleanB64 } },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0,
+        maxOutputTokens: 320,
+      },
+    };
+
+    const data = await fetchJsonWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key,
+        },
+        body: JSON.stringify(body),
+        signal: opts.signal,
+      },
+      key,
+      35_000,
+    );
+
+    const candidates = Array.isArray(data.candidates) ? (data.candidates as Array<Record<string, unknown>>) : [];
+    const content = (candidates[0]?.content ?? {}) as Record<string, unknown>;
+    const parts = Array.isArray(content.parts) ? (content.parts as Array<Record<string, unknown>>) : [];
+    const text = parts
+      .map((p) => (typeof p.text === 'string' ? p.text : ''))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return { text, engine: 'gemini' };
+  }
+
+  if (opts.provider === 'openai') {
+    const buf = Buffer.from(cleanB64, 'base64');
+    const form = new FormData();
+    const blob = new Blob([buf], { type: mime });
+    form.append('file', blob, `voice.${extForMime(mime)}`);
+    form.append('model', 'whisper-1');
+    if (opts.langHint && /^[a-z]{2}$/i.test(opts.langHint.trim())) {
+      form.append('language', opts.langHint.trim().toLowerCase());
+    }
+    form.append('prompt', 'Chess moves and commands: e4, d4, Nf3, Nc6, Bc4, O-O, O-O-O, Stockfish, Leela, Maia, Sicilian, Caro-Kann.');
+
+    const res = await fetch(`${urlCheck.url}/audio/transcriptions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+      signal: opts.signal,
+    });
+    const raw = await res.text();
+    if (!res.ok) {
+      throw new Error(scrubSecret(`HTTP ${res.status}: ${raw.slice(0, 240)}`, key));
+    }
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return { text: raw.trim(), engine: 'whisper' };
+    }
+    return { text: String(parsed.text ?? '').trim(), engine: 'whisper' };
+  }
+
+  throw new Error('Ο επιλεγμένος πάροχος δεν υποστηρίζει απομακρυσμένη απομαγνητοφώνηση. Χρησιμοποιείται η αναγνώριση φωνής του browser.');
+}

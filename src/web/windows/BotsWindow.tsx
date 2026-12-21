@@ -11,6 +11,7 @@ import { Switch } from '../components/ui/Switch.tsx';
 import { api } from '../api.ts';
 import { L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { ENGINE_BOTS, LEELA_BOT, addOutcome, maiaBot, type BotRecord, type BotSpec } from '../play/bots.ts';
 import { useLc0 } from '../play/lc0.ts';
@@ -61,12 +62,56 @@ function customBot(useElo: boolean, elo: number, level: number): BotSpec {
 }
 
 export function BotsWindow({ active }: { active: boolean }) {
-  const [game, setGame] = useState<{ s: PlaySettings; seq: number } | null>(null);
+  const [game, setGame] = useState<{ s: PlaySettings; startFen?: string; seq: number } | null>(null);
   const seq = useRef(0);
-  const start = (s: PlaySettings) => setGame({ s, seq: ++seq.current });
+  const settings = useApp((st) => st.settings);
+  const lc0 = useLc0();
+  const pendingBotGame = useAssistantStore((st) => st.pendingBotGame);
+  const setPendingBotGame = useAssistantStore((st) => st.setPendingBotGame);
+  const start = (s: PlaySettings, startFen?: string) => setGame({ s, startFen, seq: ++seq.current });
+
+  // Launch bot games triggered by Ruru Assistant (with chosen bot, color, clock, and optional custom FEN)
+  useEffect(() => {
+    if (!pendingBotGame) return;
+    const engines = (settings?.engines ?? []).filter((e) => !e.human);
+    if (!engines.length) return;
+    const req = pendingBotGame;
+    setPendingBotGame(null);
+    const engineId = settings?.defaultEngine && engines.some((e) => e.id === settings.defaultEngine) ? settings.defaultEngine : engines[0].id;
+    const maiaMatch = /^maia-(\d+)$/.exec(req.botId);
+    const maiaLevels = (lc0?.maia ?? []).map((m) => m.elo);
+    let bot: BotSpec;
+    if (req.botId === 'custom') {
+      bot = customBot(true, Math.max(1320, Math.min(3190, req.elo ?? 1600)), 8);
+    } else if (req.botId === 'leela' && lc0?.leela) {
+      bot = LEELA_BOT;
+    } else if (maiaMatch && maiaLevels.includes(Number(maiaMatch[1]))) {
+      bot = maiaBot(Number(maiaMatch[1]));
+    } else {
+      bot = ENGINE_BOTS.find((b) => b.id === req.botId) ?? ENGINE_BOTS.find((b) => b.id === 'club') ?? ENGINE_BOTS[0];
+    }
+    const rawColor = req.color ?? 'white';
+    const finalColor: 'white' | 'black' = rawColor === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : rawColor;
+    const clock = req.tc && req.tc.includes('+') ? { base: Number(req.tc.split('+')[0]) * 60, inc: Number(req.tc.split('+')[1]) } : null;
+    start(
+      {
+        color: finalColor,
+        bot,
+        engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '',
+        clock,
+        hints: NO_HINTS,
+      },
+      req.fen,
+    );
+  }, [pendingBotGame, settings, lc0, setPendingBotGame]);
+
   return (
     <div className="tx bots">
-      {game ? <BotGame key={game.seq} s={game.s} active={active} onLobby={() => setGame(null)} onStart={start} /> : <Lobby onStart={start} />}
+      {game ? (
+        <BotGame key={game.seq} s={game.s} startFen={game.startFen} active={active} onLobby={() => setGame(null)} onStart={(next) => start(next, game.startFen)} />
+      ) : (
+        <Lobby onStart={(next) => start(next)} />
+      )}
     </div>
   );
 }
@@ -342,7 +387,7 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
 // ---------------------------------------------------------------------------
 // the game
 
-function BotGame({ s, active, onLobby, onStart }: { s: PlaySettings; active: boolean; onLobby: () => void; onStart: (s: PlaySettings) => void }) {
+function BotGame({ s, startFen, active, onLobby, onStart }: { s: PlaySettings; startFen?: string; active: boolean; onLobby: () => void; onStart: (s: PlaySettings) => void }) {
   const openTab = useApp((st) => st.openTab);
   const bot = s.bot;
   const i = ENGINE_BOTS.findIndex((b) => b.id === bot.id);
@@ -352,6 +397,7 @@ function BotGame({ s, active, onLobby, onStart }: { s: PlaySettings; active: boo
   return (
     <PlayGame
       s={s}
+      startFen={startFen}
       active={active}
       event={L('Παιχνίδι με bot', 'Bot game')}
       backLabel={L('Όλοι οι αντίπαλοι', 'All opponents')}

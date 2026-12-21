@@ -4,8 +4,8 @@
  * - Supports live tool badges, clickable board-verified ⟨SAN⟩ moves, 1-click Confirmation Cards,
  *   and 1-click "Copy Verified Brief" (100% functional offline / without any API key!).
  */
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Check, ClipboardCopy, FolderOpen, Loader2, Send, Settings as SettingsIcon, Square, Trash2, X } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, Check, ClipboardCopy, FolderOpen, Loader2, Mic, Send, Settings as SettingsIcon, Square, Trash2, X } from 'lucide-react';
 import type {
   AssistantChatMessage,
   AssistantPublicConfig,
@@ -19,6 +19,7 @@ import { setUiLater } from '../tactics/store.ts';
 import { reportError, useApp } from '../store.ts';
 import { useAssistantStore } from './store.ts';
 import { executeAssistantUiActions } from './uiActions.ts';
+import { useVoiceInput } from './useVoiceInput.ts';
 import './assistant.css';
 
 function renderMoveChips(
@@ -85,6 +86,8 @@ export function AssistantDock() {
   const toast = useApp((s) => s.toast);
 
   const [ready, setReady] = useState(false);
+  const [canServerTranscribe, setCanServerTranscribe] = useState(false);
+  const [voiceAutoSend, setVoiceAutoSend] = useState(true);
   const [cfg, setCfg] = useState<AssistantPublicConfig | null>(null);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -97,11 +100,13 @@ export function AssistantDock() {
 
   const loadStatus = async () => {
     try {
-      const r = await api.get<{ config: AssistantPublicConfig; ready: boolean }>('/api/assistant/config');
+      const r = await api.get<{ config: AssistantPublicConfig; ready: boolean; canServerTranscribe?: boolean }>('/api/assistant/config');
       setCfg(r.config);
       setReady(r.ready);
+      setCanServerTranscribe(Boolean(r.canServerTranscribe));
     } catch {
       setReady(false);
+      setCanServerTranscribe(false);
     }
   };
 
@@ -110,10 +115,11 @@ export function AssistantDock() {
   }, [open, configVersion]);
 
   useEffect(() => {
-    return onServerEvent('assistantConfig', (payload: { config: AssistantPublicConfig; ready: boolean }) => {
+    return onServerEvent('assistantConfig', (payload: { config: AssistantPublicConfig; ready: boolean; canServerTranscribe?: boolean }) => {
       if (!payload?.config) return;
       setCfg(payload.config);
       setReady(Boolean(payload.ready));
+      setCanServerTranscribe(Boolean(payload.canServerTranscribe));
     });
   }, []);
 
@@ -192,6 +198,49 @@ export function AssistantDock() {
       setBusy(false);
     }
   };
+
+  const sendPromptRef = useRef<(rawText: string) => Promise<void>>(async () => {});
+  sendPromptRef.current = sendPrompt;
+
+  const handleVoiceTranscript = useCallback(
+    (transcript: string) => {
+      const clean = transcript.trim();
+      if (!clean) return;
+      if (voiceAutoSend) {
+        void sendPromptRef.current(clean);
+      } else {
+        setInput((prev) => (prev.trim() ? `${prev.trim()} ${clean}` : clean));
+      }
+    },
+    [voiceAutoSend],
+  );
+
+  const handleVoiceError = useCallback(
+    (message: string) => {
+      toast(message, 'error');
+    },
+    [toast],
+  );
+
+  const voice = useVoiceInput({
+    canServerTranscribe,
+    fen: board?.fen,
+    onTranscript: handleVoiceTranscript,
+    onError: handleVoiceError,
+  });
+
+  // Hands-free shortcut Alt+M to toggle microphone while the Assistant dock is open
+  useEffect(() => {
+    if (!open || !voice.available) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        if (!busy) voice.toggle();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, busy, voice]);
 
   const cancelTurn = async () => {
     const id = reqIdRef.current;
@@ -541,29 +590,75 @@ export function AssistantDock() {
               <input
                 type="text"
                 value={input}
-                disabled={busy || !ready}
+                disabled={busy || voice.state === 'transcribing'}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={
-                  ready
-                    ? L('Ρώτησε τον Ruru για θέση, ρεπερτόριο ή φινάλε…', 'Ask Ruru about a position, repertoire, or endgame…')
-                    : L('Ρύθμισε πάροχο AI ή πάτα «Αντιγραφή Brief»…', 'Configure an AI provider or click "Copy Brief"…')
+                  voice.state === 'recording'
+                    ? L('Ακούω… πάτα ξανά το μικρόφωνο για αποστολή', 'Listening… click mic again to send')
+                    : voice.state === 'transcribing'
+                      ? L('Απομαγνητοφώνηση φωνής…', 'Transcribing voice…')
+                      : ready
+                        ? L('Γράψε ή μίλα (Alt+M) για κινήσεις, βάση, φινάλε…', 'Type or speak (Alt+M) moves, DB, endgames…')
+                        : L('Γράψε κινήσεις (π.χ. e4 e5 Nf3) ή ρύθμισε AI key…', 'Type moves (e.g. e4 e5 Nf3) or configure an AI key…')
                 }
               />
+              {voice.available && !busy && (
+                <button
+                  type="button"
+                  className={`ra-mic-btn${voice.state === 'recording' ? ' is-rec' : ''}`}
+                  disabled={voice.state === 'transcribing'}
+                  onClick={voice.toggle}
+                  title={
+                    voice.state === 'recording'
+                      ? L('Διακοπή εγγραφής (Alt+M)', 'Stop recording (Alt+M)')
+                      : L('Φωνητική εντολή / κινήσεις (Alt+M)', 'Voice command / moves (Alt+M)')
+                  }
+                  aria-label={L('Μικρόφωνο', 'Microphone')}
+                >
+                  {voice.state === 'transcribing' ? (
+                    <Loader2 size={14} className="ra-spin" />
+                  ) : voice.state === 'recording' ? (
+                    <>
+                      <Square size={11} />
+                      <span className="ra-mic-sec">{`0:${String(voice.seconds).padStart(2, '0')}`}</span>
+                    </>
+                  ) : (
+                    <Mic size={14} />
+                  )}
+                </button>
+              )}
               {busy ? (
                 <button type="button" title={L('Διακοπή', 'Stop')} onClick={() => void cancelTurn()}>
                   <Square size={14} />
                 </button>
               ) : (
-                <button type="submit" className="primary" disabled={!ready || !input.trim()} title={L('Αποστολή', 'Send')}>
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={!input.trim() || voice.state !== 'idle'}
+                  title={L('Αποστολή', 'Send')}
+                >
                   <Send size={14} />
                 </button>
               )}
             </form>
             <div className="ra-foot-sub">
-              <button type="button" className="ra-brief-btn" disabled={copyingBrief} onClick={() => void copyBrief()}>
-                <ClipboardCopy size={12} aria-hidden />
-                {L('Αντιγραφή Brief', 'Copy Brief')}
-              </button>
+              <div className="ra-foot-left">
+                <button type="button" className="ra-brief-btn" disabled={copyingBrief} onClick={() => void copyBrief()}>
+                  <ClipboardCopy size={12} aria-hidden />
+                  {L('Αντιγραφή Brief', 'Copy Brief')}
+                </button>
+                {voice.available && (
+                  <label className="ra-voice-opt" title={L('Αυτόματη αποστολή μόλις τελειώσεις να μιλάς', 'Auto-send immediately when you stop speaking')}>
+                    <input
+                      type="checkbox"
+                      checked={voiceAutoSend}
+                      onChange={(e) => setVoiceAutoSend(e.target.checked)}
+                    />
+                    <span>{L('Αυτόματη φωνή', 'Auto voice')}</span>
+                  </label>
+                )}
+              </div>
               <span>
                 {ready && cfg
                   ? `${cfg.provider} · ${cfg.model}`

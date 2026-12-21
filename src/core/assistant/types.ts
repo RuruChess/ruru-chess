@@ -211,7 +211,24 @@ export type AssistantUiAction =
   | { kind: 'open_db_tab'; dbId: string; title: string; fen?: string; filter?: Record<string, unknown> }
   | { kind: 'open_db_game'; dbId: string; gameId: number; title: string; ply?: number }
   | { kind: 'start_prep'; name: string }
-  | { kind: 'sync_my_games' };
+  | { kind: 'sync_my_games' }
+  | {
+      kind: 'start_training';
+      page: 'tactics' | 'openings' | 'endgame' | 'strategy' | 'coordinates';
+      mode?: 'rated' | 'review' | 'storm' | 'streak' | 'rush' | 'woodpecker' | 'daily';
+      theme?: string;
+      difficulty?: 'easier' | 'normal' | 'harder';
+      endgameView?: 'course' | 'play' | 'practice';
+    }
+  | {
+      kind: 'start_bot_game';
+      botId: string;
+      elo?: number;
+      color?: 'white' | 'black' | 'random';
+      tc?: string;
+      fen?: string;
+    }
+  | { kind: 'start_shared_analysis'; fen?: string; pgn?: string; title?: string };
 
 export interface AssistantToolBadge {
   name: string;

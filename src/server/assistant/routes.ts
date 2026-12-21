@@ -4,18 +4,26 @@
  * SECURITY: Never returns raw API keys in any response; strictly validates provider URLs.
  */
 import type { AssistantProviderId, ChatBoardContext } from '../../core/assistant/types.ts';
+import { normalizeSpokenChessInPrompt } from '../../core/assistant/voiceChess.ts';
 import type { RepertoireBuildResult, RepertoireSide } from '../../core/repertoire/types.ts';
 import type { AnalysisManager } from '../analysis.ts';
 import { LichessExplorerClient } from '../explorer.ts';
 import type { Router } from '../http.ts';
 import { HttpError, type Library } from '../library.ts';
+import type { TournamentStore } from '../tournaments.ts';
 import { HumanMovePredictor } from '../maia2.ts';
 import { lichessToken } from '../watch.ts';
 import { isAppLang, type AppLang } from '../../core/lang.ts';
 import { getBookReaderToc, translateDatabaseComments } from './bookAi.ts';
 import { annotateRepertoireWithAi, buildVerifiedBrief, runAssistantTurn } from './agent.ts';
 import { AssistantConfigStore } from './config.ts';
-import { listGeminiModels, listOllamaModels, testProviderConnection } from './providers.ts';
+import {
+  listGeminiModels,
+  listOllamaModels,
+  providerSupportsAudioTranscription,
+  testProviderConnection,
+  transcribeAudioWithProvider,
+} from './providers.ts';
 import { analyzePersonalizedEndgamesServer, type AssistantServices } from './registry.ts';
 
 export interface SavedPreviewResult {
@@ -58,6 +66,7 @@ export function registerAssistant(
   r: Router,
   lib: Library,
   analysis: AnalysisManager,
+  tournaments?: TournamentStore,
 ): { close: () => void; configStore: AssistantConfigStore } {
   const configStore = new AssistantConfigStore();
   const explorer = new LichessExplorerClient({ getToken: lichessToken });
@@ -67,12 +76,20 @@ export function registerAssistant(
   const activeChats = new Map<string, AbortController>();
   const activeTranslations = new Map<string, AbortController>();
 
-  const services: AssistantServices = { lib, analysis, explorer, human, previews };
+  const services: AssistantServices = { lib, analysis, explorer, human, previews, ...(tournaments ? { tournaments } : {}) };
+
+  const publicStatus = () => {
+    const ready = configStore.isReady();
+    const resolved = configStore.getResolved();
+    return {
+      config: configStore.getPublic(),
+      ready,
+      canServerTranscribe: ready && providerSupportsAudioTranscription(resolved.provider),
+    };
+  };
 
   // 1. Safe masked config GET (NEVER returns apiKey!)
-  r.get('/api/assistant/config', () => {
-    return { config: configStore.getPublic(), ready: configStore.isReady() };
-  });
+  r.get('/api/assistant/config', () => publicStatus());
 
   // 2. Save config / set or delete key (URL-validated)
   r.post('/api/assistant/config', (req) => {
@@ -86,9 +103,38 @@ export function registerAssistant(
       ...(body.clearKey === true ? { clearKey: true } : {}),
     });
     if (!updated.ok) throw new HttpError(400, updated.error);
-    const publicPayload = { config: updated.config, ready: configStore.isReady() };
+    const publicPayload = publicStatus();
     r.broadcast('assistantConfig', publicPayload);
     return publicPayload;
+  });
+
+  // 2b. Multilingual Voice Transcription via user's configured provider (Gemini native audio / OpenAI Whisper)
+  r.post('/api/assistant/transcribe', async (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64 : '';
+    const mimeType = typeof body.mimeType === 'string' ? body.mimeType : 'audio/webm';
+    const langHint = typeof body.lang === 'string' ? body.lang : undefined;
+    const fen = typeof body.fen === 'string' && body.fen.trim() ? body.fen.trim() : undefined;
+    if (!audioBase64) throw new HttpError(400, 'Δεν στάλθηκε ήχος για απομαγνητοφώνηση.');
+    const cfg = configStore.getResolved();
+    if (!configStore.isReady() || !providerSupportsAudioTranscription(cfg.provider)) {
+      throw new HttpError(400, 'Ο τρέχων πάροχος AI δεν υποστηρίζει απομαγνητοφώνηση ήχου.');
+    }
+    try {
+      const res = await transcribeAudioWithProvider({
+        provider: cfg.provider,
+        model: cfg.model,
+        baseUrl: cfg.baseUrl,
+        apiKey: cfg.apiKey,
+        audioBase64,
+        mimeType,
+        langHint,
+      });
+      const text = res.text ? normalizeSpokenChessInPrompt(res.text, fen) : '';
+      return { ok: true, text, rawText: res.text, engine: res.engine };
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
   });
 
   // 3. Test connection (uses server-stored key or optional unsaved draft key without returning it)

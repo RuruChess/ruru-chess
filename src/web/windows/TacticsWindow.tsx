@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { CalendarDays, ChartLine, CircleCheck, CircleX, Flame, Gauge, Grid3x3, Library, Puzzle, RotateCcw, SlidersHorizontal, Square, Timer, Zap, RefreshCw, Repeat, ArrowLeft, Download, ListOrdered } from 'lucide-react';
 import { L, fmtNum } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 import { useCommandScope, type Command } from '../commands.ts';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
@@ -91,6 +92,34 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
   // in Endgames and Strategy, "rated" runs practice from the page's collections
   const modeLabel = (m: (typeof MODE_INFO)[number]) => (section !== 'tactics' && m.mode === 'rated' ? L('Εξάσκηση', 'Practice') : m.label());
   const modeTitle = (m: (typeof MODE_INFO)[number]) => (section !== 'tactics' && m.mode === 'rated' ? L('Θέσεις από τις συλλογές αυτής της σελίδας', 'Positions from this page’s collections') : m.title());
+  const pendingTraining = useAssistantStore((s) => s.pendingTraining);
+  const setPendingTraining = useAssistantStore((s) => s.setPendingTraining);
+
+  useEffect(() => {
+    if (!pendingTraining || section !== 'tactics') return;
+    if (pendingTraining.page !== 'tactics' && pendingTraining.page !== 'coordinates') return;
+    const req = pendingTraining;
+    setPendingTraining(null);
+    if (req.page === 'coordinates') {
+      setView('coords');
+      setSetupOpen(false);
+      return;
+    }
+    setView('train');
+    setRetry(null);
+    setSetupOpen(false);
+    const nextFilters = { ...readTacticsPrefs(useApp.getState().settings?.ui, section).filters };
+    if (req.theme) nextFilters.themes = [req.theme];
+    if (req.difficulty) nextFilters.difficulty = req.difficulty;
+    const patch: Partial<TacticsPrefs> = {};
+    if (req.mode) patch.mode = req.mode;
+    if (req.theme || req.difficulty) patch.filters = nextFilters;
+    if (Object.keys(patch).length) setPrefs(patch);
+    if (req.mode) setStarted(req.mode);
+    setNonce((n) => n + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingTraining, section]);
+
   // opening into a deck (e.g., "Solve today's" from Mistake Bank): review that deck
   useEffect(() => {
     if (tab.deck === undefined || section !== 'tactics') return;

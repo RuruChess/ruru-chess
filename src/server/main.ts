@@ -56,7 +56,8 @@ const tournamentGames = registerApi(router, lib, analysis, { onSettingsSaved: ()
 registerTraining(router, lib);
 registerDownloads(router, lib);
 registerLc0(router, lib, analysis);
-const assistant = registerAssistant(router, lib, analysis);
+const tournamentStore = registerTournaments(router, new TournamentStore({ games: tournamentGames }));
+const assistant = registerAssistant(router, lib, analysis, tournamentStore);
 registerBooks(router, lib, assistant.configStore);
 registerScanPack(router);
 const about = registerAbout(
@@ -72,7 +73,6 @@ registerPrep(router, lib);
 registerOtb(router);
 registerSounds(router);
 const repertoire = registerRepertoire(router, lib, analysis);
-registerTournaments(router, new TournamentStore({ games: tournamentGames }));
 // new main window (when the app is launched again while already running)
 let appUrl = `http://127.0.0.1:${PORT}`;
 router.post('/api/window/main', () => {

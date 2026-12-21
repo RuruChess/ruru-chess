@@ -11,12 +11,30 @@ export interface ActiveBoardBridge extends ChatBoardContext {
   onSaveGame?: () => void;
 }
 
+export interface PendingBotGameRequest {
+  botId: string;
+  elo?: number;
+  color?: 'white' | 'black' | 'random';
+  tc?: string;
+  fen?: string;
+}
+
+export interface PendingTrainingRequest {
+  page: 'tactics' | 'openings' | 'endgame' | 'strategy' | 'coordinates';
+  mode?: 'rated' | 'review' | 'storm' | 'streak' | 'rush' | 'woodpecker' | 'daily';
+  theme?: string;
+  difficulty?: 'easier' | 'normal' | 'harder';
+  endgameView?: 'course' | 'play' | 'practice';
+}
+
 interface AssistantUiState {
   open: boolean;
   messages: AssistantChatMessage[];
   board: ActiveBoardBridge | null;
   pendingBoardActions: AssistantUiAction[];
   pendingDrill: PersonalizedEndgameDrill | null;
+  pendingBotGame: PendingBotGameRequest | null;
+  pendingTraining: PendingTrainingRequest | null;
   configVersion: number;
   openDock: (board?: ActiveBoardBridge | null) => void;
   closeDock: () => void;
@@ -36,6 +54,8 @@ interface AssistantUiState {
   ) => void;
   clearMessages: () => void;
   setPendingDrill: (drill: PersonalizedEndgameDrill | null) => void;
+  setPendingBotGame: (req: PendingBotGameRequest | null) => void;
+  setPendingTraining: (req: PendingTrainingRequest | null) => void;
   bumpConfig: () => void;
 }
 
@@ -45,6 +65,8 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   board: null,
   pendingBoardActions: [],
   pendingDrill: null,
+  pendingBotGame: null,
+  pendingTraining: null,
   configVersion: 0,
   openDock: (board) => set((s) => ({ open: true, ...(board !== undefined ? { board } : { board: s.board }) })),
   closeDock: () => set({ open: false }),
@@ -70,5 +92,7 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
     })),
   clearMessages: () => set({ messages: [] }),
   setPendingDrill: (pendingDrill) => set({ pendingDrill }),
+  setPendingBotGame: (pendingBotGame) => set({ pendingBotGame }),
+  setPendingTraining: (pendingTraining) => set({ pendingTraining }),
   bumpConfig: () => set((s) => ({ configVersion: s.configVersion + 1 })),
 }));

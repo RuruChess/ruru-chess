@@ -1,0 +1,127 @@
+/**
+ * Dynamic Tool Router for Ruru Assistant (Phase 3).
+ * Keeps every LLM turn focused (~10-16 tools instead of all 28+ schemas), reducing input token usage
+ * and improving tool-selection accuracy on fast/small models (Gemini Flash-Lite, local Ollama).
+ */
+import type { RegisteredTool } from './registry.ts';
+
+/** Always-available core board control, inspection, and app navigation tools. */
+const CORE_BOARD_TOOLS = [
+  'get_current_position',
+  'board_play_moves',
+  'board_navigate',
+  'board_annotate',
+  'board_draw_shapes',
+  'board_edit_game',
+  'board_controls',
+  'open_app_section',
+] as const;
+
+const ENGINE_TOOLS = [
+  'verify_with_stockfish',
+  'ask_leela_analysis',
+  'ask_maia_prediction',
+  'get_position_facts',
+  'lookup_opening',
+] as const;
+
+const DB_TOOLS = [
+  'list_databases',
+  'search_games',
+  'open_game_from_db',
+  'query_opening_tree',
+  'get_player_stats',
+  'sync_my_games',
+  'save_active_game',
+  'create_database',
+  'rename_database',
+  'delete_database_or_games',
+  'translate_database_comments',
+] as const;
+
+const REPERTOIRE_ENDGAME_TOOLS = [
+  'lookup_opening',
+  'find_gm_specialists',
+  'build_repertoire_preview',
+  'save_repertoire_to_db',
+  'analyze_my_endgames',
+  'open_endgame_drill',
+] as const;
+
+const OTB_PREP_TOOLS = [
+  'search_otb_tournaments',
+  'start_opponent_prep',
+] as const;
+
+const TRAINING_PLAY_TOOLS = [
+  'start_training_session',
+  'start_bot_game',
+  'start_shared_analysis',
+  'list_private_tournaments',
+] as const;
+
+const RE_ENGINE =
+  /\b(stockfish|leela|lc0|maia|human|elo|rating|engine|eval|evaluation|best|plan|plans|idea|ideas|explain|why|mistake|blunder|tactic|candidate|opening|eco|structure|weakness|check|analyze|analyse|analysis|review)\b|μηχαν|ανθρωπ|ανθρώπ|αξιολογ|καλυτερ|καλύτερ|πλαν|πλάν|ιδε|ιδέ|εξηγ|εξήγ|γιατι|γιατί|λαθ|λάθ|θεσ|θέσ|ανοιγμ|άνοιγμ|δομ|στρατηγ|αναλυσ|ανάλυσ/i;
+
+const RE_DB =
+  /\b(database|databases|db|pgn|book|books|search|find|game|games|tree|stats|statistics|winrate|score|my\s*games|sync|lichess|chess\.?com|save|create|rename|delete|remove|translate|translation|player)\b|βασ|βάσ|βιβλι|βιβλί|αναζητ|αναζήτ|ψαξ|ψάξ|βρες|παρτιδ|παρτίδ|δεντρ|δέντρ|στατιστικ|συγχρον|αποθηκ|αποθήκ|δημιουργ|φτιαξ.*βασ|φτιάξ.*βάσ|μετονομασ|διαγραφ|σβησ|σβήσ|μεταφρασ|μετάφρασ|παικτ|παίκτ/i;
+
+const RE_REPERTOIRE =
+  /\b(repertoire|cozio|sicilian|najdorf|london|french|caro|italian|ruy|spanish|grunfeld|slav|petrov|catalan|gm|grandmaster|specialist|endgame|endgames|drill|drills|weak)\b|ρεπερτορ|ρεπερτόρ|χτισ|χτίσ|φτιαξ|φτιάξ|ανοιγμ|άνοιγμ|ειδικ|φιναλ|φινάλ|αδυναμ|αδύναμ|ασκησ.*φιναλ|ασκήσ.*φινάλ/i;
+
+const RE_OTB_PREP =
+  /\b(otb|tournament|tournaments|fide|norm|norms|fee|prize|prizes|greece|cyprus|germany|spain|italy|france|prep|prepare|opponent|scout|brochure)\b|τουρνουα|τουρνουά|νορμ|νόρμ|παραβολ|παράβολ|επαθλ|έπαθλ|προετοιμασ|αντιπαλ|αντίπαλ|ελλαδ|ελλάδ|κυπρ|κύπρ|γερμαν|ισπαν|ιταλ|γαλλ/i;
+
+const RE_TRAINING_PLAY =
+  /\b(tactic|tactics|puzzle|puzzles|storm|streak|rush|woodpecker|daily|coordinate|coordinates|trainer|strategy|lesson|lessons|endgame|bot|bots|maia|leela|play|match|share|shared|room|link|friend|class|classes|swiss|knockout|round-?robin|tournament|tournaments)\b|τακτικ|ασκησ|ασκήσ|γριφ|γρίφ|συντεταγμεν|συντεταγμέν|προπονησ|προπόνησ|στρατηγικ|μαθημ|μάθημ|φιναλ|φινάλ|μποτ|παιξ|παίξ|παιχνιδ|κοινη|κοινή|δωματι|δωμάτι|φιλ|φίλ|ταξ|τάξ|τουρνουα|τουρνουά|ελβετικ/i;
+
+const RE_PURE_BOARD_ONLY =
+  /^(?:play|move|go|back|forward|start|end|flip|rotate|undo|redo|clear|arrow|arrows|highlight|comment|annotate|mark|promote|delete\s+variation|open\s+engine|close\s+engine|full\s+analysis|παιξε|παίξε|κινηση|κίνηση|πηγαινε|πήγαινε|πισω|πίσω|μπροστα|μπροστά|αρχη|αρχή|τελος|τέλος|γυρνα|γύρνα|αναποδα|ανάποδα|αναιρεσ|αναίρεσ|βελακ|βελάκ|σημειωσ|σημείωσ|σχολι|σχόλι|βαλε|βάλε)\b/i;
+
+function addGroup(out: Map<string, RegisteredTool>, all: Map<string, RegisteredTool>, names: readonly string[]): void {
+  for (const name of names) {
+    const t = all.get(name);
+    if (t) out.set(name, t);
+  }
+}
+
+/**
+ * Select the minimal high-recall tool subset for a given turn.
+ * Always keeps core board/navigation tools; adds domain packs matching the prompt or recent turn context.
+ */
+export function selectToolsForTurn(
+  message: string,
+  history: Array<{ role: 'user' | 'assistant'; text: string }>,
+  allTools: Map<string, RegisteredTool>,
+): RegisteredTool[] {
+  const selected = new Map<string, RegisteredTool>();
+  addGroup(selected, allTools, CORE_BOARD_TOOLS);
+
+  const recentContext = [
+    message,
+    ...history.slice(-2).map((h) => h.text.slice(0, 200)),
+  ].join('\n');
+
+  const hitEngine = RE_ENGINE.test(recentContext);
+  const hitDb = RE_DB.test(recentContext);
+  const hitRep = RE_REPERTOIRE.test(recentContext);
+  const hitOtb = RE_OTB_PREP.test(recentContext);
+  const hitTrainPlay = RE_TRAINING_PLAY.test(recentContext);
+
+  if (hitEngine) addGroup(selected, allTools, ENGINE_TOOLS);
+  if (hitDb) addGroup(selected, allTools, DB_TOOLS);
+  if (hitRep) addGroup(selected, allTools, REPERTOIRE_ENDGAME_TOOLS);
+  if (hitOtb) addGroup(selected, allTools, OTB_PREP_TOOLS);
+  if (hitTrainPlay) addGroup(selected, allTools, TRAINING_PLAY_TOOLS);
+
+  // If it's a pure short board command (e.g. "flip board", "draw green arrow e4 to d5", "go back 2 moves"),
+  // keep ONLY core board tools (8 tools total!) unless a domain pack matched.
+  const anyDomain = hitEngine || hitDb || hitRep || hitOtb || hitTrainPlay;
+  if (!anyDomain && !RE_PURE_BOARD_ONLY.test(message.trim())) {
+    // General chess / open-ended coaching fallback: include engines + basic DB read tools
+    addGroup(selected, allTools, ENGINE_TOOLS);
+    addGroup(selected, allTools, ['list_databases', 'search_games', 'save_active_game']);
+  }
+
+  return [...selected.values()];
+}

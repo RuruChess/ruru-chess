@@ -13,6 +13,7 @@ import {
   extractClickableMoves,
   inferRepertoireSideFromPrompt,
   parseAiAnnotationJson,
+  parseSpokenMoves,
   sanitizeAssistantProse,
   verifySanMentions,
   type AssistantChatMessage,
@@ -28,6 +29,7 @@ import type { AssistantConfigStore } from './config.ts';
 import { callLlmProvider, type LlmTurnMessage } from './providers.ts';
 import { createToolRegistry, type AssistantServices, type ToolRunContext } from './registry.ts';
 import { resolveNagToken } from './boardTools.ts';
+import { selectToolsForTurn } from './routing.ts';
 
 const BARE_MOVE_TOKEN_RE = /^(?:O-O-O|O-O|0-0-0|0-0|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBNqrbn])?|[a-h][1-8][a-h][1-8][qrbn]?|[nbrqk][a-h]?[1-8]?x?[a-h][1-8])[+#]?(?:!!|\?\?|!\?|\?!|!|\?)?$/;
 
@@ -42,91 +44,113 @@ export function tryFastPathBoardMoves(
   lang: 'el' | 'en',
 ): AgentTurnOutput | null {
   const trimmed = message.trim();
-  if (!trimmed || trimmed.length > 240 || /[\r\n]/.test(trimmed)) return null;
+  if (!trimmed || trimmed.length > 260 || /[\r\n]/.test(trimmed)) return null;
 
   const rawTokens = trimmed.split(/\s+/).filter(Boolean);
-  if (!rawTokens.length || rawTokens.length > 45) return null;
+  if (!rawTokens.length || rawTokens.length > 50) return null;
+
+  const tryBuildFastReply = (ucis: string[], sans: string[], lastNagRaw: string | null): AgentTurnOutput => {
+    const uiActions: AssistantUiAction[] = [{ kind: 'play_moves', ucis }];
+    const lastNag = lastNagRaw ? resolveNagToken(lastNagRaw) : null;
+    if (lastNag !== null) {
+      uiActions.push({ kind: 'set_nags', nags: [lastNag], mode: 'add' });
+    }
+    const line = sans.join(' ') + (lastNagRaw ?? '');
+    const text =
+      lang === 'el'
+        ? (sans.length === 1 ? `Παίχτηκε: ${line}.` : `Παίχτηκαν: ${line}.`)
+        : `Played: ${line}.`;
+    return {
+      reply: {
+        id: `fast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        role: 'assistant',
+        text,
+        createdAt: Date.now(),
+        tools: [
+          {
+            name: 'board_play_moves',
+            labelEl: 'Κινήσεις (άμεσα)',
+            labelEn: 'Play moves (instant)',
+            ok: true,
+          },
+        ],
+        uiActions,
+      },
+    };
+  };
 
   const cleaned: Array<{ move: string; nagRaw: string | null }> = [];
+  let pureSanShape = true;
   for (const raw of rawTokens) {
     if (/^\d+\.(?:\.\.)?$/.test(raw)) continue;
     const stripped = raw.replace(/^\d+\.(?:\.\.)?/, '');
     if (!stripped) continue;
-    if (!BARE_MOVE_TOKEN_RE.test(stripped)) return null;
+    if (!BARE_MOVE_TOKEN_RE.test(stripped)) {
+      pureSanShape = false;
+      break;
+    }
     const nagMatch = /(!!|\?\?|!\?|\?!|!|\?)$/.exec(stripped);
     const nagRaw = nagMatch ? nagMatch[1] : null;
     const move = nagRaw ? stripped.slice(0, -nagRaw.length) : stripped;
-    if (!move) return null;
+    if (!move) {
+      pureSanShape = false;
+      break;
+    }
     cleaned.push({ move, nagRaw });
   }
-  if (!cleaned.length || cleaned.length > 30) return null;
-  // Single move followed by `?` (e.g. "e4?" or "Nf3?") is usually a question to the coach, not a mistake NAG
-  if (cleaned.length === 1 && cleaned[0].nagRaw === '?') return null;
 
-  let pos: Position;
-  try {
-    pos = Position.fromFen(board?.fen || START_FEN);
-  } catch {
-    return null;
-  }
+  if (pureSanShape && cleaned.length > 0 && cleaned.length <= 30) {
+    // Single move followed by `?` (e.g. "e4?" or "Nf3?") is usually a question to the coach, not a mistake NAG
+    if (cleaned.length === 1 && cleaned[0].nagRaw === '?') return null;
 
-  const ucis: string[] = [];
-  const sans: string[] = [];
-  for (const item of cleaned) {
-    const normCastle = item.move
-      .replace(/^0-0-0([+#]?)$/, 'O-O-O$1')
-      .replace(/^0-0([+#]?)$/, 'O-O$1')
-      .replace(/^o-o-o([+#]?)$/i, 'O-O-O$1')
-      .replace(/^o-o([+#]?)$/i, 'O-O$1');
-    const isUciShape = /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(normCastle);
-    let mv = isUciShape ? pos.parseUci(normCastle.toLowerCase()) : null;
-    if (!mv) {
-      // Lowercase piece prefixes: [nrqk] are never chess files; `b` followed directly by a square (e.g. "bc4") is always a Bishop move
-      const sanCandidate =
-        /^[nrqk]/.test(normCastle) || (/^b[a-h][1-8]/.test(normCastle) && !isUciShape)
-          ? normCastle[0].toUpperCase() + normCastle.slice(1)
-          : normCastle;
-      mv = pos.parseSan(sanCandidate);
-      if (!mv && /^bx[a-h][1-8]/.test(normCastle)) {
-        mv = pos.parseSan('B' + normCastle.slice(1));
-      }
+    let pos: Position;
+    try {
+      pos = Position.fromFen(board?.fen || START_FEN);
+    } catch {
+      return null;
     }
-    if (!mv) return null;
-    ucis.push(pos.moveToUci(mv));
-    sans.push(pos.san(mv));
-    pos.makeMove(mv);
+
+    const ucis: string[] = [];
+    const sans: string[] = [];
+    let allLegal = true;
+    for (const item of cleaned) {
+      const normCastle = item.move
+        .replace(/^0-0-0([+#]?)$/, 'O-O-O$1')
+        .replace(/^0-0([+#]?)$/, 'O-O$1')
+        .replace(/^o-o-o([+#]?)$/i, 'O-O-O$1')
+        .replace(/^o-o([+#]?)$/i, 'O-O$1');
+      const isUciShape = /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(normCastle);
+      let mv = isUciShape ? pos.parseUci(normCastle.toLowerCase()) : null;
+      if (!mv) {
+        // Lowercase piece prefixes: [nrqk] are never chess files; `b` followed directly by a square (e.g. "bc4") is always a Bishop move
+        const sanCandidate =
+          /^[nrqk]/.test(normCastle) || (/^b[a-h][1-8]/.test(normCastle) && !isUciShape)
+            ? normCastle[0].toUpperCase() + normCastle.slice(1)
+            : normCastle;
+        mv = pos.parseSan(sanCandidate);
+        if (!mv && /^bx[a-h][1-8]/.test(normCastle)) {
+          mv = pos.parseSan('B' + normCastle.slice(1));
+        }
+      }
+      if (!mv) {
+        allLegal = false;
+        break;
+      }
+      ucis.push(pos.moveToUci(mv));
+      sans.push(pos.san(mv));
+      pos.makeMove(mv);
+    }
+    if (allLegal && ucis.length) {
+      return tryBuildFastReply(ucis, sans, cleaned[cleaned.length - 1].nagRaw);
+    }
   }
 
-  const uiActions: AssistantUiAction[] = [{ kind: 'play_moves', ucis }];
-  const lastNagRaw = cleaned[cleaned.length - 1].nagRaw;
-  const lastNag = lastNagRaw ? resolveNagToken(lastNagRaw) : null;
-  if (lastNag !== null) {
-    uiActions.push({ kind: 'set_nags', nags: [lastNag], mode: 'add' });
+  // Spoken multilingual move fallback (e.g. "έψιλον 4 άλογο φ3", "knight f3", "μικρό ροκέ")
+  const spoken = parseSpokenMoves(trimmed, board?.fen || START_FEN);
+  if (spoken && spoken.ucis.length) {
+    return tryBuildFastReply(spoken.ucis, spoken.sans, null);
   }
-
-  const line = sans.join(' ') + (lastNagRaw ?? '');
-  const text =
-    lang === 'el'
-      ? (sans.length === 1 ? `Παίχτηκε: ${line}.` : `Παίχτηκαν: ${line}.`)
-      : `Played: ${line}.`;
-
-  return {
-    reply: {
-      id: `fast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      role: 'assistant',
-      text,
-      createdAt: Date.now(),
-      tools: [
-        {
-          name: 'board_play_moves',
-          labelEl: 'Κινήσεις (άμεσα)',
-          labelEn: 'Play moves (instant)',
-          ok: true,
-        },
-      ],
-      uiActions,
-    },
-  };
+  return null;
 }
 
 function buildSystemPrompt(lang: 'el' | 'en', board?: ChatBoardContext, inferredSide?: RepertoireSide | null): string {
@@ -149,7 +173,7 @@ function buildSystemPrompt(lang: 'el' | 'en', board?: ChatBoardContext, inferred
     `LANGUAGE RULE: ALWAYS reply in the exact language of the user's latest message (detected: ${lang === 'el' ? 'simple, natural Greek' : 'clear, concise English'}). Even if the app UI is in another language, follow the user's message language, falling back to ${lang === 'el' ? 'Greek' : 'English'} only when the message is bare chess moves or numbers.`,
     'STRICT ACCURACY & ACTION RULES:',
     '1. NEVER guess chess moves, legality, or engine evaluations. Always call the provided tools before making factual claims.',
-    '2. FULL BOARD, DB & APP CONTROL: You can directly manipulate the open board and navigate Ruru Chess using `board_play_moves`, `board_navigate`, `board_annotate` (comments & NAG symbols like !, !!, ?, ??, +=, □), `board_draw_shapes` (arrows & square highlights), `board_edit_game` (promote/delete variations, headers, load FEN/PGN, undo/redo), `board_controls` (flip board, open/close Engine/Reference/Full Analysis/Symbols, start Full Analysis), and `open_app_section` (switch to any app screen). You can also query and manage local databases and tools using `list_databases`, `search_games` (by player/ECO/year/Elo/FEN, optionally opening the DB tab), `open_game_from_db`, `query_opening_tree`, `get_player_stats`, `search_otb_tournaments` (always remind the user to double-check final details in the official tournament announcement), `start_opponent_prep`, and `sync_my_games`. Execute read/board/navigation requests immediately without asking permission; for saving/creating/renaming/deleting (`save_active_game`, `create_database`, `rename_database`, `delete_database_or_games`, `save_repertoire_to_db`, `translate_database_comments`), ALWAYS call the confirm-tier tool so the user gets a 1-click Confirmation Card.',
+    '2. FULL BOARD, DB & APP CONTROL: You can directly manipulate the open board and navigate Ruru Chess using `board_play_moves`, `board_navigate`, `board_annotate` (comments & NAG symbols like !, !!, ?, ??, +=, □), `board_draw_shapes` (arrows & square highlights), `board_edit_game` (promote/delete variations, headers, load FEN/PGN, undo/redo), `board_controls` (flip board, open/close Engine/Reference/Full Analysis/Symbols, start Full Analysis), and `open_app_section` (switch to any app screen including `tournaments`). You can also query databases and launch features using `list_databases`, `search_games`, `open_game_from_db`, `query_opening_tree`, `get_player_stats`, `search_otb_tournaments` (always remind the user to verify final details in the official tournament announcement), `start_opponent_prep`, `sync_my_games`, `start_training_session` (tactics/coordinates/openings/endgames/strategy), `start_bot_game` (10 bots, Leela, Maia, custom Elo, or play out current position), `start_shared_analysis`, and `list_private_tournaments`. Execute read/board/navigation/launch requests immediately without asking permission; for saving/creating/renaming/deleting (`save_active_game`, `create_database`, `rename_database`, `delete_database_or_games`, `save_repertoire_to_db`, `translate_database_comments`), ALWAYS call the confirm-tier tool so the user gets a 1-click Confirmation Card.',
     '3. Wrap recommended or discussed chess moves in angle brackets like ⟨Nf3⟩ or ⟨9... Bxf2+⟩ so the user can click them on the board.',
     '4. Keep answers concise (short paragraphs or bullet points). Never use em-dashes or en-dashes, never use corporate fluff, never use exclamation marks.',
     '5. REPERTOIRE SIDE INFERENCE & CLARIFICATION: When the user asks for a repertoire "against / κατά του" a White opening (e.g. London System, Ruy Lopez, Italian, Queen\'s Gambit, English, Trompowsky, Scotch, Vienna, King\'s Gambit, Catalan, Colle, Jobava, Reti), the side is ALWAYS Black (never ask which color). When the user asks "against / κατά της" a Black defense (e.g. Sicilian, French, Caro-Kann, King\'s Indian, Grunfeld, Slav, Semi-Slav, Petrov, Scandinavian, Pirc, Nimzo-Indian, Benoni, Dutch), the side is ALWAYS White (never ask which color). Ask color ONLY when genuinely ambiguous (e.g. "I want the Sicilian" without saying whether they play it or face it). If Elo, style (Solid / Aggressive / Simple, or in Greek Συμπαγές / Επιθετικό / Απλό), or an ambiguous color is missing, ask briefly in ONE short message ONLY for what is missing (and optionally whether they want GM specialists from their reference database) BEFORE calling `build_repertoire_preview`. Once Elo and side are known (or inferred), call `build_repertoire_preview` directly, summarize the chapters briefly, and then call `save_repertoire_to_db` so the user gets a 1-click Confirmation Card.',
@@ -199,7 +223,7 @@ export async function runAssistantTurn(
   }
 
   const registry = createToolRegistry(services);
-  const schemas = [...registry.values()].map((t) => t.schema);
+  const schemas = selectToolsForTurn(input.message, input.history, registry).map((t) => t.schema);
 
   const seenFens = new Set<string>();
   if (input.board?.fen) {

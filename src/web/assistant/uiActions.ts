@@ -7,6 +7,7 @@ import type { AssistantAppTab, AssistantUiAction } from '../../core/assistant/ty
 import { api, type SearchCriteria } from '../api.ts';
 import { L } from '../i18n.ts';
 import { requestPrep } from '../prep/request.ts';
+import { setUiLater } from '../tactics/store.ts';
 import { newTabId, useApp, type Tab } from '../store.ts';
 import { useAssistantStore } from './store.ts';
 
@@ -118,6 +119,51 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         .catch((err) => {
           app.toast((err as Error).message, 'error');
         });
+      continue;
+    }
+
+    if (action.kind === 'start_training') {
+      const uiPatch: Record<string, unknown> = {
+        improvePage: action.page === 'coordinates' ? 'tactics' : action.page,
+      };
+      if (action.page === 'endgame' && action.endgameView) {
+        uiPatch.endgameView = action.endgameView;
+      }
+      setUiLater(uiPatch);
+      if (action.page === 'coordinates' || action.mode || action.theme || action.difficulty) {
+        store.setPendingTraining({
+          page: action.page,
+          ...(action.mode ? { mode: action.mode } : {}),
+          ...(action.theme ? { theme: action.theme } : {}),
+          ...(action.difficulty ? { difficulty: action.difficulty } : {}),
+          ...(action.endgameView ? { endgameView: action.endgameView } : {}),
+        });
+      }
+      openSectionTab('tactics');
+      continue;
+    }
+
+    if (action.kind === 'start_bot_game') {
+      store.setPendingBotGame({
+        botId: action.botId,
+        ...(action.elo !== undefined ? { elo: action.elo } : {}),
+        ...(action.color ? { color: action.color } : {}),
+        ...(action.tc ? { tc: action.tc } : {}),
+        ...(action.fen ? { fen: action.fen } : {}),
+      });
+      app.openPlay('bots');
+      continue;
+    }
+
+    if (action.kind === 'start_shared_analysis') {
+      app.openTab({
+        id: newTabId('game'),
+        kind: 'game',
+        title: action.title || L('Κοινή ανάλυση', 'Shared analysis'),
+        share: 'new',
+        ...(action.pgn ? { pgn: action.pgn } : action.fen ? { fen: action.fen } : {}),
+      });
+      openedNewBoard = true;
       continue;
     }
 

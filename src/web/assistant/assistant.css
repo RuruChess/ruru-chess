@@ -334,6 +334,68 @@
   color: var(--muted);
 }
 
+.ra-foot-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ra-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.ra-mic-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+@keyframes ra-mic-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+  50% { box-shadow: 0 0 0 5px rgba(239, 68, 68, 0); }
+}
+
+.ra-mic-btn.is-rec {
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.16);
+  color: #ef4444;
+  animation: ra-mic-pulse 1.3s ease-in-out infinite;
+}
+
+.ra-mic-sec {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ra-voice-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.ra-voice-opt input {
+  margin: 0;
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
 .ra-brief-btn {
   display: inline-flex;
   align-items: center;
