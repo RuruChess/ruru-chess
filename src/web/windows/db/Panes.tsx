@@ -14,6 +14,7 @@ import { TreePanel, ScoreBar } from '../../components/TreePanel.tsx';
 import { EnginePanel } from '../../components/EnginePanel.tsx';
 import { displaySan, type NotationStyle } from '../../components/Notation.tsx';
 import { useEcoBook } from '../../eco.ts';
+import { jumpOpeningPly, pushOpeningMoves, stepOpeningPly, type OpeningLine, type OpeningState } from './openingNav.ts';
 
 // ---------------------------------------------------------------------------
 // Players
@@ -434,17 +435,17 @@ export function TournamentsPane({
 // ---------------------------------------------------------------------------
 // Openings (database tree explorer)
 
-export type OpeningLine = Array<{ uci: string; san: string; fen: string; hashHi?: number; hashLo?: number }>;
+export type { OpeningLine, OpeningState };
 
 interface OpeningsProps {
   dbId: string;
   style: NotationStyle;
-  /** current line and flip state live in the database window: preserved when switching to "Games" and back */
-  line: OpeningLine;
-  setLine: Dispatch<SetStateAction<OpeningLine>>;
+  /** current line + ply cursor and flip state live in the database window: preserved when switching to "Games" and back */
+  state: OpeningState;
+  setState: Dispatch<SetStateAction<OpeningState>>;
   flipped: boolean;
   setFlipped: Dispatch<SetStateAction<boolean>>;
-  /** whether this database tab is active (otherwise the engine stops) */
+  /** whether this database tab is active (otherwise the engine stops and keyboard shortcuts pause) */
   visible: boolean;
   /** key for the engine (one per database window) */
   sessionId: string;
@@ -452,17 +453,19 @@ interface OpeningsProps {
   onOpenGame: (gameId: number) => void;
 }
 
-export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, visible, sessionId, onPositionGames, onOpenGame }: OpeningsProps) {
+export function OpeningsPane({ dbId, style, state, setState, flipped, setFlipped, visible, sessionId, onPositionGames, onOpenGame }: OpeningsProps) {
   const settings = useApp((s) => s.settings);
   // engine starts off whenever the tab opens; stops on leave (unmount -> analysis/close)
   const [engine, setEngine] = useState(false);
-  const fen = line.length ? line[line.length - 1].fen : START_FEN;
+  const { line, ply } = state;
+  const fen = ply > 0 && line[ply - 1] ? line[ply - 1].fen : START_FEN;
+  const lastMove = ply > 0 ? line[ply - 1]?.move : undefined;
   const fenRef = useRef(fen);
   fenRef.current = fen;
   const eco = useEcoBook();
   const opening = useMemo(() => {
     if (!eco) return null;
-    for (let i = line.length - 1; i >= 0; i--) {
+    for (let i = Math.min(ply, line.length) - 1; i >= 0; i--) {
       const item = line[i];
       let hi = item.hashHi;
       let lo = item.hashLo;
@@ -475,8 +478,36 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
       if (o) return o;
     }
     return null;
-  }, [eco, line]);
+  }, [eco, line, ply]);
 
+  // Keyboard navigation: ←/→ step through the line non-destructively, Home/End jump to start/end, F flips board
+  useEffect(() => {
+    if (!visible) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (document.querySelector('.modal-backdrop, [role="dialog"]')) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setState((s) => stepOpeningPly(s, -1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setState((s) => stepOpeningPly(s, 1));
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setState((s) => jumpOpeningPly(s, 0));
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setState((s) => jumpOpeningPly(s, s.line.length));
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        setFlipped((f) => !f);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [visible, setState, setFlipped]);
   /** Plays one or more UCI moves (engine line or tree click) from the current position. */
   const play = useCallback(
     (...ucis: string[]) => {
@@ -487,11 +518,11 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
         if (!m) break;
         const san = p.san(m);
         p.makeMove(m);
-        add.push({ uci, san, fen: p.fen(), hashHi: p.hashHi, hashLo: p.hashLo });
+        add.push({ uci, san, fen: p.fen(), move: m, hashHi: p.hashHi, hashLo: p.hashLo });
       }
-      if (add.length) setLine((l) => [...l, ...add]);
+      if (add.length) setState((s) => pushOpeningMoves(s, add));
     },
-    [setLine],
+    [setState],
   );
 
   const onBoardMove = useCallback(
@@ -502,11 +533,10 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
       const uci = p.moveToUci(m);
       const san = p.san(m);
       p.makeMove(m);
-      setLine((l) => [...l, { uci, san, fen: p.fen(), hashHi: p.hashHi, hashLo: p.hashLo }]);
+      setState((s) => pushOpeningMoves(s, [{ uci, san, fen: p.fen(), move: m, hashHi: p.hashHi, hashLo: p.hashLo }]));
     },
-    [setLine],
+    [setState],
   );
-
   const drawn = useDrawnShapes(fen);
   const oneClick = (settings?.ui as Record<string, unknown> | undefined)?.oneClick !== false;
 
@@ -517,6 +547,7 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
           fen={fen}
           orientation={flipped ? 'black' : 'white'}
           movable="both"
+          lastMove={lastMove}
           shapes={drawn.shapes}
           onShape={drawn.onShape}
           theme={settings?.boardTheme}
@@ -527,11 +558,16 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
           onMove={onBoardMove}
         />
         <div className="op-line">
-          <button onClick={() => setLine([])}>{L('Αρχή', 'Start')}</button>
-          <button onClick={() => setLine((l) => l.slice(0, -1))} disabled={!line.length}>
+          <button onClick={() => setState((s) => jumpOpeningPly(s, 0))} disabled={ply === 0} title={`${L('Αρχή', 'Start')} (Home)`}>
+            {L('Αρχή', 'Start')}
+          </button>
+          <button onClick={() => setState((s) => stepOpeningPly(s, -1))} disabled={ply === 0} title={`${L('Πίσω', 'Back')} (←)`}>
             {L('Πίσω', 'Back')}
           </button>
-          <button className={flipped ? 'on' : ''} title={L('Γύρισμα σκακιέρας', 'Flip board')} aria-label={L('Γύρισμα σκακιέρας', 'Flip board')} aria-pressed={flipped} onClick={() => setFlipped((f) => !f)}>
+          <button onClick={() => setState((s) => stepOpeningPly(s, 1))} disabled={ply >= line.length} title={`${L('Μπροστά', 'Forward')} (→)`}>
+            {L('Μπροστά', 'Forward')}
+          </button>
+          <button className={flipped ? 'on' : ''} title={`${L('Γύρισμα σκακιέρας', 'Flip board')} (F)`} aria-label={L('Γύρισμα σκακιέρας', 'Flip board')} aria-pressed={flipped} onClick={() => setFlipped((f) => !f)}>
             <FlipVertical2 size={16} />
           </button>
           <button className={engine ? 'on' : ''} aria-pressed={engine} title={L('Ανάλυση της θέσης με τη μηχανή', 'Analyse the position with the engine')} onClick={() => setEngine((e) => !e)}>
@@ -539,7 +575,11 @@ export function OpeningsPane({ dbId, style, line, setLine, flipped, setFlipped, 
           </button>
           <span className="op-moves">
             {line.map((m, i) => (
-              <span key={i} className="pv-move" onClick={() => setLine((l) => l.slice(0, i + 1))}>
+              <span
+                key={i}
+                className={`pv-move${i === ply - 1 ? ' active' : i >= ply ? ' future' : ''}`}
+                onClick={() => setState((s) => jumpOpeningPly(s, i + 1))}
+              >
                 {i % 2 === 0 ? `${i / 2 + 1}. ` : ''}
                 {displaySan(m.san, style)}{' '}
               </span>

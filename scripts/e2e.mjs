@@ -495,22 +495,56 @@ async function main() {
     }
   });
 
-  await check('Καρτέλα Ανοίγματα: κινήσεις, δέντρο, παρτίδες θέσης, Πίσω/Αρχή', async () => {
+  await check('Καρτέλα Ανοίγματα: κινήσεις, βελάκια, ταξινόμηση στηλών, Πίσω/Μπροστά/Αρχή', async () => {
     await page.locator('.tab', { hasText: DB_NAME }).click();
     await win().locator('.db-side button', { hasText: 'Ανοίγματα' }).click();
     await win().locator('.openings-pane').waitFor();
     // wait for starting tree to load (e4 and d4)
     await win().locator('.op-tree .tree-move', { hasText: 'e4' }).waitFor();
+    // sort Opening Moves table by Move ascending (d4 before e4)
+    const moveTh = win().locator('.op-tree .tree-table:not(.ref-table) thead th').first();
+    await moveTh.click();
+    assert((await moveTh.getAttribute('aria-sort')) === 'ascending', 'η στήλη Κίνηση δεν ταξινομήθηκε αύξουσα');
+    const firstMoveText = await win().locator('.op-tree .tree-table:not(.ref-table) tbody .tree-move').first().textContent();
+    assert(firstMoveText?.trim() === 'd4', `περίμενα d4 πρώτο, βρέθηκε ${firstMoveText}`);
     // click e4 in the tree, then play e5 on the board via drag
     await win().locator('.op-tree .tree-move', { hasText: 'e4' }).click();
     await win().locator('.op-tree .tree-move', { hasText: 'e5' }).waitFor();
     await drag('e7', 'e5');
     await waitFen(FEN.e4e5);
-    // reference games for 1.e4 e5 should appear (Kasparov / Karpov)
+    // reference games for 1.e4 e5 should appear (Kasparov 1-0 1985 / Anand 1/2-1/2 2021)
     await win().locator('.op-tree .ref-table tbody tr').first().waitFor();
     const refCount = await win().locator('.op-tree .ref-table tbody tr').count();
     assert(refCount === 2, `περίμενα 2 παρτίδες στη 1.e4 e5, βρέθηκαν ${refCount}`);
-    // step Back and Start (served from client LRU cache without stale games)
+    // sort Reference Games table by White (ascending -> Anand before Kasparov, descending -> Kasparov before Anand, 3rd click -> reset)
+    const refWhiteTh = win().locator('.op-tree .ref-table thead th').first();
+    await refWhiteTh.click();
+    assert((await refWhiteTh.getAttribute('aria-sort')) === 'ascending', 'Λευκά δεν ταξινομήθηκε αύξουσα');
+    assert((await win().locator('.op-tree .ref-table tbody tr td').first().textContent())?.trim() === 'Anand', 'περίμενα Anand πρώτο');
+    await refWhiteTh.click();
+    assert((await refWhiteTh.getAttribute('aria-sort')) === 'descending', 'Λευκά δεν ταξινομήθηκε φθίνουσα');
+    assert((await win().locator('.op-tree .ref-table tbody tr td').first().textContent())?.trim() === 'Kasparov', 'περίμενα Kasparov πρώτο');
+    await refWhiteTh.click();
+    assert((await refWhiteTh.getAttribute('aria-sort')) === 'none', '3ο κλικ δεν επανέφερε την ταξινόμηση');
+    // sort by server-backed Result column (descending = 1-0 first -> Kasparov, ascending = 0-1/draw first -> Anand)
+    const refResTh = win().locator('.op-tree .ref-table thead th').nth(4);
+    await refResTh.click();
+    assert((await refResTh.getAttribute('aria-sort')) === 'descending', 'Αποτ. δεν ταξινομήθηκε φθίνουσα');
+    await page.waitForFunction(() => document.querySelector('.window.active .op-tree .ref-table tbody tr td')?.textContent?.trim() === 'Kasparov');
+    await refResTh.click();
+    assert((await refResTh.getAttribute('aria-sort')) === 'ascending', 'Αποτ. δεν ταξινομήθηκε αύξουσα');
+    await page.waitForFunction(() => document.querySelector('.window.active .op-tree .ref-table tbody tr td')?.textContent?.trim() === 'Anand');
+    // keyboard navigation: ArrowLeft steps back non-destructively, ArrowRight steps forward, Home -> start, End -> end
+    await keys('ArrowLeft');
+    await win().locator('.op-tree .tree-move', { hasText: 'e5' }).waitFor();
+    assert((await win().locator('.op-moves .pv-move.future').count()) === 1, 'η κίνηση e5 χάθηκε με ArrowLeft');
+    await keys('ArrowRight');
+    await waitFen(FEN.e4e5);
+    await keys('Home');
+    await waitFen(FEN.start);
+    await keys('End');
+    await waitFen(FEN.e4e5);
+    // step Back and Start via buttons (served from client LRU cache without stale games)
     await win().locator('.op-line button', { hasText: 'Πίσω' }).click();
     await win().locator('.op-tree .tree-move', { hasText: 'e5' }).waitFor();
     await win().locator('.op-line button', { hasText: 'Αρχή' }).click();
