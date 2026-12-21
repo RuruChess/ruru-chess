@@ -88,6 +88,7 @@ export interface RankCandidate {
   welo: number;
   belo: number;
   date: number;
+  result: number;
 }
 
 export interface TreeFallbackRow {
@@ -905,7 +906,7 @@ export class GameDatabase {
     const out = new Map<number, RankCandidate>();
     for (let k = 0; k < list.length; k += 500) {
       const chunk = list.slice(k, k + 500);
-      const sql = `SELECT id, welo, belo, date FROM games WHERE id IN (${chunk.map(() => '?').join(',')}) AND (flags & ${GF_DELETED}) = 0`;
+      const sql = `SELECT id, welo, belo, date, result FROM games WHERE id IN (${chunk.map(() => '?').join(',')}) AND (flags & ${GF_DELETED}) = 0`;
       for (const r of this.db.prepare(sql).all(...chunk) as unknown as RankCandidate[]) out.set(r.id, r);
     }
     return list.map((id) => out.get(id)).filter((r): r is RankCandidate => Boolean(r));
