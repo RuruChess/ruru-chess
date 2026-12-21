@@ -805,4 +805,35 @@ describe('coach: audit regressions (314 games)', () => {
     expect(rFFile.en).toContain('opening lines on f5');
     expect(rFFile.en).not.toContain('opening the centre on f5');
   });
+
+  it('Wave 4: 35. Nc7?? εξηγεί την εκτροπή του Rf1 και πτώση του f2 (όχι άσχετο τέμπο ή ανακαλυπτική επίθεση στο b4), και MISSED_TACTIC νικά το soft tempo', () => {
+    const fen35 = '8/5pkp/3p2p1/1p1N4/1P1pP3/1n1R1P2/1r2rPBP/5RK1 w - - 0 35';
+    const r35 = c(fen35, 'd5c7', {
+      cls: 'blunder',
+      best: ['h2h4', 'e2d2'],
+      reply: ['b3d2', 'f1c1', 'e2f2', 'g1h1', 'b2b5'],
+      before: { cp: 378, mate: null },
+      after: { cp: 83, mate: null },
+      phase: 'endgame',
+      ply: 69,
+    });
+    expect(r35.key).toBe('allowsDeflect');
+    expect(r35.en).toContain('After ⟨Nd2⟩, the rook on f1 is driven away and the pawn on f2 falls.');
+    expect(r35.en).not.toContain('with tempo');
+    expect(r35.en).not.toContain('discovered attack');
+
+    // Opening development on move 4 must say "Developing the knight", not "activating the knight"
+    const devFen = 'rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 3';
+    const rDev = c(devFen, 'd5e4', {
+      cls: 'inaccuracy',
+      best: ['b8c6', 'g1f3'],
+      reply: ['b1c3'],
+      before: { cp: 0, mate: null },
+      after: { cp: 80, mate: null },
+      phase: 'opening',
+      ply: 6,
+    });
+    expect(rDev.en).toContain('Developing the knight with ⟨Nc6⟩');
+    expect(rDev.en).not.toContain('activating the knight');
+  });
 });

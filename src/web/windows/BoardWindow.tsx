@@ -1778,12 +1778,6 @@ export function BoardWindow({
               review={rv.review}
               names={{ white: h.White && h.White !== '?' ? h.White : '', black: h.Black && h.Black !== '?' ? h.Black : '' }}
               onClose={() => setRuru(false)}
-              onDetails={() => {
-                holdView.current = false;
-                setRuru(false);
-                setPanes((p) => (p.review ? p : { ...p, review: true }));
-                setRvView('coach');
-              }}
             />
           )}
           {varPick && (

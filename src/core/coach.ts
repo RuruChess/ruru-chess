@@ -1374,12 +1374,16 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
         );
       }
     }
-    // 3b) Attacking an enemy piece with tempo from a safe square (e.g. Nf5 hitting Qg3, Bd2 hitting Ne3, Re6 hitting Be5)
-    if (t >= KNIGHT && t !== KING && !(m.move & F_CAPTURE) && danger(m.after, to) === null) {
+    // 3b) Attacking a higher-value or undefended enemy piece with genuine tempo (only when not immediately kicked by a pawn and opponent actually responds to the threat)
+    if (t >= KNIGHT && t !== KING && !(m.move & F_CAPTURE) && danger(m.after, to) === null && !pawnCanKick(m.after, to, me ^ 1)) {
+      const oppR = m.line[1] ? m.after.parseUci(m.line[1]) : 0;
       let hit = -1;
       forEachPiece(m.after, me ^ 1, (s, ts) => {
-        if (ts >= KNIGHT && ts !== KING && m.after.pieceAttacks(to, s) && !m.pos.pieceAttacks(from, s) && (VAL[ts] > VAL[t] || danger(m.after, s) !== null)) {
-          if (hit < 0 || VAL[ts] > VAL[typeAt(m.after, hit)]) hit = s;
+        const realHit = VAL[ts] > VAL[t] || (t < QUEEN && danger(m.after, s) === 'free');
+        if (ts >= KNIGHT && ts !== KING && m.after.pieceAttacks(to, s) && !m.pos.pieceAttacks(from, s) && realHit) {
+          if (!oppR || moveFrom(oppR) === s) {
+            if (hit < 0 || VAL[ts] > VAL[typeAt(m.after, hit)]) hit = s;
+          }
         }
       });
       if (hit >= 0) {
@@ -1410,11 +1414,11 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
         isCenter ? `${S} era melhor, abrindo o centro em ${at}.` : `${S} era melhor, abrindo linhas em ${at}.`,
       );
     }
-    // 5) Pushing a pawn to challenge the opponent's central pawns (e.g. c5, f6, c6)
+    // 5) Pushing a pawn to challenge the opponent's central pawns (d/e files)
     if (t === PAWN && !(m.move & F_CAPTURE) && !promo && file(to) >= 2 && file(to) <= 5) {
       let hitsEnemyPawn = false;
       forEachPiece(m.after, me ^ 1, (s, ts) => {
-        if (ts === PAWN && file(s) >= 2 && file(s) <= 5 && m.after.pieceAttacks(to, s)) hitsEnemyPawn = true;
+        if (ts === PAWN && (file(s) === 3 || file(s) === 4) && m.after.pieceAttacks(to, s)) hitsEnemyPawn = true;
       });
       if (hitsEnemyPawn) {
         say(
@@ -1440,8 +1444,8 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
         `${S} era melhor, colocando o rei em uma casa mais segura.`,
       );
     }
-    // 7) Improving a knight or bishop onto a much more active square (mobility jump >= 3)
-    if ((t === KNIGHT || t === BISHOP || t === QUEEN) && !(m.move & F_CAPTURE) && danger(m.after, to) === null && mobility(m.after, to) >= mobility(m.pos, from) + 3) {
+    // 7) Improving an already-developed piece onto a much more active square (mobility jump >= 3; never steals opening development)
+    if ((t === KNIGHT || t === BISHOP || (t === QUEEN && !o.early)) && !isHomeMinor(me, t, from) && !(m.move & F_CAPTURE) && danger(m.after, to) === null && mobility(m.after, to) >= mobility(m.pos, from) + 3) {
       const pn = NAMES[t];
       say(
         'improvePiece',
@@ -1604,13 +1608,16 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
       return { key: 'allowsFork', el: `Επιτρέπει πιρούνι: το ${R} χτυπά ${a.acc} και ${b.acc}.`, en: `Allows a fork: ${R} hits the ${a.en} and the ${b.en}.`, pt: `Permite um garfo: ${R} ataca ${a.po} e ${b.po}.` };
     }
   }
+  const r10 = play(m.after, reply, 10);
   // all of the following tactical material motifs only apply if the player actually loses material in the settled engine line
   if (loss <= -1) {
-    // discovered attack - unless the reply itself captures something at least as valuable as its target
-    // (then the key point is the piece being lost, e.g. the bishop, not a pawn that gets "attacked")
+    // discovered attack - unless the reply itself captures something at least as valuable as its target,
+    // or the uncovered target is just a pawn that is never actually captured in the reply line
     const disc0 = discovered(m.after, rm, pos3);
     const taken = rm & F_CAPTURE && colorAt(m.after, rto) === me ? VAL[typeAt(m.after, rto)] : 0;
-    const disc = disc0 && (typeAt(pos3, disc0.target) === KING || VAL[typeAt(pos3, disc0.target)] > taken) ? disc0 : null;
+    const discTargetType = disc0 ? typeAt(pos3, disc0.target) : 0;
+    const discPawnCaptured = disc0 && discTargetType === PAWN ? r10.moves.some((mv, j) => j % 2 === 0 && Boolean(mv & F_CAPTURE) && moveTo(mv) === disc0.target) : true;
+    const disc = disc0 && discPawnCaptured && (discTargetType === KING || VAL[discTargetType] > taken) ? disc0 : null;
     if (disc) {
       const x = NAMES[typeAt(pos3, disc.target)];
       return typeAt(pos3, disc.target) === KING
@@ -1651,7 +1658,6 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
     }
   }
   // opponent pawn promotes along the reply line (even when both sides trade material or short PV)
-  const r10 = play(m.after, reply, 10);
   const oppPromotes = r10.moves.some((mv, i) => i % 2 === 0 && movePromo(mv));
   const mePromotes = r10.moves.some((mv, i) => i % 2 === 1 && movePromo(mv));
   if (oppPromotes && (loss <= -2 || (!mePromotes && povA <= -250))) {
@@ -1667,13 +1673,15 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
           en: `Allows the opponent's pawn to promote after ${R}.`, pt: `Permite que o peão adversário promova depois de ${R}.`,
         };
   }
-  // 2-3 move tactical loss along the reply line (up to 5 plies)
-  if (loss <= -1 && r10.moves.length >= 3) {
+  const drop = povB - povA;
+  // 2-3 move tactical loss along the reply line (up to 5 plies); Case A (deflection) also fires when eval drops >=150 and a defended pawn/piece falls on ply 3 even if material equalizes later
+  if ((loss <= -1 || drop >= 150) && r10.moves.length >= 3) {
     const m1 = r10.moves[0];
     const m2 = r10.moves[1];
     const m3 = r10.moves[2];
     const p1 = r10.pos[0];
     const p2 = r10.pos[1];
+    const p3 = r10.pos[2];
     const R1 = san(m.after.san(m1));
     const lostSq = moveTo(m3);
     if (m3 & F_CAPTURE && !(m3 & F_EP) && colorAt(p2, lostSq) === me) {
@@ -1681,11 +1689,13 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
       const lostPiece = NAMES[lostType];
       const lostAt = squareName(lostSq);
       const stoodBefore = colorAt(m.after, lostSq) === me && typeAt(m.after, lostSq) === lostType;
-      // Case A: driving away a defender (e.g. 30. g3 Ne6 31. exd5)
+      const immediateRecap = Boolean(r10.moves[3] && r10.moves[3] & F_CAPTURE && moveTo(r10.moves[3]) === lostSq);
+      const netAt3 = material(p3, me) - material(m.after, me);
+      // Case A: driving away a defender (e.g. 30. g3 Ne6 31. exd5 or 35...Nd2 36. Rc1 Nxf2)
       const defSq = moveFrom(m2);
       const defType = typeAt(p1, defSq);
       const chased = p1.pieceAttacks(moveTo(m1), defSq) || attackers(p1, defSq, me ^ 1).length > attackers(m.after, defSq, me ^ 1).length;
-      if (stoodBefore && defType >= KNIGHT && defType !== KING && chased && lostSq !== defSq && lostSq !== moveTo(m2) && p1.pieceAttacks(defSq, lostSq) && !p2.pieceAttacks(moveTo(m2), lostSq)) {
+      if ((loss <= -1 || (!immediateRecap && netAt3 <= -1)) && stoodBefore && defType >= KNIGHT && defType !== KING && chased && lostSq !== defSq && lostSq !== moveTo(m2) && p1.pieceAttacks(defSq, lostSq) && !p2.pieceAttacks(moveTo(m2), lostSq)) {
         const defPiece = NAMES[defType];
         const defAt = squareName(defSq);
         return {
@@ -1722,7 +1732,6 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
     };
   }
   // Positional / structural / endgame concrete reasons when cpLoss >= 110 (avoids hollow "position goes from X to Y")
-  const drop = povB - povA;
   if (drop >= 110) {
     const rt = typeAt(m.after, moveFrom(rm));
     // 1) Opponent reply wins a central pawn with tempo on a major/minor piece (even if material later re-equalizes elsewhere)
@@ -1831,12 +1840,18 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
         };
       }
     }
-    // 8) Opponent reply seizes an active square attacking one of our pieces with tempo (e.g. Nf5 hitting Qg3, Ng4 hitting Rf2, Re6 hitting Be5)
-    if (rt >= KNIGHT && rt !== KING && !(rm & F_CAPTURE) && danger(pos3, rto) === null) {
+    // 8) Opponent reply genuinely forces one of our higher-value/undefended pieces to flee with tempo
+    // (never fire in garbage time, never fire on equal queen-hits-queen offers, never fire when our reply doesn't even move the hit piece, and skip trivial tempo on huge >=250cp blunders unless hitting the queen)
+    if (rt >= KNIGHT && rt !== KING && !(rm & F_CAPTURE) && danger(pos3, rto) === null && !(Math.abs(povB) >= 550 && Math.abs(povA) >= 550)) {
       let hit = -1;
       forEachPiece(pos3, me, (s, ts) => {
-        if (ts >= KNIGHT && ts !== KING && pos3.pieceAttacks(rto, s) && !m.after.pieceAttacks(moveFrom(rm), s) && (VAL[ts] > VAL[rt] || danger(pos3, s) !== null)) {
-          if (hit < 0 || VAL[ts] > VAL[typeAt(pos3, hit)]) hit = s;
+        const realHit = VAL[ts] > VAL[rt] || (rt < QUEEN && danger(pos3, s) === 'free');
+        if (!realHit || ts < KNIGHT || ts === KING) return;
+        if (pos3.pieceAttacks(rto, s) && !m.after.pieceAttacks(moveFrom(rm), s)) {
+          const forcedToFlee = r2.moves.length < 2 || moveFrom(r2.moves[1]) === s;
+          if (forcedToFlee && (drop < 250 || ts === QUEEN)) {
+            if (hit < 0 || VAL[ts] > VAL[typeAt(pos3, hit)]) hit = s;
+          }
         }
       });
       if (hit >= 0) {
@@ -1937,6 +1952,9 @@ const prefixed = (f: Fact, el: string, en: string, pt: string): Fact =>
 
 /** Concrete tactical best-move motifs that serve as the primary explanation when the played move did not directly blunder material. */
 const MISSED_TACTIC = new Set(['b-free', 'b-fork', 'b-discovered', 'b-skewer', 'b-trapped', 'b-tacticalSac', 'b-promoRun', 'b-gain']);
+
+/** Soft positional reply motifs that should yield the headline when a concrete winning tactic was missed. */
+const SOFT_ALLOWED = new Set(['allowsTempo', 'allowsCheck', 'allowsFile', 'allowsSeventh', 'allowsPassed', 'allowsStructure', 'allowsBreak', 'weakensKing', 'allowsKingInvasion']);
 
 /** Evaluation from the player's perspective, in centipawns in [-1000, 1000] (checkmate: ±1000). */
 const povCp = (e: CoachEval, pov: number) => (e.mate !== null ? (e.mate === 0 ? 0 : Math.sign(pov * e.mate) * 1000) : Math.max(-1000, Math.min(1000, pov * (e.cp ?? 0))));
@@ -2131,8 +2149,8 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
         better = fresh(bestFacts) ?? bestFacts.find((f) => MISSED_TACTIC.has(f.key)) ?? { key: 'better', el, en, pt };
       }
     }
-    // if the error missed a concrete winning tactic or free piece without directly blundering material, lead with that missed tactic
-    if (!problem && better && (MISSED_TACTIC.has(better.key) || (better.key === 'b-pin' && best && settled(best.pos, best.line, 10) >= 2))) {
+    // if the error missed a concrete winning tactic or free piece without directly blundering material (or only had a soft positional reply motif), lead with that missed tactic
+    if ((!problem || SOFT_ALLOWED.has(problem.key)) && better && (MISSED_TACTIC.has(better.key) || (better.key === 'b-pin' && best && settled(best.pos, best.line, 10) >= 2))) {
       problem = { ...better, key: better.key === 'b-free' ? 'missedFree' : 'missedTactic' };
       better = null;
     }

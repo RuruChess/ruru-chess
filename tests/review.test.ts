@@ -49,9 +49,9 @@ describe('review: ταξινόμηση κινήσεων', () => {
     expect(mate.nag).toBe(0);
     expect(r.black.counts.blunder).toBe(1);
     expect(r.keyMoments).toEqual([6]);
-    // "tactical blow" because there is an actual checkmate
+    // "tactical blow" because there is an actual checkmate (summary stays concise without repeating accuracies already shown on the card)
     expect(r.summary.el).toContain('Ισορροπημένη παρτίδα ως την 3η κίνηση· την έκρινε τακτικό χτύπημα: το 3... Nf6?? επέτρεψε ματ, και τα Λευκά δεν άφησαν την ευκαιρία.');
-    expect(r.summary.en).toContain('White played more accurately');
+    expect(r.summary.en).toContain('a tactical blow decided it: 3... Nf6?? allowed mate');
     expect(r.white.accuracy).toBeGreaterThan(r.black.accuracy!);
   });
 
@@ -131,7 +131,6 @@ describe('review: ταξινόμηση κινήσεων', () => {
     expect(qg4.reason?.el).toBe('Χαμένη νίκη: χάνει τη βασίλισσα');
     expect(qg4.reason?.en).toBe('Missed win: loses the queen');
     expect(r.white.counts.missed).toBe(1);
-    expect(r.summary.el).toMatch(/^Τα Μαύρα έπαιξαν πιο ακριβώς/);
     expect(r.summary.el).toContain('Μεγάλη ανατροπή');
     // missed win that only "drops" a pawn in the line: mention the position, not the pawn
     const m2 = ['e2e4', 'd7d5', 'a2a3'];
@@ -139,6 +138,10 @@ describe('review: ταξινόμηση κινήσεων', () => {
     expect(r2.moves[2].cls).toBe('missed');
     expect(r2.moves[2].reason?.el).toBe('Χαμένη νίκη: από κερδισμένη σε ίση');
     expect(r2.moves[2].reason?.en).toBe('Missed win: from winning to equal');
+    // +3.78 -> +0.83 (still clearly better, NOT thrown away to equality) must be blunder, NOT missed win
+    const r3 = reviewGame({ startFen: START_FEN, moves: m2, evals: evals(START_FEN, m2, { 2: { cp: 378, best: ['e4d5'] }, 3: { cp: 83, best: ['d5e4'] } }) });
+    expect(r3.moves[2].cls).toBe('blunder');
+    expect(r3.white.counts.missed).toBe(0);
   });
 
   it('θεωρία από το βιβλίο ανοιγμάτων (και τα κενά του)', () => {
@@ -170,8 +173,8 @@ describe('review: ταξινόμηση κινήσεων', () => {
     expect(r.black.analysed).toBe(false);
     expect(r.black.counts.blunder).toBe(0);
     expect(r.white.analysed).toBe(true);
-    expect(r.summary.el).toMatch(/^Τα Λευκά έπαιξαν με ακρίβεια 100%/);
-    expect(r.summary.el).toContain('Κανένα σοβαρό λάθος');
+    expect(r.summary.el).toBe('Καθαρή παρτίδα χωρίς σοβαρά λάθη.');
+    expect(r.summary.en).toBe('A clean game with no serious mistakes.');
   });
 
   it('φάσεις: φινάλε με λίγα κομμάτια', () => {
@@ -233,14 +236,19 @@ describe('review: «Ιστορία της παρτίδας»', () => {
     expect(s.en).toContain("A big turnaround: White had a winning position (up to +3.5 on move 2), but with 5. Nf3?? the game turned in Black's favour, and Black went on to win.");
   });
 
-  it('(β) χτισμένο πλεονέκτημα που χάθηκε — και οι ανατροπές που ακολούθησαν', () => {
+  it('(β) χτισμένο πλεονέκτημα που χάθηκε και πολλαπλές ανατροπές χωρίς ψευδή απόδοση σε 1 κίνηση', () => {
     const built = [0, 0, 50, 50, 120, 120, 160, 160, 200, 200, 200, 200, 200, 0];
     const s = storyGame(fill(built, 20), '1/2-1/2');
     expect(s.el).toContain('Τα Λευκά έχτισαν καθαρό πλεονέκτημα (έως +2,0 στην 4η κίνηση), αλλά δεν το αξιοποίησαν: με το 7. Nf3?? η θέση ισορρόπησε ξανά· η παρτίδα έληξε ισόπαλη.');
     expect(s.el).not.toContain('ανατροπές');
+    // Volatile game with >= 3 momentum swings must summarize multiple swings concisely instead of blaming 1 move
     const more = storyGame(fill([...built, 400, 400, 400, 0, 400, 400, 400, 0], 26), '1/2-1/2');
-    expect(more.el).toContain('Στη συνέχεια η παρτίδα είχε κι άλλες ανατροπές· το πιο ακριβό λάθος: ');
-    expect(more.en).toContain('More swings followed; the costliest mistake: ');
+    expect(more.el).toContain('πολλές ανατροπές');
+    expect(more.en).toContain('multiple momentum swings');
+    // Blunder by White that stays clearly better (winning -> clearly better, 1-0) must NOT say "The game turned on..."
+    const stayedAhead = storyGame(fill([0, 120, 180, 260, 480, 220, 220, 220, 500, 500], 14), '1-0');
+    expect(stayedAhead.en).not.toContain('turned on');
+    expect(stayedAhead.en).toContain('stayed in control');
   });
 
   it('(γ) κρίθηκε από ένα λάθος: «τακτικό» μόνο με πραγματικό τακτικό, ματ ή υλικό', () => {
@@ -265,9 +273,13 @@ describe('review: «Ιστορία της παρτίδας»', () => {
     expect(s.el).toContain('Ίση παρτίδα ως το φινάλε, όπου το 5... Kd8?? έκρινε το αποτέλεσμα υπέρ των Λευκών.');
   });
 
-  it('(ε) σταδιακό χτίσιμο και καθαρή μετατροπή', () => {
+  it('(ε) σταδιακό χτίσιμο και καθαρή μετατροπή (όχι όταν ο αντίπαλος κάνει ?? αμέσως μετά το edge)', () => {
     const s = storyGame(fill([0, 0, 40, 40, 80, 80, 120, 120, 160, 160, 200, 200, 240, 240, 280, 280, 320, 320, 400], 22), '1-0');
     expect(s.el).toContain('Τα Λευκά κέρδισαν με σταδιακό χτίσιμο: χωρίς ξαφνικό λάθος του αντιπάλου και με ίσο υλικό, το πλεονέκτημα έγινε καθαρό ως την 4η κίνηση και μετατράπηκε καθαρά σε νίκη.');
+    // If opponent commits blunders (e.g. -0.91 -> -1.45 -> -2.66?? -> -6.63??), must NOT claim "no sudden mistake"
+    const collapse = storyGame(fill([0, 0, 0, -91, -90, -145, -60, -266, -269, -663, -675], 20), '0-1');
+    expect(collapse.en).not.toContain('building up gradually');
+    expect(collapse.en).not.toContain('no sudden mistake');
   });
 
   it('(στ) ισορροπία από την αρχή ως το τέλος', () => {
