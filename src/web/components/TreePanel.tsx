@@ -8,11 +8,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { ListTree, ListOrdered, BookOpen, FolderOpen, X, DatabaseZap } from 'lucide-react';
 import { Position } from '../../core/chess.ts';
 import { INDEX_MAX_PLY_WHOLE, nextIndexDepth } from '../../core/indexDepth.ts';
-import { api, pickFiles, type DbInfo, type TreeMoveInfo } from '../api.ts';
+import { api, isAbortError, onServerEvent, pickFiles, type DbInfo, type TreeMoveInfo } from '../api.ts';
 import { L, fmtNum } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { ReindexDialog } from './DbTools.tsx';
 import { displaySan, type NotationStyle } from './Notation.tsx';
+import { TreeLruCache, shouldFetchPositionGames, treeCacheKey } from './treeCache.ts';
 
 interface Props {
   fen: string;
@@ -62,6 +63,13 @@ interface TablebaseResponse {
 const RESULTS = ['*', '1-0', '½-½', '0-1'];
 const surname = (name: string) => name.split(',')[0] || '?';
 
+interface CachedPosition {
+  tree: TreeResponse;
+  games: { total: number; games: RefGame[] } | null;
+}
+
+const treeClientCache = new TreeLruCache<CachedPosition>(128);
+
 export function ScoreBar({ w, d, l }: { w: number; d: number; l: number }) {
   const t = w + d + l || 1;
   const pw = (w / t) * 100;
@@ -88,6 +96,7 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [reindexTarget, setReindexTarget] = useState<{ db: DbInfo; suggested?: number } | null>(null);
+  const [dbRev, setDbRev] = useState(0);
 
   const eligibleDbs = library.filter((d) => d.games > 0 && d.busy?.kind !== 'convert');
   const effectiveDb =
@@ -96,6 +105,16 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
       : ([...eligibleDbs].sort((a, b) => b.games - a.games)[0]?.id ?? null);
   const effectiveEntry = effectiveDb ? library.find((d) => d.id === effectiveDb) ?? null : null;
   const effectiveBusy = Boolean(effectiveEntry?.busy);
+  const effectiveGames = effectiveEntry?.games ?? 0;
+  const effectiveStale = Boolean(effectiveEntry?.indexStale);
+
+  useEffect(() => {
+    return onServerEvent('db', (d: { id?: string }) => {
+      if (!d?.id) return;
+      treeClientCache.deleteByPrefix(`${d.id}\0`);
+      if (d.id === effectiveDb) setDbRev((v) => v + 1);
+    });
+  }, [effectiveDb]);
   const openReindex = (db: DbInfo, suggested?: number) => {
     if (dbId !== db.id) onDbChange(db.id);
     setReindexTarget({ db, suggested });
@@ -113,7 +132,29 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
 
   useEffect(() => {
     let alive = true;
+    const ac = new AbortController();
     setError(null);
+
+    const cacheKey = source === 'db' && effectiveDb ? treeCacheKey(effectiveDb, effectiveGames, effectiveStale, fen) : '';
+    const cached = cacheKey && !effectiveBusy ? treeClientCache.get(cacheKey) : undefined;
+    if (cached) {
+      setTree(cached.tree);
+      setGames(cached.games);
+      setLoading(false);
+      if (settings?.onlineLookups && pieces <= 7) {
+        void api
+          .get<TablebaseResponse | null>(`/api/online/tablebase?fen=${encodeURIComponent(fen)}`, { signal: ac.signal })
+          .then((r) => alive && setTb(r))
+          .catch(() => {});
+      } else {
+        setTb(null);
+      }
+      return () => {
+        alive = false;
+        ac.abort();
+      };
+    }
+
     const t = setTimeout(async () => {
       setLoading(true);
       try {
@@ -123,31 +164,49 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
             setGames(null);
             return;
           }
-          const r = await api.post<TreeResponse>(`/api/db/${effectiveDb}/tree`, { fen });
+          const r = await api.post<TreeResponse>(`/api/db/${effectiveDb}/tree`, { fen }, { signal: ac.signal });
           if (!alive) return;
           setTree(r);
-          // load games for this position after the tree (tree renders immediately)
-          const g = await api.post<{ total: number; games: RefGame[] }>(`/api/db/${effectiveDb}/position-games`, { fen, limit: 40 }).catch(() => null);
-          if (alive) setGames(g);
+          // Only load reference games when the position has indexed games (skips unindexed/empty/beyond-maxPly)
+          if (shouldFetchPositionGames(r)) {
+            const g = await api
+              .post<{ total: number; games: RefGame[] }>(`/api/db/${effectiveDb}/position-games`, { fen, limit: 40 }, { signal: ac.signal })
+              .catch((err) => {
+                if (isAbortError(err)) throw err;
+                return null;
+              });
+            if (!alive) return;
+            setGames(g);
+            if (cacheKey && !r.stale && !effectiveBusy && g) treeClientCache.set(cacheKey, { tree: r, games: g });
+          } else {
+            setGames(null);
+            if (cacheKey && r.indexed && !r.stale && !effectiveBusy) treeClientCache.set(cacheKey, { tree: r, games: null });
+          }
         } else {
-          const r = await api.get<BookResponse>(`/api/book?fen=${encodeURIComponent(fen)}`);
+          const r = await api.get<BookResponse>(`/api/book?fen=${encodeURIComponent(fen)}`, { signal: ac.signal });
           if (alive) setBook(r);
         }
         if (settings?.onlineLookups && pieces <= 7) {
-          const r = await api.get<TablebaseResponse | null>(`/api/online/tablebase?fen=${encodeURIComponent(fen)}`).catch(() => null);
+          const r = await api
+            .get<TablebaseResponse | null>(`/api/online/tablebase?fen=${encodeURIComponent(fen)}`, { signal: ac.signal })
+            .catch((err) => {
+              if (isAbortError(err)) throw err;
+              return null;
+            });
           if (alive) setTb(r);
         } else if (alive) setTb(null);
       } catch (e) {
-        if (alive) setError((e as Error).message);
+        if (alive && !isAbortError(e)) setError((e as Error).message);
       } finally {
         if (alive) setLoading(false);
       }
-    }, 150);
+    }, 30);
     return () => {
       alive = false;
       clearTimeout(t);
+      ac.abort();
     };
-  }, [fen, source, effectiveDb, effectiveBusy, pieces, settings?.onlineLookups, settings?.bookPath]);
+  }, [fen, source, effectiveDb, effectiveBusy, effectiveGames, effectiveStale, dbRev, pieces, settings?.onlineLookups, settings?.bookPath]);
 
   /** Polyglot book: file picker dialog (empty = detach; file stays on disk). */
   const chooseBook = async () => {

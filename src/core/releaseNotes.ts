@@ -334,8 +334,8 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
             fromUsers: true,
             title: { el: 'Καλύτερος διαχωρισμός παρτίδων στον Book Parser', en: 'Better game splitting in Book to Database' },
             desc: {
-              el: 'Αναγνωρίζει πλέον αριθμημένες κεφαλίδες («GAME ONE» κ.λπ.), αρχικά παικτών και στις δύο πλευρές, μορφές «vs.» σε 3 γραμμές, βιβλία τύπου New In Chess («Game:», «HISTORICAL PARALLEL»), μεγαλύτερες εισαγωγές πριν το 1. και πίνακες 2 στηλών χωρίς τελείες.',
-              en: 'Now recognizes spelled-out game headers ("GAME ONE", etc.), player initials on both sides, 3-line "vs." headers, New In Chess style headers ("Game:", "HISTORICAL PARALLEL"), longer introductions before move 1, and dotless 2-column move tables.',
+              el: 'Αναγνωρίζει πλέον αριθμημένες κεφαλίδες («GAME ONE» κ.λπ.), αρχικά παικτών και στις δύο πλευρές, μορφές «vs.» σε 3 γραμμές, σύγχρονες κεφαλίδες («Game:», «HISTORICAL PARALLEL»), μεγαλύτερες εισαγωγές πριν το 1. και πίνακες 2 στηλών χωρίς τελείες.',
+              en: 'Now recognizes spelled-out game headers ("GAME ONE", etc.), player initials on both sides, 3-line "vs." headers, modern book-style headers ("Game:", "HISTORICAL PARALLEL"), longer introductions before move 1, and dotless 2-column move tables.',
             },
           },
           {

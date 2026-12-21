@@ -1,13 +1,13 @@
 /** Strategy lessons: annotated games from the server, and the user's progress in each (in ui settings). */
 import { api } from '../api.ts';
-import { language } from '../i18n.ts';
+import { Lt, type Texts } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { setUiLater } from './store.ts';
 import { canReviewLesson, type GameLessonMode, type GameProgress } from '../../core/strategy.ts';
 
 export { canReviewLesson, type GameLessonMode, type GameProgress };
 
-type Text2 = { el: string; en: string };
+type Text2 = Texts;
 
 export interface GameLessonInfo {
   id: string;
@@ -49,7 +49,7 @@ export const gamesApi = {
 };
 
 /** Text in the user's language. */
-export const tr = (t: Text2): string => (language() === 'el' ? t.el : t.en);
+export const tr = (t: Text2): string => Lt(t);
 
 type ProgressMap = Record<string, GameProgress>;
 // stable object: the selector must return the same reference when there is no progress

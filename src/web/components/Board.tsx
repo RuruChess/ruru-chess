@@ -6,6 +6,7 @@ import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEv
 import { BLACK_BIT, F_C960, F_CASTLE, KING, PAWN, Position, QUEEN, ROOK, BISHOP, KNIGHT, castleRookSquare, moveFrom, moveTo, squareName } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { oneClickFroms, premoveTargets, type Premove } from './quickMove.ts';
+import { clientPointToSquare, type BoardRect } from './boardCoords.ts';
 import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { boardFrameOf, type BoardFrame } from '../themes.ts';
@@ -198,6 +199,8 @@ interface DragState {
   /** piece was already selected: second click deselects */
   again: boolean;
   pointerId: number;
+  /** cached SVG bounding box captured on pointerdown (avoids 60-120Hz getBoundingClientRect reflows during drag) */
+  rect: BoardRect;
 }
 
 interface FadingBatch {
@@ -395,18 +398,10 @@ export const Board = memo(function Board(props: BoardProps) {
     if (svgRef.current) svgRef.current.style.cursor = cursorFor(hoverRef.current);
   });
 
-  const pointToSquare = (clientX: number, clientY: number): { sq: number; x: number; y: number } | null => {
-    const svg = svgRef.current;
-    if (!svg) return null;
-    const r = svg.getBoundingClientRect();
-    const x = ((clientX - r.left) / r.width) * 8;
-    const y = ((clientY - r.top) / r.height) * 8;
-    if (x < 0 || y < 0 || x >= 8 || y >= 8) return { sq: -1, x, y };
-    const fx = Math.floor(x);
-    const fy = Math.floor(y);
-    const file = flipped ? 7 - fx : fx;
-    const rank = flipped ? fy : 7 - fy;
-    return { sq: rank * 16 + file, x, y };
+  const pointToSquare = (clientX: number, clientY: number, cachedRect?: BoardRect): { sq: number; x: number; y: number } | null => {
+    const r = cachedRect ?? svgRef.current?.getBoundingClientRect();
+    if (!r) return null;
+    return clientPointToSquare(clientX, clientY, r, flipped);
   };
 
   const tryMove = (from: number, to: number) => {
@@ -438,7 +433,9 @@ export const Board = memo(function Board(props: BoardProps) {
   const shapeColor = (e: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }) => (e.shiftKey ? 'R' : e.altKey ? 'Y' : e.ctrlKey || e.metaKey ? 'B' : 'G');
 
   const onPointerDown = (e: RPointerEvent<SVGSVGElement>) => {
-    const p = pointToSquare(e.clientX, e.clientY);
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const p = pointToSquare(e.clientX, e.clientY, rect);
     if (!p || p.sq < 0) return;
     if (promo) return;
     if (props.onSquareClick) {
@@ -483,6 +480,7 @@ export const Board = memo(function Board(props: BoardProps) {
         moved: false,
         again: selected === p.sq,
         pointerId: e.pointerId,
+        rect,
       };
       svgRef.current?.setPointerCapture?.(e.pointerId);
       if (svgRef.current) svgRef.current.style.cursor = 'grabbing';
@@ -521,7 +519,7 @@ export const Board = memo(function Board(props: BoardProps) {
   const onPointerMove = (e: RPointerEvent<SVGSVGElement>) => {
     const d = dragRef.current;
     if (d) {
-      const p = pointToSquare(e.clientX, e.clientY);
+      const p = pointToSquare(e.clientX, e.clientY, d.rect);
       if (!p) return;
       d.x = p.x;
       d.y = p.y;
@@ -562,7 +560,7 @@ export const Board = memo(function Board(props: BoardProps) {
       // ignore if capture already released
     }
     if (d.moved) setDragging(null);
-    const p = pointToSquare(e.clientX, e.clientY);
+    const p = pointToSquare(e.clientX, e.clientY, d.rect);
     syncCursor(p && p.sq >= 0 ? p.sq : -1);
     if (!p || p.sq < 0) return;
     if (p.sq === d.from) {

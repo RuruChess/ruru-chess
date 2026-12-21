@@ -1,7 +1,7 @@
 /** "Themes and difficulty": popover panel with difficulty, color, source (Lichess or collection), themes (in Greek, by category), and opening. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, Lo, fmtNum } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { normalize } from '../search.ts';
 import { Segmented } from '../components/ui/Segmented.tsx';
@@ -62,7 +62,6 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
     return () => clearTimeout(t);
   }, [oq]);
 
-  const el = language() === 'el';
   const set = (patch: Partial<PickFilters>) => onChange({ ...filters, ...patch });
   const toggle = (key: string) => set({ themes: filters.themes.includes(key) ? filters.themes.filter((k) => k !== key) : [...filters.themes, key] });
 
@@ -70,7 +69,7 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
     if (!info) return [];
     const nq = normalize(q.trim());
     // in Endgames, only endgame types
-    const themes = info.themes.filter((t) => t.bit !== null && (section !== 'endgame' || t.group === 'endgame') && (!nq || normalize(t.el).includes(nq) || normalize(t.en).includes(nq)));
+    const themes = info.themes.filter((t) => t.bit !== null && (section !== 'endgame' || t.group === 'endgame') && (!nq || normalize(t.el).includes(nq) || normalize(t.en).includes(nq) || normalize(L(t.el, t.en)).includes(nq)));
     return CATEGORY_ORDER.map((cat) => ({ cat, name: info.categories[cat], themes: themes.filter((t) => t.cat === cat) })).filter((g) => g.themes.length);
   }, [info, q, section]);
 
@@ -109,7 +108,7 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
             onChange={(v) => set({ difficulty: v })}
             options={(diffs.length ? diffs : [['normal', { delta: 0, el: 'Κανονικό', en: 'Normal' }]] as Array<[string, { delta: number; el: string; en: string }]>).map(([k, d]) => ({
               value: k,
-              label: el ? d.el : d.en,
+              label: L(d.el, d.en),
               title: d.delta ? L(`${d.delta > 0 ? '+' : '−'}${Math.abs(d.delta)} από τον βαθμό σου`, `${d.delta > 0 ? '+' : '−'}${Math.abs(d.delta)} from your rating`) : L('Γύρω από τον βαθμό σου', 'Around your rating'),
             }))}
           />
@@ -146,7 +145,7 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
                 <optgroup key={m} label={m === 'solve' ? L('Συλλογές: λύση', 'Collections: solve') : m === 'test' ? L('Τεστ: η καλύτερη κίνηση', 'Tests: the best move') : L('Εξάσκηση: η γραμμή της λύσης', 'Practice: the solution line')}>
                   {list.map((s) => (
                     <option key={s.key} value={s.key}>
-                      {el ? s.name.el : s.name.en} ({fmtNum(s.count)})
+                      {L(s.name.el, s.name.en)} ({fmtNum(s.count)})
                     </option>
                   ))}
                 </optgroup>
@@ -171,7 +170,7 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
             <span className="label">{L('Άνοιγμα', 'Opening')}</span>
             {filters.opening ? (
               <span className="chip">
-                {filters.opening}
+                {Lo(filters.opening.replace(/_/g, ' '))}
                 <button type="button" className="chip-x" aria-label={L('Αφαίρεση ανοίγματος', 'Remove opening')} onClick={() => set({ opening: '' })}>
                   <X className="ic ic-sm" aria-hidden />
                 </button>
@@ -196,7 +195,7 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
                           setOq('');
                         }}
                       >
-                        <span className="ellipsis">{o.family.replace(/_/g, ' ')}</span>
+                        <span className="ellipsis">{Lo(o.family.replace(/_/g, ' '))}</span>
                         <span className="faint tnum">{fmtNum(o.count)}</span>
                       </button>
                     ))}
@@ -230,7 +229,7 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
             {!info && <span className="faint">{L('Φόρτωση θεμάτων…', 'Loading themes…')}</span>}
             {groups.map((g) => (
               <div key={g.cat} className="tx-theme-group">
-                <div className="section-label">{g.name ? (el ? g.name.el : g.name.en) : g.cat}</div>
+                <div className="section-label">{g.name ? (L(g.name.el, g.name.en)) : g.cat}</div>
                 <div className="tx-theme-chips">
                   {g.themes.map((t) => {
                     const on = filters.themes.includes(t.key);
@@ -240,10 +239,10 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
                         type="button"
                         className={`chip tx-theme${on ? ' is-on' : ''}${t.verdict === 'weak' ? ' is-weak' : ''}`}
                         aria-pressed={on}
-                        title={`${el ? t.descEl : t.descEn}${t.verdict === 'weak' ? L(' · αδύναμο θέμα σου', ' · one of your weak themes') : t.verdict === 'strong' ? L(' · δυνατό θέμα σου', ' · one of your strong themes') : ''}`}
+                        title={`${L(t.descEl, t.descEn)}${t.verdict === 'weak' ? L(' · αδύναμο θέμα σου', ' · one of your weak themes') : t.verdict === 'strong' ? L(' · δυνατό θέμα σου', ' · one of your strong themes') : ''}`}
                         onClick={() => toggle(t.key)}
                       >
-                        {el ? t.el : t.en}
+                        {L(t.el, t.en)}
                         {t.verdict === 'weak' && <span className="tx-weak-mark">{L('αδύναμο', 'weak')}</span>}
                         {t.count !== null && <span className="faint tnum">{fmtNum(t.count)}</span>}
                       </button>

@@ -25,7 +25,7 @@ import {
 } from '../../core/prep.ts';
 import { intlLocale } from '../../core/lang.ts';
 import { api, onServerEvent } from '../api.ts';
-import { L, fmtDate, fmtNum, language } from '../i18n.ts';
+import { L, Lo, fmtDate, fmtNum, language } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { Board } from '../components/Board.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
@@ -540,7 +540,7 @@ function PrepReport({ prep, progress, onForget, onEdit, active }: { prep: PrepIn
           <table className="data-table compact prep-recent">
             <tbody>
               {rep.recent.slice(0, 15).map((g) => (
-                <tr key={g.id} onClick={() => openTab({ id: newTabId('game'), kind: 'game', title: '…', source: { dbId: prep.dbId, gameId: g.id }, orientation: g.color })} title={[g.event, g.opening].filter(Boolean).join(' · ')}>
+                <tr key={g.id} onClick={() => openTab({ id: newTabId('game'), kind: 'game', title: '…', source: { dbId: prep.dbId, gameId: g.id }, orientation: g.color })} title={[g.event, g.opening && Lo(g.opening)].filter(Boolean).join(' · ')}>
                   <td className="faint">{fmtDate(g.date)}</td>
                   <td>
                     <span className={`side ${g.color === 'white' ? 'w' : 'b'}`} aria-hidden />
@@ -645,7 +645,7 @@ function Explorer({
       p.makeMove(m);
       last = m;
       const o = eco?.lookup(p.hashHi, p.hashLo);
-      if (o) op = `${o.eco} ${o.name}`;
+      if (o) op = `${o.eco} ${Lo(o.name)}`;
     }
     return { fen: p.fen(), lastMove: last, opening: op };
   }, [visiblePath, eco]);

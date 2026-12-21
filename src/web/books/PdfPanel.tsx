@@ -27,7 +27,7 @@ import { ApiError, api, onServerEvent, pickFiles, type DbInfo } from '../api.ts'
 import { HEADER_TAGS, mergeHeaders, pgnWithHeaders, readHeaderText, textLines, type HeaderTag, type TextPiece } from '../../core/headerSnip.ts';
 import { parseHeaderBlock } from '../../core/pgn.ts';
 import type { NameMatch } from '../../core/nameMatch.ts';
-import { L } from '../i18n.ts';
+import { L, Ls } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { openPdf } from './pdfjs.ts';
 import { addMark, loadMarks, markLabel, removeMark, renameMark, saveMarks, type PdfMark } from './bookmarks.ts';
@@ -183,7 +183,7 @@ async function pngBase64(c: HTMLCanvasElement): Promise<string> {
 async function startSession(blob: Blob, name: string): Promise<string> {
   const res = await fetch(`/api/book/pdf-session?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: blob });
   const data = (await res.json().catch(() => null)) as { sid?: string; error?: string } | null;
-  if (!res.ok || !data?.sid) throw new Error(data?.error ?? `HTTP ${res.status}`);
+  if (!res.ok || !data?.sid) throw new Error(Ls(data?.error ?? `HTTP ${res.status}`));
   return data.sid;
 }
 
@@ -196,7 +196,7 @@ async function convertEpub(f: File): Promise<ArrayBuffer> {
   });
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(data?.error ?? `HTTP ${res.status}`);
+    throw new Error(Ls(data?.error ?? `HTTP ${res.status}`));
   }
   return res.arrayBuffer();
 }
@@ -218,7 +218,7 @@ async function detect(c: HTMLCanvasElement, single: boolean): Promise<Found> {
   if (!png) throw new Error(L('Η εικόνα της σελίδας δεν φτιάχτηκε.', 'The page image could not be made.'));
   const res = await fetch(`/api/book/page-diagrams${single ? '?single=1' : ''}`, { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: png });
   const data = (await res.json().catch(() => null)) as (Found & { error?: string }) | null;
-  if (!res.ok || !data) throw new Error(data?.error ?? `HTTP ${res.status}`);
+  if (!res.ok || !data) throw new Error(Ls(data?.error ?? `HTTP ${res.status}`));
   return data;
 }
 

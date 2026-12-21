@@ -7,6 +7,7 @@ import { Archive, ChevronLeft, ChevronRight, Database, FileText, FileUp, Folder,
 import { parseGames, writeGame } from '../../core/pgn.ts';
 import { api, type DbInfo, type GameRow, type JobInfo } from '../api.ts';
 import { L, fmtBytes, fmtDate, fmtNum, resultText } from '../i18n.ts';
+import { folderLabel } from '../libraryView.ts';
 import { reportError, useApp } from '../store.ts';
 
 const LIST = 150;
@@ -212,7 +213,7 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
                 {folder.entries.map((e) => (
                   <button key={e.path} type="button" className={`gx-item${e.dir ? ' dir' : ''}`} onClick={() => (e.dir ? void browse(e.path) : void openFile(e))} title={e.dir ? '' : L('Άνοιγμα', 'Open')}>
                     {e.dir ? <Folder size={14} aria-hidden /> : fileIcon(e.name)}
-                    <span className="gx-name">{e.name}</span>
+                    <span className="gx-name">{e.dir ? folderLabel(e.name, folder.dir, settings?.databasesDir) : e.name}</span>
                     {e.dir ? <ChevronRight size={14} aria-hidden /> : <span className="gx-count faint">{fmtBytes(e.size)}</span>}
                   </button>
                 ))}

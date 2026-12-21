@@ -4,7 +4,7 @@ import { Cpu, Eye, EyeOff, Flag, FlipVertical2, Lightbulb, Lock, SkipForward, Un
 import { parseSquare } from '../../core/chess.ts';
 import type { GameNode, Shape } from '../../core/game.ts';
 import { parseGames } from '../../core/pgn.ts';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, Lo, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { writeGame } from '../../core/pgn.ts';
 import { Board } from '../components/Board.tsx';
@@ -205,7 +205,7 @@ export function SolverView({ feed, mode, angle, active, commandsRef, side, empty
       id: s.p.id,
       fen: s.p.fen,
       moves: s.p.moves,
-      sourceName: s.p.source === 'lichess' ? undefined : language() === 'el' ? s.p.sourceName.el : s.p.sourceName.en,
+      sourceName: s.p.source === 'lichess' ? undefined : L(s.p.sourceName.el, s.p.sourceName.en),
       gameUrl: s.p.gameUrl,
       played: s.played,
       wrong: s.wrong ? { ply: s.wrong.ply, uci: s.wrong.uci, reply: session.refute.data?.lineUci } : null,
@@ -466,7 +466,7 @@ export function SolverView({ feed, mode, angle, active, commandsRef, side, empty
                   <span className={`side ${p.color === 'white' ? 'w' : 'b'}`} aria-hidden />
                   <span>{L(`Παίζεις με τα ${p.color === 'white' ? 'λευκά' : 'μαύρα'}`, `You play ${p.color === 'white' ? 'White' : 'Black'}`)}</span>
                   <span className="faint tx-id">
-                    {p.source === 'lichess' ? '' : `${language() === 'el' ? p.sourceName.el : p.sourceName.en} · `}#{/^\d{10}$/.test(p.id) ? Number(p.id) % 10_000_000 : p.id}
+                    {p.source === 'lichess' ? '' : `${L(p.sourceName.el, p.sourceName.en)} · `}#{/^\d{10}$/.test(p.id) ? Number(p.id) % 10_000_000 : p.id}
                   </span>
                 </div>
 
@@ -615,7 +615,7 @@ export function SolverView({ feed, mode, angle, active, commandsRef, side, empty
                       {p.opening && (
                         <div className="tx-kv ellipsis">
                           <span className="faint">{L('Άνοιγμα', 'Opening')}</span>
-                          <span className="ellipsis">{p.opening.family}</span>
+                          <span className="ellipsis">{Lo(p.opening.family.replace(/_/g, ' '))}</span>
                         </div>
                       )}
                       <ThemeChips themes={p.themes} />

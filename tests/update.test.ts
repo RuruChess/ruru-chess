@@ -113,8 +113,8 @@ describe('αθόρυβη ενημέρωση Windows στο κλείσιμο (/VE
     expect(HOST_CAPS).toContain('update-splash');
   });
 
-  it('updateSplashLabels καλύπτει και τις 10 γλώσσες χωρίς κενά και χωρίς em/en-dashes', () => {
-    expect(APP_LANGS).toHaveLength(10);
+  it('updateSplashLabels καλύπτει και τις 11 γλώσσες χωρίς κενά και χωρίς em/en-dashes', () => {
+    expect(APP_LANGS).toHaveLength(11);
     for (const l of APP_LANGS) {
       const meta = updateSplashLabels(l.code, '4.2.0');
       expect(meta.version).toBe('4.2.0');

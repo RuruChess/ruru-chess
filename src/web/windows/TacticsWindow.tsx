@@ -4,7 +4,7 @@ import '../tactics/improve.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, ChartLine, CircleCheck, CircleX, Flame, Gauge, Grid3x3, Library, Puzzle, RotateCcw, SlidersHorizontal, Square, Timer, Zap, RefreshCw, Repeat, ArrowLeft, Download, ListOrdered } from 'lucide-react';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, fmtNum } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
 import { useCommandScope, type Command } from '../commands.ts';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
@@ -395,7 +395,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
     content = <ImportScreen onReady={onImported} section={section} onOpen={openCollection} />;
   } else if (view === 'collection' && col) {
     const src = secSources.find((s) => s.key === col.key);
-    const name = src ? (language() === 'el' ? src.name.el : src.name.en) : col.key;
+    const name = src ? (L(src.name.el, src.name.en)) : col.key;
     content =
       col.index === null || !colFeed ? (
         <CollectionBrowser sources={secSources} current={col.key} file={col.file} onSource={(k) => setCol({ key: k, file: '', index: null, seq: Date.now() })} onFile={(f) => setCol({ ...col, file: f, index: null })} onPick={(i) => setCol({ ...col, index: i, seq: Date.now() })} />

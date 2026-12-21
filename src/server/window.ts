@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { browserArgs, connectBrowser } from './browser.ts';
 import { findChromium, openUrlCommand, spawnDetached } from './desktop.ts';
+import type { AppLang } from '../core/lang.ts';
 
 export interface AppWindowRequest {
   url: string;
@@ -31,7 +32,7 @@ export interface FileDialogRequest {
 export interface ScreenSnipRequest {
   type: 'screen-snip';
   id: string;
-  lang: 'el' | 'en';
+  lang: AppLang;
   /** Opens the small floating bar first so the user can scroll before taking a snip. */
   waitFirst?: boolean;
   /** How many snips are already in the dialog (for the x/8 counter). */
@@ -206,7 +207,7 @@ function parseSnipResult(v: unknown): ScreenSnipResult | null {
  * Global screen snip via Electron: null if the host does not support it (e.g. plain browser or old Electron).
  */
 export function askHostScreenSnip(
-  lang: 'el' | 'en' = 'en',
+  lang: AppLang = 'en',
   opts?: { waitFirst?: boolean; existingCount?: number; maxSnips?: number },
 ): Promise<ScreenSnipResult> | null {
   const req: ScreenSnipRequest = {

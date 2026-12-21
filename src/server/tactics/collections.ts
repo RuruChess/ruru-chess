@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Position } from '../../core/chess.ts';
+import type { AppLang } from '../../core/lang.ts';
 import { parseGames } from '../../core/pgn.ts';
 import { deriveThemes, standardUci, validateLine, type PracticeGoal, type TestGoal } from '../../core/puzzle.ts';
 import { dbTask, OTHER_SOURCE, refreshCountsAsync, saveSource } from './catalog.ts';
@@ -225,6 +226,9 @@ async function readLucas(def: SourceDef, ctx: JobContext): Promise<RawPuzzle[]> 
 // ---------------------------------------------------------------------------
 // Built-in collections: app lessons (src/data/lessons)
 
+/** Lesson text in Greek and English, and in any further language translated in the data (e.g. pt). */
+export type LessonText = { el: string; en: string } & Partial<Record<AppLang, string>>;
+
 /** A lesson: position, goal, commented solution (identical moves in both languages), key takeaway, source. */
 export interface Lesson {
   /** stable sequence number (used in the ID) */
@@ -232,18 +236,18 @@ export interface Lesson {
   /** order in the lesson sequence (easy to hard; defaults to sequence number) */
   order?: number;
   /** lesson tier (section) */
-  part: { el: string; en: string };
+  part: LessonText;
   fen: string;
   /** first move of the solution is the opponent's */
   pre?: boolean;
   goal: 'win' | 'draw';
   rating: number;
   themes?: string[];
-  title: { el: string; en: string };
-  intro?: { el: string; en: string };
-  summary: { el: string; en: string };
+  title: LessonText;
+  intro?: LessonText;
+  summary: LessonText;
   /** PGN moves with {comments} and (subvariations) */
-  solution: { el: string; en: string };
+  solution: LessonText;
   /** Wikipedia article (with revision) or public-domain book; if omitted: Ruru original lesson */
   source?: { article: string; oldid: number; url: string } | { book: string; author: string; year: number; chapter?: string };
 }
@@ -263,18 +267,18 @@ export interface GameLesson {
   event: string;
   year: number;
   result: string;
-  opening: { el: string; en: string };
-  title: { el: string; en: string };
-  theme: { el: string; en: string };
-  intro: { el: string; en: string };
-  summary: { el: string; en: string };
+  opening: LessonText;
+  title: LessonText;
+  theme: LessonText;
+  intro: LessonText;
+  summary: LessonText;
   annotator: string;
   /** lang: source book language if not English (in which case English is also a translation) */
   source: { book: string; author: string; year: number; game: number; lang?: 'de' };
   /** PGN moves with {comments} and (variations), identical moves in both languages */
-  pgn: { el: string; en: string };
+  pgn: LessonText;
   /** before main-line ply `ply`: "what would you play?" (best: moves recommended by the annotator) */
-  questions: Array<{ ply: number; ask: { el: string; en: string }; best: string[]; criticised?: boolean }>;
+  questions: Array<{ ply: number; ask: LessonText; best: string[]; criticised?: boolean }>;
 }
 
 let gameLessons: GameLesson[] | null = null;
@@ -321,6 +325,8 @@ function readBundled(def: SourceDef): RawPuzzle[] {
         summary: x.summary,
         solution: x.solution.el,
         solutionEn: x.solution.en,
+        // the other translations of the solution, by language ({ pt: … })
+        solutions: Object.fromEntries(Object.entries(x.solution).filter(([k]) => k !== 'el' && k !== 'en')),
         ...(x.source && 'article' in x.source ? { article: x.source.article, oldid: x.source.oldid, url: x.source.url } : {}),
         ...(x.source && 'book' in x.source ? { book: x.source.book, author: x.source.author, year: x.source.year } : {}),
       },

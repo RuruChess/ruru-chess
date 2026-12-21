@@ -225,12 +225,15 @@ async function main() {
     assert(w.count === 1, `μόνο λευκά: περίμενα 1, βρέθηκαν ${w.count}`);
   });
 
-  await check('Δέντρο ανοιγμάτων', async () => {
+  await check('Δέντρο ανοιγμάτων & παρτίδες θέσης', async () => {
     const t = await ok('POST', `/api/db/${dbId}/tree`, {});
     assert(t.indexed, 'χωρίς ευρετήριο θέσεων');
     const e4 = t.moves.find((m) => m.uci === 'e2e4');
     const d4 = t.moves.find((m) => m.uci === 'd2d4');
     assert(e4 && d4, `κινήσεις: ${t.moves.map((m) => m.uci).join(' ')}`);
+    const pg = await ok('POST', `/api/db/${dbId}/position-games`, { fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2', limit: 10 });
+    assert(pg.total === 2 && pg.games.length === 2, `position-games: total=${pg.total} len=${pg.games.length}`);
+    assert(pg.games[0].next.length > 0, 'λείπει η συνέχεια της παρτίδας');
   });
 
   await check('Διπλές παρτίδες (χωρίς σήμανση)', async () => {

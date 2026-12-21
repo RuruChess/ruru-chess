@@ -4,8 +4,15 @@ import { START_FEN } from '../src/core/chess.ts';
 import { COOLDOWN, coachMemory, coachMove, coachPlain, coachSegments, evalBand, type CoachInput, type CoachMemory } from '../src/core/coach.ts';
 import { reviewGame, type GameEval } from '../src/core/review.ts';
 
-const c = (fen: string, uci: string, o: Partial<CoachInput> = {}, mem: CoachMemory = coachMemory()) =>
-  coachMove(
+/** Portuguese for every comment: present whenever the English is, with no Greek or English left in it */
+const ptOk = (t: { en: string; pt: string } | null | undefined) => {
+  if (!t) return;
+  expect(Boolean(t.pt), t.en).toBe(Boolean(t.en));
+  expect(t.pt, t.en).not.toMatch(/[\u0370-\u03ff]|\b(the|would|have|with|was|wins|on)\b/);
+};
+
+const c = (fen: string, uci: string, o: Partial<CoachInput> = {}, mem: CoachMemory = coachMemory()) => {
+  const r = coachMove(
     {
       fen,
       uci,
@@ -20,6 +27,9 @@ const c = (fen: string, uci: string, o: Partial<CoachInput> = {}, mem: CoachMemo
     },
     mem,
   );
+  ptOk(r);
+  return r;
+};
 
 describe('coach: τακτική της κίνησης', () => {
   it('ματ', () => {
@@ -33,6 +43,7 @@ describe('coach: τακτική της κίνησης', () => {
     expect(r.key).toBe('fork');
     expect(r.el).toBe('Πιρούνι: ο ίππος χτυπά τον βασιλιά και τον πύργο.');
     expect(r.en).toBe('A fork: the knight hits the king and the rook.');
+    expect(r.pt).toBe('Garfo: o cavalo ataca o rei e a torre.');
     // without material gain on the line, it is not called a "fork"
     expect(c('r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', 'b5c7', { reply: ['e8d7'] }).key).not.toBe('fork');
   });
@@ -101,6 +112,17 @@ describe('coach: στρατηγική', () => {
     });
     expect(r.el).toBe('Άνοιγμα: C50 Italian Game. Αναπτύσσει τον αξιωματικό στο c4.');
     expect(r.en).toBe('Opening: C50 Italian Game. Develops the bishop to c4.');
+    // the Portuguese name the UI passes along ("pt"), else the English one
+    expect(r.pt).toBe('Abertura: C50 Italian Game. Desenvolve o bispo para c4.');
+    const named = c('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3', 'f1c4', {
+      cls: 'book',
+      phase: 'opening',
+      ply: 5,
+      lastBook: true,
+      opening: { eco: 'C50', name: 'Italian Game', pgn: '', pt: 'Abertura Italiana' },
+    });
+    expect(named.pt).toBe('Abertura: C50 Abertura Italiana. Desenvolve o bispo para c4.');
+    expect(named.en).toBe(r.en);
     // the header already says "Theory": only what the move does
     expect(c(START_FEN, 'e2e4', { cls: 'book', phase: 'opening', ply: 1 }).en).toBe('Takes the centre with the pawn on e4.');
     // firstOutOfBook does not claim "Leaves the book" / "Βγαίνει από τη θεωρία"
@@ -220,7 +242,7 @@ describe('coach: τιμωρία, επαναλήψεις, κείμενο', () => 
     const dev = (uci: string) => c(START_FEN, uci, { phase: 'opening', ply: 1 }, mem);
     expect(dev('g1f3').el).toBe('Αναπτύσσει τον ίππο στο f3.');
     // immediately after: silence (not "Develops..." again)
-    expect(dev('b1c3')).toEqual({ key: 'best', el: '', en: '' });
+    expect(dev('b1c3')).toEqual({ key: 'best', el: '', en: '', pt: '' });
     for (let i = 2; i < COOLDOWN; i++) dev('e2e3');
     expect(dev('b1c3').el).toBe('Ο ίππος βγαίνει στο c3.');
     expect(mem.times.get('develop')).toBe(2);
@@ -251,6 +273,9 @@ describe('coach: τιμωρία, επαναλήψεις, κείμενο', () => 
     expect(r.moves[0].coach?.el).toBe('Πιάνει το κέντρο με το πιόνι στο e4.');
     expect(r.moves[1].coach).toBeNull();
     expect(r.moves[2].coach?.en).toBe('Develops the knight to f3.');
+    expect(r.moves[2].coach?.pt).toBe('Desenvolve o cavalo para f3.');
+    ptOk(r.summary);
+    for (const m of r.moves) ptOk(m.coach);
   });
 });
 
@@ -288,6 +313,7 @@ describe('coach: νέοι ανιχνευτές', () => {
     const f = c('r3k3/8/8/8/8/N7/8/4K3 w - - 0 1', 'a3b5');
     expect(f.el).toBe('Στήνει πιρούνι: το ⟨Nc7+⟩ θα χτυπούσε τον βασιλιά και τον πύργο.');
     expect(f.en).toBe('Sets up a fork: ⟨Nc7+⟩ would hit the king and the rook.');
+    expect(f.pt).toBe('Prepara um garfo: ⟨Nc7+⟩ atacaria o rei e a torre.');
     expect(c('4k3/8/8/8/8/2n5/8/R3K3 w - - 0 1', 'a1a3').el).toBe('Απειλεί τον ίππο στο c3.');
   });
 
@@ -424,7 +450,7 @@ describe('coach: βελτιώσεις v4.2', () => {
     const fen = 'r2q1rk1/pb3ppp/4pn2/3P4/2P5/2N2N2/PP2PPBP/R1BQ1RK1 w - - 0 12';
     const r = c(fen, 'f3e5', {
       cls: 'great',
-      reason: { el: 'Η μόνη κίνηση που κρατάει το πλεονέκτημα', en: 'The only move that keeps the advantage' },
+      reason: { el: 'Η μόνη κίνηση που κρατάει το πλεονέκτημα', en: 'The only move that keeps the advantage', pt: 'O único lance que mantém a vantagem' },
       after: { cp: 278, mate: null },
     });
     expect(r.el).toBe('Η μόνη κίνηση που κρατάει το πλεονέκτημα. Ανοίγει τη διαγώνιο για τον αξιωματικό στο g2, που προστατεύει το πιόνι στο d5.');

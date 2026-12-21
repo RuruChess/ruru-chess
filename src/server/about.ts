@@ -246,6 +246,15 @@ const SPLASH_LABELS: Record<AppLang, UpdateSplashMeta['labels']> = {
     error: 'Yangilanishni yakunlab bo\'lmadi.',
     close: 'Yopish',
   },
+  pt: {
+    title: 'Atualizando o Ruru Chess',
+    preparing: 'Preparando a atualização...',
+    installing: 'Instalando a atualização...',
+    finishing: 'Concluindo a instalação...',
+    launching: 'Iniciando o Ruru Chess...',
+    error: 'Não foi possível concluir a atualização.',
+    close: 'Fechar',
+  },
   zh: {
     title: '正在更新 Ruru Chess',
     preparing: '正在准备更新...',
