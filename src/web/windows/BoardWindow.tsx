@@ -1265,6 +1265,10 @@ export function BoardWindow({
       case 'ArrowUp':
       case 'ArrowDown': {
         const dir = e.key === 'ArrowDown' ? 1 : -1;
+        if (ctrlKey && !e.altKey && source?.viewKey) {
+          void gotoNeighbor(dir);
+          break;
+        }
         const gx = navGoalX.current?.node === ctrl.node ? navGoalX.current.x : undefined;
         const step = stepNotationRow(notationRef.current, ctrl.game.root, ctrl.node, dir, gx);
         if (step) {
@@ -1300,15 +1304,13 @@ export function BoardWindow({
         if (!ctrl.node.isRoot) ctrl.deleteRemaining(ctrl.node);
         break;
       case 'PageDown':
-      case ']':
-        if (!ctrlKey && !e.altKey && source?.viewKey && !(e.key === 'PageDown' && t?.closest('.pdf-body'))) {
+        if (!ctrlKey && !e.altKey && source?.viewKey && !t?.closest('.pdf-body')) {
           void gotoNeighbor(1);
           break;
         }
         return;
       case 'PageUp':
-      case '[':
-        if (!ctrlKey && !e.altKey && source?.viewKey && !(e.key === 'PageUp' && t?.closest('.pdf-body'))) {
+        if (!ctrlKey && !e.altKey && source?.viewKey && !t?.closest('.pdf-body')) {
           void gotoNeighbor(-1);
           break;
         }
@@ -1823,10 +1825,10 @@ export function BoardWindow({
         {source?.viewKey && (
           <>
             <span className="sep" />
-            <button className="icon-btn" title={`${L('Προηγούμενη παρτίδα', 'Previous game')} (PageUp / [)`} onClick={() => void gotoNeighbor(-1)}>
+            <button className="icon-btn" title={`${L('Προηγούμενη παρτίδα', 'Previous game')} (Ctrl+↑ / PageUp)`} onClick={() => void gotoNeighbor(-1)}>
               <SkipBack size={16} />
             </button>
-            <button className="icon-btn" title={`${L('Επόμενη παρτίδα', 'Next game')} (PageDown / ])`} onClick={() => void gotoNeighbor(1)}>
+            <button className="icon-btn" title={`${L('Επόμενη παρτίδα', 'Next game')} (Ctrl+↓ / PageDown)`} onClick={() => void gotoNeighbor(1)}>
               <SkipForward size={16} />
             </button>
           </>
