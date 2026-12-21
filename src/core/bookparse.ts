@@ -4018,8 +4018,9 @@ const SOLUTION_RE = /^\s*(?:(?:exercise|ex\.|position|puzzle|problem|test|diagra
 /** Exercise code with letter and chapter ("E3.01 **"): below the diagram, and at the start of the solution. */
 const CODE_LABEL_RE = /^\s*(?:[WB]\s+)?([A-Z]\d{1,2}\.\d{1,3})(?=[\s*/]|$)/;
 const CODE_SOLUTION_RE = /^\s*([A-Z]\d{1,2}\.\d{1,3})()\s+(\S.*)$/;
-// exercise label "Ex. 6-7" (chapter-number; from an image, with junk around it: ">Ex. 6-1<", "YEx. 6-4 ★")
-const EX_LABEL_RE = /^\W{0,2}\p{Lu}?\W?Ex\s?\.?\s?(\d{1,2})\s?[-–]\s?(\d{1,2})(?!\d)/u;
+// exercise label "Ex. 6-7" (chapter-number; from an image, with junk around it: ">Ex. 6-1<", "YEx. 6-4 ★", a number from the
+// margin's chapter tab before it, read with a digit or two more: "202 Ex. 5-9")
+const EX_LABEL_RE = /^\W{0,2}(?:\d{1,4}\s)?\p{Lu}?\W?Ex\s?\.?\s?(\d{1,2})\s?[-–]\s?(\d{1,2})(?!\d)/u;
 const EX_LABEL_REST_RE = /^[\s<>★*.]*/;
 // "Ex. 6-11" stuck to the end of the previous solution (after the end of a sentence or an evaluation sign)
 const EX_LABEL_MID_RE = /(?<=[.!?+#)–-]\s{0,2}|\b[01½]-[01½]\s)Ex\s?\.?\s?(\d{1,2})\s?[-–]\s?(\d{1,2})(?!\d)/u;
@@ -4467,14 +4468,25 @@ function sliceRuns(runs: BookRun[], from: number): BookRun[] {
 }
 
 /** Does the first move in the text match the diagram position? `null`: the text has no move. */
-function firstMoveFits(d: BookDiagram, text: string, bare: boolean): boolean | null {
+function firstMoveFits(d: BookDiagram, text: string, bare: boolean, lost = false): boolean | null {
   const t = tokenize([{ text: normalizeBookText(text), main: false }], bare).find((x): x is Extract<Token, { k: 'move' }> => x.k === 'move');
   if (!t) return null;
   const sides: Array<'w' | 'b'> = t.num !== null ? [t.black ? 'b' : 'w'] : ['w', 'b'];
   return sides.some((side) => {
     const num = t.num ?? 1;
     try {
-      if (sanIn(Position.fromFen(diagramFen(d.placement, side, num)), t.san) !== 0) return true;
+      const pos = Position.fromFen(diagramFen(d.placement, side, num));
+      if (sanIn(pos, t.san) !== 0) return true;
+      // (a piece move whose piece the reader lost reads as a pawn move, "1.h6!" for 1.♖h6!: a piece that can go there)
+      if (lost && /^[a-h][1-8][+#]?$/.test(t.san)) {
+        for (const p of PIECES) {
+          try {
+            if (pos.parseSan(p + t.san)) return true;
+          } catch {
+            // not this piece
+          }
+        }
+      }
     } catch {
       // fallback en passant check below
     }
@@ -4666,7 +4678,8 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
     // (a word or line without lowercase letters and without a year, "TTREE": noise from the black bar of the scanned
     // title)
     t = t.replace(/(?:^|\s)[\p{Lu}\d]{4,}(?=\s|$)/gu, (w) => (/^\s?(?:1[5-9]|20)\d\d$/.test(w) ? w : '')).trim();
-    if (!t || (!/\p{Ll}/u.test(t) && !/(?:1[5-9]|20)\d\d/.test(t)) || (t.match(/\p{L}/gu)?.length ?? 0) < 4) return;
+    // (a year left alone, "USSR 1974" without the capitals, is still the game's year)
+    if (!t || (!/\p{Ll}/u.test(t) && !/(?:1[5-9]|20)\d\d/.test(t)) || ((t.match(/\p{L}/gu)?.length ?? 0) < 4 && !/^(?:1[5-9]|20)\d\d$/.test(t))) return;
     // "A.Name-B.Name Site Year" on one line: a comma after the second player, as when the site is a separate line
     t = t.replace(/(\p{L}[.']?)\s?[–—-]\s?(?=\p{Lu})/u, '$1 – ');
     t = t.replace(/^([^,–]+ – \p{Lu}\.\s?\p{Lu}[\p{L}'’-]+) (?=\p{Lu}[^,]*\b(?:1[5-9]|20)\d\d$)/u, '$1, ');
@@ -4719,7 +4732,9 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
     // (a solution label without a diagram, when the exercise's label was not read: the end of the previous solution; the
     // game that follows belongs to the text)
     if (ex) cur = null;
-    if (cur?.ex && !p.diagram && !cur.paras.length && !FIRST_MOVE_RE.test(p.text) && (p.heading || p.centered || p.text.length <= 80)) {
+    // (a move whose piece the reader lost, "1.xc7??", "(1 point) 1.xf6!", is a move too, not part of the header)
+    const lostPiece = /(?:^|\s)\d{1,3}\s?\.(?:\s?\.\.|…)?\s?x[a-h][1-8]/.test(p.text);
+    if (cur?.ex && !p.diagram && !cur.paras.length && !FIRST_MOVE_RE.test(p.text) && !lostPiece && (p.heading || p.centered || p.text.length <= 80)) {
       // (one line, one part: the players and the site are often two lines of the same paragraph)
       const ls = p.lineStarts ?? [];
       [0, ...ls].forEach((a, k) => exHead(cur!, p.text.slice(a, ls[k] ?? p.text.length)));
@@ -4733,8 +4748,8 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
       takeMoves(p, i);
       continue;
     }
-    // (solution moves written as a heading, "2...g5": the solution continues)
-    if (cur?.ex && p.heading && !p.diagram && /^\s*\d{1,3}\s?\./.test(p.text)) {
+    // (solution moves written as a heading, "2...g5", or on a centered line, "1.♕a8+ ♔h7 2.♕h8+!!": the solution continues)
+    if (cur?.ex && (p.heading || p.centered) && !p.diagram && /^\s*(?:\(\d{1,2} points?\)\s*)?\d{1,3}\s?\./.test(p.text)) {
       cur.paras.push(p);
       cur.ex.push(i);
       consumed.add(i);
@@ -4762,6 +4777,9 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
       consumed.add(i);
       continue;
     }
+    // (the solutions pages' running heading at the top of the next page, "Solutions": the solution goes on after it, a
+    // game from move 1 that reaches its exercise's position there)
+    if (cur?.ex && cur.paras.length && p.heading && !p.diagram && /^\s*solutions?\s*$/i.test(p.text)) continue;
     if (p.diagram || p.heading || p.centered) {
       // (margin caption right after the solution heading: stays in the solution)
       if (cur?.titled && !cur.paras.length && p.centered && !p.heading && !p.diagram) {
@@ -4841,7 +4859,9 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
   // an "Ex." solution that does not play in the diagram's position (a whole game from the start, "1.♘f3 …"): it stays in
   // the flow of the text; the diagram stays an exercise without a solution
   for (const [d, sol] of [...solutions]) {
-    const first = sol.ex && sol.paras.find((q) => FIRST_MOVE_RE.test(q.text) || /^\s*\d{1,3}\s?\./.test(q.text));
+    // (as normalized: "1.xg6!!", a capture whose piece the reader lost, is the first move, not the "1...fxg6" after it)
+    const firstPara = sol.ex && sol.paras.find((q) => FIRST_MOVE_RE.test(normalizeBookText(q.text)) || /^\s*\d{1,3}\s?\./.test(q.text));
+    const first = firstPara ? { ...firstPara, text: normalizeBookText(firstPara.text) } : undefined;
     // (from the first numbered move: before it the prose has squares, "a6, b6 and c6", that are not moves)
     const at = first ? (FIRST_MOVE_RE.exec(first.text)?.index ?? 0) : 0;
     if (!first) continue;
@@ -4862,6 +4882,10 @@ function linkExercises(paras: BookParagraph[], bare: boolean): { solutions: Map<
       sol.mark = mark;
       continue;
     }
+    // (or a piece move whose piece the reader lost, "1.h6!" for 1.♖h6!; not a "1.e4" that plays from the initial
+    // position: a whole game, which stays in the text)
+    const opening = /^1\s?\.(?!\s?\.)/.test(from) && firstMoveFits({ placement: START_FEN.split(' ')[0], turn: 'w', label: null, caption: '' }, from, bare) === true;
+    if (!opening && firstMoveFits(paras[d].diagram!, first.text.slice(at), bare, true)) continue;
     solutions.delete(d);
     // (not the paragraph shared with the previous solution, when the label was stuck inside it)
     for (const k of sol.ex!) if (![...solutions.values()].some((o) => o.ex?.includes(k))) consumed.delete(k);
