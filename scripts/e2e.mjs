@@ -495,6 +495,31 @@ async function main() {
     }
   });
 
+  await check('Καρτέλα Ανοίγματα: κινήσεις, δέντρο, παρτίδες θέσης, Πίσω/Αρχή', async () => {
+    await page.locator('.tab', { hasText: DB_NAME }).click();
+    await win().locator('.db-side button', { hasText: 'Ανοίγματα' }).click();
+    await win().locator('.openings-pane').waitFor();
+    // wait for starting tree to load (e4 and d4)
+    await win().locator('.op-tree .tree-move', { hasText: 'e4' }).waitFor();
+    // click e4 in the tree, then play e5 on the board via drag
+    await win().locator('.op-tree .tree-move', { hasText: 'e4' }).click();
+    await win().locator('.op-tree .tree-move', { hasText: 'e5' }).waitFor();
+    await drag('e7', 'e5');
+    await waitFen(FEN.e4e5);
+    // reference games for 1.e4 e5 should appear (Kasparov / Karpov)
+    await win().locator('.op-tree .ref-table tbody tr').first().waitFor();
+    const refCount = await win().locator('.op-tree .ref-table tbody tr').count();
+    assert(refCount === 2, `περίμενα 2 παρτίδες στη 1.e4 e5, βρέθηκαν ${refCount}`);
+    // step Back and Start (served from client LRU cache without stale games)
+    await win().locator('.op-line button', { hasText: 'Πίσω' }).click();
+    await win().locator('.op-tree .tree-move', { hasText: 'e5' }).waitFor();
+    await win().locator('.op-line button', { hasText: 'Αρχή' }).click();
+    await waitFen(FEN.start);
+    // switch back to Games tab cleanly
+    await win().locator('.db-side button', { hasText: 'Παρτίδες' }).click();
+    await win().locator('.gl-row').first().waitFor();
+  });
+
   await check('Κανένα σφάλμα στην κονσόλα, στη σελίδα ή στον server', async () => {
     const serverErrors = serverErr
       .split(/\r?\n/)

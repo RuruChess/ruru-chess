@@ -83,6 +83,23 @@ export interface GameRow {
   flags: number;
 }
 
+export interface RankCandidate {
+  id: number;
+  welo: number;
+  belo: number;
+  date: number;
+}
+
+export interface TreeFallbackRow {
+  id: number;
+  result: number;
+  welo: number;
+  belo: number;
+  date: number;
+  fen: string | null;
+  tokens: Uint16Array;
+}
+
 export interface NewGame {
   headers: Record<string, string>;
   tokens: Uint16Array;
@@ -377,7 +394,7 @@ export class GameDatabase {
   growing: { count: number; maxId: number } | null = null;
 
   /** `format`: only for new files (e.g., 1 in tests for a 2.2.0-style database). */
-  constructor(file: string, opts: { create?: boolean; reader?: boolean; format?: number } = {}) {
+  constructor(file: string, opts: { create?: boolean; reader?: boolean; format?: number; cacheKb?: number } = {}) {
     if (!opts.create && !fs.existsSync(file)) throw new Error(`Δεν βρέθηκε η βάση ${file}`);
     this.file = file;
     this.reader = Boolean(opts.reader);
@@ -394,8 +411,9 @@ export class GameDatabase {
     this.tagCol = this.format >= 2 ? 'tagdata' : 'tags';
     this.tagDict = this.format >= 2 ? new TagDict((sql) => this.prep(sql)) : null;
     if (opts.reader) {
-      // worker scans: read-only, skip schema init, small cache
-      this.db.exec('PRAGMA query_only=1; PRAGMA cache_size=-8192; PRAGMA temp_store=MEMORY;');
+      // worker scans: read-only, skip schema init; configurable cache (default 8 MB for scan workers)
+      const cacheKb = Math.max(4096, Math.min(262144, Math.round(opts.cacheKb ?? 8192)));
+      this.db.exec(`PRAGMA query_only=1; PRAGMA cache_size=-${cacheKb}; PRAGMA temp_store=MEMORY;`);
       return;
     }
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-65536; PRAGMA temp_store=MEMORY;');
@@ -878,6 +896,61 @@ export class GameDatabase {
       comments: m ? unpackJson<string[]>(m.comments) : null,
       fen: g.fen,
     };
+  }
+
+  /** Compact numeric ranking fields for position-games (avoids 5-way name JOINs on thousands of candidates). */
+  rankCandidates(ids: ArrayLike<number>): RankCandidate[] {
+    if (!ids.length) return [];
+    const list = Array.from(ids);
+    const out = new Map<number, RankCandidate>();
+    for (let k = 0; k < list.length; k += 500) {
+      const chunk = list.slice(k, k + 500);
+      const sql = `SELECT id, welo, belo, date FROM games WHERE id IN (${chunk.map(() => '?').join(',')}) AND (flags & ${GF_DELETED}) = 0`;
+      for (const r of this.db.prepare(sql).all(...chunk) as unknown as RankCandidate[]) out.set(r.id, r);
+    }
+    return list.map((id) => out.get(id)).filter((r): r is RankCandidate => Boolean(r));
+  }
+
+  /** Batched moves lookup (for position-games continuations). */
+  moveDataBatch(ids: ArrayLike<number>): Map<number, { tokens: Uint16Array; fen: string | null }> {
+    const out = new Map<number, { tokens: Uint16Array; fen: string | null }>();
+    if (!ids.length) return out;
+    const list = Array.from(ids);
+    for (let k = 0; k < list.length; k += 500) {
+      const chunk = list.slice(k, k + 500);
+      const sql = `SELECT m.id AS id, m.data AS data, g.fen AS fen FROM moves m JOIN games g ON g.id = m.id WHERE m.id IN (${chunk.map(() => '?').join(',')})`;
+      for (const r of this.db.prepare(sql).all(...chunk) as Array<{ id: number; data: Uint8Array; fen: string | null }>) {
+        out.set(r.id, { tokens: blobToTokens(r.data), fen: r.fen });
+      }
+    }
+    return out;
+  }
+
+  /** Batched numeric headers + moves for uncached (< TREE_THRESHOLD) opening tree positions. */
+  treeFallbackBatch(ids: ArrayLike<number>): TreeFallbackRow[] {
+    if (!ids.length) return [];
+    const list = Array.from(ids);
+    const out: TreeFallbackRow[] = [];
+    for (let k = 0; k < list.length; k += 500) {
+      const chunk = list.slice(k, k + 500);
+      const sql = `SELECT g.id AS id, g.result AS result, g.welo AS welo, g.belo AS belo, g.date AS date, g.fen AS fen, m.data AS data
+        FROM games g JOIN moves m ON m.id = g.id
+        WHERE g.id IN (${chunk.map(() => '?').join(',')}) AND (g.flags & ${GF_DELETED}) = 0`;
+      for (const r of this.db.prepare(sql).all(...chunk) as Array<{ id: number; result: number; welo: number; belo: number; date: number; fen: string | null; data: Uint8Array }>) {
+        out.push({ id: r.id, result: r.result, welo: r.welo, belo: r.belo, date: r.date, fen: r.fen, tokens: blobToTokens(r.data) });
+      }
+    }
+    return out;
+  }
+
+  private newestFirstCache: boolean | null = null;
+  /** Whether the database's newest games reside at low IDs (e.g., Lumbras) or high IDs. */
+  isNewestFirst(): boolean {
+    if (this.newestFirstCache === null) {
+      const avg = (where: string, ...args: number[]) => (this.db.prepare(`SELECT avg(date) AS d FROM games WHERE ${where} AND date > 0`).get(...args) as { d: number | null }).d ?? 0;
+      this.newestFirstCache = avg('id <= ?', this.minId() + 500) > avg('id >= ?', this.maxId() - 500);
+    }
+    return this.newestFirstCache;
   }
 
   /** Moves only (for indexes / searches). */
