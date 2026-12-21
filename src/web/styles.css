@@ -1236,6 +1236,14 @@ button:focus-visible,
   overflow: auto;
 }
 
+.bw-board-stage {
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .bw-board-row {
   display: flex;
   gap: 6px;
@@ -2520,16 +2528,37 @@ button:focus-visible,
 
 .splitter {
   flex: 0 0 6px;
+  position: relative;
   background: var(--border);
-  opacity: 0.35;
-  transition: opacity 0.15s;
+  opacity: 0.45;
+  transition: opacity 0.15s, background 0.15s;
   touch-action: none;
+}
+
+.splitter.vertical::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 36px;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: var(--muted);
+  opacity: 0.65;
+  pointer-events: none;
 }
 
 .splitter:hover,
 .splitter.active {
   opacity: 1;
   background: var(--accent);
+}
+
+.splitter.vertical:hover::after,
+.splitter.vertical.active::after {
+  background: #fff;
+  opacity: 0.9;
 }
 
 .splitter.vertical {

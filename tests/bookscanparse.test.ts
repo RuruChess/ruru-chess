@@ -4010,4 +4010,111 @@ describe('Wave 11: drift-proof Global Gold-Anchor exercise matcher, zero bogus n
     expect(ext.addedMoves).toBeGreaterThanOrEqual(5);
     expect(resTrap.games[0].root.children[0].children[0].children[0].children[0].children[0].children.some((c) => c.san === 'Nf6')).toBe(true);
   });
+
+  it('Wave 15: keeps active game across same-occupancy ONNX mislabeled diagrams, normalizes mixed draw results, preserves contrast/page-break comments, splits trailing headers after results, splits glued move before "(" and skips unheaded back-matter Index of variations', () => {
+    const mainMoves = (g: string) => {
+      let m = moves(g);
+      for (let prev = ''; prev !== m; ) {
+        prev = m;
+        m = m.replace(/\([^()]*\)/g, '');
+      }
+      return m.replace(/\d+\.\.\.\s+/g, '').replace(/\s+/g, ' ').trim();
+    };
+    const mix = (runs: Array<{ text: string; main: boolean }>, page = 1): BookParagraph => ({
+      page,
+      indent: 0,
+      heading: false,
+      caption: false,
+      runs,
+      text: runs.map((r) => r.text).join(''),
+    });
+
+    // 1) Same-occupancy ONNX mislabeled diagram (4 pieces mislabeled in place, occDiff = 0):
+    //    must keep the active game unified instead of splitting on the corrupted diagram!
+    // Exact FEN after 1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6:
+    // r1bqk2r/2p1bppp/p1np1n2/1p2p3/4P3/1B3N2/PPPP1PPP/RNBQR1K1
+    // Corrupt 4 pieces in place (h8: r->B, e7: b->r, f6: n->b, d6: p->b): occDiff = 0, wrong = 4!
+    const badOccDiag = 'r1bqk2B/2p1rppp/p1nb1b2/1p2p3/4P3/1B3N2/PPPP1PPP/RNBQR1K1';
+    const resOcc = parseBook(
+      [
+        headOn('Game 1', 1),
+        para('Mercer - Kovac', true, 1),
+        para('Harbor 2005', false, 1),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6', true, 1),
+        diag(101, badOccDiag, 'w', 1),
+        para('8.c3 O-O 9.h3 Na5 10.Bc2 c5 11.d4 Qc7 1/2-½', true, 1),
+        para('For instance after: 11.a4 Bb7 12.axb5 axb5 13.Na3 Bc6 14.d4 cxd4 15.cxd4 Rfe8 White keeps pressure.', false, 1),
+      ],
+      opts,
+    );
+    const gsOcc = games(resOcc.pgn);
+    expect(gsOcc).toHaveLength(1);
+    expect(header(gsOcc[0])).toContain('[Result "1/2-1/2"]');
+    expect(mainMoves(gsOcc[0])).toBe('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Na5 10. Bc2 c5 11. d4 Qc7 1/2-1/2');
+
+    // 2) Contrast mentions inside variations ("improvement on 4...Nf6", "in order to prevent 3...a6 4.Ba4")
+    //    must NOT jump back to mainline and scramble comments!
+    const resContrast = parseBook(
+      [
+        headOn('Game 2', 2),
+        para('Mercer - Kovac', true, 2),
+        para('Harbor 2006', false, 2),
+        mix([
+          { text: '1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 ', main: true },
+          { text: 'I recommend 3...Nf6 in order to prevent 3...a6 4.Ba4. ', main: false },
+          { text: '4.Ba4 Nf6 ', main: true },
+          { text: 'In my opinion 4...d6, designed as an improvement on 4...Nf6, is not so good in view of 5.d4. ', main: false },
+          { text: '5.O-O Be7', main: true },
+        ], 2),
+      ],
+      { title: 'Contrast Book', author: '' },
+    );
+    const gCon = games(resContrast.pgn)[0];
+    expect(gCon).toContain('in order to prevent 3...a6 4.Ba4');
+    expect(gCon).toContain('improvement on 4...Nf6, is not so good in view of');
+    expect(gCon).toMatch(/4\.\.\. d6[^)]*5\. d4/);
+
+    // 3) Glued move before "(" ("5.O-OBe7(5...d6)") + lowercase page-break comment continuation
+    const resGlued = parseBook(
+      [
+        headOn('Chapter 1: Open', 1),
+        mix([
+          { text: '1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 ', main: true },
+          { text: 'To 4.Bxc6 Black refrains from', main: false },
+        ], 1),
+        mix([
+          { text: 'bxc6 and takes with the d-pawn. ', main: false },
+          { text: '4...Nf6 5.d3d6(5...Be7) 6.O-O', main: true },
+        ], 2),
+      ],
+      { title: 'Glued Book', author: '' },
+    );
+    const gGlued = games(resGlued.pgn)[0];
+    expect(gGlued).toContain('refrains from bxc6 and takes with the d-pawn');
+    expect(mainMoves(gGlued)).toContain('4. Ba4 Nf6 5. d3 d6 6. O-O');
+    expect(moves(gGlued)).toMatch(/\(\s*5\.\.\. Be7\s*\)/);
+
+    // 4) Glued trailing player header after result ("... 0-1 63. North - South") + unheaded back-matter "Index of variations"
+    const resTail = parseBook(
+      [
+        headOn('Part 10', 20),
+        para('62. Alpha - Beta', true, 20),
+        para('Harbor 2004', false, 20),
+        para('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 0-1 63. North - South', true, 20),
+        para('Valley 2005', false, 20),
+        para('1.e4 c5 2.Nf3 e6 3.d3 Nc6 4.g3 g6 0-1', true, 20),
+        para('Index of variations', false, 22),
+        para('1.e4 c5 2.Nf3 e6 3.c3 ..184 3...Nf6 4.e5 Nd5 ..186', false, 22),
+      ],
+      { title: 'Tail Book', author: '', fullBook: true },
+    );
+    const gsTail = games(resTail.pgn);
+    expect(gsTail).toHaveLength(2);
+    expect(header(gsTail[0])).toContain('[White "Alpha"]');
+    expect(header(gsTail[0])).toContain('[Result "0-1"]');
+    expect(header(gsTail[1])).toContain('[White "North"]');
+    expect(header(gsTail[1])).toContain('[Black "South"]');
+    expect(header(gsTail[1])).toContain('[Site "Valley"]');
+    expect(resTail.pgn).not.toContain('..184');
+  });
 });

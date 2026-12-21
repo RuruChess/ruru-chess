@@ -292,10 +292,11 @@ export function BoardWindow({
     stackBoardMax,
   );
   const leftMin = belowMoves ? 240 : 280;
-  const leftMax = Math.max(leftMin, Math.min(belowMoves ? maxBoardBelow : maxBoard, win.w - rightMin - pdfSpace));
+  const boardCap = belowMoves ? maxBoardBelow : maxBoard;
+  const leftMax = Math.max(leftMin, win.w - rightMin - pdfSpace);
   const leftDefault = belowMoves
-    ? Math.min(maxBoardBelow, win.w * 0.5, win.w - rightMin - pdfSpace)
-    : Math.min(win.h - 170, win.w * 0.56, win.w - rightMin - pdfSpace);
+    ? Math.min(maxBoardBelow, win.w * 0.5, leftMax)
+    : Math.min(win.h - 170, win.w * 0.56, leftMax);
   const leftWidth =
     layout.mode === 'board'
       ? Math.min(win.w - 24 - pdfSpace, maxBoard)
@@ -323,16 +324,16 @@ export function BoardWindow({
       const d = (isY ? ev.clientY : ev.clientX) - start;
       setLayout((l) =>
         kind === 'left'
-          ? { ...l, leftW: orig + d }
+          ? { ...l, leftW: clamp(orig + d, leftMin, leftMax) }
           : kind === 'bottom'
-            ? { ...l, bottomH: orig + d }
+            ? { ...l, bottomH: clamp(orig + d, 110, Math.max(110, win.h - 300)) }
             : kind === 'boardH'
               ? { ...l, boardH: clamp(orig + d, 220, stackBoardMax) }
               : kind === 'share'
                 ? { ...l, shareW: clamp(orig - d, 300, shareMax) }
                 : kind === 'pdf'
                   ? { ...l, pdfW: clamp(orig + d, 300, pdfMax) }
-                  : { ...l, sideW: orig - d },
+                  : { ...l, sideW: clamp(orig - d, 240, Math.max(240, win.w - leftWidth - 260 - extraW)) },
       );
     };
     const up = () => {
@@ -1969,7 +1970,9 @@ export function BoardWindow({
       )}
       {!pdfStack && (
         <div className="bw-left" style={{ width: leftWidth }}>
-          {boardSection}
+          <div className="bw-board-stage" style={layout.mode !== 'board' ? { maxWidth: boardCap } : undefined}>
+            {boardSection}
+          </div>
           {belowMoves && (
             <div className="bw-below-notes">
               <div className="bw-below-head">
@@ -1982,7 +1985,19 @@ export function BoardWindow({
         </div>
       )}
 
-      {!pdfStack && layout.mode !== 'board' && <div className="splitter vertical" onPointerDown={drag('left')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />}
+      {!pdfStack && layout.mode !== 'board' && (
+        <div
+          className="splitter vertical"
+          onPointerDown={drag('left')}
+          onDoubleClick={() => {
+            const next = { ...layoutRef.current };
+            delete next.leftW;
+            setLayout(next);
+            saveLayout(next);
+          }}
+          title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')}
+        />
+      )}
       {layout.mode === 'board' && (
         <button className="view-float" onClick={viewMenu}>
           <LayoutPanelLeft size={15} /> {L('Προβολή', 'View')}

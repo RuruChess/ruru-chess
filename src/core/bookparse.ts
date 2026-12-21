@@ -429,7 +429,7 @@ const isImgLone = (g: string): boolean => g.length === 1 && g.charCodeAt(0) >= 0
 const IMG_SAN_SRC = String.raw`(?:(?:[-]|[KQRBN])?[a-h]?[1-8]?x?[a-h][1-8]|[0O]-[0O](?:-[0O])?)[+#†‡]{0,2}[!?]{0,2}`;
 /** two moves concatenated without a space between them ("21.g5hg5", "24.h5♗f6", "1.e4c52.♘f3", and without a dot "1 e4e5") */
 const IDEO_DOTS_RE = new RegExp(String.raw`(^|[\s(])(\d{1,3}) ?[㐀-鿿]{2,3} ?(?=${IMG_SAN_SRC})`, 'g');
-const GLUED_RE = new RegExp(String.raw`((?:^|[\s(])\d{1,3}(?:\.\s?|\s)${IMG_SAN_SRC})(?=${IMG_SAN_SRC}(?:\d{1,3}\.|[\s,;:.)∞±∓=²³⩲⩱□→↑⇄⇆]|$))`, 'g');
+const GLUED_RE = new RegExp(String.raw`((?:^|[\s(])\d{1,3}(?:\.\s?|\s)${IMG_SAN_SRC})(?=${IMG_SAN_SRC}(?:\d{1,3}\.|[\s,;:.()∞±∓=²³⩲⩱□→↑⇄⇆]|$))`, 'g');
 /** bare capture (its piece symbol lost) stuck to the next move ("4.xc6dxc6", "25.xe6fxe626.") */
 const BARE_GLUED_RE = new RegExp(String.raw`(^|[\s(.…])(x[a-h][1-8][+#†‡]{0,2}[!?]{0,2})(?=${IMG_SAN_SRC}(?:\d{1,3}\.|[\s,;:.)…]|$))`, 'g');
 
@@ -1145,7 +1145,12 @@ export function normalizeBookText(s: string): string {
     )
     .replace(/\)(?=\d{1,3}\s?(?:\.(?:\.\.)?|…)\s?(?:[-KQRBNa-h]|[0O][-\u2013\u2014\u2212][0O]))/g, ') ')
     .replace(/([a-h][1-8][+#†‡]{0,2}[!?]{0,2})(?=[0O][-\u2013\u2014\u2212][0O](?:\s|$|[+#†‡!?.,;)]))/g, '$1 ')
-    .replace(/([a-h][1-8][+#†‡]{0,2}[!?]{0,2})(?=(?:1-0|0-1|½-½)(?![\d-]))/g, '$1 ')
+    // OCR mixed draw results ("1/2-½", "½-1/2", "1½-½", "½-1½", "1/2-½2", "½2-½/2")
+    .replace(
+      /(^|[\s([,;:])(?:1\/2\s*[-\u2013\u2014\u2212]\s*½(?:\/2|2)?|½(?:\/2|2)?\s*[-\u2013\u2014\u2212]\s*1\/2|1½\s*[-\u2013\u2014\u2212]\s*½|½\s*[-\u2013\u2014\u2212]\s*1½|½2\s*[-\u2013\u2014\u2212]\s*½(?:\/2|2)?|½\s*[-\u2013\u2014\u2212]\s*½(?:\/2|2))(?=$|[\s.,;:)\]])/g,
+      '$11/2-1/2',
+    )
+    .replace(/([a-h][1-8][+#†‡]{0,2}[!?]{0,2})(?=(?:1-0|0-1|½-½|1\/2-1\/2)(?![\d-]))/g, '$1 ')
     .replace(/((?:^|[\s(.…])(?:[a-h]x)?[a-h][18]=[-QRBN])(?=[-KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|[0O][-\u2013\u2014\u2212][0O])/g, '$1 ')
     .replace(/(^|[\s(])([A-Za-z]{2,})(?=\d{1,3}\.(?:\.\.)?\s?(?:[a-h]x?[a-h]?[1-8]|[-KQRBN][a-h1-8]?x?[a-h][1-8]|[0O][-\u2013\u2014\u2212][0O]))/g, (m, pre: string, w: string) =>
       /^[KQRBN]?[a-h]?x?[a-h]?$/.test(w) ? m : `${pre}${w} `,
@@ -2036,7 +2041,7 @@ class Builder {
         if (!m) break;
         pos.makeMove(m);
         ply = at ?? (ply === null ? null : ply + 1);
-        if (++n >= 8) break;
+        if (++n >= 16) break;
       }
       return n;
     };
@@ -2933,20 +2938,24 @@ class Builder {
     }
     const text = p.text.trim();
     if (!text || turnMarks.has(p)) return;
+    const normResText = text.replace(
+      /^(1\/2\s*[-\u2013\u2014\u2212]\s*½(?:\/2|2)?|½(?:\/2|2)?\s*[-\u2013\u2014\u2212]\s*1\/2|1½\s*[-\u2013\u2014\u2212]\s*½|½\s*[-\u2013\u2014\u2212]\s*1½|½2\s*[-\u2013\u2014\u2212]\s*½(?:\/2|2)?|½\s*[-\u2013\u2014\u2212]\s*½(?:\/2|2))(\.?)$/,
+      '1/2-1/2$2',
+    );
     if (
       !citedMiniature &&
       this.isPlayerGame &&
       this.mainNodes.size >= 4 &&
       !this.mainTip.isRoot &&
       (this.cursor === this.mainTip || p.runs.some((r) => r.main)) &&
-      /^(?:\((1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2)\)|(1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2))\.?$/.test(text) &&
+      /^(?:\((1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2)\)|(1[\u2013-]0|0[\u2013-]1|½[\u2013-]½|1\/2[\u2013-]1\/2))\.?$/.test(normResText) &&
       ![...this.upcoming, ...this.nextParas]
         .slice(0, 12)
         .some((up) => !up.diagram && upcomingTokens(up, this.bare).some((tk) => tk.k === 'move' && tk.main && tk.num !== null))
     ) {
       this.gameEnded = true;
       if (this.game.headers.Result === '*') {
-        this.game.headers.Result = text.replace(/[().]/g, '').replace(/\u2013/g, '-').replace('½-½', '1/2-1/2');
+        this.game.headers.Result = normResText.replace(/[().]/g, '').replace(/\u2013/g, '-').replace('½-½', '1/2-1/2');
       }
       return;
     }
@@ -3028,6 +3037,7 @@ class Builder {
     if (this.probe) for (const t of toks) if (t.k === 'move' && this.probe.moves.length < 12) this.probe.moves.push({ san: t.san, num: t.num, black: t.black });
     const isMainPara = toks.some((t) => t.k === 'move' && t.main);
     let keepResume = false;
+    let resumedProse = false;
     let diagramAt: GameNode | null = null;
     if (this.resume && this.bare && (this.resume.colon || /^[a-z]/.test(text))) this.cursor = this.resume.at;
     else if (this.resume && !this.bare && !label) {
@@ -3038,6 +3048,10 @@ class Builder {
       if (imageText && this.resume.diagram && !toks.some((t) => t.k === 'move')) {
         // pure prose below a diagram that matched a tree node: keeps the position for the next paragraph
         keepResume = true;
+      } else if (!this.resume.diagram && /^[a-z]/.test(text) && at.comment.trim() && !/[.!?)\]]\s*$/.test(at.comment.trim())) {
+        // lowercase sentence continuation across a page break ("...refrains from" | "a6 and follows...")
+        this.cursor = at;
+        resumedProse = true;
       } else if (first?.k === 'move' && first.num !== null) {
         const ply = (first.num - 1) * 2 + (first.black ? 2 : 1) - this.base;
         const onMain = this.ancestorAt(this.mainTip, ply - 1) ?? this.mainAt(this.mainTip, ply - 1);
@@ -3207,7 +3221,7 @@ class Builder {
     let mentionAt = -1;
     // the last reference kept as text (and where it is inside the pending text), in case it ends up starting a line
     // (`far`: stayed as text only because it is earlier or further ahead than the line, not because of "the", "see", a list…)
-    type Mention = { tok: Extract<Token, { k: 'move' }>; ply: number; start: number; end: number; far: boolean };
+    type Mention = { tok: Extract<Token, { k: 'move' }>; ply: number; start: number; end: number; far: boolean; contrast?: boolean };
     let mention: Mention | null = null;
     // all references in pending text (for an earlier one in the same sentence: "9.♘c3 is good against 9…♘g8 with
     // the idea 10.♘d5, but Black plays 9…♗g4! 10.h3» = 9.♘c3 ♗g4)
@@ -3263,7 +3277,15 @@ class Builder {
             this.addComment(node, tail, true);
           } else this.addComment(last, pending);
         } else if (last) this.addComment(last, pending);
-        else if (!existed && !main) {
+        else if (resumedProse && !from.isRoot && at.parent !== from) {
+          resumedProse = false;
+          const [head, tail] = /[.!?]["”)]?\s*$/.test(pending) ? [pending, ''] : splitLead(pending);
+          if (head) this.addComment(from, head);
+          if (tail) {
+            if (!existed && !main) this.addComment(node, tail, true);
+            else this.addComment(at.parent, tail);
+          }
+        } else if (!existed && !main) {
           // completed sentences stay where we were reading; the last one leads into the new move
           const [head, tail] = splitLead(pending);
           if (head) this.addComment(from, head);
@@ -3551,9 +3573,19 @@ class Builder {
       const far = !stack.length && (ply < this.cursor.ply || ply > this.cursor.ply + 1);
       // (after a colon the move is introduced, not merely referenced: "White nevertheless had a defence: 10.♗xg7!.")
       const presented = /:\s*$/.test(pending) && !named;
+      const CONTRAST_PREV_RE =
+        /(?:\bimprovement\s+(?:on|over)|\balternative\s+to|\bcompared\s+(?:with|to)|\b(?:preferable|superior|inferior)\s+to|\bunlike|\binstead\s+of|\bprevents?|\bavoids?)\s*$/i;
       // move sequence that cross-references another line ("transposes to 4…♕e7 5.d4", "usually arising after 3…♘f6
-      // 4.d4"): all stays as text (outside brackets, where the variation is explicit)
-      if (!t.main && t.num !== null && !stack.length && !lone && !(label && !placed) && !labelNext && REFERENCE_SEQ_RE.test(pending)) {
+      // 4.d4"), or inside a non-mainline variation contrasts with the already-played mainline move ("in order to
+      // prevent 15...Be7 16.Be3"): keep as comment text instead of jumping back to the mainline mid-sentence
+      const isMainlineContrastSeq = (() => {
+        if (!last || this.mainNodes.has(last) || !CONTRAST_PREV_RE.test(pending)) return false;
+        const mainAtPly = this.ancestorAt(this.mainTip, ply);
+        if (!mainAtPly || !mainAtPly.parent) return false;
+        const mCheck = this.legal(mainAtPly.parent, t.san, t.check);
+        return Boolean(mCheck && mCheck === mainAtPly.move);
+      })();
+      if (!t.main && t.num !== null && !stack.length && !lone && !(label && !placed) && !labelNext && (REFERENCE_SEQ_RE.test(pending) || isMainlineContrastSeq)) {
         // (the sequence only continues across spaces and following move numbers: "4…♕e7; 5…d6?!" is another variation)
         let j = i;
         let at = plyOf(t)!;
@@ -3620,7 +3652,7 @@ class Builder {
         if (!legalLiteral) droppedTensPre = findDroppedTens();
       }
       if (lone && !presented && !droppedTensPre && (listed || named || prev || far)) {
-        mention = { tok: t, ply, start: pending.length, end: pending.length + t.raw.length, far: false };
+        mention = { tok: t, ply, start: pending.length, end: pending.length + t.raw.length, far: false, contrast: prev && CONTRAST_PREV_RE.test(pending) };
         mention.far = far && !listed && !named && !prev;
         mentions = mentions.filter((o) => pending.slice(o.start, o.end) === o.tok.raw);
         mentions.push(mention);
@@ -3751,7 +3783,7 @@ class Builder {
         const old = [...mentions].reverse().find((o) => o.ply === want);
         if (old?.far && !/[.!?;:]/.test(gapAfter(old))) mention = old;
       }
-      if (mention && mention.ply === ply - 1 && !t.main) {
+      if (mention && mention.ply === ply - 1 && !t.main && !(mention.contrast && spot && spot.parent === this.cursor)) {
         // the recent reference turned out to be the start of the line ("we will only study the 5.Bxc6 line… 5...dxc6 6.d3"); and
         // when the move also fits elsewhere, an isolated move earlier in the line ("Relatively best is 27.♘g2 when Black can
         // take back the pawn with 27...♖d3† 28.♔e2"), if the sequence plays further there, or ties and is in the same sentence
@@ -4513,6 +4545,18 @@ export function subsetBoardDiff(treePlacement: string, diagPlacement: string): {
   return { missing, extra, wrong };
 }
 
+/** True when two boards (>= 12 pieces) share nearly identical occupancy (<= 1 empty/occupied diff) with 1..6 mislabeled pieces. */
+function sameOccupancyMislabeled(treePlacement: string, diagPlacement: string): boolean {
+  const expand = (pl: string) => pl.replace(/\d/g, (n) => '.'.repeat(Number(n))).replace(/\//g, '');
+  const xa = expand(treePlacement);
+  if (xa.length !== 64) return false;
+  let pieces = 0;
+  for (let i = 0; i < 64; i++) if (xa[i] !== '.') pieces++;
+  if (pieces < 12) return false;
+  const sub = subsetBoardDiff(treePlacement, diagPlacement);
+  return sub.missing + sub.extra <= 1 && sub.wrong >= 1 && sub.wrong <= 6;
+}
+
 const DIAGRAM_THREAT_PREV_RE =
   /(?:\b(?:threatens?(?:\s+to\s+[^.!?]{0,45})?|threat\s+(?:is|of)|intending|aiming\s+(?:at|for)|idea\s+(?:of|is)|plan\s+(?:is|of)|by|with(?:\s+the)?\s+(?:threat|idea|plan)\s+of)\s*)$/i;
 
@@ -4915,7 +4959,7 @@ const STRICT_PLAN_RE = /(?:\bplan(?:s|ning)?(?:\s+is)?|\bidea(?:\s+of)?|\bintend
 /** Words before a move that is purely a reference ("transposes to 6.Nxf7", "see 9.Qe2", "instead of 9...d6"). */
 // (also "the move 2.f4", "counter move 2…d5!", "than", "As after", "avoids", "prevents", "threatens"; not bare "after",
 // which often introduces a variation continuing into the next sentence)
-const MENTION_PREV = /(?:\bthe|\bmoves?|\bthan|\bas\s+after|\bavoids?|\bprevents?|\bthreaten(?:s|ing)?(?:\s+to\s+play)?|\bthreat\s+(?:is|of)|\bintending|\bidea\s+of|\bsuch\s+as|\btranspos\w*\s+(?:back\s+)?(?:in)?to|\bsee(?:\s+also)?|\bcompare(?:\s+with)?|\bcf\.?|\binstead\s+of|\bsimilar\s+to|\banalogous\s+to|\bas\s+in|(?<!\p{L})μεταθέτει\s+(?:σ(?:ε|το|τη|την))?|(?<!\p{L})(?:δες|βλ\.|αντί\s+(?:για|του|της)))\s*$/iu;
+const MENTION_PREV = /(?:\bthe|\bmoves?|\bthan|\bas\s+after|\bavoids?|\bprevents?|\bthreaten(?:s|ing)?(?:\s+to\s+play)?|\bthreat\s+(?:is|of)|\bintending|\bidea\s+of|\bsuch\s+as|\btranspos\w*\s+(?:back\s+)?(?:in)?to|\bsee(?:\s+also)?|\bcompare(?:d)?\s+(?:with|to)|\bcf\.?|\binstead\s+of|\bimprovement\s+(?:on|over)|\balternative\s+to|\b(?:preferable|superior|inferior)\s+to|\b(?:reply|response|answer)\s+to|\bunlike|\bsimilar\s+to|\banalogous\s+to|\bas\s+in|(?<!\p{L})μεταθέτει\s+(?:σ(?:ε|το|τη|την))?|(?<!\p{L})(?:δες|βλ\.|αντί\s+(?:για|του|της)))\s*$/iu;
 // same with a few intervening words and no punctuation ("prevents the central advance 6…d5", "besides 4…♗c5", "avoids the main
 // black option 7…♘a5"); not "prevent the check by playing 16…a5" (the move is the means)
 const MENTION_GAP = /(?:\bavoids?|\bprevents?|\bbesides|\bapart\s+from|\bother\s+than|\binstead\s+of|(?<!\p{L})εκτός\s+από|(?<!\p{L})αποτρέπει|(?<!\p{L})αποφεύγει)(?:\s+(?!(?:by|with|play\w*|after|via|through|and|or|but|when|then|if|is|was|since|με|παίζοντας|μετά)(?!\p{L}))[\p{L}’'-]+){0,4}\s*$/iu;
@@ -6273,6 +6317,22 @@ function headRuns(runs: BookRun[], to: number): BookRun[] {
     if (at >= to) break;
     out.push(at + r.text.length <= to ? r : { ...r, text: r.text.slice(0, to - at) });
     at += r.text.length;
+  }
+  return out;
+}
+
+function sliceRunsPrefix(runs: BookRun[], len: number): BookRun[] {
+  const out: BookRun[] = [];
+  let rem = len;
+  for (const r of runs) {
+    if (rem <= 0) break;
+    if (r.text.length <= rem) {
+      out.push({ ...r });
+      rem -= r.text.length;
+    } else {
+      out.push({ ...r, text: r.text.slice(0, rem) });
+      rem = 0;
+    }
   }
   return out;
 }
@@ -9660,6 +9720,35 @@ function freshOpening(p: BookParagraph, bare: boolean): { move: Extract<Token, {
 }
 
 function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResult {
+  // Split numbered player header glued directly after a finished game's result at paragraph end
+  // (e.g. "... 27.Ne3 0-1 63. PlayerA - PlayerB"): keeps the next game's player names intact.
+  {
+    const TRAILING_PLAYER_AFTER_RES_RE =
+      /((?:^|\s)(?:1[-\u2013]0|0[-\u2013]1|1\/2[-\u2013]1\/2|½[-\u2013]½|1\/2[-\u2013]½|½[-\u2013]1\/2))\s+(\d{1,3}\.\s+\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?\s*[-\u2013\u2014]\s*\p{Lu}[\p{L}'’.-]{1,22}(?:\s+\p{Lu}[\p{L}'’.-]{1,18})?)\s*$/u;
+    let expanded: BookParagraph[] | null = null;
+    for (let i = 0; i < paragraphs.length; i++) {
+      const p = paragraphs[i];
+      if (!p.diagram && !p.heading && p.text.length >= 40) {
+        const m = TRAILING_PLAYER_AFTER_RES_RE.exec(p.text);
+        if (m) {
+          const headEnd = m.index + m[1].length;
+          const headTxt = p.text.slice(0, headEnd);
+          const moveNums = headTxt.match(/\b\d{1,3}\s*\./g)?.length ?? 0;
+          if (moveNums >= 3) {
+            const tailStart = p.text.indexOf(m[2], headEnd);
+            if (tailStart > headEnd) {
+              if (!expanded) expanded = paragraphs.slice(0, i);
+              expanded.push({ ...p, text: headTxt, runs: sliceRunsPrefix(p.runs, headEnd), lineStarts: p.lineStarts?.filter((s) => s < headEnd) });
+              expanded.push({ ...p, text: m[2].trim(), runs: sliceRuns(p.runs, tailStart), lineStarts: undefined });
+              continue;
+            }
+          }
+        }
+      }
+      if (expanded) expanded.push(p);
+    }
+    if (expanded) paragraphs = expanded;
+  }
   // a name read as a heading right under a diagram's label (and its caption), ahead of the diagram's moves ("Diagram 24-3" /
   // "Zairab" / "1.♖e3!"; "Diagram 3-3 Variation from the game …" / "A.Yusupov" / "38.b4!"): the study's composer or the
   // analysis's author, not a section; as a section it named every later game of the chapter
@@ -10634,7 +10723,13 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               next.push(q);
             }
             const { tip, diagram } = b.runsAfter(first >= 4 ? next.slice(first) : next.slice(0, 4), dPlacement, d.turn);
-            return tip > diagram || (tip === diagram && tip > 0 && Math.min(squaresApart(at(b.mainTip), dPlacement), squaresApart(at(b.cursor), dPlacement)) <= 2);
+            return (
+              tip > diagram ||
+              (tip === diagram &&
+                tip > 0 &&
+                (Math.min(squaresApart(at(b.mainTip), dPlacement), squaresApart(at(b.cursor), dPlacement)) <= 2 ||
+                  (tip >= 2 && (sameOccupancyMislabeled(at(b.mainTip), dPlacement) || sameOccupancyMislabeled(at(b.cursor), dPlacement)))))
+            );
           };
           // Sideline Diagram Guard (both digital and scanned): when an active game already has moves and an inline
           // diagram shows a sideline position (or same position with 1-3 OCR errors), do NOT split into a new game
@@ -10762,7 +10857,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
                     if (!mv) break;
                     pTest.makeMove(mv);
                     curPly = tp;
-                    if (++cnt >= 6) break;
+                    if (++cnt >= 14) break;
                   }
                   if (cnt > 0) {
                     const apart = squaresApart(at(anc), dPlacement);
@@ -10830,10 +10925,14 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
               matchedPP.pieceDiff === 0 &&
               matchedPP.pawnDiff <= 3;
             const maxSameApart = !image || (matchedNode !== b.mainTip && matchedNode !== b.cursor) ? 3 : 2;
+            const occMislabeledKeep =
+              matchedNode !== null &&
+              matchedNode !== b.game.root &&
+              sameOccupancyMislabeled(at(matchedNode), dPlacement);
             if (
               gameRun === diagram &&
               matchedNode &&
-              ((gameRun >= 2 && matchedApart <= maxSameApart) || (theoryMissingPiece && gameRun >= 1) || (theoryMissingPawns && gameRun >= 2))
+              ((gameRun >= 2 && (matchedApart <= maxSameApart || occMislabeledKeep)) || (theoryMissingPiece && gameRun >= 1) || (theoryMissingPawns && gameRun >= 2))
             ) {
               return true;
             }
@@ -11120,9 +11219,15 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       }
       if (consecPartToc >= 3 || (consecPartToc >= 2 && consecToc >= 3)) openingPartToc = true;
     }
-    if ((p.heading && TOC_RE.test(text)) || openingTocHead || openingPartToc) {
+    const backIndexHead =
+      !inToc &&
+      p.page > 15 &&
+      p.page >= lastBookPage - 20 &&
+      text.length <= 50 &&
+      /^index\s+of\s+(?:games|players|variations|openings|names)\s*$/i.test(text);
+    if ((p.heading && TOC_RE.test(text)) || openingTocHead || openingPartToc || backIndexHead) {
       // table of contents: at the start of the book up to the first chapter, at the end until the end
-      if (openingTocHead || openingPartToc) {
+      if (openingTocHead || openingPartToc || backIndexHead) {
         if (builder || suspended || theoryMain) {
           finalize();
           finish();
@@ -11130,7 +11235,7 @@ function parseBookOnce(paragraphs: BookParagraph[], opts: BookOptions): BookResu
       }
       inToc = true;
       tocPage = p.page;
-      tocIsIndex = !openingTocHead && !openingPartToc && /index of|bibliography/i.test(text);
+      tocIsIndex = backIndexHead || (!openingTocHead && !openingPartToc && /index of|bibliography/i.test(text));
       continue;
     }
     const isBackToc = isBackMatterToc();
