@@ -359,7 +359,13 @@ function lineMotif(pos: Position, sq: number): LineMotif | null {
       const tf = typeAt(pos, front);
       const tb = typeAt(pos, s);
       let m: LineMotif | null = null;
-      if ((tb === KING || (tb === QUEEN && t !== QUEEN)) && tf !== PAWN && tf !== KING && !pos.pieceAttacks(front, sq)) m = { kind: 'pin', front, back: s };
+      if (
+        (tb === KING || (tb === QUEEN && t !== QUEEN)) &&
+        tf !== PAWN &&
+        tf !== KING &&
+        (!pos.pieceAttacks(front, sq) || (VAL[tf] > VAL[t] && defenders(pos, sq, me).length > 0))
+      )
+        m = { kind: 'pin', front, back: s };
       else if (tb !== PAWN && (tf === KING || VAL[tf] > VAL[tb])) m = { kind: 'skewer', front, back: s };
       if (m && (!found || worth(m) > worth(found))) found = m;
       break;
@@ -561,6 +567,7 @@ function tacticalSacrifice(m: Move, povA: number): { pieceType: number; s3: stri
  * move to is also attacked (unless it escapes by capturing something of equal or greater value).
  */
 function trapped(pos: Position, sq: number): boolean {
+  if (pos.inCheck() || pinDir(pos, sq) !== 0) return false;
   const t = typeAt(pos, sq);
   const v = VAL[t];
   if (v < 3 || t === KING || colorAt(pos, sq) !== pos.turn || danger(pos, sq) === null) return false;
@@ -784,23 +791,48 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
   }
   const repCheck = play(m.pos, m.line, 2);
   if (repCheck.pos.length >= 2 && repCheck.pos[1].isCheckmate()) return out;
+  const promo = movePromo(m.move);
+  if (t === PAWN && promo) {
+    const n = NAMES[promo];
+    say('promote', `Προάγεται σε ${n.bare}!`, `Promotes to a ${n.en}!`, `Promove a ${n.pb}!`, `Το ${S} θα προήγαγε το πιόνι σε ${n.bare}.`, `${S} would have promoted the pawn to a ${n.en}.`, `${S} teria promovido o peão a ${n.pb}.`);
+  }
   const gain = settled(m.pos, m.line, 10);
   const isRecapture = Boolean(m.move & F_CAPTURE) && to === o.recapture;
   const rep1 = m.line[1] ? m.after.parseUci(m.line[1]) : 0;
+  const hopelesslyLost = ctx === 'played' && movePov <= -350;
 
   const fork = forkTargets(m.after, to);
-  if (fork.length && gain >= 1) {
+  if (fork.length && !hopelesslyLost) {
     const rf = play(m.pos, m.line, 8);
-    const wonTarget = rf.moves.some((m2, j) => j % 2 === 0 && j > 0 && Boolean(m2 & F_CAPTURE) && fork.includes(moveTo(m2)));
-    if (wonTarget) {
+    const wonTarget = gain >= 1 && rf.moves.some((m2, j) => j % 2 === 0 && j > 0 && Boolean(m2 & F_CAPTURE) && fork.includes(moveTo(m2)));
+    const shortForkWin = rf.moves.length < 3 && movePov >= 200 && fork.some((s) => VAL[typeAt(m.after, s)] > VAL[t] || !defenders(m.after, s, me ^ 1).length);
+    if (wonTarget || shortForkWin) {
       const [a, b] = fork.map((s) => NAMES[typeAt(m.after, s)]);
       const who = NAMES[t];
       say('fork', `Πιρούνι: ${who.nom} χτυπά ${a.acc} και ${b.acc}.`, `A fork: the ${who.en} hits the ${a.en} and the ${b.en}.`, `Garfo: ${who.po} ataca ${a.po} e ${b.po}.`, `Το ${S} θα έκανε πιρούνι ${a.sto} και ${b.sto}.`, `${S} would have forked the ${a.en} and the ${b.en}.`, `${S} teria atacado ${a.po} e ${b.po} com um garfo.`);
     }
   }
-  // discovered attack - not when the "target" simply recaptures the moved piece (and leaves the line)
+  // discovered attack - not when the "target" simply recaptures the moved piece (and leaves the line),
+  // and for non-king targets require the uncovered target to actually be won in the line (or on a short line, worth more than what the move itself just captured)
   const disc0 = discovered(m.pos, m.move, m.after);
-  const disc = disc0 && !(rep1 && rep1 & F_CAPTURE && moveFrom(rep1) === disc0.target && moveTo(rep1) === to) ? disc0 : null;
+  const movedCapVal = m.move & F_CAPTURE && !(m.move & F_EP) ? VAL[typeAt(m.pos, to)] : 0;
+  const discWon =
+    disc0 && typeAt(m.after, disc0.target) !== KING
+      ? (() => {
+          const dl = play(m.pos, m.line, 6);
+          if (dl.moves.length >= 3) {
+            return dl.moves.some((m2, j) => j % 2 === 0 && j > 0 && Boolean(m2 & F_CAPTURE) && moveTo(m2) === disc0.target);
+          }
+          return VAL[typeAt(m.after, disc0.target)] > movedCapVal;
+        })()
+      : true;
+  const disc =
+    disc0 &&
+    !hopelesslyLost &&
+    !(rep1 && rep1 & F_CAPTURE && moveFrom(rep1) === disc0.target && moveTo(rep1) === to) &&
+    discWon
+      ? disc0
+      : null;
   if (disc) {
     const n = NAMES[typeAt(m.after, disc.from)];
     const at = squareName(disc.from);
@@ -822,7 +854,7 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
   }
   const lm = lineMotif(m.after, to);
   const skeweredCaptured = Boolean(rep1 && rep1 & F_CAPTURE && moveTo(rep1) === to);
-  if (lm && (lm.kind === 'pin' ? pinBites(m.after, lm.front, gain) : gain >= 1 && !skeweredCaptured)) {
+  if (lm && !hopelesslyLost && (lm.kind === 'pin' ? pinBites(m.after, lm.front, gain) : gain >= 1 && !skeweredCaptured)) {
     const f = NAMES[typeAt(m.after, lm.front)];
     const b = NAMES[typeAt(m.after, lm.back)];
     if (lm.kind === 'pin') {
@@ -833,7 +865,7 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
       say('skewer', `Σούβλα: χτυπά ${f.acc} και πίσω ${GEN[f.g]} ${b.acc}.`, `A skewer: it hits the ${f.en} with the ${b.en} behind it.`, `Espeto: ataca ${f.po}, com ${b.po} atrás.`, `Το ${S} θα έκανε σούβλα: ${f.acc} και πίσω ${GEN[f.g]} ${b.acc}.`, `${S} would have skewered the ${f.en} and the ${b.en} behind it.`, `${S} teria dado um espeto em ${f.po}, com ${b.po} atrás.`);
     }
   }
-  if (m.move & F_CAPTURE && !(m.move & F_EP) && !isRecapture) {
+  if (!hopelesslyLost && m.move & F_CAPTURE && !(m.move & F_EP) && !isRecapture) {
     const ct = typeAt(m.pos, to);
     if (danger(m.pos, to) === 'free' && gain >= VAL[ct]) {
       const n = NAMES[ct];
@@ -857,14 +889,46 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     }
   }
   // trapping: a piece attacked by the move has nowhere to go, and the line wins it
-  forEachPiece(m.after, me ^ 1, (s, ts) => {
-    if (out.some((f) => f.key === key('trapped')) || !m.after.pieceAttacks(to, s) || !trapped(m.after, s) || gain < VAL[ts] - 1) return;
-    const n = NAMES[ts];
-    const at = squareName(s);
-    say('trapped', `Παγιδεύει ${n.acc} στο ${at}: δεν έχει ασφαλές τετράγωνο.`, `Traps the ${n.en} on ${at}: it has no safe square.`, `Prende ${n.po} em ${at}: não há casa segura para ${n.pg === 'f' ? 'ela' : 'ele'}.`, `Το ${S} θα παγίδευε ${n.acc} στο ${at}.`, `${S} would have trapped the ${n.en} on ${at}.`, `${S} teria prendido ${n.po} em ${at}.`);
-  });
+  if (!hopelesslyLost) {
+    forEachPiece(m.after, me ^ 1, (s, ts) => {
+      if (out.some((f) => f.key === key('trapped')) || !m.after.pieceAttacks(to, s) || !trapped(m.after, s) || gain < VAL[ts] - 1) return;
+      const n = NAMES[ts];
+      const at = squareName(s);
+      say('trapped', `Παγιδεύει ${n.acc} στο ${at}: δεν έχει ασφαλές τετράγωνο.`, `Traps the ${n.en} on ${at}: it has no safe square.`, `Prende ${n.po} em ${at}: não há casa segura para ${n.pg === 'f' ? 'ela' : 'ele'}.`, `Το ${S} θα παγίδευε ${n.acc} στο ${at}.`, `${S} would have trapped the ${n.en} on ${at}.`, `${S} teria prendido ${n.po} em ${at}.`);
+    });
+  }
+  // removing a defender: captures an actual defender of an already-attacked piece, which then falls on ply 3
+  if (!hopelesslyLost && !out.length && m.move & F_CAPTURE && !isRecapture && !m.after.inCheck() && gain >= 2) {
+    const rm3 = play(m.pos, m.line, 4);
+    if (rm3.moves.length >= 3) {
+      const m3 = rm3.moves[2];
+      const p2 = rm3.pos[1];
+      const tgtSq = moveTo(m3);
+      if (
+        m3 & F_CAPTURE &&
+        !(m3 & F_EP) &&
+        tgtSq !== to &&
+        colorAt(p2, tgtSq) === (me ^ 1) &&
+        typeAt(p2, tgtSq) >= KNIGHT &&
+        attackers(m.pos, tgtSq, me).length > 0 &&
+        defenders(m.pos, tgtSq, me ^ 1).includes(to)
+      ) {
+        const lostN = NAMES[typeAt(p2, tgtSq)];
+        const lostAt = squareName(tgtSq);
+        say(
+          'removeDefender',
+          `Αφαιρεί τον υπερασπιστή και κερδίζει ${lostN.acc} στο ${lostAt}.`,
+          `Removes the defender and wins the ${lostN.en} on ${lostAt}.`,
+          `Remove o defensor e ganha ${lostN.po} em ${lostAt}.`,
+          `Το ${S} θα αφαιρούσε τον υπερασπιστή, κερδίζοντας ${lostN.acc} στο ${lostAt}.`,
+          `${S} would have removed the defender and won the ${lostN.en} on ${lostAt}.`,
+          `${S} teria removido o defensor e ganhado ${lostN.po} em ${lostAt}.`,
+        );
+      }
+    }
+  }
   // temporary tactical sacrifice / 2-3 move combination
-  if (!isRecapture) {
+  if (!hopelesslyLost && !isRecapture) {
     const sac = tacticalSacrifice(m, movePov);
     if (sac) {
       const who = NAMES[sac.pieceType];
@@ -903,11 +967,15 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
       `${S} was better, opening the ${ray.en} for the ${slider.en} on ${sliderSq} to defend the ${tgt.en} on ${tgtSq}.`, `${S} era melhor, abrindo a ${ray.pt} para ${slider.po} em ${sliderSq} defender ${tgt.po} em ${tgtSq}.`,
     );
   }
-  if (!out.length && gain >= 2 && !isRecapture) {
-    // the gain comes from a promotion in the line: say so, not "+8"
+  if (!hopelesslyLost && !out.length && !isRecapture) {
     const r = play(m.pos, m.line, 10);
-    if (r.moves.some((mv, i) => i % 2 === 0 && movePromo(mv))) say('promoRun', 'Το πιόνι προχωράει για προαγωγή.', 'The pawn is running through to promote.', 'O peão avança para promover.', `Το ${S} θα έστελνε το πιόνι για προαγωγή.`, `${S} would have sent the pawn through to promote.`, `${S} teria levado o peão à promoção.`);
-    else say('gain', `Κερδίζει υλικό (+${gain}).`, `Wins material (+${gain}).`, `Ganha material (+${gain}).`, `Το ${S} θα κέρδιζε υλικό (+${gain}).`, `${S} would have won material (+${gain}).`, `${S} teria ganhado material (+${gain}).`);
+    const hasOwnPromo = r.moves.some((mv, i) => i % 2 === 0 && movePromo(mv));
+    const hasOppPromo = r.moves.some((mv, i) => i % 2 === 1 && movePromo(mv));
+    if (hasOwnPromo && (gain >= 2 || (!hasOppPromo && movePov >= 200))) {
+      say('promoRun', 'Το πιόνι προχωράει για προαγωγή.', 'The pawn is running through to promote.', 'O peão avança para promover.', `Το ${S} θα έστελνε το πιόνι για προαγωγή.`, `${S} would have sent the pawn through to promote.`, `${S} teria levado o peão à promoção.`);
+    } else if (gain >= 2) {
+      say('gain', `Κερδίζει υλικό (+${gain}).`, `Wins material (+${gain}).`, `Ganha material (+${gain}).`, `Το ${S} θα κέρδιζε υλικό (+${gain}).`, `${S} would have won material (+${gain}).`, `${S} teria ganhado material (+${gain}).`);
+    }
   }
 
   if (m.move & F_CASTLE && o.phase !== 'endgame') say('castle', 'Ροκέ: ο βασιλιάς σε ασφάλεια και ο πύργος μπαίνει στο παιχνίδι.', 'Castles: the king is safe and the rook joins the game.', 'Roque: o rei fica em segurança e a torre entra no jogo.', `Καλύτερο ήταν το ροκέ ${S}, για την ασφάλεια του βασιλιά.`, `Castling with ${S} was better, for king safety.`, `O roque com ${S} era melhor, pela segurança do rei.`);
@@ -1019,11 +1087,7 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     }
   }
 
-  const promo = movePromo(m.move);
-  if (t === PAWN && promo) {
-    const n = NAMES[promo];
-    say('promote', `Προάγεται σε ${n.bare}!`, `Promotes to a ${n.en}!`, `Promove a ${n.pb}!`, `Το ${S} θα προήγαγε το πιόνι σε ${n.bare}.`, `${S} would have promoted the pawn to a ${n.en}.`, `${S} teria promovido o peão a ${n.pb}.`);
-  } else if (t === PAWN && passed(m.after, to)) {
+  if (t === PAWN && !promo && passed(m.after, to)) {
     // only if the pawn survives the engine reply (otherwise it is a lost pawn, not a "passed pawn")
     const r = play(m.pos, m.line, 2);
     const survives = r.pos.length >= 2 ? r.pos[1].board[to] === m.after.board[to] : danger(m.after, to) === null;
@@ -1039,12 +1103,12 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     }
   }
 
-  if (t === ROOK && !(m.move & F_CASTLE)) {
+  if (t === ROOK && !(m.move & F_CASTLE) && (ctx === 'best' || !(m.move & F_CAPTURE))) {
     const own = pawnFiles(m.after, me)[file(to)];
     const all = own + pawnFiles(m.after, me ^ 1)[file(to)];
     const f = FILES[file(to)];
     const rel = me === 0 ? rank(to) : 7 - rank(to);
-    if (file(to) !== file(from) && own === 0) {
+    if (file(to) !== file(from) && own === 0 && !m.after.inCheck() && (ctx === 'best' || (o.phase !== 'endgame' && danger(m.after, to) === null))) {
       const k = all === 0 ? { el: 'ανοιχτή', en: 'open', pt: 'aberta' } : { el: 'ημιανοιχτή', en: 'half-open', pt: 'semiaberta' };
       const [el, en, pt] = pick('file', [
         [`Φέρνει τον πύργο στην ${k.el} στήλη ${f}.`, `Brings the rook to the ${k.en} ${f}-file.`, `Leva a torre à coluna ${f} ${k.pt}.`],
@@ -1079,6 +1143,89 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     }
   }
 
+  // Best-move-only strategic explanations (prioritized above generic develop/centre so mistakes get concrete reasons)
+  if (ctx === 'best') {
+    // 1) Endgame king activity (advancing king toward the centre / opponent's camp)
+    if (o.phase === 'endgame' && t === KING && !(m.move & F_CAPTURE)) {
+      const fwd = me === 0 ? rank(to) > rank(from) : rank(to) < rank(from);
+      const central = file(to) >= 2 && file(to) <= 5 && Math.abs(file(to) - 3.5) < Math.abs(file(from) - 3.5);
+      if (fwd || central) {
+        say(
+          'kingActive',
+          '',
+          '',
+          '',
+          `Καλύτερο ήταν το ${S}, για να ενεργοποιήσεις τον βασιλιά στο φινάλε.`,
+          `${S} was better, activating the king in the endgame.`,
+          `${S} era melhor, ativando o rei no final.`,
+        );
+      }
+    }
+    // 2) Bringing an extra piece into the attack against an exposed enemy king
+    if (t !== PAWN && t !== KING && queens(m.after, me) && kingZoneAttackers(m.after, me) > kingZoneAttackers(m.pos, me) && kingZoneAttackers(m.after, me) >= 2) {
+      say(
+        'bestKingAttack',
+        '',
+        '',
+        '',
+        `Καλύτερο ήταν το ${S}, φέρνοντας κι άλλη πίεση στον αντίπαλο βασιλιά.`,
+        `${S} was better, adding pressure against the enemy king.`,
+        `${S} era melhor, aumentando a pressão contra o rei adversário.`,
+      );
+    }
+    // 3) Challenging / trading off an active enemy piece of the same kind (e.g. Ba6 vs Bf1/Bd3)
+    if ((t === BISHOP || t === KNIGHT || t === ROOK || t === QUEEN) && !(m.move & F_CAPTURE) && danger(m.after, to) === null) {
+      let chal = -1;
+      forEachPiece(m.after, me ^ 1, (s, ts) => {
+        if (chal < 0 && ts === t && m.after.pieceAttacks(to, s) && !m.pos.pieceAttacks(from, s)) chal = s;
+      });
+      if (chal >= 0) {
+        const cn = NAMES[t];
+        const csq = squareName(chal);
+        say(
+          'challengePiece',
+          '',
+          '',
+          '',
+          `Καλύτερο ήταν το ${S}, προκαλώντας ανταλλαγή με ${cn.acc} στο ${csq}.`,
+          `${S} was better, challenging the ${cn.en} on ${csq}.`,
+          `${S} era melhor, desafiando ${cn.po} em ${csq}.`,
+        );
+      }
+    }
+    // 4) Central pawn tension release / capture (e.g. cxd5, dxe5, dxc4)
+    if (t === PAWN && m.move & F_CAPTURE && !(m.move & F_EP) && !isRecapture && file(to) >= 2 && file(to) <= 5) {
+      const at = squareName(to);
+      say(
+        'centralCapture',
+        '',
+        '',
+        '',
+        `Καλύτερο ήταν το ${S}, ανοίγοντας τη θέση στο κέντρο (${at}).`,
+        `${S} was better, opening the centre on ${at}.`,
+        `${S} era melhor, abrindo o centro em ${at}.`,
+      );
+    }
+    // 5) Pushing a pawn to challenge the opponent's central pawns (e.g. c5, f6, c6)
+    if (t === PAWN && !(m.move & F_CAPTURE) && !promo && file(to) >= 2 && file(to) <= 5) {
+      let hitsEnemyPawn = false;
+      forEachPiece(m.after, me ^ 1, (s, ts) => {
+        if (ts === PAWN && file(s) >= 2 && file(s) <= 5 && m.after.pieceAttacks(to, s)) hitsEnemyPawn = true;
+      });
+      if (hitsEnemyPawn) {
+        say(
+          'pawnChallenge',
+          '',
+          '',
+          '',
+          `Καλύτερο ήταν το ${S}, για να αμφισβητήσεις το κέντρο.`,
+          `${S} was better, challenging the centre.`,
+          `${S} era melhor, desafiando o centro.`,
+        );
+      }
+    }
+  }
+
   if (o.early && (t === KNIGHT || t === BISHOP) && rank(from) === (me === 0 ? 0 : 7)) {
     const n = NAMES[t];
     const at = squareName(to);
@@ -1097,13 +1244,8 @@ function moveFacts(m: Move, ctx: 'played' | 'best', o: { early: boolean; recaptu
     ]);
     say('centre', el, en, pt, `Καλύτερο ήταν το ${S}, για να πιάσεις το κέντρο.`, `${S} was better, taking the centre.`, `${S} era melhor, ocupando o centro.`);
   }
-  if (isRecapture) {
-    const at = squareName(to);
-    const [el, en, pt] = pick('recapture', [
-      [`Ξαναπαίρνει στο ${at}.`, `Recaptures on ${at}.`, `Recaptura em ${at}.`],
-      [`Παίρνει πίσω το υλικό στο ${at}.`, `Wins the material back on ${at}.`, `Recupera o material em ${at}.`],
-    ]);
-    say('recapture', el, en, pt, `Καλύτερο ήταν να ξαναπάρεις με το ${S}.`, `Recapturing with ${S} was better.`, `Era melhor recapturar com ${S}.`);
+  if (isRecapture && ctx === 'best') {
+    say('recapture', '', '', '', `Καλύτερο ήταν να ξαναπάρεις με το ${S}.`, `Recapturing with ${S} was better.`, `Era melhor recapturar com ${S}.`);
   }
   return out.filter((f) => f.el);
 }
@@ -1130,8 +1272,12 @@ function setupFact(m: Move, povAfter: number, vary: Vary): Fact | null {
         const [a, b] = t.targets.map((s) => NAMES[typeAt(np, s)]);
         return { key: 'threatFork', el: `Στήνει πιρούνι: το ${S} θα χτυπούσε ${a.acc} και ${b.acc}.`, en: `Sets up a fork: ${S} would hit the ${a.en} and the ${b.en}.`, pt: `Prepara um garfo: ${S} atacaria ${a.po} e ${b.po}.` };
       }
-      const n = NAMES[typeAt(np, t.targets[0])];
-      const at = squareName(t.targets[0]);
+      const tgtSq = t.targets[0];
+      const isFreeThreat = danger(np, tgtSq) === 'free';
+      // avoid Captain-Obvious "Threatens the queen/bishop" on casual pokes at defended pieces unless the position is genuinely strong
+      if (!isFreeThreat && povAfter < 150) return null;
+      const n = NAMES[typeAt(np, tgtSq)];
+      const at = squareName(tgtSq);
       const forms: Array<[string, string, string]> = [
         [`Απειλεί ${n.acc} στο ${at}.`, `Threatens the ${n.en} on ${at}.`, `Ameaça ${n.po} em ${at}.`],
         [`Βάζει στο στόχαστρο ${n.acc} στο ${at}.`, `Takes aim at the ${n.en} on ${at}.`, `Mira ${n.po} em ${at}.`],
@@ -1216,63 +1362,70 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
       }
     }
   }
-  // all of the following only apply if the player actually loses material in the settled engine line
-  if (loss > -1) return null;
   const fork = forkTargets(pos3, rto);
   if (fork.length) {
     const rf = play(m.after, reply, 8);
-    const wonTarget = rf.moves.some((m2, j) => j % 2 === 0 && j > 0 && Boolean(m2 & F_CAPTURE) && fork.includes(moveTo(m2)));
-    if (wonTarget) {
+    const wonTarget = loss <= -1 && rf.moves.some((m2, j) => j % 2 === 0 && j > 0 && Boolean(m2 & F_CAPTURE) && fork.includes(moveTo(m2)));
+    const shortForkLoss =
+      rf.moves.length < 3 &&
+      povB - povA >= 180 &&
+      fork.some((s) => VAL[typeAt(pos3, s)] > VAL[typeAt(pos3, rto)] || !defenders(pos3, s, me).length);
+    if (wonTarget || shortForkLoss) {
       const [a, b] = fork.map((s) => NAMES[typeAt(pos3, s)]);
       return { key: 'allowsFork', el: `Επιτρέπει πιρούνι: το ${R} χτυπά ${a.acc} και ${b.acc}.`, en: `Allows a fork: ${R} hits the ${a.en} and the ${b.en}.`, pt: `Permite um garfo: ${R} ataca ${a.po} e ${b.po}.` };
     }
   }
-  // discovered attack - unless the reply itself captures something at least as valuable as its target
-  // (then the key point is the piece being lost, e.g. the bishop, not a pawn that gets "attacked")
-  const disc0 = discovered(m.after, rm, pos3);
-  const taken = rm & F_CAPTURE && colorAt(m.after, rto) === me ? VAL[typeAt(m.after, rto)] : 0;
-  const disc = disc0 && (typeAt(pos3, disc0.target) === KING || VAL[typeAt(pos3, disc0.target)] > taken) ? disc0 : null;
-  if (disc) {
-    const x = NAMES[typeAt(pos3, disc.target)];
-    return typeAt(pos3, disc.target) === KING
-      ? { key: 'allowsDiscovered', el: `Επιτρέπει ανακαλυπτικό σαχ με το ${R}.`, en: `Allows a discovered check with ${R}.`, pt: `Permite um xeque descoberto com ${R}.` }
-      : { key: 'allowsDiscovered', el: `Επιτρέπει ανακαλυπτική επίθεση: με το ${R} χτυπιέται ${x.nom} στο ${squareName(disc.target)}.`, en: `Allows a discovered attack: ${R} uncovers an attack on the ${x.en} on ${squareName(disc.target)}.`, pt: `Permite um ataque descoberto: ${R} revela um ataque contra ${x.po} em ${squareName(disc.target)}.` };
-  }
-  const lm = lineMotif(pos3, rto);
-  if (lm && (lm.kind === 'pin' || !replyRecaptured)) {
-    const f = NAMES[typeAt(pos3, lm.front)];
-    const b = NAMES[typeAt(pos3, lm.back)];
-    return lm.kind === 'pin'
-      ? { key: 'allowsPin', el: `Επιτρέπει κάρφωμα: το ${R} καρφώνει ${f.acc} ${typeAt(pos3, lm.back) === KING ? 'στον βασιλιά' : 'στη βασίλισσα'}.`, en: `Allows a pin: ${R} pins the ${f.en} to the ${b.en}.`, pt: `Permite uma cravada: ${R} crava ${f.po} contra ${b.po}.` }
-      : { key: 'allowsSkewer', el: `Επιτρέπει σούβλα: το ${R} χτυπά ${f.acc} και πίσω ${GEN[f.g]} ${b.acc}.`, en: `Allows a skewer: ${R} hits the ${f.en} with the ${b.en} behind it.`, pt: `Permite um espeto: ${R} ataca ${f.po}, com ${b.po} atrás.` };
-  }
-  let trap: number | null = null;
-  forEachPiece(pos3, me, (s) => {
-    if (trap === null && pos3.pieceAttacks(rto, s) && trapped(pos3, s)) trap = s;
-  });
-  if (trap !== null) {
-    const n = NAMES[typeAt(pos3, trap)];
-    return { key: 'allowsTrap', el: `Επιτρέπει το ${R}, που παγιδεύει ${n.acc} στο ${squareName(trap)}.`, en: `Allows ${R}, trapping the ${n.en} on ${squareName(trap)}.`, pt: `Permite ${R}, que prende ${n.po} em ${squareName(trap)}.` };
-  }
-  // hanging / underdefended piece - not when something just captured is simply recaptured (an equal or favorable trade)
-  const exchange = Boolean(m.move & F_CAPTURE) && rto === moveTo(m.move) && VAL[typeAt(m.pos, rto)] >= VAL[typeAt(m.after, rto)];
-  if (rm & F_CAPTURE && !(rm & F_EP) && colorAt(m.after, rto) === me && !exchange) {
-    const ct = typeAt(m.after, rto);
-    const n = NAMES[ct];
-    const at = squareName(rto);
-    const d = danger(m.after, rto);
-    if (d === 'free') return { key: 'hanging', el: `Αφήνει ${n.acc} στο ${at} ανυπεράσπιστ${ADJ[n.g]}: το ${R} ${PRON[n.g]} κερδίζει.`, en: `Leaves the ${n.en} on ${at} undefended: ${R} wins it.`, pt: `Deixa ${n.po} em ${at} sem defesa: ${R} ${oPt(n)} ganha.` };
-    if (d === 'cheaper') return { key: 'hanging', el: `Χάνει ${n.acc} στο ${at} από το ${R}.`, en: `Loses the ${n.en} on ${at} to ${R}.`, pt: `Perde ${n.po} em ${at} para ${R}.` };
-    if (attackers(m.after, rto, me ^ 1).length > defenders(m.after, rto, me).length) {
-      return { key: 'hanging', el: `Στήνει ${n.acc} στο ${at}: δεν αρκούν οι υπερασπιστές και το ${R} ${PRON[n.g]} κερδίζει.`, en: `Leaves the ${n.en} on ${at} underdefended: ${R} wins it.`, pt: `Deixa ${n.po} em ${at} mal defendid${endPt(n)}: ${R} ${oPt(n)} ganha.` };
+  // all of the following tactical material motifs only apply if the player actually loses material in the settled engine line
+  if (loss <= -1) {
+    // discovered attack - unless the reply itself captures something at least as valuable as its target
+    // (then the key point is the piece being lost, e.g. the bishop, not a pawn that gets "attacked")
+    const disc0 = discovered(m.after, rm, pos3);
+    const taken = rm & F_CAPTURE && colorAt(m.after, rto) === me ? VAL[typeAt(m.after, rto)] : 0;
+    const disc = disc0 && (typeAt(pos3, disc0.target) === KING || VAL[typeAt(pos3, disc0.target)] > taken) ? disc0 : null;
+    if (disc) {
+      const x = NAMES[typeAt(pos3, disc.target)];
+      return typeAt(pos3, disc.target) === KING
+        ? { key: 'allowsDiscovered', el: `Επιτρέπει ανακαλυπτικό σαχ με το ${R}.`, en: `Allows a discovered check with ${R}.`, pt: `Permite um xeque descoberto com ${R}.` }
+        : { key: 'allowsDiscovered', el: `Επιτρέπει ανακαλυπτική επίθεση: με το ${R} χτυπιέται ${x.nom} στο ${squareName(disc.target)}.`, en: `Allows a discovered attack: ${R} uncovers an attack on the ${x.en} on ${squareName(disc.target)}.`, pt: `Permite um ataque descoberto: ${R} revela um ataque contra ${x.po} em ${squareName(disc.target)}.` };
     }
-    if (!replyRecaptured && loss <= -VAL[ct]) {
-      return { key: 'hanging', el: `Χάνει ${n.acc} στο ${at} από το ${R}.`, en: `Loses the ${n.en} on ${at} to ${R}.`, pt: `Perde ${n.po} em ${at} para ${R}.` };
+    const lm = lineMotif(pos3, rto);
+    if (lm && (lm.kind === 'pin' || !replyRecaptured)) {
+      const f = NAMES[typeAt(pos3, lm.front)];
+      const b = NAMES[typeAt(pos3, lm.back)];
+      return lm.kind === 'pin'
+        ? { key: 'allowsPin', el: `Επιτρέπει κάρφωμα: το ${R} καρφώνει ${f.acc} ${typeAt(pos3, lm.back) === KING ? 'στον βασιλιά' : 'στη βασίλισσα'}.`, en: `Allows a pin: ${R} pins the ${f.en} to the ${b.en}.`, pt: `Permite uma cravada: ${R} crava ${f.po} contra ${b.po}.` }
+        : { key: 'allowsSkewer', el: `Επιτρέπει σούβλα: το ${R} χτυπά ${f.acc} και πίσω ${GEN[f.g]} ${b.acc}.`, en: `Allows a skewer: ${R} hits the ${f.en} with the ${b.en} behind it.`, pt: `Permite um espeto: ${R} ataca ${f.po}, com ${b.po} atrás.` };
+    }
+    let trap: number | null = null;
+    forEachPiece(pos3, me, (s) => {
+      if (trap === null && pos3.pieceAttacks(rto, s) && trapped(pos3, s)) trap = s;
+    });
+    if (trap !== null) {
+      const n = NAMES[typeAt(pos3, trap)];
+      return { key: 'allowsTrap', el: `Επιτρέπει το ${R}, που παγιδεύει ${n.acc} στο ${squareName(trap)}.`, en: `Allows ${R}, trapping the ${n.en} on ${squareName(trap)}.`, pt: `Permite ${R}, que prende ${n.po} em ${squareName(trap)}.` };
+    }
+    // hanging / underdefended piece - not when something just captured is simply recaptured (an equal or favorable trade)
+    const exchange = Boolean(m.move & F_CAPTURE) && rto === moveTo(m.move) && VAL[typeAt(m.pos, rto)] >= VAL[typeAt(m.after, rto)];
+    if (rm & F_CAPTURE && !(rm & F_EP) && colorAt(m.after, rto) === me && !exchange) {
+      const ct = typeAt(m.after, rto);
+      const n = NAMES[ct];
+      const at = squareName(rto);
+      const d = danger(m.after, rto);
+      if (d === 'free') return { key: 'hanging', el: `Αφήνει ${n.acc} στο ${at} ανυπεράσπιστ${ADJ[n.g]}: το ${R} ${PRON[n.g]} κερδίζει.`, en: `Leaves the ${n.en} on ${at} undefended: ${R} wins it.`, pt: `Deixa ${n.po} em ${at} sem defesa: ${R} ${oPt(n)} ganha.` };
+      if (d === 'cheaper') return { key: 'hanging', el: `Χάνει ${n.acc} στο ${at} από το ${R}.`, en: `Loses the ${n.en} on ${at} to ${R}.`, pt: `Perde ${n.po} em ${at} para ${R}.` };
+      if (attackers(m.after, rto, me ^ 1).length > defenders(m.after, rto, me).length) {
+        return { key: 'hanging', el: `Στήνει ${n.acc} στο ${at}: δεν αρκούν οι υπερασπιστές και το ${R} ${PRON[n.g]} κερδίζει.`, en: `Leaves the ${n.en} on ${at} underdefended: ${R} wins it.`, pt: `Deixa ${n.po} em ${at} mal defendid${endPt(n)}: ${R} ${oPt(n)} ganha.` };
+      }
+      if (!replyRecaptured && loss <= -VAL[ct]) {
+        return { key: 'hanging', el: `Χάνει ${n.acc} στο ${at} από το ${R}.`, en: `Loses the ${n.en} on ${at} to ${R}.`, pt: `Perde ${n.po} em ${at} para ${R}.` };
+      }
     }
   }
-  // opponent pawn promotes along the reply line
+  // opponent pawn promotes along the reply line (even when both sides trade material or short PV)
   const r10 = play(m.after, reply, 10);
-  if (loss <= -2 && r10.moves.some((mv, i) => i % 2 === 0 && movePromo(mv))) {
+  const oppPromotes = r10.moves.some((mv, i) => i % 2 === 0 && movePromo(mv));
+  const mePromotes = r10.moves.some((mv, i) => i % 2 === 1 && movePromo(mv));
+  if (oppPromotes && (loss <= -2 || (!mePromotes && povA <= -250))) {
     return movePromo(rm)
       ? {
           key: 'allowsPromo',
@@ -1286,7 +1439,7 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
         };
   }
   // 2-3 move tactical loss along the reply line (up to 5 plies)
-  if (r10.moves.length >= 3) {
+  if (loss <= -1 && r10.moves.length >= 3) {
     const m1 = r10.moves[0];
     const m2 = r10.moves[1];
     const m3 = r10.moves[2];
@@ -1338,6 +1491,93 @@ function allowedFact(m: Move, mateIn: number | null, povB: number, povA: number)
       el: `Επιτρέπει το ${R}, που κοστίζει υλικό (-${-loss}).`,
       en: `Allows ${R}, losing material (-${-loss}).`, pt: `Permite ${R}, que custa material (-${-loss}).`,
     };
+  }
+  // Positional / structural / endgame concrete reasons when cpLoss >= 110 (avoids hollow "position goes from X to Y")
+  const drop = povB - povA;
+  if (drop >= 110) {
+    const rt = typeAt(m.after, moveFrom(rm));
+    // 1) Opponent reply wins a central pawn with tempo on a major/minor piece (even if material later re-equalizes elsewhere)
+    if (rm & F_CAPTURE && !(rm & F_EP) && colorAt(m.after, rto) === me && typeAt(m.after, rto) === PAWN && !replyRecaptured) {
+      let hitBig = -1;
+      forEachPiece(pos3, me, (s, ts) => {
+        if (ts >= ROOK && ts !== KING && pos3.pieceAttacks(rto, s) && !m.after.pieceAttacks(moveFrom(rm), s)) hitBig = s;
+      });
+      if (hitBig >= 0) {
+        const hn = NAMES[typeAt(pos3, hitBig)];
+        return {
+          key: 'allowsTempoCap',
+          el: `Επιτρέπει το ${R}, που παίρνει το πιόνι στο ${squareName(rto)} με τέμπο ${hn.sto}.`,
+          en: `Allows ${R}, winning the pawn on ${squareName(rto)} with tempo on the ${hn.en}.`,
+          pt: `Permite ${R}, ganhando o peão em ${squareName(rto)} com tempo sobre ${hn.po}.`,
+        };
+      }
+    }
+    // 2) Allows opponent's passed pawn to advance or be created
+    if (rt === PAWN && passed(pos3, rto) && !replyRecaptured && (me === 0 ? rank(rto) <= 4 : rank(rto) >= 3)) {
+      return {
+        key: 'allowsPassed',
+        el: `Επιτρέπει στο αντίπαλο ελεύθερο πιόνι να προχωρήσει με το ${R}.`,
+        en: `Allows the opponent's passed pawn to push forward with ${R}.`,
+        pt: `Permite que o peão passado adversário avance com ${R}.`,
+      };
+    }
+    // 3) Weakens own king shield or allows a dangerous kingside/king-zone attack
+    if (queens(pos3, me ^ 1) && ((exposedKing(m.after, me) && !exposedKing(m.pos, me)) || (kingZoneAttackers(pos3, me ^ 1) > kingZoneAttackers(m.after, me ^ 1) && kingZoneAttackers(pos3, me ^ 1) >= 2 && povA <= -150))) {
+      return {
+        key: 'allowsKingAttack',
+        el: `Αποδυναμώνει την άμυνα του βασιλιά και επιτρέπει επίθεση με το ${R}.`,
+        en: `Weakens king safety and invites an attack with ${R}.`,
+        pt: `Enfraquece a segurança do rei e abre um ataque com ${R}.`,
+      };
+    }
+    // 4) Allows a strong central pawn break by the opponent (c/d/e/f onto rank 4/5 attacking a piece or central pawn)
+    if (rt === PAWN && !(rm & F_CAPTURE) && file(rto) >= 2 && file(rto) <= 5 && rank(rto) === (me === 0 ? 3 : 4) && !replyRecaptured) {
+      let hitsPiece = -1;
+      let hitsCentralPawn = false;
+      forEachPiece(pos3, me, (s, ts) => {
+        if (!pos3.pieceAttacks(rto, s)) return;
+        if (ts >= KNIGHT && ts !== KING) hitsPiece = s;
+        else if (ts === PAWN && file(s) >= 2 && file(s) <= 5) hitsCentralPawn = true;
+      });
+      if (hitsPiece >= 0) {
+        const hn = NAMES[typeAt(pos3, hitsPiece)];
+        return {
+          key: 'allowsBreak',
+          el: `Επιτρέπει το σπάσιμο ${R}, που διώχνει ${hn.acc} στο ${squareName(hitsPiece)}.`,
+          en: `Allows the pawn break ${R}, driving back the ${hn.en} on ${squareName(hitsPiece)}.`,
+          pt: `Permite a ruptura ${R}, expulsando ${hn.po} de ${squareName(hitsPiece)}.`,
+        };
+      }
+      if (hitsCentralPawn) {
+        return {
+          key: 'allowsBreak',
+          el: `Επιτρέπει στον αντίπαλο το κεντρικό σπάσιμο ${R}.`,
+          en: `Allows the opponent's central break ${R}.`,
+          pt: `Permite ao adversário a ruptura central ${R}.`,
+        };
+      }
+    }
+    // 5) Allows opponent king invasion in an endgame
+    if (rt === KING && !(rm & F_CAPTURE) && queens(pos3) === 0) {
+      const oppFwd = me === 0 ? rank(rto) < rank(moveFrom(rm)) : rank(rto) > rank(moveFrom(rm));
+      if (oppFwd && (me === 0 ? rank(rto) <= 4 : rank(rto) >= 3)) {
+        return {
+          key: 'allowsKingInvasion',
+          el: `Επιτρέπει στον αντίπαλο βασιλιά να εισβάλει με το ${R}.`,
+          en: `Allows the opponent's king to invade with ${R}.`,
+          pt: `Permite que o rei adversário invada com ${R}.`,
+        };
+      }
+    }
+    // 6) Unfavorable piece capture/trade that activates the opponent's recapturing piece or gives up the bishop pair
+    if (m.move & F_CAPTURE && rm & F_CAPTURE && rto === moveTo(m.move) && typeAt(m.pos, moveFrom(m.move)) === BISHOP && typeAt(m.pos, moveTo(m.move)) === KNIGHT) {
+      return {
+        key: 'badTrade',
+        el: `Παραχωρεί τον αξιωματικό χωρίς λόγο και ενεργοποιεί τον αντίπαλο με το ${R}.`,
+        en: `Gives up the bishop unnecessarily and activates the opponent with ${R}.`,
+        pt: `Cede o bispo sem necessidade e ativa o adversário com ${R}.`,
+      };
+    }
   }
   return null;
 }
@@ -1524,6 +1764,9 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
   /** evaluations after the player's recent moves (from their perspective), including this one */
   const series = [...(inp.trend ?? []).map((x) => pov * x), povA];
 
+  // garbage time (already completely winning >= +6 or completely lost <= -6 both before and after):
+  // stay quiet on routine good/best moves (still report checkmate, forced mate, brilliant/great, and promotions)
+  const garbageTime = (povB >= 600 && povA >= 600) || (povB <= -600 && povA <= -600);
   if (inp.cls === 'inaccuracy' || inp.cls === 'mistake' || inp.cls === 'blunder' || inp.cls === 'missed') {
     // 1) what went wrong
     let problem: Fact | null = null;
@@ -1541,10 +1784,11 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
     // 2) what was better
     if (best && problem?.key !== 'missedMate') {
       const sameSquare = m.move & F_CAPTURE && best.move & F_CAPTURE && moveTo(m.move) === moveTo(best.move) && moveFrom(m.move) !== moveFrom(best.move);
-      // "right idea" only for a mild inaccuracy: same piece, same move type, no material loss, and without leaving it exposed
+      // "right idea" only for a mild inaccuracy in a competitive position: same piece, same move type, no material loss, not exposed
       const rightIdea =
         inp.cls === 'inaccuracy' &&
         !problem &&
+        !garbageTime &&
         moveFrom(m.move) === moveFrom(best.move) &&
         !(best.move & F_CASTLE) &&
         !(m.move & F_CASTLE) &&
@@ -1623,6 +1867,9 @@ export function coachMove(inp: CoachInput, mem: CoachMemory = coachMemory()): Co
       return done(reason);
     }
     return done(reason ?? mate, reason ? mate : null);
+  }
+  if (garbageTime && !reason && !m.after.isCheckmate() && !movePromo(m.move)) {
+    return done(null);
   }
   const facts = moveFacts(m, 'played', o, vary);
   const event = facts.find((f) => !routine(f.key)) ?? null;

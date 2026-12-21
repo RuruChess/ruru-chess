@@ -848,10 +848,17 @@ function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; blac
     }
   }
   const errors = r.moves.filter((m) => m.cls === 'blunder' || m.cls === 'mistake' || m.cls === 'missed');
-  const worst = errors.length ? errors.reduce((a, m) => (m.wcLoss > a.wcLoss ? m : a)) : null;
+  const competitiveErrors = errors.filter((m) => {
+    const pov = m.white ? 1 : -1;
+    const b = m.before.mate !== null ? Math.sign(pov * m.before.mate) * 1000 : pov * (m.before.cp ?? 0);
+    const a = m.after.mate !== null ? Math.sign(pov * m.after.mate) * 1000 : pov * (m.after.cp ?? 0);
+    return !((b <= -350 && a <= -350) || (b >= 350 && a >= 350));
+  });
+  const turningPool = competitiveErrors.length ? competitiveErrors : errors;
+  const worst = turningPool.length ? turningPool.reduce((a, m) => (m.wcLoss > a.wcLoss ? m : a)) : null;
   const worstText = (m: MoveReview) => {
     const sym = NAG_TEXT[m.nag] ?? '';
-    return { el: `${m.label}${sym}${m.reason ? ` — ${lcFirst(m.reason.el)}` : ''}`, en: `${m.label}${sym}${m.reason ? ` — ${lcFirst(m.reason.en)}` : ''}`, pt: `${m.label}${sym}${m.reason ? ` — ${lcFirst(m.reason.pt)}` : ''}` };
+    return { el: `${m.label}${sym}${m.reason ? `: ${lcFirst(m.reason.el)}` : ''}`, en: `${m.label}${sym}${m.reason ? `: ${lcFirst(m.reason.en)}` : ''}`, pt: `${m.label}${sym}${m.reason ? `: ${lcFirst(m.reason.pt)}` : ''}` };
   };
   const story = w.analysed && b.analysed ? gameStory(r, d) : null;
   if (story) {
@@ -877,12 +884,18 @@ function ruruSummary(r: GameReview, d: StoryData, names?: { white?: string; blac
     const firstW = d.wins.findIndex((x) => x >= 75);
     const firstB = d.wins.findIndex((x) => x <= 25);
     const swing = firstW >= 0 && firstB >= 0 && (d.wins.slice(firstW).some((x) => x <= 25) || d.wins.slice(firstB).some((x) => x >= 75));
-    el.push(`${swing ? 'Μεγάλη ανατροπή· η' : 'Η'} παρτίδα κρίθηκε στο ${worstText(worst).el}.`);
-    en.push(`${swing ? 'A big turnaround; the' : 'The'} game turned on ${worstText(worst).en}.`);
-    pt.push(`${swing ? 'Grande virada; a' : 'A'} partida foi decidida em ${worstText(worst).pt}.`);
+    if (competitiveErrors.length) {
+      el.push(`${swing ? 'Μεγάλη ανατροπή· η' : 'Η'} παρτίδα κρίθηκε στο ${worstText(worst).el}.`);
+      en.push(`${swing ? 'A big turnaround; the' : 'The'} game turned on ${worstText(worst).en}.`);
+      pt.push(`${swing ? 'Grande virada; a' : 'A'} partida foi decidida em ${worstText(worst).pt}.`);
+    } else {
+      el.push(`Το πιο ακριβό λάθος ήταν το ${worstText(worst).el}.`);
+      en.push(`The costliest mistake was ${worstText(worst).en}.`);
+      pt.push(`O erro mais caro foi ${worstText(worst).pt}.`);
+    }
   } else {
-    el.push('Κανένα σοβαρό λάθος — μια καθαρή παρτίδα.');
-    en.push('No serious mistakes — a clean game.');
+    el.push('Κανένα σοβαρό λάθος: μια καθαρή παρτίδα.');
+    en.push('No serious mistakes: a clean game.');
     pt.push('Nenhum erro sério: uma partida limpa.');
   }
   const brilliant = r.moves.find((m) => m.cls === 'brilliant');

@@ -60,11 +60,14 @@ describe('coach: τακτική της κίνησης', () => {
     expect(r.el).toBe('Σούβλα: χτυπά τον βασιλιά και πίσω του τον πύργο.');
   });
 
-  it('δωρεάν κομμάτι — αλλά όχι όταν είναι αναπλήρωση', () => {
+  it('δωρεάν κομμάτι — αλλά σιωπή σε απλή αναπλήρωση', () => {
     expect(c('4k3/8/8/3n4/8/8/8/3QK3 w - - 0 1', 'd1d5', { reply: ['e8e7'] }).el).toBe('Παίρνει δωρεάν τον ίππο στο d5.');
     const back = c('4k3/8/8/4p3/3n4/2P5/8/4K3 w - - 0 1', 'c3d4', { reply: ['e5d4'], prev: { uci: 'c6d4', capture: true, nag: 0 } });
-    expect(back.el).toBe('Ξαναπαίρνει στο d4.');
-    expect(back.en).toBe('Recaptures on d4.');
+    expect(back.el).toBe('');
+    expect(back.en).toBe('');
+    // missing a recapture still mentions recapturing as the better move
+    const missed = c('4k3/8/8/4p3/3n4/2P5/8/4K3 w - - 0 1', 'e1d2', { cls: 'mistake', best: ['c3d4'], prev: { uci: 'c6d4', capture: true, nag: 0 }, before: { cp: 0, mate: null }, after: { cp: -300, mate: null } });
+    expect(missed.en).toContain('Recapturing with ⟨cxd4⟩ was better.');
   });
 });
 
@@ -292,7 +295,7 @@ describe('coach: μόνο επιβεβαιωμένοι ισχυρισμοί', ()
   it('«απλοποιεί» όχι στην αναπλήρωση ούτε στην ανταλλαγή πιονιών', () => {
     const fen = '4k3/8/8/4p3/3n4/5N2/8/R3K3 w - - 0 1';
     expect(c(fen, 'f3d4', { reply: ['e5d4'] }).el).toBe('Απλοποιεί με ανταλλαγή, έχοντας υλικό πλεονέκτημα.');
-    expect(c(fen, 'f3d4', { reply: ['e5d4'], prev: { uci: 'c6d4', capture: true, nag: 0 } }).key).toBe('recapture');
+    expect(c(fen, 'f3d4', { reply: ['e5d4'], prev: { uci: 'c6d4', capture: true, nag: 0 } }).key).toBe('best');
     expect(c('4k3/8/2p5/3p4/4P3/8/8/R3K3 w - - 0 1', 'e4d5', { reply: ['c6d5'] }).key).toBe('best');
   });
 
@@ -688,5 +691,30 @@ describe('coach: audit regressions (314 games)', () => {
     });
     expect(run.key).toBe('promoRun');
     expect(run.el).not.toContain('ασταμάτητο');
+  });
+
+  it('Wave 1: κάρφωμα βασίλισσας, όχι παγίδα σε σαχ, σιωπή σε garbage time και χωρίς ψευδές gain σε χαμένη θέση', () => {
+    // Bishop pinning Queen to King must be detected as pin / allowsPin, not trapped
+    const pinFen = 'r1bqkb1r/pp1p1ppp/2n1p3/8/4P3/1PQB4/P1P2PPP/RNB1K2R b KQkq - 4 8';
+    const rPin = c(pinFen, 'f8b4', { reply: ['a2a3', 'b4c3'], after: { cp: -500, mate: null } });
+    expect(rPin.key).toBe('pin');
+    expect(rPin.en).toContain('Pins the queen on c3 to the king');
+
+    // A check attacking a queen must NOT falsely say "Traps the queen" (inCheck makes queen legal moves empty)
+    const chkFen = '3q2k1/5p2/4b1p1/1p2n2p/3Q3P/PP1n1NP1/5PB1/5RK1 b - - 0 45';
+    const rChk = c(chkFen, 'e5f3', { reply: ['g2f3', 'd8d4'], after: { cp: -500, mate: null } });
+    expect(rChk.key).not.toBe('trapped');
+
+    // Hopelessly lost position must never claim "Wins material (+2)" on a quiet move
+    const lostFen = '4k3/8/8/8/8/8/5p2/1N2K3 w - - 0 17';
+    const rLost = c(lostFen, 'b1c3', { cls: 'good', before: { cp: -680, mate: null }, after: { cp: -910, mate: null } });
+    expect(rLost.el).toBe('');
+    expect(rLost.en).toBe('');
+
+    // Short-PV pawn fork (e5 forking Bd6 and Nf6 with 2-ply TT-cut PV)
+    const forkFen = 'r4rk1/pbqn1pp1/2pbpn1p/1p6/3PP3/2NQ1NP1/PP1B1PBP/R4RK1 b - - 0 13';
+    const rFork = c(forkFen, 'c6c5', { cls: 'blunder', reply: ['e4e5', 'd6e5'], best: ['b5b4'], before: { cp: 19, mate: null }, after: { cp: 333, mate: null } });
+    expect(rFork.key).toBe('allowsFork');
+    expect(rFork.en).toContain('Allows a fork');
   });
 });
