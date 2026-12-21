@@ -1731,5 +1731,7 @@
   "Live bots": "Bots en direct",
   "Play this game on this screen": "Jouer cette partie sur cet ecran",
   "Open online live board with link": "Ouvrir un echiquier en ligne en direct avec lien",
-  "Watch this bot game live": "Regarder cette partie de bots en direct"
+  "Watch this bot game live": "Regarder cette partie de bots en direct",
+  "Stop bot games": "Arrêter les parties des bots",
+  "Watch live": "Regarder en direct"
 }

@@ -196,6 +196,7 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
     const canPlayLocal = openBoard && !(wBot && bBot) && Boolean(ctx.playLocalGame);
     const canPlayOnline = openBoard && !wBot && !bBot && Boolean(ctx.playOnlineGame);
     const canPlayBotVsBot = openBoard && wBot && bBot;
+    const liveMoveNo = ctx.liveMoves?.get(refKey(ref));
     const hasSavedGame = Boolean(ctx.savedRefs?.has(refKey(ref)));
     return (
     <div className="tour-gm">
@@ -220,7 +221,6 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
           <button
             type="button"
             className="kb-btn sm primary tour-play-btn"
-            disabled={Boolean(ctx.botProgress)}
             title={
               wBot || bBot
                 ? L('Παίξε αυτή την παρτίδα ενάντια στο bot', 'Play this game against the bot')
@@ -236,7 +236,6 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
           <button
             type="button"
             className="kb-btn icon ghost tour-more"
-            disabled={Boolean(ctx.botProgress)}
             title={L('Άνοιγμα online σκακιέρας με link (live)', 'Open online live board with link')}
             aria-label={L('Άνοιγμα online σκακιέρας με link (live)', 'Open online live board with link')}
             onClick={() => ctx.playOnlineGame?.(ref)}
@@ -244,11 +243,21 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
             <Globe size={14} aria-hidden />
           </button>
         )}
-        {canPlayBotVsBot && ctx.watchLiveBots && (
+        {canPlayBotVsBot && liveMoveNo !== undefined && ctx.watchLiveBots && (
+          <button
+            type="button"
+            className="kb-btn sm primary tour-play-btn"
+            title={L('Παρακολούθηση παρτίδας bot live', 'Watch this bot game live')}
+            onClick={() => ctx.watchLiveBots?.([ref], ref)}
+          >
+            <Eye size={13} aria-hidden />
+            {`LIVE · ${liveMoveNo}`}
+          </button>
+        )}
+        {canPlayBotVsBot && liveMoveNo === undefined && ctx.watchLiveBots && (
           <button
             type="button"
             className="kb-btn icon ghost tour-more"
-            disabled={Boolean(ctx.botProgress)}
             title={L('Παρακολούθηση παρτίδας bot live', 'Watch this bot game live')}
             aria-label={L('Παρακολούθηση παρτίδας bot live', 'Watch this bot game live')}
             onClick={() => ctx.watchLiveBots?.([ref], ref)}
@@ -256,11 +265,10 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
             <Eye size={14} aria-hidden />
           </button>
         )}
-        {canPlayBotVsBot && ctx.runBotGames && (
+        {canPlayBotVsBot && liveMoveNo === undefined && ctx.runBotGames && (
           <button
             type="button"
             className="kb-btn icon ghost tour-more"
-            disabled={Boolean(ctx.botProgress)}
             title={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
             aria-label={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
             onClick={() => ctx.runBotGames?.([ref])}
@@ -363,7 +371,6 @@ function RoundList({ ctx, round, sel, onPick }: { ctx: TourCtx; round: number; s
             <button
               type="button"
               className="kb-btn sm primary"
-              disabled={Boolean(ctx.botProgress)}
               onClick={() => ctx.watchLiveBots?.(pendingBotRefs)}
             >
               <Eye size={14} aria-hidden />
@@ -374,7 +381,6 @@ function RoundList({ ctx, round, sel, onPick }: { ctx: TourCtx; round: number; s
             <button
               type="button"
               className="kb-btn sm"
-              disabled={Boolean(ctx.botProgress)}
               onClick={() => ctx.runBotGames?.(pendingBotRefs)}
             >
               <Bot size={14} aria-hidden />

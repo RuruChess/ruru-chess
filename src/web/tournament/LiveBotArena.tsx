@@ -1,40 +1,17 @@
 /**
- * Live Bot Broadcast Arena for Private Tournaments:
- * - Plays all selected Bot-vs-Bot boards of a round LIVE, move-by-move, sharing the local engine cleanly.
- * - Supports both Multi-Board Grid View (watch every board simultaneously like a real tournament hall)
- *   and Focus View (large board + full move notation + evaluation).
- * - Live speed selector (`1x`, `Fast`, `Instant`) works on the fly without restarting games.
- * - Automatically saves every completed game's official result AND real PGN to the tournament database.
+ * Live Bot Broadcast Arena for Private Tournaments (connected to persistent `useLiveBotStore`).
+ * Leaving this screen ("Back to tournament") keeps all bot games running live in the background;
+ * re-opening it (or clicking any live board) jumps straight to the exact live move without restarting!
  */
-import { useEffect, useRef, useState } from 'react';
-import { Activity, ArrowLeft, Bot, Check, Grid2x2, Maximize2, Pause, Play, X } from 'lucide-react';
-import { makeMoveCode, parseSquare, START_FEN } from '../../core/chess.ts';
-import type { GameRef } from '../../core/tournament/state.ts';
-import type { Player, Result } from '../../core/tournament/types.ts';
+import { useState } from 'react';
+import { Activity, ArrowLeft, Bot, Check, Grid2x2, Maximize2, Pause, Play, Square, X } from 'lucide-react';
+import { makeMoveCode, parseSquare } from '../../core/chess.ts';
 import { Board } from '../components/Board.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import { useBoardSettings } from '../tactics/common.tsx';
-import { createStepBotMatch, stepBotVsBotMatch, type StepBotMatch } from './botMatch.ts';
-
-export interface LiveBotBoardSpec {
-  key: string;
-  ref: GameRef;
-  boardNo: number;
-  roundLabel: string;
-  date: string;
-  white: Player;
-  black: Player;
-}
-
-type SpeedMode = 'live' | 'fast' | 'instant';
-
-const SPEED_DELAY_MS: Record<SpeedMode, number> = {
-  live: 620,
-  fast: 140,
-  instant: 0,
-};
+import { useLiveBotStore, type LiveBoardView, type LiveSpeedMode } from './liveBotStore.ts';
 
 function uciToCode(u: string | undefined): number | undefined {
   if (!u || u.length < 4) return undefined;
@@ -50,164 +27,36 @@ function fmtEval(cp: number | null): string {
   return `${v > 0 ? '+' : ''}${v.toFixed(1)}`;
 }
 
-interface BoardViewState {
-  spec: LiveBotBoardSpec;
-  fen: string;
-  lastMove?: string;
-  sans: string[];
-  scoreCp: number | null;
-  result: Result | null;
-  pgn: string | null;
-  saved: boolean;
-}
-
 export function LiveBotArena({
+  tournamentId,
   tournamentName,
-  boards,
-  engineId,
-  leelaId,
   initialFocusKey,
-  onRecordGame,
   onClose,
 }: {
+  tournamentId: string;
   tournamentName: string;
-  boards: LiveBotBoardSpec[];
-  engineId: string;
-  leelaId: string;
   initialFocusKey?: string | null;
-  onRecordGame: (ref: GameRef, result: Result, pgn: string) => Promise<string>;
   onClose: () => void;
 }) {
   const bs = useBoardSettings();
-  const [speed, setSpeed] = useState<SpeedMode>('live');
-  const [paused, setPaused] = useState(false);
-  const [focusKey, setFocusKey] = useState<string | null>(initialFocusKey ?? (boards.length === 1 ? boards[0].key : null));
-  const [error, setError] = useState('');
-  const [views, setViews] = useState<BoardViewState[]>(() =>
-    boards.map((spec) => ({
-      spec,
-      fen: START_FEN,
-      sans: [],
-      scoreCp: 0,
-      result: null,
-      pgn: null,
-      saved: false,
-    })),
-  );
+  const session = useLiveBotStore((st) => st.sessions[tournamentId]);
+  const setSpeed = useLiveBotStore((st) => st.setSpeed);
+  const togglePause = useLiveBotStore((st) => st.togglePause);
+  const clearError = useLiveBotStore((st) => st.clearError);
+  const stopSession = useLiveBotStore((st) => st.stopSession);
 
-  const speedRef = useRef<SpeedMode>(speed);
-  speedRef.current = speed;
-  const pausedRef = useRef(paused);
-  pausedRef.current = paused;
-  const recordRef = useRef(onRecordGame);
-  recordRef.current = onRecordGame;
-  const abortRef = useRef<AbortController | null>(null);
+  const views = session?.views ?? [];
+  const speed = session?.speed ?? 'live';
+  const paused = session?.paused ?? false;
+  const error = session?.error ?? '';
 
-  useEffect(() => {
-    const ac = new AbortController();
-    abortRef.current = ac;
-    const matches: Array<{ spec: LiveBotBoardSpec; match: StepBotMatch; saved: boolean }> = boards.map((spec) => ({
-      spec,
-      match: createStepBotMatch({
-        whiteName: spec.white.name,
-        blackName: spec.black.name,
-        whiteBot: spec.white.bot!,
-        blackBot: spec.black.bot!,
-        event: tournamentName,
-        roundLabel: spec.roundLabel,
-        date: spec.date,
-      }),
-      saved: false,
-    }));
-
-    const syncView = (idx: number) => {
-      const item = matches[idx];
-      const m = item.match;
-      setViews((prev) =>
-        prev.map((v, i) =>
-          i !== idx
-            ? v
-            : {
-                ...v,
-                fen: m.fens[m.fens.length - 1] ?? START_FEN,
-                lastMove: m.lastMove,
-                sans: [...m.sans],
-                scoreCp: m.scoreCp,
-                result: m.result,
-                pgn: m.pgn,
-                saved: item.saved,
-              },
-        ),
-      );
-    };
-
-    void (async () => {
-      try {
-        while (!ac.signal.aborted) {
-          const activeIndices = matches
-            .map((x, idx) => (!x.match.result ? idx : -1))
-            .filter((idx) => idx >= 0);
-          if (!activeIndices.length) break;
-
-          if (pausedRef.current) {
-            await new Promise((r) => setTimeout(r, 140));
-            continue;
-          }
-
-          const roundStart = Date.now();
-          for (const idx of activeIndices) {
-            if (ac.signal.aborted) break;
-            while (pausedRef.current && !ac.signal.aborted) {
-              await new Promise((r) => setTimeout(r, 140));
-            }
-            if (ac.signal.aborted) break;
-            const item = matches[idx];
-            const finished = await stepBotVsBotMatch(item.match, engineId, leelaId, ac.signal);
-            syncView(idx);
-            if (finished && item.match.result && item.match.pgn && !item.saved) {
-              const err = await recordRef.current(item.spec.ref, item.match.result, item.match.pgn);
-              if (err) setError(err);
-              else {
-                item.saved = true;
-                syncView(idx);
-              }
-            }
-          }
-
-          const targetDelay = SPEED_DELAY_MS[speedRef.current];
-          if (targetDelay > 0 && !ac.signal.aborted) {
-            const rem = targetDelay - (Date.now() - roundStart);
-            if (rem > 15) {
-              await new Promise<void>((resolve) => {
-                const t = setTimeout(resolve, rem);
-                ac.signal.addEventListener(
-                  'abort',
-                  () => {
-                    clearTimeout(t);
-                    resolve();
-                  },
-                  { once: true },
-                );
-              });
-            }
-          }
-        }
-      } catch (e) {
-        if (!ac.signal.aborted) setError((e as Error).message || String(e));
-      }
-    })();
-
-    return () => {
-      ac.abort();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const [focusKey, setFocusKey] = useState<string | null>(initialFocusKey ?? (views.length === 1 ? views[0]?.spec.key ?? null : null));
 
   const doneCount = views.filter((v) => v.result !== null).length;
-  const allDone = doneCount === views.length;
+  const allDone = views.length > 0 && doneCount === views.length;
   const focused = focusKey ? views.find((v) => v.spec.key === focusKey) ?? null : null;
 
-  const openAnalyse = (v: BoardViewState) => {
+  const openAnalyse = (v: LiveBoardView) => {
     if (!v.pgn) return;
     useApp.getState().openTab({
       id: newTabId('game'),
@@ -227,7 +76,7 @@ export function LiveBotArena({
           </button>
           <div>
             <h1 className="kb-title tour-arena-title">
-              {!allDone && <span className="live-badge">LIVE</span>}
+              {!allDone && session?.running && <span className="live-badge">LIVE</span>}
               {tournamentName}
             </h1>
             <div className="tour-muted small">
@@ -238,24 +87,38 @@ export function LiveBotArena({
           </div>
         </div>
         <div className="tour-hact">
-          <Segmented<SpeedMode>
+          <Segmented<LiveSpeedMode>
             kb
             label={L('Ταχύτητα', 'Speed')}
             value={speed}
-            onChange={setSpeed}
+            onChange={(next) => setSpeed(tournamentId, next)}
             options={[
               { value: 'live', label: L('Live 1x', 'Live 1x') },
               { value: 'fast', label: L('Γρήγορα', 'Fast') },
               { value: 'instant', label: L('Άμεσα', 'Instant') },
             ]}
           />
-          {!allDone && (
-            <button type="button" className="kb-btn" onClick={() => setPaused((p) => !p)}>
-              {paused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />}
-              {paused ? L('Συνέχεια', 'Resume') : L('Παύση', 'Pause')}
-            </button>
+          {!allDone && session?.running && (
+            <>
+              <button type="button" className="kb-btn" onClick={() => togglePause(tournamentId)}>
+                {paused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />}
+                {paused ? L('Συνέχεια', 'Resume') : L('Παύση', 'Pause')}
+              </button>
+              <button
+                type="button"
+                className="kb-btn"
+                title={L('Διακοπή παρτίδων bots', 'Stop bot games')}
+                onClick={() => {
+                  stopSession(tournamentId);
+                  onClose();
+                }}
+              >
+                <Square size={13} aria-hidden />
+                {L('Διακοπή', 'Stop')}
+              </button>
+            </>
           )}
-          {boards.length > 1 && focused && (
+          {views.length > 1 && focused && (
             <button type="button" className="kb-btn" onClick={() => setFocusKey(null)}>
               <Grid2x2 size={14} aria-hidden />
               {L('Όλες οι σκακιέρες', 'All boards')}
@@ -267,7 +130,7 @@ export function LiveBotArena({
       {error && (
         <div className="kb-callout danger" role="alert">
           <span>{error}</span>
-          <button type="button" className="kb-btn icon sm" onClick={() => setError('')}>
+          <button type="button" className="kb-btn icon sm" onClick={() => clearError(tournamentId)}>
             <X size={14} aria-hidden />
           </button>
         </div>

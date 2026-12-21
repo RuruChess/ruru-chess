@@ -36,15 +36,17 @@ export interface TourCtx {
   playLocalGame?: (ref: GameRef) => void;
   /** Create and open a live online room on play.ruruchess.com for a Human vs Human board */
   playOnlineGame?: (ref: GameRef) => void;
-  /** Open the Live Bot Broadcast Arena for one or more Bot vs Bot boards (move-by-move live!) */
+  /** Open the Live Bot Broadcast Arena for one or more Bot vs Bot boards (attaches if already running!) */
   watchLiveBots?: (refs: GameRef[], focusRef?: GameRef) => void;
-  /** Run one or more Bot vs Bot boards fast in the background via local engine */
+  /** Run one or more Bot vs Bot boards in the background at Instant speed (watchable live anytime!) */
   runBotGames?: (refs: GameRef[]) => void;
+  /** Live move counts of currently-playing background bot boards (`refKey -> moveNumber`) */
+  liveMoves?: Map<string, number>;
   /** Set of board keys (`r1-b2` or `mW1-1-g1`) that already have a saved PGN in the tournament DB */
   savedRefs?: Set<string>;
-  /** Progress while fast Bot vs Bot games are running */
+  /** Progress while background Bot vs Bot games are running */
   botProgress?: { done: number; total: number; label: string } | null;
-  /** Cancel an in-progress fast Bot vs Bot batch */
+  /** Cancel an in-progress Bot vs Bot session */
   cancelBots?: () => void;
 }
 

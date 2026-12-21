@@ -8,6 +8,7 @@ import { createTournament } from '../../src/core/tournament/state.ts';
 import { buildWhisperChessPrompt } from '../../src/server/assistant/whisper.ts';
 import { TournamentStore, type TournamentGames } from '../../src/server/tournaments.ts';
 import { botSpecFor, createStepBotMatch, patchTournamentPgnHeaders } from '../../src/web/tournament/botMatch.ts';
+import { getAutoStartedRound, setAutoStartedRound, useLiveBotStore } from '../../src/web/tournament/liveBotStore.ts';
 import { refKey } from '../../src/web/tournament/store.ts';
 
 describe('Board-aware phonetic b/e/p disambiguation and Whisper legal-moves prompting', () => {
@@ -140,5 +141,34 @@ describe('Bot participants in Private Tournaments (mixed and 100% bot tournament
     expect(stepMatch.fens).toEqual([START_FEN]);
     expect(refKey({ round: 2, board: 3 })).toBe('r2-b3');
     expect(refKey({ match: 'W1-2', game: 1 })).toBe('mW1-2-g1');
+  });
+
+  it('persists live bot sessions, speed/pause toggles, and auto-started round markers outside React', () => {
+    setAutoStartedRound('tour-bg', 'r:1');
+    expect(getAutoStartedRound('tour-bg')).toBe('r:1');
+    setAutoStartedRound('tour-bg', '');
+    expect(getAutoStartedRound('tour-bg')).toBe('');
+
+    useLiveBotStore.setState({
+      sessions: {
+        'tour-bg': {
+          tournamentId: 'tour-bg',
+          tournamentName: 'BG Test',
+          running: true,
+          speed: 'live',
+          paused: false,
+          error: 'oops',
+          views: [],
+        },
+      },
+    });
+    useLiveBotStore.getState().setSpeed('tour-bg', 'fast');
+    expect(useLiveBotStore.getState().sessions['tour-bg']?.speed).toBe('fast');
+    useLiveBotStore.getState().togglePause('tour-bg');
+    expect(useLiveBotStore.getState().sessions['tour-bg']?.paused).toBe(true);
+    useLiveBotStore.getState().clearError('tour-bg');
+    expect(useLiveBotStore.getState().sessions['tour-bg']?.error).toBe('');
+    useLiveBotStore.getState().stopSession('tour-bg');
+    expect(useLiveBotStore.getState().sessions['tour-bg']).toBeUndefined();
   });
 });

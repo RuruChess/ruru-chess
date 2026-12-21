@@ -1731,5 +1731,7 @@
   "Live bots": "实时观看机器人",
   "Play this game on this screen": "在此屏幕上直接对弈",
   "Open online live board with link": "创建带链接的在线实时棋盘",
-  "Watch this bot game live": "实时观看此机器人对局"
+  "Watch this bot game live": "实时观看此机器人对局",
+  "Stop bot games": "停止机器人对局",
+  "Watch live": "实时观看"
 }

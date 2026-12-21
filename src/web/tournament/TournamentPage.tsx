@@ -4,7 +4,7 @@
  * reloads when another window changes the tournament.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, Bot, History, MoreVertical, Printer, TriangleAlert, X } from 'lucide-react';
+import { Activity, History, MoreVertical, Printer, TriangleAlert, X } from 'lucide-react';
 import { maxSwissRounds } from '../../core/tournament/advisor.ts';
 import { earlyEnd } from '../../core/tournament/assist.ts';
 import { tourGame } from '../../core/tournament/games.ts';
@@ -22,8 +22,15 @@ import { useLc0 } from '../play/lc0.ts';
 import { BotAvatar, PlayGame } from '../play/PlayGame.tsx';
 import { NO_HINTS, type PlayResult, type PlaySettings } from '../play/session.ts';
 import { newTabId, useApp } from '../store.ts';
-import { botSpecFor, patchTournamentPgnHeaders, playBotVsBotGame } from './botMatch.ts';
-import { LiveBotArena, type LiveBotBoardSpec } from './LiveBotArena.tsx';
+import { botSpecFor, patchTournamentPgnHeaders } from './botMatch.ts';
+import { LiveBotArena } from './LiveBotArena.tsx';
+import {
+  getAutoStartedRound,
+  setAutoStartedRound,
+  useLiveBotStore,
+  type LiveBotBoardSpec,
+  type LiveSpeedMode,
+} from './liveBotStore.ts';
 import { OnlineTourMatch, type OnlineTourRoom } from './OnlineTourMatch.tsx';
 import { BracketView } from './BracketView.tsx';
 import { ConfirmDelete, deleteTournamentText } from './ConfirmDelete.tsx';
@@ -51,8 +58,7 @@ interface ActiveLocalMatch {
   date: string;
 }
 
-interface ActiveArena {
-  boards: LiveBotBoardSpec[];
+interface ActiveArenaView {
   focusKey: string | null;
 }
 
@@ -69,22 +75,16 @@ export function TournamentPage({ id }: { id: string }) {
   const [printing, setPrinting] = useState(false);
   const [activeMatch, setActiveMatch] = useState<ActiveLocalMatch | null>(null);
   const [onlineRoom, setOnlineRoom] = useState<OnlineTourRoom | null>(null);
-  const [arena, setArena] = useState<ActiveArena | null>(null);
+  const [arenaView, setArenaView] = useState<ActiveArenaView | null>(null);
   const [savedRefs, setSavedRefs] = useState<Set<string>>(() => new Set());
-  const [botProgress, setBotProgress] = useState<{ done: number; total: number; label: string } | null>(null);
-  const botAbortRef = useRef<AbortController | null>(null);
   const latest = useRef<OpenDoc | null>(null);
   const library = useApp((a) => a.library);
   const settings = useApp((a) => a.settings);
   const lc0 = useLc0();
+  const liveSession = useLiveBotStore((st) => st.sessions[id]);
+  const startOrAttachLive = useLiveBotStore((st) => st.startOrAttach);
+  const stopLiveSession = useLiveBotStore((st) => st.stopSession);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-
-  useEffect(
-    () => () => {
-      botAbortRef.current?.abort();
-    },
-    [],
-  );
 
   const loadSavedRefs = useCallback(() => {
     void api
@@ -167,32 +167,50 @@ export function TournamentPage({ id }: { id: string }) {
   );
 
   const recordGame = useCallback(
-    async (ref: GameRef, result: Result, pgn: string): Promise<string> => {
-      const at = latest.current?.rev;
-      if (at === undefined) return '';
-      try {
-        const out = await api.post<ChangeOut>(`/api/tournaments/${id}/record`, {
-          rev: at,
-          ref,
-          result,
-          pgn,
-          dbName: tourDbName(latest.current?.state.name ?? ''),
-        });
-        if (!out.ok) return refusedText(out.code, out.data);
-        show({ ...out.doc, fromBak: false });
-        if (pgn.trim()) {
-          setSavedRefs((prev) => {
-            const next = new Set(prev);
-            next.add(refKey(ref));
-            return next;
+    (ref: GameRef, result: Result, pgn: string): Promise<string> => {
+      const sendOnce = async (at: number): Promise<{ err: string; retry?: boolean }> => {
+        try {
+          const out = await api.post<ChangeOut>(`/api/tournaments/${id}/record`, {
+            rev: at,
+            ref,
+            result,
+            pgn,
+            dbName: tourDbName(latest.current?.state.name ?? ''),
           });
+          if (!out.ok) return { err: refusedText(out.code, out.data) };
+          show({ ...out.doc, fromBak: false });
+          if (pgn.trim()) {
+            setSavedRefs((prev) => {
+              const next = new Set(prev);
+              next.add(refKey(ref));
+              return next;
+            });
+          }
+          setError('');
+          return { err: '' };
+        } catch (e) {
+          if (e instanceof ApiError && e.message === 'REV') return { err: errorText(e), retry: true };
+          return { err: errorText(e) };
         }
-        setError('');
-        return '';
-      } catch (e) {
-        if (e instanceof ApiError && e.message === 'REV') void load();
-        return errorText(e);
-      }
+      };
+      const run = async (): Promise<string> => {
+        const at = latest.current?.rev;
+        if (at === undefined) return '';
+        const first = await sendOnce(at);
+        if (!first.retry) return first.err;
+        try {
+          const fresh = await api.get<OpenDoc>(`/api/tournaments/${id}`);
+          show(fresh);
+          const second = await sendOnce(fresh.rev);
+          return second.err;
+        } catch (e) {
+          void load();
+          return errorText(e);
+        }
+      };
+      const p = queue.current.then(run);
+      queue.current = p.catch(() => undefined);
+      return p;
     },
     [id, load],
   );
@@ -305,15 +323,10 @@ export function TournamentPage({ id }: { id: string }) {
     [id, settings],
   );
 
-  const watchLiveBots = useCallback(
-    (refs: GameRef[], focusRef?: GameRef) => {
+  const buildBoardSpecs = useCallback(
+    (refs: GameRef[]): LiveBotBoardSpec[] => {
       const cur = latest.current;
-      if (!cur || !refs.length) return;
-      const engineId = defaultEngineId();
-      if (!engineId && !lc0?.leela) {
-        setError(L('Χρειάζεται εγκατεστημένη μηχανή (π.χ. Stockfish) για παρτίδες bots.', 'An installed engine (e.g. Stockfish) is needed to run bot games.'));
-        return;
-      }
+      if (!cur) return [];
       const specs: LiveBotBoardSpec[] = [];
       for (const ref of refs) {
         const g = tourGame(id, cur.state, ref);
@@ -334,76 +347,112 @@ export function TournamentPage({ id }: { id: string }) {
           black,
         });
       }
-      if (!specs.length) return;
-      setArena({ boards: specs, focusKey: focusRef ? refKey(focusRef) : null });
+      return specs;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [id, settings, lc0],
+    [id],
   );
 
-  const runBotGames = useCallback(
-    (refs: GameRef[]) => {
-      if (!refs.length || botAbortRef.current) return;
+  const launchBotsPersistent = useCallback(
+    (refs: GameRef[], opts: { openArena: boolean; focusRef?: GameRef; speed?: LiveSpeedMode }) => {
+      const cur = latest.current;
+      if (!cur) return;
       const engineId = defaultEngineId();
       if (!engineId && !lc0?.leela) {
         setError(L('Χρειάζεται εγκατεστημένη μηχανή (π.χ. Stockfish) για παρτίδες bots.', 'An installed engine (e.g. Stockfish) is needed to run bot games.'));
         return;
       }
-      const ac = new AbortController();
-      botAbortRef.current = ac;
-      setError('');
-
-      void (async () => {
-        try {
-          for (let idx = 0; idx < refs.length; idx++) {
-            if (ac.signal.aborted) break;
-            const cur = latest.current;
-            if (!cur) break;
-            const ref = refs[idx];
-            const g = tourGame(id, cur.state, ref);
-            if (!g || g.result !== null) continue;
-            const white = cur.state.players.find((x) => x.id === g.white);
-            const black = cur.state.players.find((x) => x.id === g.black);
-            if (!white?.bot || !black?.bot) continue;
-            const rn = 'round' in ref ? ref.round : cur.state.matches.find((m) => m.id === ref.match)?.round ?? 1;
-            const date = cur.meta.dates[rn] || cur.meta.created.slice(0, 10);
-            const label = `${white.name} - ${black.name}`;
-            setBotProgress({ done: idx, total: refs.length, label });
-            const played = await playBotVsBotGame({
-              whiteName: white.name,
-              blackName: black.name,
-              whiteBot: white.bot,
-              blackBot: black.bot,
-              event: cur.state.name,
-              roundLabel: 'round' in ref ? `${ref.round}.${ref.board}` : `${ref.match}.${ref.game}`,
-              date,
-              engineId,
-              leelaId: lc0?.leela ?? '',
-              signal: ac.signal,
-            });
-            if (ac.signal.aborted) break;
-            const err = await recordGame(ref, played.result, played.pgn);
-            if (err) {
-              setError(err);
-              break;
-            }
-            setBotProgress({ done: idx + 1, total: refs.length, label });
-          }
-        } catch (e) {
-          if (!ac.signal.aborted) setError(errorText(e));
-        } finally {
-          botAbortRef.current = null;
-          setBotProgress(null);
+      const specs = buildBoardSpecs(refs);
+      if (!specs.length) {
+        // Still allow viewing an already-running live session even if all clicked refs were finished
+        if (opts.openArena && useLiveBotStore.getState().sessions[id]) {
+          setArenaView({ focusKey: opts.focusRef ? refKey(opts.focusRef) : null });
         }
-      })();
+        return;
+      }
+      startOrAttachLive({
+        tournamentId: id,
+        tournamentName: cur.state.name,
+        boards: specs,
+        engineId,
+        leelaId: lc0?.leela ?? '',
+        initialSpeed: opts.speed,
+        onRecordGame: recordGame,
+      });
+      if (opts.openArena) {
+        setArenaView({ focusKey: opts.focusRef ? refKey(opts.focusRef) : null });
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [id, settings, lc0, recordGame],
+    [id, settings, lc0, buildBoardSpecs, startOrAttachLive, recordGame],
+  );
+
+  const watchLiveBots = useCallback(
+    (refs: GameRef[], focusRef?: GameRef) => {
+      const running = useLiveBotStore.getState().sessions[id]?.running;
+      launchBotsPersistent(refs, { openArena: true, focusRef, speed: running ? undefined : 'live' });
+    },
+    [id, launchBotsPersistent],
+  );
+
+  const runBotGames = useCallback(
+    (refs: GameRef[]) => {
+      launchBotsPersistent(refs, { openArena: false, speed: 'instant' });
+    },
+    [launchBotsPersistent],
   );
 
   const cancelBots = useCallback(() => {
-    botAbortRef.current?.abort();
-  }, []);
+    stopLiveSession(id);
+  }, [id, stopLiveSession]);
+
+  // Auto-start Bot-vs-Bot boards of the active round LIVE in the background whenever a new round is paired!
+  useEffect(() => {
+    if (!doc) return;
+    const s = doc.state;
+    const engineId = defaultEngineId();
+    if (!engineId && !lc0?.leela) return;
+    if (s.format !== 'ko' && s.format !== 'dko' && s.rounds.length === 0) {
+      setAutoStartedRound(id, '');
+      return;
+    }
+    if (useLiveBotStore.getState().sessions[id]?.running) return;
+    let refs: GameRef[] = [];
+    let key = '';
+    if (s.format === 'ko' || s.format === 'dko') {
+      const openMatches = s.matches.filter((m) => m.games.some((g) => g.result === null && !g.auto));
+      refs = openMatches.flatMap((m) =>
+        m.games
+          .map((g, idx) => ({ g, game: idx + 1 }))
+          .filter(({ g }) => g.result === null && !g.auto)
+          .map(({ game }) => ({ match: m.id, game })),
+      );
+      const maxRound = openMatches.reduce((mx, m) => Math.max(mx, m.round), 0);
+      key = maxRound > 0 ? `ko:${maxRound}` : '';
+    } else if (s.rounds.length > 0 && s.ended === undefined) {
+      const r = s.rounds.find((rd) => rd.games.some((g) => g.result === null && !g.auto));
+      if (r) {
+        refs = r.games
+          .map((g, i) => ({ g, board: i + 1 }))
+          .filter(({ g }) => g.result === null && !g.auto)
+          .map(({ board }) => ({ round: r.n, board }));
+        key = `r:${r.n}`;
+      }
+    }
+    if (!refs.length || !key || key === getAutoStartedRound(id)) return;
+    const botSpecs = buildBoardSpecs(refs);
+    if (!botSpecs.length) return;
+    setAutoStartedRound(id, key);
+    startOrAttachLive({
+      tournamentId: id,
+      tournamentName: s.name,
+      boards: botSpecs,
+      engineId,
+      leelaId: lc0?.leela ?? '',
+      initialSpeed: 'live',
+      onRecordGame: recordGame,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.rev, doc?.state.rounds.length, id, settings, lc0]);
 
   if (!doc) {
     return (
@@ -425,6 +474,20 @@ export function TournamentPage({ id }: { id: string }) {
   const p = progress(s);
   const names = new Map(s.players.map((x) => [x.id, x.name]));
   const listed = p.kind === 'done' ? { kind: 'done' as const, first: p.first.map((x) => names.get(x) ?? '') } : p;
+  const liveMoves = new Map<string, number>();
+  let botProgress: { done: number; total: number; label: string } | null = null;
+  if (liveSession?.running) {
+    const done = liveSession.views.filter((v) => v.result !== null).length;
+    const active = liveSession.views.filter((v) => v.result === null);
+    for (const v of active) liveMoves.set(v.spec.key, Math.max(1, Math.ceil(v.sans.length / 2)));
+    const first = active[0];
+    botProgress = {
+      done,
+      total: liveSession.views.length,
+      label: first ? `${first.spec.white.name} - ${first.spec.black.name}` : '',
+    };
+  }
+
   const ctx: TourCtx = {
     doc,
     change,
@@ -435,6 +498,7 @@ export function TournamentPage({ id }: { id: string }) {
     playOnlineGame,
     watchLiveBots,
     runBotGames,
+    liveMoves,
     savedRefs,
     botProgress,
     cancelBots,
@@ -475,16 +539,13 @@ export function TournamentPage({ id }: { id: string }) {
     );
   }
 
-  if (arena) {
+  if (arenaView) {
     return (
       <LiveBotArena
+        tournamentId={id}
         tournamentName={s.name}
-        boards={arena.boards}
-        engineId={defaultEngineId()}
-        leelaId={lc0?.leela ?? ''}
-        initialFocusKey={arena.focusKey}
-        onRecordGame={recordGame}
-        onClose={() => setArena(null)}
+        initialFocusKey={arenaView.focusKey}
+        onClose={() => setArenaView(null)}
       />
     );
   }
@@ -637,14 +698,21 @@ export function TournamentPage({ id }: { id: string }) {
       )}
       {botProgress && (
         <div className="kb-callout tour-bot-bar" role="status">
-          <Bot size={16} aria-hidden />
-          <span>
-            {L('Παίζουν τα bots:', 'Playing bots:')} {`${botProgress.done}/${botProgress.total} · ${botProgress.label}`}
-          </span>
-          <button type="button" className="kb-btn sm" onClick={cancelBots}>
-            <X size={13} aria-hidden />
-            {L('Διακοπή', 'Stop')}
-          </button>
+          <div className="tour-arena-left">
+            <span className="live-badge">LIVE</span>
+            <span>
+              {L('Παίζουν τα bots:', 'Playing bots:')} {`${botProgress.done}/${botProgress.total}${botProgress.label ? ` · ${botProgress.label}` : ''}`}
+            </span>
+          </div>
+          <div className="tour-inrow end">
+            <button type="button" className="kb-btn sm primary" onClick={() => setArenaView({ focusKey: null })}>
+              {L('Προβολή live', 'Watch live')}
+            </button>
+            <button type="button" className="kb-btn sm" onClick={cancelBots}>
+              <X size={13} aria-hidden />
+              {L('Διακοπή', 'Stop')}
+            </button>
+          </div>
         </div>
       )}
       {tab === 'rounds' && <GameCheck ctx={ctx} />}
@@ -665,6 +733,8 @@ export function TournamentPage({ id }: { id: string }) {
           name={s.name}
           text={deleteTournamentText(db?.name)}
           run={async () => {
+            stopLiveSession(id);
+            setAutoStartedRound(id, '');
             await api.del(`/api/tournaments/${id}`);
             void loadList().catch(() => undefined);
             goTo({ page: 'home' });

@@ -1731,5 +1731,7 @@
   "Live bots": "Live боти",
   "Play this game on this screen": "Зіграти цю партію на цьому екрані",
   "Open online live board with link": "Відкрити онлайн-дошку за посиланням (live)",
-  "Watch this bot game live": "Дивитися цю партію ботів наживо"
+  "Watch this bot game live": "Дивитися цю партію ботів наживо",
+  "Stop bot games": "Зупинити партії ботів",
+  "Watch live": "Дивитись наживо"
 }
