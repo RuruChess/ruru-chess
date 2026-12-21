@@ -420,6 +420,12 @@
   border-color: var(--accent);
 }
 
+.ra-lang-pill.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .ra-brief-btn {
   display: inline-flex;
   align-items: center;

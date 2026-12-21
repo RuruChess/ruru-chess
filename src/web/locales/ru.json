@@ -1691,7 +1691,6 @@
   "Voice recognition language (EL / EN)": "Язык распознавания речи (EL / EN)",
   "Microphone input is not supported in this browser.": "Ввод с микрофона не поддерживается в этом браузере.",
   "Install local Whisper in AI Assistant Settings or configure Gemini / OpenAI (or use Chrome/Edge).": "Установите локальный Whisper в настройках ИИ-помощника или настройте Gemini / OpenAI (либо используйте Chrome/Edge).",
-  "Pause wait before sending (click to cycle: 2.2s natural, 3.5s long, 1.2s fast)": "Пауза перед отправкой (нажмите для смены: 2.2с обычная, 3.5с длинная, 1.2с быстрая)",
   "Active Whisper model updated.": "Активная модель Whisper обновлена.",
   "Local Whisper removed.": "Локальный Whisper удален.",
   "Local voice recognition (Whisper)": "Локальное распознавание речи (Whisper)",
@@ -1703,5 +1702,16 @@
   "Extracting…": "Распаковка…",
   "Downloading Whisper model…": "Загрузка модели Whisper…",
   "Active": "Активно",
-  "Install": "Установить"
+  "Install": "Установить",
+  "Voice speed (click to cycle: 2.2s natural speech, 0.2s instant moves, 3.5s long pause, 1.2s fast)": "Скорость голоса (нажмите для смены: 2.2с обычная, 0.2с мгновенные ходы, 3.5с длинная, 1.2с быстрая)",
+  "Add a custom Elo bot": "Добавить бота с заданным Elo",
+  "Name (e.g. Bot 1600)": "Имя (напр. Bot 1600)",
+  "Add bot": "Добавить бота",
+  "An installed engine (e.g. Stockfish) is needed to play against a bot.": "Для игры против бота нужен установленный движок (напр. Stockfish).",
+  "An installed engine (e.g. Stockfish) is needed to run bot games.": "Для партий между ботами нужен установленный движок (напр. Stockfish).",
+  "Back to tournament": "Назад к турниру",
+  "Playing bots:": "Играют боты:",
+  "Automatically plays all bot-vs-bot games in this round": "Автоматически разыгрывает все партии бот против бота в этом туре",
+  "Play this game against the bot": "Сыграть эту партию против бота",
+  "Run this bot-vs-bot game": "Запустить эту партию бот против бота"
 }

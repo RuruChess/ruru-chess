@@ -5,7 +5,7 @@
  * forfeits there on their own.
  */
 import { useState } from 'react';
-import { Check, ChevronRight, Info, MoreHorizontal, Undo2 } from 'lucide-react';
+import { Bot, Check, ChevronRight, Info, MoreHorizontal, Swords, Undo2 } from 'lucide-react';
 import { missingResult, pairPlan, type PairChoice } from '../../core/tournament/assist.ts';
 import { standings, standingsRound } from '../../core/tournament/standings.ts';
 import { isPlayed, type Game, type Result, type TournamentState } from '../../core/tournament/types.ts';
@@ -148,14 +148,27 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
   const done = gone(sel) ? 0 : round.games.filter((g) => g.result !== null).length;
   const table = standings(s, k);
   const set = (board: number, r: Result | null) => ctx.act({ op: 'setResult', ref: { round: sel, board }, result: r });
-  const player = (id: number, white: boolean, right: boolean) => (
-    <span className={`tour-pl${right ? ' r' : ''}`}>
-      {!right && <Sw white={white} />}
-      <span className="tour-pn">{nameOf(s, id)}</span>
-      <span className="tour-pts">{half(before.get(id) ?? 0)}</span>
-      {right && <Sw white={white} />}
-    </span>
-  );
+  const playerObj = (id: number) => s.players.find((p) => p.id === id);
+  const player = (id: number, white: boolean, right: boolean) => {
+    const p = playerObj(id);
+    return (
+      <span className={`tour-pl${right ? ' r' : ''}`}>
+        {!right && <Sw white={white} />}
+        <span className="tour-pn">
+          {p?.bot && <Bot size={13} className="tour-bot-ic" aria-hidden />}
+          {p?.name ?? ''}
+        </span>
+        <span className="tour-pts">{half(before.get(id) ?? 0)}</span>
+        {right && <Sw white={white} />}
+      </span>
+    );
+  };
+  const pendingBotRefs = gone(sel)
+    ? []
+    : round.games
+        .map((g, i) => ({ g, board: i + 1 }))
+        .filter(({ g }) => g.result === null && !g.auto && Boolean(playerObj(g.white)?.bot) && Boolean(playerObj(g.black)?.bot))
+        .map(({ board }) => ({ round: sel, board }));
   const away = roundAway(s, sel);
   const last = sel === n;
   const started = round.games.some((g) => g.result !== null);
@@ -190,6 +203,18 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                 <i style={{ width: `${round.games.length ? (100 * done) / round.games.length : 100}%` }} />
               </span>
             </div>
+            {pendingBotRefs.length > 0 && ctx.runBotGames && (
+              <button
+                type="button"
+                className="kb-btn"
+                disabled={Boolean(ctx.botProgress)}
+                onClick={() => ctx.runBotGames?.(pendingBotRefs)}
+                title={L('Παίζει αυτόματα όλες τις παρτίδες bot με bot αυτού του γύρου', 'Automatically plays all bot-vs-bot games in this round')}
+              >
+                <Bot size={14} aria-hidden />
+                {`${L('Παίξε bots', 'Play bots')} (${pendingBotRefs.length})`}
+              </button>
+            )}
             {(rr || last) && next}
           </div>
         </div>
@@ -205,7 +230,12 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
               </tr>
             </thead>
             <tbody>
-              {round.games.map((g, i) => (
+              {round.games.map((g, i) => {
+                const wBot = Boolean(playerObj(g.white)?.bot);
+                const bBot = Boolean(playerObj(g.black)?.bot);
+                const canPlayHumanBot = !ended && !gone(sel) && !g.auto && g.result === null && wBot !== bBot && Boolean(ctx.playHumanBot);
+                const canPlayBotVsBot = !ended && !gone(sel) && !g.auto && g.result === null && wBot && bBot && Boolean(ctx.runBotGames);
+                return (
                 <tr key={i}>
                   <td className="tour-bn">{i + 1}</td>
                   <td className="r">{player(g.white, true, true)}</td>
@@ -220,6 +250,30 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                       <span className="kb-pill warn tour-ff" title={L('Δεν παίχτηκε', 'Not played')}>
                         {resultLabel(g.result)}
                       </span>
+                    )}
+                    {canPlayHumanBot && (
+                      <button
+                        type="button"
+                        className="kb-btn sm primary tour-play-btn"
+                        disabled={Boolean(ctx.botProgress)}
+                        title={L('Παίξε αυτή την παρτίδα ενάντια στο bot', 'Play this game against the bot')}
+                        onClick={() => ctx.playHumanBot?.({ round: sel, board: i + 1 })}
+                      >
+                        <Swords size={13} aria-hidden />
+                        {L('Παίξε', 'Play')}
+                      </button>
+                    )}
+                    {canPlayBotVsBot && (
+                      <button
+                        type="button"
+                        className="kb-btn icon ghost tour-more"
+                        disabled={Boolean(ctx.botProgress)}
+                        title={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
+                        aria-label={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
+                        onClick={() => ctx.runBotGames?.([{ round: sel, board: i + 1 }])}
+                      >
+                        <Bot size={14} aria-hidden />
+                      </button>
                     )}
                     {!g.auto && !ended && (
                       <button
@@ -238,7 +292,8 @@ export function RoundView({ ctx }: { ctx: TourCtx }) {
                   </td>
                   <td>{player(g.black, false, false)}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

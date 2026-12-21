@@ -134,7 +134,7 @@ export function registerAssistant(
 
     if (whisper.isReady() && /wav/i.test(mimeType)) {
       try {
-        const res = await whisper.transcribeBase64(audioBase64, langHint);
+        const res = await whisper.transcribeBase64(audioBase64, langHint, fen);
         const text = res.text ? normalizeSpokenChessInPrompt(res.text, fen) : '';
         return { ok: true, text, rawText: res.rawText, engine: res.engine };
       } catch (err) {

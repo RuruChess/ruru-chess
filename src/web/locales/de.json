@@ -1691,7 +1691,6 @@
   "Voice recognition language (EL / EN)": "Spracherkennungssprache (EL / EN)",
   "Microphone input is not supported in this browser.": "Mikrofoneingabe wird in diesem Browser nicht unterstuetzt.",
   "Install local Whisper in AI Assistant Settings or configure Gemini / OpenAI (or use Chrome/Edge).": "Installiere lokales Whisper in den KI-Assistent-Einstellungen oder konfiguriere Gemini / OpenAI (oder nutze Chrome/Edge).",
-  "Pause wait before sending (click to cycle: 2.2s natural, 3.5s long, 1.2s fast)": "Pausenzeit vor dem Senden (Klick zum Wechseln: 2.2s natuerlich, 3.5s lang, 1.2s schnell)",
   "Active Whisper model updated.": "Aktives Whisper-Modell aktualisiert.",
   "Local Whisper removed.": "Lokales Whisper entfernt.",
   "Local voice recognition (Whisper)": "Lokale Spracherkennung (Whisper)",
@@ -1703,5 +1702,16 @@
   "Extracting…": "Wird entpackt…",
   "Downloading Whisper model…": "Whisper-Modell wird heruntergeladen…",
   "Active": "Aktiv",
-  "Install": "Installieren"
+  "Install": "Installieren",
+  "Voice speed (click to cycle: 2.2s natural speech, 0.2s instant moves, 3.5s long pause, 1.2s fast)": "Sprachgeschwindigkeit (Klick zum Wechseln: 2.2s natuerlich, 0.2s Sofortzuege, 3.5s lang, 1.2s schnell)",
+  "Add a custom Elo bot": "Eigenen Elo-Bot hinzufuegen",
+  "Name (e.g. Bot 1600)": "Name (z. B. Bot 1600)",
+  "Add bot": "Bot hinzufuegen",
+  "An installed engine (e.g. Stockfish) is needed to play against a bot.": "Eine installierte Engine (z. B. Stockfish) wird fuer eine Partie gegen einen Bot benoetigt.",
+  "An installed engine (e.g. Stockfish) is needed to run bot games.": "Eine installierte Engine (z. B. Stockfish) wird fuer Bot-Partien benoetigt.",
+  "Back to tournament": "Zurueck zum Turnier",
+  "Playing bots:": "Bots spielen:",
+  "Automatically plays all bot-vs-bot games in this round": "Spielt automatisch alle Bot-gegen-Bot-Partien dieser Runde",
+  "Play this game against the bot": "Diese Partie gegen den Bot spielen",
+  "Run this bot-vs-bot game": "Diese Bot-gegen-Bot-Partie spielen"
 }

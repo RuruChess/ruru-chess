@@ -32,7 +32,9 @@ const SPEECH_LOCALE: Record<string, string> = {
 
 const DEFAULT_PAUSE_MS = 2200;
 const FAST_MOVE_PAUSE_MS = 1000;
-const MIN_SPEECH_DURATION_MS = 280;
+const INSTANT_INTERIM_DEBOUNCE_MS = 140;
+const INSTANT_WHISPER_FLUSH_MS = 340;
+const MIN_SPEECH_DURATION_MS = 240;
 const MAX_UTTERANCE_MS = 30_000;
 const IDLE_SHUTOFF_MS = 45_000;
 const SILENT_ROLL_MS = 5000;
@@ -104,6 +106,7 @@ export function useVoiceInput(opts: {
   canServerTranscribe: boolean;
   voiceLang?: 'el' | 'en';
   pauseMs?: number;
+  instantMoves?: boolean;
   fen?: string;
   onTranscript: (text: string) => void;
   onNotice?: (message: string) => void;
@@ -122,6 +125,7 @@ export function useVoiceInput(opts: {
   const vadTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const speechFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const interimMoveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSpeechRef = useRef('');
   const flushManualRef = useRef<(() => void) | null>(null);
   const inFlightRef = useRef(0);
@@ -132,6 +136,10 @@ export function useVoiceInput(opts: {
     if (speechFlushTimerRef.current) {
       clearTimeout(speechFlushTimerRef.current);
       speechFlushTimerRef.current = null;
+    }
+    if (interimMoveTimerRef.current) {
+      clearTimeout(interimMoveTimerRef.current);
+      interimMoveTimerRef.current = null;
     }
     pendingSpeechRef.current = '';
   }, []);
@@ -253,7 +261,8 @@ export function useVoiceInput(opts: {
       audioCtxRef.current = ctx;
       const sampleRate = ctx.sampleRate || 48000;
       const src = ctx.createMediaStreamSource(stream);
-      const processor = ctx.createScriptProcessor(2048, 1, 1);
+      const bufSize = optsRef.current.instantMoves ? 1024 : 2048;
+      const processor = ctx.createScriptProcessor(bufSize, 1, 1);
       const silentGain = ctx.createGain();
       silentGain.gain.value = 0;
       src.connect(processor);
@@ -261,7 +270,7 @@ export function useVoiceInput(opts: {
       silentGain.connect(ctx.destination);
       processorRef.current = processor;
 
-      const maxPreRollChunks = Math.max(3, Math.ceil(((PRE_ROLL_MS / 1000) * sampleRate) / 2048));
+      const maxPreRollChunks = Math.max(3, Math.ceil(((PRE_ROLL_MS / 1000) * sampleRate) / bufSize));
       const preRoll: Float32Array[] = [];
       let utteranceChunks: Float32Array[] = [];
       let noiseFloor = 0.012;
@@ -271,7 +280,7 @@ export function useVoiceInput(opts: {
       let lastSpeechAt = Date.now();
       let lastActivityAt = Date.now();
       const sessionStart = Date.now();
-      const frameMs = (2048 / sampleRate) * 1000;
+      const frameMs = (bufSize / sampleRate) * 1000;
 
       const sendWavUtterance = (chunks: Float32Array[]) => {
         if (!chunks.length) return;
@@ -356,7 +365,8 @@ export function useVoiceInput(opts: {
           if (!speechDetected) {
             preRoll.push(copy);
             if (preRoll.length > maxPreRollChunks) preRoll.shift();
-            if (speechMsAccum >= 140) {
+            const onsetMs = optsRef.current.instantMoves ? 85 : 140;
+            if (speechMsAccum >= onsetMs) {
               speechDetected = true;
               speechStartedAt = now;
               utteranceChunks = [...preRoll];
@@ -381,16 +391,16 @@ export function useVoiceInput(opts: {
         if (!activeRef.current) return;
         const now = Date.now();
         setSeconds(Math.floor((now - sessionStart) / 1000));
-        const pauseLimit = optsRef.current.pauseMs ?? DEFAULT_PAUSE_MS;
+        const pauseLimit = optsRef.current.instantMoves ? INSTANT_WHISPER_FLUSH_MS : (optsRef.current.pauseMs ?? DEFAULT_PAUSE_MS);
 
         if (speechDetected && (now - lastSpeechAt >= pauseLimit || now - speechStartedAt >= MAX_UTTERANCE_MS)) {
-          flushCurrentUtterance(false);
+          flushCurrentUtterance(Boolean(optsRef.current.instantMoves));
           return;
         }
         if (!speechDetected && inFlightRef.current === 0 && now - lastActivityAt >= IDLE_SHUTOFF_MS) {
           stopSession(L('Το μικρόφωνο έκλεισε λόγω αδράνειας.', 'Microphone stopped due to inactivity.'));
         }
-      }, 100);
+      }, 60);
     } catch (err) {
       cleanupHardware();
       activeRef.current = false;
@@ -618,14 +628,17 @@ export function useVoiceInput(opts: {
   const start = useCallback(async () => {
     if (activeRef.current) return;
 
-    // 1. PRIMARY: Local Offline Whisper (when installed -> best Greek/English/chess accuracy, 0 API quota, no cutoffs!)
-    if (optsRef.current.whisperReady && supportsMicAudio()) {
+    const Ctor = getSpeechRecognitionCtor();
+
+    // 1. PRIMARY: Local Offline Whisper (unless user explicitly selected ultra-fast 0.2s Instant Moves streaming on Chrome/Edge!)
+    if (optsRef.current.whisperReady && supportsMicAudio() && !(optsRef.current.instantMoves && Ctor)) {
       await startLocalWhisper();
       return;
     }
 
-    // 2. SECONDARY: Zero-quota continuous streaming Browser SpeechRecognition with sentence-buffer debounce!
-    const Ctor = getSpeechRecognitionCtor();
+    // 2. STREAMING Browser SpeechRecognition:
+    //    - In `instantMoves` (0.2s) mode: executes legal chess moves directly from live interim words (~150-200ms!)
+    //    - In standard mode (fallback when Whisper isn't installed): buffers full sentences over `pauseMs` (default 2.2s)
     if (Ctor) {
       const bumpIdle = () => {
         if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
@@ -635,6 +648,9 @@ export function useVoiceInput(opts: {
           }
         }, IDLE_SHUTOFF_MS);
       };
+
+      // Tracks how many words in each SpeechRecognition result index were already played live in `instantMoves` mode
+      const consumedByIndex = new Map<number, number>();
 
       const flushBufferedSpeech = () => {
         if (speechFlushTimerRef.current) {
@@ -654,15 +670,17 @@ export function useVoiceInput(opts: {
         if (speechFlushTimerRef.current) clearTimeout(speechFlushTimerRef.current);
         const buf = pendingSpeechRef.current.trim();
         if (!buf) return;
-        // Stop commands execute instantly
         if (isVoiceStopCommand(buf)) {
           flushBufferedSpeech();
           return;
         }
-        // Pure legal chess move sequences flush briskly (1.0s); full sentences wait full pauseMs (default 2.2s)
-        const basePause = optsRef.current.pauseMs ?? DEFAULT_PAUSE_MS;
+        const basePause = optsRef.current.instantMoves ? 1100 : (optsRef.current.pauseMs ?? DEFAULT_PAUSE_MS);
         const isPureMoves = parseSpokenMoves(buf, optsRef.current.fen) !== null;
-        const delay = isPureMoves ? Math.min(basePause, FAST_MOVE_PAUSE_MS) : basePause;
+        const delay = isPureMoves ? (optsRef.current.instantMoves ? 0 : Math.min(basePause, FAST_MOVE_PAUSE_MS)) : basePause;
+        if (delay <= 0) {
+          flushBufferedSpeech();
+          return;
+        }
         speechFlushTimerRef.current = setTimeout(() => {
           flushBufferedSpeech();
         }, delay);
@@ -691,15 +709,34 @@ export function useVoiceInput(opts: {
         sr.onresult = (ev) => {
           if (!activeRef.current) return;
           bumpIdle();
+          const instant = Boolean(optsRef.current.instantMoves);
           const finals: string[] = [];
           const interims: string[] = [];
+          let liveInterimIdx = -1;
+          let liveInterimUnconsumedWords: string[] = [];
+
           for (let i = ev.resultIndex ?? 0; i < ev.results.length; i++) {
             const r = ev.results[i];
-            const txt = r?.[0]?.transcript ?? '';
-            if (!txt) continue;
-            if (r.isFinal) finals.push(txt);
-            else interims.push(txt);
+            const raw = (r?.[0]?.transcript ?? '').trim();
+            if (!raw) continue;
+            const words = raw.split(/\s+/).filter(Boolean);
+            const already = consumedByIndex.get(i) ?? 0;
+            const remaining = already > 0 ? words.slice(already) : words;
+            if (!remaining.length) {
+              if (r.isFinal) consumedByIndex.delete(i);
+              continue;
+            }
+            const restText = remaining.join(' ');
+            if (r.isFinal) {
+              consumedByIndex.delete(i);
+              finals.push(restText);
+            } else {
+              interims.push(restText);
+              liveInterimIdx = i;
+              liveInterimUnconsumedWords = remaining;
+            }
           }
+
           const finalPart = finals.join(' ').trim();
           const interimPart = interims.join(' ').trim();
 
@@ -709,17 +746,44 @@ export function useVoiceInput(opts: {
               : finalPart;
           }
 
-          // Cancel pending flush while user is still actively speaking interim words
           if (interimPart && speechFlushTimerRef.current) {
             clearTimeout(speechFlushTimerRef.current);
             speechFlushTimerRef.current = null;
+          }
+
+          // Instant 0.2s move streaming: as soon as an interim phrase is a 100% legal move sequence, execute after 140ms!
+          if (instant && interimPart && !pendingSpeechRef.current && liveInterimIdx >= 0) {
+            if (interimMoveTimerRef.current) clearTimeout(interimMoveTimerRef.current);
+            const snapIdx = liveInterimIdx;
+            const snapWords = liveInterimUnconsumedWords;
+            const snapText = snapWords.join(' ');
+            if (isVoiceStopCommand(snapText)) {
+              consumedByIndex.set(snapIdx, (consumedByIndex.get(snapIdx) ?? 0) + snapWords.length);
+              stopSession(L('Έκλεισε το μικρόφωνο.', 'Microphone turned off.'));
+              return;
+            }
+            const candidate = parseSpokenMoves(snapText, optsRef.current.fen);
+            if (candidate && candidate.ucis.length > 0) {
+              interimMoveTimerRef.current = setTimeout(() => {
+                interimMoveTimerRef.current = null;
+                if (!activeRef.current) return;
+                // Re-verify against the latest board FEN in case another move arrived
+                const fresh = parseSpokenMoves(snapText, optsRef.current.fen);
+                if (!fresh || !fresh.ucis.length) return;
+                consumedByIndex.set(snapIdx, (consumedByIndex.get(snapIdx) ?? 0) + snapWords.length);
+                setInterimText('');
+                handleRecognizedText(fresh.sans.join(' '));
+              }, INSTANT_INTERIM_DEBOUNCE_MS);
+            }
+          } else if (interimMoveTimerRef.current) {
+            clearTimeout(interimMoveTimerRef.current);
+            interimMoveTimerRef.current = null;
           }
 
           const combinedPreview = [pendingSpeechRef.current, interimPart].filter(Boolean).join(' ').trim();
           setInterimText(combinedPreview);
           setState(combinedPreview ? 'speaking' : 'listening');
 
-          // Only arm the flush timer once we have finalized text and no active mid-word interim speech
           if (pendingSpeechRef.current && !interimPart) {
             scheduleBufferedFlush();
           }
@@ -789,13 +853,15 @@ export function useVoiceInput(opts: {
   }, [start, stop]);
 
   const engine: VoiceEngineKind =
-    opts.whisperReady && supportsMicAudio()
-      ? 'whisper'
-      : supportsBrowserSpeech()
-        ? 'browser'
-        : opts.canServerTranscribe && supportsMediaRecorder()
-          ? 'cloud'
-          : 'none';
+    opts.instantMoves && supportsBrowserSpeech()
+      ? 'browser'
+      : opts.whisperReady && supportsMicAudio()
+        ? 'whisper'
+        : supportsBrowserSpeech()
+          ? 'browser'
+          : opts.canServerTranscribe && supportsMediaRecorder()
+            ? 'cloud'
+            : 'none';
 
   return {
     state,

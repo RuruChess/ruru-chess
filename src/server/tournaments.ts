@@ -139,9 +139,20 @@ function takeNames(list: unknown, max: number): string[] {
 function takePlayer(x: unknown): NewPlayer {
   if (!isObj(x)) return bad('BAD_INPUT');
   const name = takeName(x.name);
-  if (x.rating === undefined || x.rating === null) return { name };
+  let bot: NewPlayer['bot'];
+  if (x.bot !== undefined && x.bot !== null) {
+    if (!isObj(x.bot)) bad('BAD_INPUT');
+    const rawBot = x.bot as Record<string, unknown>;
+    if (typeof rawBot.botId !== 'string' || !/^[a-z0-9_-]{1,32}$/i.test(rawBot.botId) || !isInt(rawBot.elo, 400, 4000)) {
+      bad('BAD_INPUT');
+    }
+    bot = { botId: rawBot.botId as string, elo: rawBot.elo as number };
+  }
+  if (x.rating === undefined || x.rating === null) {
+    return bot ? { name, rating: bot.elo, bot } : { name };
+  }
   if (!isInt(x.rating, 0, 4000)) bad('BAD_INPUT');
-  return { name, rating: x.rating as number };
+  return bot ? { name, rating: x.rating as number, bot } : { name, rating: x.rating as number };
 }
 
 /** Settings from a request: only the known fields, checked (the core checks the rest). */
@@ -432,6 +443,47 @@ export class TournamentStore {
     return { ok: true, dbId: added.dbId, gameId: added.gameId, created: true, ...(next ? { doc: { id: id as string, ...next } } : {}) };
   }
 
+  /**
+   * Records a played tournament game (Human vs Bot or Bot vs Bot): atomically sets the official result
+   * AND saves the full played PGN into the tournament's Library database so it can be opened/analyzed anytime.
+   */
+  recordPlayedGame(
+    id: unknown,
+    body: unknown,
+  ): { ok: true; doc: TournamentDoc & { id: string }; dbId?: string; gameId?: number } | { ok: false; code: string; data?: unknown } {
+    if (!isObj(body)) return bad('BAD_INPUT');
+    const { file, doc, fromBak } = this.read(id);
+    if (body.rev !== doc.rev) throw new HttpError(409, 'REV');
+    const ref = takeRef(body.ref);
+    if (body.result !== '1-0' && body.result !== '0-1' && body.result !== '1/2') bad('BAD_INPUT');
+    const result = body.result as Result;
+    const out = setResult(doc.state, ref, result);
+    if (!out.ok) return { ok: false, code: out.code, ...(out.data !== undefined ? { data: out.data } : {}) };
+
+    const meta: TournamentDoc['meta'] = { ...doc.meta, dates: { ...doc.meta.dates }, updated: new Date().toISOString() };
+    const rn = roundOf(out.value, ref);
+    if (rn && !meta.dates[rn]) meta.dates[rn] = this.today();
+
+    let savedRef: { dbId: string; gameId: number } | undefined;
+    const pgn = typeof body.pgn === 'string' && body.pgn.trim() ? body.pgn.trim() : '';
+    if (this.games && pgn) {
+      const g = tourGame(id as string, out.value, ref);
+      if (g) {
+        let db = meta.db;
+        if (!db || this.games.dbName(db.id) === null) {
+          const dbName = takeName(body.dbName || `Tournament: ${out.value.name}`, MAX_DB_NAME);
+          db = { id: this.games.createDb(dbName), name: dbName };
+          meta.db = db;
+        }
+        savedRef = this.games.add(g.key, db.id, pgn);
+      }
+    }
+
+    const next: TournamentDoc = { v: DOC_VERSION, rev: doc.rev + 1, state: out.value, meta };
+    writeSafe(file, next, !fromBak);
+    return { ok: true, doc: { id: id as string, ...next }, ...(savedRef ? savedRef : {}) };
+  }
+
   /** The games entered so far that are certainly still theirs, each with the Result its database game has now. */
   gameResults(id: unknown): { ref: GameRef; dbId: string; gameId: number; result: string }[] {
     const { doc } = this.read(id);
@@ -519,6 +571,11 @@ export function registerTournaments(r: Router, store = new TournamentStore()): T
   r.post('/api/tournaments/:id/game', (req) => {
     const out = store.enterGame(id(req), req.body);
     if (out.ok && out.doc) r.broadcast('tournaments', { id: out.doc.id, rev: out.doc.rev });
+    return out;
+  });
+  r.post('/api/tournaments/:id/record', (req) => {
+    const out = store.recordPlayedGame(id(req), req.body);
+    if (out.ok) r.broadcast('tournaments', { id: out.doc.id, rev: out.doc.rev });
     return out;
   });
   r.get('/api/tournaments/:id/games', (req) => ({ games: store.gameResults(id(req)) }));

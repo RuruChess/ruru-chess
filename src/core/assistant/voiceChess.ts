@@ -194,6 +194,103 @@ const RANK_WORDS: Record<string, string> = {
 const CAPTURE_WORDS = new Set(['x', 'takes', 'captures', 'capture', 'by', 'τρωει', 'παιρνει', 'επι', 'στον', 'στην', 'στο', 'on', 'to', 'in']);
 const FILLER_MOVE_WORDS = new Set(['check', 'mate', 'checkmate', 'σαχ', 'ματ', 'και', 'and', 'then', 'μετα', 'after']);
 
+/**
+ * Common STT/Whisper phonetic confusions for chess files (especially English /i:/ rhymes: b / e / p / d / c / g).
+ * Checked ONLY against `Position.parseSan(...)` inside strict move parsing so normal prose is never altered.
+ */
+const PHONETIC_FILE_FALLBACKS: Record<string, readonly string[]> = {
+  p: ['b', 'e', 'd'],
+  pea: ['b', 'e'],
+  pi: ['b', 'e'],
+  πι: ['b', 'e'],
+  i: ['e'],
+  ee: ['e'],
+  he: ['e'],
+  eat: ['e'],
+  be: ['b'],
+  v: ['b'],
+  vee: ['b'],
+  t: ['d', 'c'],
+  tee: ['d'],
+  tea: ['d'],
+  day: ['d'],
+  z: ['c', 'g'],
+  zee: ['c'],
+  j: ['g'],
+  jay: ['g'],
+  s: ['f'],
+  eff: ['f'],
+  age: ['h'],
+  eh: ['a', 'e'],
+  hey: ['a', 'e'],
+};
+
+/** Whole-word homophones emitted by STT/Whisper for spoken chess squares (strict move-only parser). */
+const WHOLE_WORD_SQUARE_CANDIDATES: Record<string, readonly string[]> = {
+  before: ['b4', 'e4'],
+  be4: ['b4'],
+  eat4: ['e4'],
+  eat5: ['e5'],
+  he4: ['e4'],
+  he5: ['e5'],
+  see4: ['c4'],
+  sea4: ['c4'],
+  dee4: ['d4'],
+  dee5: ['d5'],
+  dee3: ['d3'],
+  dee6: ['d6'],
+  ef3: ['f3'],
+  ef4: ['f4'],
+  ef5: ['f5'],
+  ef6: ['f6'],
+  gee3: ['g3'],
+  gee4: ['g4'],
+  gee5: ['g5'],
+  gee6: ['g6'],
+};
+
+/** Phonetic piece-letter mishearings (e.g. Whisper hears "Bf4" as "Pf4" or "Nf3" as "Mf3"). */
+const PHONETIC_PIECE_FALLBACKS: Record<string, readonly string[]> = {
+  p: ['B'],
+  m: ['N'],
+  v: ['B'],
+  d: ['B'],
+};
+
+function tryPhoneticDirectMove(pos: Position, rawToken: string): number | null {
+  const lower = stripDiacritics(rawToken);
+  // 1. Whole-word square homophones (e.g. "before" -> b4 / e4)
+  const wordCands = WHOLE_WORD_SQUARE_CANDIDATES[lower];
+  if (wordCands) {
+    for (const sq of wordCands) {
+      const mv = pos.parseSan(sq);
+      if (mv) return mv;
+    }
+  }
+  // 2. Non-chess file letter + rank (e.g. "p4", "P4", "i4", "v4", "t5" -> try b4/e4/d4 etc.)
+  const badFileSq = /^([pivtzjs])([1-8])([+#]?)$/i.exec(rawToken);
+  if (badFileSq) {
+    const fKey = badFileSq[1].toLowerCase();
+    const rank = badFileSq[2];
+    const cands = PHONETIC_FILE_FALLBACKS[fKey] ?? [];
+    for (const file of cands) {
+      const mv = pos.parseSan(`${file}${rank}`);
+      if (mv) return mv;
+    }
+  }
+  // 3. Phonetic piece prefix + square (e.g. "Pf4" -> "Bf4", "Mf3" -> "Nf3", "Pxc6" -> "Bxc6")
+  const badPiece = /^([PMVDpmvd])([a-h]?[1-8]?x?[a-h][1-8])([+#]?)$/.exec(rawToken);
+  if (badPiece) {
+    const pCands = PHONETIC_PIECE_FALLBACKS[badPiece[1].toLowerCase()] ?? [];
+    const rest = badPiece[2].toLowerCase();
+    for (const piece of pCands) {
+      const mv = pos.parseSan(`${piece}${rest}`);
+      if (mv) return mv;
+    }
+  }
+  return null;
+}
+
 const PIECE_CODE: Record<string, number> = {
   P: PAWN,
   N: KNIGHT,
@@ -312,6 +409,9 @@ export function parseSpokenMoves(transcript: string, startFen = START_FEN): Spok
           : normCastle;
       directMv = pos.parseSan(sanCand);
     }
+    if (!directMv) {
+      directMv = tryPhoneticDirectMove(pos, normCastle);
+    }
     if (directMv) {
       ucis.push(pos.moveToUci(directMv));
       sans.push(pos.san(directMv));
@@ -389,12 +489,18 @@ export function parseSpokenMoves(transcript: string, startFen = START_FEN): Spok
       continue;
     }
 
-    // 3. Spoken pawn move: "<file> <rank>" (e.g. "έψιλον τέσσερα", "e four") OR "<file> takes <file> <rank>" ("c takes d5", "γ τρώει δ5")
+    // 3. Spoken pawn move: "<file> <rank>" (e.g. "έψιλον τέσσερα", "e four", "p four" -> b4/e4) OR "<file> takes <file> <rank>"
     const f1 = FILE_WORDS[normTok];
-    if (f1 && i + 1 < rawTokens.length) {
+    const fallbackFiles = !f1 ? PHONETIC_FILE_FALLBACKS[normTok] : undefined;
+    if ((f1 || fallbackFiles) && i + 1 < rawTokens.length) {
       const r1 = RANK_WORDS[stripDiacritics(rawTokens[i + 1])];
       if (r1) {
-        const mv = pos.parseSan(`${f1}${r1}`);
+        const fileList = f1 ? [f1] : fallbackFiles!;
+        let mv: number | null = null;
+        for (const candFile of fileList) {
+          mv = pos.parseSan(`${candFile}${r1}`);
+          if (mv) break;
+        }
         if (mv) {
           ucis.push(pos.moveToUci(mv));
           sans.push(pos.san(mv));
@@ -404,7 +510,7 @@ export function parseSpokenMoves(transcript: string, startFen = START_FEN): Spok
         }
       }
       // Pawn capture: "<file> takes <sq>" or "<file> takes <file2> <rank2>"
-      if (CAPTURE_WORDS.has(stripDiacritics(rawTokens[i + 1]))) {
+      if (f1 && CAPTURE_WORDS.has(stripDiacritics(rawTokens[i + 1]))) {
         let j = i + 2;
         let sq = '';
         if (j < rawTokens.length) {

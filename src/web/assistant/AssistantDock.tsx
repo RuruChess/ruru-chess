@@ -11,6 +11,7 @@ import type {
   AssistantPublicConfig,
   ConfirmationCard,
 } from '../../core/assistant/types.ts';
+import { parseSpokenMoves } from '../../core/assistant/voiceChess.ts';
 import type { PersonalizedEndgameDrill } from '../../core/repertoire/endgames.ts';
 import { api, onServerEvent, type DbInfo } from '../api.ts';
 import { L, language } from '../i18n.ts';
@@ -92,6 +93,7 @@ export function AssistantDock() {
   const [whisperModel, setWhisperModel] = useState<string | null>(null);
   const [voiceAutoSend, setVoiceAutoSend] = useState(true);
   const [voiceLang, setVoiceLang] = useState<'el' | 'en'>(() => (language() === 'el' ? 'el' : 'en'));
+  // 200 = Instant Moves (~0.2s live streaming), 2200 = natural speech, 3500 = long pause, 1200 = brisk
   const [voicePauseMs, setVoicePauseMs] = useState<number>(2200);
   const [cfg, setCfg] = useState<AssistantPublicConfig | null>(null);
   const [input, setInput] = useState('');
@@ -255,13 +257,32 @@ export function AssistantDock() {
       const clean = transcript.trim();
       if (!clean) return;
       if (voiceAutoSend) {
+        // 0ms client-side instant board execution for pure legal chess move sequences (no server roundtrip!)
+        const liveBoard = useAssistantStore.getState().board;
+        if (liveBoard?.onExecuteAction && !busyRef.current && voiceQueueRef.current.length === 0) {
+          const parsed = parseSpokenMoves(clean, liveBoard.fen);
+          if (parsed && parsed.ucis.length > 0) {
+            executeAssistantUiActions([{ kind: 'play_moves', ucis: parsed.ucis }]);
+            const line = parsed.sans.join(' ');
+            const now = Date.now();
+            pushMessage({ id: `u_${now}`, role: 'user', text: line, createdAt: now });
+            pushMessage({
+              id: `fast_${now + 1}`,
+              role: 'assistant',
+              text: language() === 'el' ? (parsed.sans.length === 1 ? `Παίχτηκε: ${line}.` : `Παίχτηκαν: ${line}.`) : `Played: ${line}.`,
+              createdAt: now + 1,
+              tools: [{ name: 'board_play_moves', labelEl: 'Κινήσεις (άμεσα)', labelEn: 'Play moves (instant)', ok: true }],
+            });
+            return;
+          }
+        }
         voiceQueueRef.current.push(clean);
         void drainVoiceQueue();
       } else {
         setInput((prev) => (prev.trim() ? `${prev.trim()} ${clean}` : clean));
       }
     },
-    [voiceAutoSend, drainVoiceQueue],
+    [voiceAutoSend, drainVoiceQueue, pushMessage],
   );
 
   const handleVoiceNotice = useCallback(
@@ -283,6 +304,7 @@ export function AssistantDock() {
     canServerTranscribe,
     voiceLang,
     pauseMs: voicePauseMs,
+    instantMoves: voicePauseMs === 200,
     fen: board?.fen,
     onTranscript: handleVoiceTranscript,
     onNotice: handleVoiceNotice,
@@ -740,14 +762,19 @@ export function AssistantDock() {
                     </button>
                     <button
                       type="button"
-                      className="ra-lang-pill"
-                      onClick={() => setVoicePauseMs((p) => (p === 2200 ? 3500 : p === 3500 ? 1200 : 2200))}
+                      className={`ra-lang-pill${voicePauseMs === 200 ? ' active' : ''}`}
+                      onClick={() => {
+                        const next = voicePauseMs === 2200 ? 200 : voicePauseMs === 200 ? 3500 : voicePauseMs === 3500 ? 1200 : 2200;
+                        const wasActive = voice.active;
+                        if (wasActive && (voicePauseMs === 200 || next === 200)) voice.cancel();
+                        setVoicePauseMs(next);
+                      }}
                       title={L(
-                        'Αναμονή παύσης πριν την αποστολή (κλικ για εναλλαγή: 2.2s φυσική, 3.5s μεγάλη, 1.2s γρήγορη)',
-                        'Pause wait before sending (click to cycle: 2.2s natural, 3.5s long, 1.2s fast)',
+                        'Ταχύτητα φωνής (κλικ για εναλλαγή: 2.2s φυσική ομιλία, 0.2s άμεσες κινήσεις, 3.5s μεγάλη παύση, 1.2s γρήγορη)',
+                        'Voice speed (click to cycle: 2.2s natural speech, 0.2s instant moves, 3.5s long pause, 1.2s fast)',
                       )}
                     >
-                      {`${(voicePauseMs / 1000).toFixed(1)}s`}
+                      {voicePauseMs === 200 ? '0.2s' : `${(voicePauseMs / 1000).toFixed(1)}s`}
                     </button>
                   </>
                 )}

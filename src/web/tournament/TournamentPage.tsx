@@ -4,18 +4,23 @@
  * reloads when another window changes the tournament.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { History, MoreVertical, Printer, TriangleAlert, X } from 'lucide-react';
+import { Activity, Bot, History, MoreVertical, Printer, TriangleAlert, X } from 'lucide-react';
 import { maxSwissRounds } from '../../core/tournament/advisor.ts';
 import { earlyEnd } from '../../core/tournament/assist.ts';
+import { tourGame } from '../../core/tournament/games.ts';
 import { progress } from '../../core/tournament/progress.ts';
 import { lastEnteredRound } from '../../core/tournament/standings.ts';
 import type { GameRef } from '../../core/tournament/state.ts';
-import type { ErrCode } from '../../core/tournament/types.ts';
+import type { ErrCode, Player, Result } from '../../core/tournament/types.ts';
 import { api, ApiError, onServerEvent } from '../api.ts';
 import { ContextMenu, Dialog, type MenuItem } from '../components/ui.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv } from '../i18n.ts';
+import { useLc0 } from '../play/lc0.ts';
+import { BotAvatar, PlayGame } from '../play/PlayGame.tsx';
+import { NO_HINTS, type PlayResult, type PlaySettings } from '../play/session.ts';
 import { newTabId, useApp } from '../store.ts';
+import { botSpecFor, patchTournamentPgnHeaders, playBotVsBotGame } from './botMatch.ts';
 import { BracketView } from './BracketView.tsx';
 import { ConfirmDelete, deleteTournamentText } from './ConfirmDelete.tsx';
 import { CrossView } from './CrossView.tsx';
@@ -32,6 +37,16 @@ type EnterOut = { ok: true; dbId: string; gameId: number; doc?: Omit<OpenDoc, 'f
 
 type Ask = 'rename' | 'rounds' | 'end' | 'delete' | null;
 
+interface ActiveBotMatch {
+  ref: GameRef;
+  white: Player;
+  black: Player;
+  botPlayer: Player;
+  playSettings: PlaySettings;
+  roundLabel: string;
+  date: string;
+}
+
 export function TournamentPage({ id }: { id: string }) {
   const [doc, setDoc] = useState<OpenDoc | null>(null);
   // once opened from the backup copy, the notice stays while the page is open (a change writes the file again)
@@ -43,9 +58,21 @@ export function TournamentPage({ id }: { id: string }) {
   const [ask, setAsk] = useState<Ask>(null);
   // the print page (mockup 12) in place of the tournament page
   const [printing, setPrinting] = useState(false);
+  const [activeMatch, setActiveMatch] = useState<ActiveBotMatch | null>(null);
+  const [botProgress, setBotProgress] = useState<{ done: number; total: number; label: string } | null>(null);
+  const botAbortRef = useRef<AbortController | null>(null);
   const latest = useRef<OpenDoc | null>(null);
   const library = useApp((a) => a.library);
+  const settings = useApp((a) => a.settings);
+  const lc0 = useLc0();
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+
+  useEffect(
+    () => () => {
+      botAbortRef.current?.abort();
+    },
+    [],
+  );
 
   const show = (d: OpenDoc) => {
     latest.current = d;
@@ -116,6 +143,140 @@ export function TournamentPage({ id }: { id: string }) {
     [id],
   );
 
+  const recordGame = useCallback(
+    async (ref: GameRef, result: Result, pgn: string): Promise<string> => {
+      const at = latest.current?.rev;
+      if (at === undefined) return '';
+      try {
+        const out = await api.post<ChangeOut>(`/api/tournaments/${id}/record`, {
+          rev: at,
+          ref,
+          result,
+          pgn,
+          dbName: tourDbName(latest.current?.state.name ?? ''),
+        });
+        if (!out.ok) return refusedText(out.code, out.data);
+        show({ ...out.doc, fromBak: false });
+        setError('');
+        return '';
+      } catch (e) {
+        if (e instanceof ApiError && e.message === 'REV') void load();
+        return errorText(e);
+      }
+    },
+    [id, load],
+  );
+
+  const defaultEngineId = () => {
+    const engines = (settings?.engines ?? []).filter((e) => !e.human);
+    if (!engines.length) return '';
+    return settings?.defaultEngine && engines.some((e) => e.id === settings.defaultEngine) ? settings.defaultEngine : engines[0].id;
+  };
+
+  const playHumanBot = useCallback(
+    (ref: GameRef) => {
+      const cur = latest.current;
+      if (!cur) return;
+      const g = tourGame(id, cur.state, ref);
+      if (!g) return;
+      const white = cur.state.players.find((x) => x.id === g.white);
+      const black = cur.state.players.find((x) => x.id === g.black);
+      if (!white || !black) return;
+      if (Boolean(white.bot) === Boolean(black.bot)) return;
+      const engineId = defaultEngineId();
+      const botPlayer = white.bot ? white : black;
+      const spec = botSpecFor(botPlayer.bot!, botPlayer.name);
+      if (spec.kind !== 'maia' && spec.kind !== 'leela' && !engineId) {
+        setError(L('Χρειάζεται εγκατεστημένη μηχανή (π.χ. Stockfish) για παρτίδα με bot.', 'An installed engine (e.g. Stockfish) is needed to play against a bot.'));
+        return;
+      }
+      const userColor: 'white' | 'black' = white.bot ? 'black' : 'white';
+      const rn = 'round' in ref ? ref.round : cur.state.matches.find((m) => m.id === ref.match)?.round ?? 1;
+      const date = cur.meta.dates[rn] || cur.meta.created.slice(0, 10);
+      setActiveMatch({
+        ref,
+        white,
+        black,
+        botPlayer,
+        roundLabel: 'round' in ref ? `${ref.round}.${ref.board}` : `${ref.match}.${ref.game}`,
+        date,
+        playSettings: {
+          color: userColor,
+          bot: spec,
+          engineId: spec.kind === 'leela' ? (lc0?.leela ?? '') : engineId,
+          clock: { base: cur.meta.clock.minutes * 60, inc: cur.meta.clock.increment },
+          hints: NO_HINTS,
+        },
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [id, settings, lc0],
+  );
+
+  const runBotGames = useCallback(
+    (refs: GameRef[]) => {
+      if (!refs.length || botAbortRef.current) return;
+      const engineId = defaultEngineId();
+      if (!engineId && !lc0?.leela) {
+        setError(L('Χρειάζεται εγκατεστημένη μηχανή (π.χ. Stockfish) για παρτίδες bots.', 'An installed engine (e.g. Stockfish) is needed to run bot games.'));
+        return;
+      }
+      const ac = new AbortController();
+      botAbortRef.current = ac;
+      setError('');
+
+      void (async () => {
+        try {
+          for (let idx = 0; idx < refs.length; idx++) {
+            if (ac.signal.aborted) break;
+            const cur = latest.current;
+            if (!cur) break;
+            const ref = refs[idx];
+            const g = tourGame(id, cur.state, ref);
+            if (!g || g.result !== null) continue;
+            const white = cur.state.players.find((x) => x.id === g.white);
+            const black = cur.state.players.find((x) => x.id === g.black);
+            if (!white?.bot || !black?.bot) continue;
+            const rn = 'round' in ref ? ref.round : cur.state.matches.find((m) => m.id === ref.match)?.round ?? 1;
+            const date = cur.meta.dates[rn] || cur.meta.created.slice(0, 10);
+            const label = `${white.name} - ${black.name}`;
+            setBotProgress({ done: idx, total: refs.length, label });
+            const played = await playBotVsBotGame({
+              whiteName: white.name,
+              blackName: black.name,
+              whiteBot: white.bot,
+              blackBot: black.bot,
+              event: cur.state.name,
+              roundLabel: 'round' in ref ? `${ref.round}.${ref.board}` : `${ref.match}.${ref.game}`,
+              date,
+              engineId,
+              leelaId: lc0?.leela ?? '',
+              signal: ac.signal,
+            });
+            if (ac.signal.aborted) break;
+            const err = await recordGame(ref, played.result, played.pgn);
+            if (err) {
+              setError(err);
+              break;
+            }
+            setBotProgress({ done: idx + 1, total: refs.length, label });
+          }
+        } catch (e) {
+          if (!ac.signal.aborted) setError(errorText(e));
+        } finally {
+          botAbortRef.current = null;
+          setBotProgress(null);
+        }
+      })();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [id, settings, lc0, recordGame],
+  );
+
+  const cancelBots = useCallback(() => {
+    botAbortRef.current?.abort();
+  }, []);
+
   if (!doc) {
     return (
       <div className="kb-page tour-page">
@@ -142,6 +303,10 @@ export function TournamentPage({ id }: { id: string }) {
     act: (body) => void change(body).then(setError),
     go: setTab,
     enter,
+    playHumanBot,
+    runBotGames,
+    botProgress,
+    cancelBots,
   };
   // the database of its games, while it is in the Library
   const db = doc.meta.db ? library.find((d) => d.id === doc.meta.db?.id) : undefined;
@@ -175,6 +340,74 @@ export function TournamentPage({ id }: { id: string }) {
     return (
       <div className="kb-page tour-page wide">
         <PrintView doc={doc} onBack={() => setPrinting(false)} />
+      </div>
+    );
+  }
+
+  if (activeMatch) {
+    const m = activeMatch;
+    const handleFinish = (r: PlayResult, rawPgn: string) => {
+      const tourRes: Result = r.result === '1-0' ? '1-0' : r.result === '0-1' ? '0-1' : '1/2';
+      const pgn = patchTournamentPgnHeaders(rawPgn, {
+        event: s.name,
+        date: m.date,
+        round: m.roundLabel,
+        white: m.white.name,
+        black: m.black.name,
+        whiteElo: m.white.rating,
+        blackElo: m.black.rating,
+        result: tourRes,
+      });
+      void recordGame(m.ref, tourRes, pgn).then((err) => {
+        if (err) setError(err);
+      });
+    };
+    return (
+      <div className="tx bots tour-game-play">
+        <PlayGame
+          s={m.playSettings}
+          active
+          event={s.name}
+          backLabel={L('Πίσω στο τουρνουά', 'Back to tournament')}
+          onBack={() => setActiveMatch(null)}
+          head={
+            <div className="bot-head">
+              <BotAvatar bot={m.playSettings.bot} />
+              <div>
+                <div className="bot-head-n">{`${m.white.name} - ${m.black.name}`}</div>
+                <div className="muted small">{`${s.name} · ${L('Γύρος', 'Round')} ${m.roundLabel}`}</div>
+              </div>
+            </div>
+          }
+          speech
+          onFinish={handleFinish}
+          endActions={(_r, rawPgn) => (
+            <>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setActiveMatch(null)}
+              >
+                {L('Πίσω στο τουρνουά', 'Back to tournament')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  useApp.getState().openTab({
+                    id: newTabId('game'),
+                    kind: 'game',
+                    title: `${m.white.name} - ${m.black.name}`,
+                    pgn: rawPgn,
+                  });
+                }}
+              >
+                <Activity className="ic" aria-hidden />
+                {L('Ανάλυση', 'Analyse')}
+              </button>
+            </>
+          )}
+        />
       </div>
     );
   }
@@ -242,6 +475,18 @@ export function TournamentPage({ id }: { id: string }) {
           <span>{error}</span>
           <button type="button" className="kb-btn icon sm" aria-label={L('Κλείσιμο', 'Close')} onClick={() => setError('')}>
             <X aria-hidden />
+          </button>
+        </div>
+      )}
+      {botProgress && (
+        <div className="kb-callout tour-bot-bar" role="status">
+          <Bot size={16} aria-hidden />
+          <span>
+            {L('Παίζουν τα bots:', 'Playing bots:')} {`${botProgress.done}/${botProgress.total} · ${botProgress.label}`}
+          </span>
+          <button type="button" className="kb-btn sm" onClick={cancelBots}>
+            <X size={13} aria-hidden />
+            {L('Διακοπή', 'Stop')}
           </button>
         </div>
       )}

@@ -1691,7 +1691,6 @@
   "Voice recognition language (EL / EN)": "Langue de reconnaissance vocale (EL / EN)",
   "Microphone input is not supported in this browser.": "La saisie par microphone n est pas prise en charge dans ce navigateur.",
   "Install local Whisper in AI Assistant Settings or configure Gemini / OpenAI (or use Chrome/Edge).": "Installez Whisper local dans les Parametres de l Assistant IA ou configurez Gemini / OpenAI (ou utilisez Chrome/Edge).",
-  "Pause wait before sending (click to cycle: 2.2s natural, 3.5s long, 1.2s fast)": "Temps de pause avant envoi (cliquer pour changer : 2.2s naturel, 3.5s long, 1.2s rapide)",
   "Active Whisper model updated.": "Modele Whisper actif mis a jour.",
   "Local Whisper removed.": "Whisper local supprime.",
   "Local voice recognition (Whisper)": "Reconnaissance vocale locale (Whisper)",
@@ -1703,5 +1702,16 @@
   "Extracting…": "Extraction…",
   "Downloading Whisper model…": "Telechargement du modele Whisper…",
   "Active": "Actif",
-  "Install": "Installer"
+  "Install": "Installer",
+  "Voice speed (click to cycle: 2.2s natural speech, 0.2s instant moves, 3.5s long pause, 1.2s fast)": "Vitesse vocale (cliquer pour changer : 2.2s naturel, 0.2s coups instantanes, 3.5s long, 1.2s rapide)",
+  "Add a custom Elo bot": "Ajouter un bot Elo personnalise",
+  "Name (e.g. Bot 1600)": "Nom (ex. Bot 1600)",
+  "Add bot": "Ajouter bot",
+  "An installed engine (e.g. Stockfish) is needed to play against a bot.": "Un moteur installe (ex. Stockfish) est necessaire pour jouer contre un bot.",
+  "An installed engine (e.g. Stockfish) is needed to run bot games.": "Un moteur installe (ex. Stockfish) est necessaire pour lancer des parties entre bots.",
+  "Back to tournament": "Retour au tournoi",
+  "Playing bots:": "Bots en cours :",
+  "Automatically plays all bot-vs-bot games in this round": "Joue automatiquement toutes les parties bot contre bot de cette ronde",
+  "Play this game against the bot": "Jouer cette partie contre le bot",
+  "Run this bot-vs-bot game": "Lancer cette partie bot contre bot"
 }

@@ -4357,7 +4357,6 @@
   "Voice recognition language (EL / EN)": "Idioma de reconhecimento de voz (EL / EN)",
   "Microphone input is not supported in this browser.": "A entrada de microfone nao e suportada neste navegador.",
   "Install local Whisper in AI Assistant Settings or configure Gemini / OpenAI (or use Chrome/Edge).": "Instale o Whisper local nas Configuracoes do Assistente IA ou configure Gemini / OpenAI (ou use Chrome/Edge).",
-  "Pause wait before sending (click to cycle: 2.2s natural, 3.5s long, 1.2s fast)": "Tempo de pausa antes de enviar (clique para alternar: 2.2s natural, 3.5s longa, 1.2s rapida)",
   "Active Whisper model updated.": "Modelo Whisper ativo atualizado.",
   "Local Whisper removed.": "Whisper local removido.",
   "Local voice recognition (Whisper)": "Reconhecimento de voz local (Whisper)",
@@ -4369,5 +4368,16 @@
   "Extracting…": "Extraindo…",
   "Downloading Whisper model…": "Baixando modelo Whisper…",
   "Active": "Ativo",
-  "Install": "Instalar"
+  "Install": "Instalar",
+  "Voice speed (click to cycle: 2.2s natural speech, 0.2s instant moves, 3.5s long pause, 1.2s fast)": "Velocidade de voz (clique para alternar: 2.2s natural, 0.2s lances na hora, 3.5s longa, 1.2s rapida)",
+  "Add a custom Elo bot": "Adicionar um bot com Elo personalizado",
+  "Name (e.g. Bot 1600)": "Nome (ex. Bot 1600)",
+  "Add bot": "Adicionar bot",
+  "An installed engine (e.g. Stockfish) is needed to play against a bot.": "E necessario ter uma engine instalada (ex. Stockfish) para jogar contra um bot.",
+  "An installed engine (e.g. Stockfish) is needed to run bot games.": "E necessario ter uma engine instalada (ex. Stockfish) para rodar partidas entre bots.",
+  "Back to tournament": "Voltar ao torneio",
+  "Playing bots:": "Jogando bots:",
+  "Automatically plays all bot-vs-bot games in this round": "Joga automaticamente todas as partidas bot contra bot desta rodada",
+  "Play this game against the bot": "Jogar esta partida contra o bot",
+  "Run this bot-vs-bot game": "Rodar esta partida bot contra bot"
 }

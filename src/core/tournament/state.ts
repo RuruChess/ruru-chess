@@ -21,12 +21,14 @@ import {
   type Player,
   type Result,
   type Settings,
+  type TournamentBot,
   type TournamentState,
 } from './types.ts';
 
 export interface NewPlayer {
   name: string;
   rating?: number;
+  bot?: TournamentBot;
 }
 
 export interface CreateInput {
@@ -113,6 +115,7 @@ export function createTournament(input: CreateInput): Outcome<TournamentState> {
     id: i + 1,
     name: p.name,
     ...(p.rating !== undefined ? { rating: p.rating } : {}),
+    ...(p.bot ? { bot: { botId: p.bot.botId, elo: p.bot.elo } } : {}),
     seedNo: 0,
     joined: 1,
   }));
@@ -281,6 +284,7 @@ export function addLatePlayer(state: TournamentState, player: NewPlayer): Outcom
       id: Math.max(...next.players.map((p) => p.id)) + 1,
       name: player.name,
       ...(player.rating !== undefined ? { rating: player.rating } : {}),
+      ...(player.bot ? { bot: { botId: player.bot.botId, elo: player.bot.elo } } : {}),
       seedNo: Math.max(...next.players.map((p) => p.seedNo)) + 1,
       joined: next.rounds.length + 1,
     });
@@ -293,7 +297,14 @@ export function addLatePlayer(state: TournamentState, player: NewPlayer): Outcom
     name: state.name,
     format: state.format,
     seed: state.seed,
-    players: [...old.map((p) => ({ name: p.name, ...(p.rating !== undefined ? { rating: p.rating } : {}) })), player],
+    players: [
+      ...old.map((p) => ({
+        name: p.name,
+        ...(p.rating !== undefined ? { rating: p.rating } : {}),
+        ...(p.bot ? { bot: p.bot } : {}),
+      })),
+      player,
+    ],
     settings: state.settings,
   });
   if (!res.ok) return res;

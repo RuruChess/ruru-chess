@@ -1691,7 +1691,6 @@
   "Voice recognition language (EL / EN)": "语音识别语言 (EL / EN)",
   "Microphone input is not supported in this browser.": "此浏览器不支持麦克风输入。",
   "Install local Whisper in AI Assistant Settings or configure Gemini / OpenAI (or use Chrome/Edge).": "请在 AI 助手设置中安装本地 Whisper，或配置 Gemini / OpenAI（或使用 Chrome/Edge）。",
-  "Pause wait before sending (click to cycle: 2.2s natural, 3.5s long, 1.2s fast)": "发送前停顿等待时间（点击切换：2.2秒自然、3.5秒长停顿、1.2秒快速）",
   "Active Whisper model updated.": "已切换当前 Whisper 模型。",
   "Local Whisper removed.": "已卸载本地 Whisper。",
   "Local voice recognition (Whisper)": "本地语音识别 (Whisper)",
@@ -1703,5 +1702,16 @@
   "Extracting…": "正在解压…",
   "Downloading Whisper model…": "正在下载 Whisper 模型…",
   "Active": "已启用",
-  "Install": "安装"
+  "Install": "安装",
+  "Voice speed (click to cycle: 2.2s natural speech, 0.2s instant moves, 3.5s long pause, 1.2s fast)": "语音速度（点击切换：2.2秒自然对话、0.2秒即时走子、3.5秒长停顿、1.2秒快速）",
+  "Add a custom Elo bot": "添加自定义 Elo 机器人",
+  "Name (e.g. Bot 1600)": "名称（如 Bot 1600）",
+  "Add bot": "添加机器人",
+  "An installed engine (e.g. Stockfish) is needed to play against a bot.": "需要安装国际象棋引擎（如 Stockfish）才能与机器人对弈。",
+  "An installed engine (e.g. Stockfish) is needed to run bot games.": "需要安装国际象棋引擎（如 Stockfish）才能运行机器人对局。",
+  "Back to tournament": "返回比赛",
+  "Playing bots:": "机器人对局中：",
+  "Automatically plays all bot-vs-bot games in this round": "自动进行本轮所有机器人之间的对局",
+  "Play this game against the bot": "与机器人下这盘棋",
+  "Run this bot-vs-bot game": "运行这盘机器人对局"
 }

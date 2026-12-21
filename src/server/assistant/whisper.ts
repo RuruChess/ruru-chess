@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { Position } from '../../core/chess.ts';
 import { download, extractArchive, makeExecutable } from '../downloads.ts';
 import { APP_DIR, ensureDir } from '../paths.ts';
 
@@ -163,11 +164,39 @@ function pickFreePort(): Promise<number> {
   });
 }
 
-function chessPromptFor(langHint?: string): string {
-  if (langHint === 'el') {
-    return 'Σκακιστικές κινήσεις και εντολές: e4, d4, c4, e5, c5, Nf3, Nc6, Bc4, Bb5, Qxd4, O-O, O-O-O, άλογο, αξιωματικός, πύργος, βασίλισσα, βασιλιάς, μικρό ροκέ, μεγάλο ροκέ, Stockfish, Leela, Maia, βάση, ρεπερτόριο, ανάλυση, φινάλε, κλείσε το μικρόφωνο.';
+/**
+ * Build a board-aware Whisper decoder prompt biased toward the actual legal moves of the open position
+ * so acoustically similar files (`b`, `e`, `p`, `d`, `c`, `g`) decode cleanly to real legal SANs.
+ */
+export function buildWhisperChessPrompt(langHint?: string, fen?: string): string {
+  let legalHint = '';
+  if (fen) {
+    try {
+      const pos = Position.fromFen(fen);
+      const sans = pos.legalMoves().map((m) => pos.san(m));
+      // Prioritize central pawn moves, castling, captures, and piece moves
+      const scored = sans.sort((a, b) => {
+        const score = (s: string) =>
+          /^[decf][45]$/.test(s)
+            ? 4
+            : /^O-O/.test(s) || /^[NBRQK]/.test(s)
+              ? 3
+              : s.includes('x')
+                ? 2
+                : 1;
+        return score(b) - score(a);
+      });
+      if (scored.length) {
+        legalHint = `Legal moves: ${scored.slice(0, 26).join(', ')}. `;
+      }
+    } catch {
+      // ignore invalid FEN
+    }
   }
-  return 'Chess moves and commands: e4, d4, c4, e5, c5, Nf3, Nc6, Bc4, Bb5, Qxd4, O-O, O-O-O, knight, bishop, rook, queen, king, castling, Stockfish, Leela, Maia, repertoire, database, endgame, full analysis, stop listening.';
+  if (langHint === 'el') {
+    return `${legalHint}Σκακιστικές κινήσεις και εντολές: e4, d4, c4, b4, e5, c5, Nf3, Nc6, Bc4, Bb5, O-O, O-O-O, άλογο, αξιωματικός, πύργος, βασίλισσα, βασιλιάς, μικρό ροκέ, Stockfish, Leela, Maia, βάση, ρεπερτόριο, ανάλυση, φινάλε, κλείσε το μικρόφωνο.`;
+  }
+  return `${legalHint}Chess moves and commands: e4, d4, c4, b4, e5, c5, Nf3, Nc6, Bc4, Bb5, Qxd4, O-O, O-O-O, knight, bishop, rook, queen, king, castling, Stockfish, Leela, Maia, repertoire, database, endgame, full analysis, stop listening.`;
 }
 
 export class WhisperManager {
@@ -562,7 +591,7 @@ export class WhisperManager {
    * Transcribe a 16kHz mono PCM WAV buffer via the warm local `whisper-server` process.
    * Serialized via an internal queue so overlapping voice chunks never race or stall.
    */
-  transcribeWav(wavBytes: Uint8Array, langHint?: string): Promise<{ text: string; rawText: string; engine: string }> {
+  transcribeWav(wavBytes: Uint8Array, langHint?: string, fen?: string): Promise<{ text: string; rawText: string; engine: string }> {
     const run = async () => {
       const port = await this.ensureServerRunning();
       const form = new FormData();
@@ -572,7 +601,7 @@ export class WhisperManager {
       form.append('response_format', 'json');
       form.append('temperature', '0.0');
       form.append('language', langHint === 'el' ? 'el' : langHint === 'en' ? 'en' : 'auto');
-      form.append('prompt', chessPromptFor(langHint));
+      form.append('prompt', buildWhisperChessPrompt(langHint, fen));
 
       const res = await fetch(`http://127.0.0.1:${port}/inference`, {
         method: 'POST',
@@ -599,12 +628,12 @@ export class WhisperManager {
     return next;
   }
 
-  transcribeBase64(audioBase64: string, langHint?: string): Promise<{ text: string; rawText: string; engine: string }> {
+  transcribeBase64(audioBase64: string, langHint?: string, fen?: string): Promise<{ text: string; rawText: string; engine: string }> {
     const cleanB64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
     const buf = Buffer.from(cleanB64, 'base64');
     if (buf.byteLength < 64) {
       return Promise.resolve({ text: '', rawText: '', engine: `whisper-local (${this.activeModel ?? 'small'})` });
     }
-    return this.transcribeWav(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), langHint);
+    return this.transcribeWav(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), langHint, fen);
   }
 }

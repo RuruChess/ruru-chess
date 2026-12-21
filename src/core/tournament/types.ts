@@ -16,11 +16,20 @@ export const FORMATS: readonly Format[] = ['rr', 'swiss', 'ko', 'dko'];
 export type Result = '1-0' | '0-1' | '1/2' | '+-' | '-+' | '--';
 export const RESULTS: readonly Result[] = ['1-0', '0-1', '1/2', '+-', '-+', '--'];
 
+export interface TournamentBot {
+  /** Preset bot id ('beginner'..'full', 'leela', 'maia-1500') or 'custom' */
+  botId: string;
+  /** Playing strength (Elo) for bot moves and default seeding */
+  elo: number;
+}
+
 export interface Player {
   /** stable, 1..n in order of entry */
   id: number;
   name: string;
   rating?: number;
+  /** present when this participant is an AI/engine bot */
+  bot?: TournamentBot;
   /** pairing / seeding number, 1 = first */
   seedNo: number;
   /** first round the player can be paired in (1 = from the start) */

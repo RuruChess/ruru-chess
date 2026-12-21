@@ -6,7 +6,7 @@
  * forfeits of absences and withdrawals; here only the results are entered.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, Layers, MoreHorizontal, X, Zap } from 'lucide-react';
+import { Bot, ChevronRight, Layers, MoreHorizontal, Swords, X, Zap } from 'lucide-react';
 import { matchOutcome } from '../../core/tournament/knockout.ts';
 import { progress } from '../../core/tournament/progress.ts';
 import { isPlayed, type Game, type Match, type Result, type Slot, type TournamentState } from '../../core/tournament/types.ts';
@@ -182,15 +182,24 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
       </p>
     );
   }
-  const nameOf = (id: number) => s.players.find((p) => p.id === id)?.name ?? '';
+  const playerObj = (id: number) => s.players.find((p) => p.id === id);
+  const nameOf = (id: number) => playerObj(id)?.name ?? '';
   const o = matchOutcome(m);
   const reg = regular(m);
   const arm = m.games.find((g) => g.armageddon);
   const set = (game: number, r: Result | null) => ctx.act({ op: 'setResult', ref: { match: m.id, game }, result: r });
-  const row = (g: Game, game: number) => (
+  const row = (g: Game, game: number) => {
+    const wBot = Boolean(playerObj(g.white)?.bot);
+    const bBot = Boolean(playerObj(g.black)?.bot);
+    const canPlayHumanBot = !g.auto && g.result === null && wBot !== bBot && Boolean(ctx.playHumanBot);
+    const canPlayBotVsBot = !g.auto && g.result === null && wBot && bBot && Boolean(ctx.runBotGames);
+    return (
     <div className="tour-gm">
       <span className="tour-pl r">
-        <span className="tour-pn">{nameOf(g.white)}</span>
+        <span className="tour-pn">
+          {wBot && <Bot size={13} className="tour-bot-ic" aria-hidden />}
+          {nameOf(g.white)}
+        </span>
         <Sw white />
       </span>
       <span className="c nowrap">
@@ -202,6 +211,30 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
           <span className="kb-pill warn" title={L('Δεν παίχτηκε', 'Not played')}>
             {resultLabel(g.result)}
           </span>
+        )}
+        {canPlayHumanBot && (
+          <button
+            type="button"
+            className="kb-btn sm primary tour-play-btn"
+            disabled={Boolean(ctx.botProgress)}
+            title={L('Παίξε αυτή την παρτίδα ενάντια στο bot', 'Play this game against the bot')}
+            onClick={() => ctx.playHumanBot?.({ match: m.id, game })}
+          >
+            <Swords size={13} aria-hidden />
+            {L('Παίξε', 'Play')}
+          </button>
+        )}
+        {canPlayBotVsBot && (
+          <button
+            type="button"
+            className="kb-btn icon ghost tour-more"
+            disabled={Boolean(ctx.botProgress)}
+            title={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
+            aria-label={L('Παίξε αυτή την παρτίδα bot με bot', 'Run this bot-vs-bot game')}
+            onClick={() => ctx.runBotGames?.([{ match: m.id, game }])}
+          >
+            <Bot size={14} aria-hidden />
+          </button>
         )}
         {!g.auto && (
           <button
@@ -220,10 +253,14 @@ function MatchPanel({ ctx, m }: { ctx: TourCtx; m: Match }) {
       </span>
       <span className="tour-pl">
         <Sw white={false} />
-        <span className="tour-pn">{nameOf(g.black)}</span>
+        <span className="tour-pn">
+          {bBot && <Bot size={13} className="tour-bot-ic" aria-hidden />}
+          {nameOf(g.black)}
+        </span>
       </span>
     </div>
-  );
+    );
+  };
   return (
     <div className="tour-mp">
       {reg.map((g, i) => (
@@ -265,12 +302,32 @@ function RoundList({ ctx, round, sel, onPick }: { ctx: TourCtx; round: number; s
   const ms = s.matches.filter((m) => m.round === round && drawn(m));
   const decided = ms.filter((m) => matchOutcome(m).winner !== null).length;
   const one = s.settings.gamesPerMatch === 1;
-  const nameOf = (id: number) => s.players.find((p) => p.id === id)?.name ?? '';
+  const playerObj = (id: number) => s.players.find((p) => p.id === id);
+  const nameOf = (id: number) => playerObj(id)?.name ?? '';
+  const pendingBotRefs = ms.flatMap((m) =>
+    m.games
+      .map((g, idx) => ({ g, game: idx + 1 }))
+      .filter(({ g }) => g.result === null && !g.auto && Boolean(playerObj(g.white)?.bot) && Boolean(playerObj(g.black)?.bot))
+      .map(({ game }) => ({ match: m.id, game })),
+  );
   return (
     <section className="kb-card">
       <div className="kb-card-h">
         <h2>{koRoundName(round, s.settings.rounds)}</h2>
-        <span className="tour-note">{Lv('{k} από {m} τελείωσαν', '{k} of {m} finished', { k: decided, m: ms.length })}</span>
+        <div className="tour-inrow end">
+          <span className="tour-note">{Lv('{k} από {m} τελείωσαν', '{k} of {m} finished', { k: decided, m: ms.length })}</span>
+          {pendingBotRefs.length > 0 && ctx.runBotGames && (
+            <button
+              type="button"
+              className="kb-btn sm"
+              disabled={Boolean(ctx.botProgress)}
+              onClick={() => ctx.runBotGames?.(pendingBotRefs)}
+            >
+              <Bot size={14} aria-hidden />
+              {`${L('Παίξε bots', 'Play bots')} (${pendingBotRefs.length})`}
+            </button>
+          )}
+        </div>
       </div>
       <ul className="tour-mlist">
         {ms.map((m, i) => {

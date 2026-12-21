@@ -4,15 +4,17 @@
  * starts with the pairings of round 1.
  */
 import { useEffect, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, CircleAlert, Dices, GripVertical, Minus, Pencil, Plus, School, Users, X } from 'lucide-react';
+import { Bot, Check, ChevronLeft, ChevronRight, CircleAlert, Dices, GripVertical, Minus, Pencil, Plus, School, Users, X } from 'lucide-react';
 import { advise, type Estimate } from '../../core/tournament/advisor.ts';
 import { bracketSize } from '../../core/tournament/knockout.ts';
 import { localIsoDate } from '../../core/otb.ts';
 import { cleanName, nameKey } from '../../core/tournament/names.ts';
-import type { Format } from '../../core/tournament/types.ts';
+import type { Format, TournamentBot } from '../../core/tournament/types.ts';
 import { api, ApiError } from '../api.ts';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv } from '../i18n.ts';
+import { ENGINE_BOTS, LEELA_BOT, maiaBot } from '../play/bots.ts';
+import { useLc0 } from '../play/lc0.ts';
 import { useSocial, socialSend } from '../social/social.ts';
 import { MAX_NAME, NameAdd } from './NameAdd.tsx';
 import { goTo, loadList, useTour } from './store.ts';
@@ -21,8 +23,9 @@ import { errorText, formatName } from './texts.ts';
 interface Entry {
   name: string;
   rating: string;
+  bot?: TournamentBot;
 }
-type Source = 'class' | 'team' | 'hand';
+type Source = 'class' | 'team' | 'hand' | 'bots';
 type Seeding = 'lot' | 'rating' | 'manual';
 
 const MAX_PLAYERS = 500;
@@ -102,6 +105,111 @@ function TeamSource({ players, onToggle, setAll }: { players: Entry[]; onToggle:
   );
 }
 
+function BotsSource({
+  players,
+  onToggleBot,
+  onSetAllBots,
+  onAddCustomBot,
+}: {
+  players: Entry[];
+  onToggleBot: (entry: Entry, on: boolean) => void;
+  onSetAllBots: (entries: Entry[], on: boolean) => void;
+  onAddCustomBot: (name: string, elo: number) => void;
+}) {
+  const lc0 = useLc0();
+  const [customName, setCustomName] = useState('');
+  const [customElo, setCustomElo] = useState('1600');
+
+  const presets: Entry[] = [
+    ...ENGINE_BOTS.map((b) => ({
+      name: L(b.name[0], b.name[1]),
+      rating: String(b.elo),
+      bot: { botId: b.id, elo: b.elo },
+    })),
+    ...(lc0?.leela
+      ? [{ name: 'Leela', rating: String(LEELA_BOT.elo), bot: { botId: 'leela', elo: LEELA_BOT.elo } }]
+      : []),
+    ...(lc0?.maia ?? []).map((m) => {
+      const mb = maiaBot(m.elo);
+      return { name: L(mb.name[0], mb.name[1]), rating: String(mb.elo), bot: { botId: mb.id, elo: mb.elo } };
+    }),
+  ];
+
+  const keys = new Set(players.map((p) => nameKey(p.name)));
+  const eloNum = Math.max(600, Math.min(3190, Math.round(Number(customElo) || 1600)));
+
+  const handleAddCustom = () => {
+    const base = cleanName(customName) || `Bot ${eloNum}`;
+    let candidate = base.slice(0, MAX_NAME);
+    let idx = 2;
+    while (keys.has(nameKey(candidate))) {
+      candidate = `${base.slice(0, MAX_NAME - 4)} #${idx++}`;
+    }
+    onAddCustomBot(candidate, eloNum);
+    setCustomName('');
+  };
+
+  return (
+    <>
+      <div className="tour-inrow end">
+        <button type="button" className="kb-link" onClick={() => onSetAllBots(presets, true)}>
+          {L('Όλα', 'All')}
+        </button>
+        <span className="tour-muted">·</span>
+        <button type="button" className="kb-link" onClick={() => onSetAllBots(presets, false)}>
+          {L('Κανένα', 'None')}
+        </button>
+      </div>
+      <ul className="tour-pick">
+        {presets.map((b) => {
+          const on = keys.has(nameKey(b.name));
+          return (
+            <li key={b.bot!.botId} className={on ? '' : 'off'}>
+              <label className="kb-check">
+                <input type="checkbox" checked={on} onChange={(e) => onToggleBot(b, e.target.checked)} />
+                <span>{`${b.name} (~${b.bot!.elo})`}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="tour-sep" />
+      <div className="tour-bot-custom">
+        <span className="tour-muted small b">{L('Προσθήκη bot συγκεκριμένου Elo', 'Add a custom Elo bot')}</span>
+        <div className="tour-bot-custom-row">
+          <input
+            className="kb-input"
+            value={customName}
+            maxLength={MAX_NAME}
+            placeholder={L('Όνομα (π.χ. Bot 1600)', 'Name (e.g. Bot 1600)')}
+            onChange={(e) => setCustomName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddCustom();
+              }
+            }}
+          />
+          <input
+            className="kb-input tour-bot-elo"
+            type="number"
+            min={600}
+            max={3190}
+            step={50}
+            value={customElo}
+            aria-label="Bot Elo"
+            onChange={(e) => setCustomElo(e.target.value)}
+          />
+          <button type="button" className="kb-btn" onClick={handleAddCustom}>
+            <Plus size={14} aria-hidden />
+            {L('Προσθήκη bot', 'Add bot')}
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
   const classes = useTour((x) => x.classes);
   const list = classes && classes !== 'broken' ? classes.classes : [];
@@ -114,6 +222,29 @@ function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
     const keys = new Set(names.map(nameKey));
     if (on) add(names);
     else set({ players: s.players.filter((p) => !keys.has(nameKey(p.name))) });
+  };
+  const toggleBot = (entry: Entry, on: boolean) => {
+    if (on) {
+      if (has(entry.name)) return;
+      set({ players: [...s.players, entry].slice(0, MAX_PLAYERS) });
+    } else {
+      set({ players: s.players.filter((p) => nameKey(p.name) !== nameKey(entry.name)) });
+    }
+  };
+  const setAllBots = (entries: Entry[], on: boolean) => {
+    const keys = new Set(entries.map((e) => nameKey(e.name)));
+    if (on) {
+      const toAdd = entries.filter((e) => !has(e.name));
+      set({ players: [...s.players, ...toAdd].slice(0, MAX_PLAYERS) });
+    } else {
+      set({ players: s.players.filter((p) => !keys.has(nameKey(p.name))) });
+    }
+  };
+  const addCustomBot = (name: string, elo: number) => {
+    if (has(name)) return;
+    set({
+      players: [...s.players, { name, rating: String(elo), bot: { botId: 'custom', elo } }].slice(0, MAX_PLAYERS),
+    });
   };
   const move = (from: number, to: number) => {
     if (to < 0 || to >= s.players.length || from === to) return;
@@ -158,6 +289,7 @@ function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
                 { value: 'class', label: L('Από τάξη', 'From a class'), icon: School },
                 { value: 'team', label: L('Από ομάδα', 'From a team'), icon: Users },
                 { value: 'hand', label: L('Με το χέρι', 'By hand'), icon: Pencil },
+                { value: 'bots', label: L('Bots', 'Bots'), icon: Bot },
               ]}
             />
             {s.source === 'class' &&
@@ -180,6 +312,9 @@ function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
                 </p>
               ))}
             {s.source === 'team' && <TeamSource players={s.players} onToggle={toggle} setAll={setAll} />}
+            {s.source === 'bots' && (
+              <BotsSource players={s.players} onToggleBot={toggleBot} onSetAllBots={setAllBots} onAddCustomBot={addCustomBot} />
+            )}
             <div className="tour-sep" />
             <NameAdd existing={s.players.map((p) => p.name)} onAdd={add} placeholder={s.source === 'hand' ? undefined : L('Ή γράψε ένα όνομα και πάτα Enter', 'Or type a name and press Enter')} />
             {s.source === 'team' && (
@@ -247,7 +382,10 @@ function PlayersStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
                   <GripVertical size={16} aria-hidden />
                 </button>
                 <span className="tour-sn">{i + 1}</span>
-                <span className="tour-pname">{p.name}</span>
+                <span className="tour-pname">
+                  {p.bot && <Bot size={14} className="tour-bot-ic" aria-hidden />}
+                  {p.name}
+                </span>
                 <input
                   className={`kb-input${ratingOk(p.rating) ? '' : ' bad'}`}
                   inputMode="numeric"
@@ -314,7 +452,11 @@ function FormatStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
         name: cleanName(s.name),
         format,
         date: s.date,
-        players: s.players.map((p) => ({ name: p.name, ...(p.rating.trim() ? { rating: Number(p.rating) } : {}) })),
+        players: s.players.map((p) => ({
+          name: p.name,
+          ...(p.rating.trim() ? { rating: Number(p.rating) } : {}),
+          ...(p.bot ? { bot: p.bot } : {}),
+        })),
         clock: s.clock,
         settings,
         ...(cls && fromClass ? { classId: cls.id } : {}),

@@ -103,8 +103,8 @@ export interface PlayGameProps {
   speech?: boolean;
   /** end-of-game buttons (analyze, retry, next…) */
   endActions: (r: PlayResult, pgn: string) => ReactNode;
-  /** once at the end (for stats) */
-  onFinish?: (r: PlayResult) => void;
+  /** once at the end (for stats or tournament recording) */
+  onFinish?: (r: PlayResult, pgn: string) => void;
 }
 
 /** Move-check comment: whether the goal was held, with evaluation. */
@@ -208,7 +208,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     overRef.current = r;
     setOver(r);
     setClock((c) => c && { ...c, [c.side]: left(c, c.side), since: Date.now() });
-    onFinish?.(r);
+    onFinish?.(r, ctrl.pgn());
     if (speech && !friend) setSay(t2(outcome === 'win' ? bot.says.lost : outcome === 'loss' ? bot.says.won : bot.says.draw));
     if (bs.sounds) playSound((r.success ?? outcome === 'win') ? 'success' : 'notify');
   };

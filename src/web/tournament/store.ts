@@ -32,6 +32,14 @@ export interface TourCtx {
   go: (tab: TourTab) => void;
   /** "Enter the game": opens the game of a board on a board of its own (an error shows above the page) */
   enter: (ref: GameRef) => void;
+  /** Play a Human vs Bot board right inside the tournament */
+  playHumanBot?: (ref: GameRef) => void;
+  /** Run one or more Bot vs Bot boards automatically via local engine and save their real PGNs */
+  runBotGames?: (refs: GameRef[]) => void;
+  /** Progress while Bot vs Bot games are running */
+  botProgress?: { done: number; total: number; label: string } | null;
+  /** Cancel an in-progress Bot vs Bot batch */
+  cancelBots?: () => void;
 }
 
 interface TourState {
