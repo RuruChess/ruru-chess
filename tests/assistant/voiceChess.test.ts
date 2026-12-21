@@ -15,6 +15,12 @@ describe('Phase 4 Voice Control: Multilingual Spoken Chess & Audio Transcription
     expect(r2).not.toBeNull();
     expect(r2!.sans).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']);
 
+    // STT-capitalized & Greek phonetic English letters ("E4 E5 NF3 NC6 BC4", "τζι 3", "εν εφ 3")
+    expect(parseSpokenMoves('E4 E5 NF3 NC6 BC4', START_FEN)?.sans).toEqual(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']);
+    expect(parseSpokenMoves('G3', START_FEN)?.sans).toEqual(['g3']);
+    expect(parseSpokenMoves('τζι 3', START_FEN)?.sans).toEqual(['g3']);
+    expect(parseSpokenMoves('ε4 ε5 εν φ3', START_FEN)?.sans).toEqual(['e4', 'e5', 'Nf3']);
+
     // Castling position
     const castleFen = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
     const rCastle = parseSpokenMoves('μικρό ροκέ', castleFen);

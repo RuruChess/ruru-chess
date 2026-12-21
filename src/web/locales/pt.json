@@ -4354,5 +4354,6 @@
   "Stop live voice (Alt+M)": "Parar voz ao vivo (Alt+M)",
   "Hands-free live voice (Alt+M)": "Voz contínua mãos livres (Alt+M)",
   "Microphone turned off.": "Microfone desligado.",
-  "Microphone stopped due to inactivity.": "Microfone desligado por inatividade."
+  "Microphone stopped due to inactivity.": "Microfone desligado por inatividade.",
+  "Voice recognition language (EL / EN)": "Idioma de reconhecimento de voz (EL / EN)"
 }

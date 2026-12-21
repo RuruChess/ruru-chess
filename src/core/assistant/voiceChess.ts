@@ -22,6 +22,7 @@ const PIECE_WORDS: Record<string, 'K' | 'Q' | 'R' | 'B' | 'N'> = {
   αλογο: 'N',
   αλογακι: 'N',
   καβαλαρης: 'N',
+  εν: 'N',
   αξιωματικος: 'B',
   αξιωματικο: 'B',
   τρελος: 'B',
@@ -29,11 +30,14 @@ const PIECE_WORDS: Record<string, 'K' | 'Q' | 'R' | 'B' | 'N'> = {
   πυργος: 'R',
   πυργο: 'R',
   καστρο: 'R',
+  αρ: 'R',
   βασιλισσα: 'Q',
   νταμα: 'Q',
+  κιου: 'Q',
   βασιλιας: 'K',
   βασιλια: 'K',
   ρηγας: 'K',
+  κει: 'K',
   // English
   knight: 'N',
   night: 'N',
@@ -89,6 +93,7 @@ const FILE_WORDS: Record<string, string> = {
   // Greek letters & spoken names
   α: 'a',
   αλφα: 'a',
+  ει: 'a',
   β: 'b',
   βητα: 'b',
   μπι: 'b',
@@ -101,12 +106,14 @@ const FILE_WORDS: Record<string, string> = {
   ντι: 'd',
   ε: 'e',
   εψιλον: 'e',
+  ι: 'e',
   φ: 'f',
   εφ: 'f',
   φι: 'f',
   ζ: 'g',
   ζητα: 'g',
   τζι: 'g',
+  γκι: 'g',
   η: 'h',
   ητα: 'h',
   ειτς: 'h',
@@ -283,13 +290,19 @@ export function parseSpokenMoves(transcript: string, startFen = START_FEN): Spok
       continue;
     }
 
-    // 1. Direct SAN / castling / Greek glued square (e.g. "e4", "ε4", "Nf3", "O-O", "e2e4")
+    // 1. Direct SAN / castling / Greek glued square / STT-capitalized pawn or piece (e.g. "E4", "G3", "NF3", "BC4", "ε4", "O-O")
     const greekSq = normalizeGreekSquareToken(tok);
-    const normCastle = greekSq
+    let normCastle = greekSq
       .replace(/^0-0-0([+#]?)$/, 'O-O-O$1')
       .replace(/^0-0([+#]?)$/, 'O-O$1')
       .replace(/^o-o-o([+#]?)$/i, 'O-O-O$1')
       .replace(/^o-o([+#]?)$/i, 'O-O$1');
+    // STT often capitalizes sentence-initial pawn moves ("E4", "G3", "B4") or ALL-CAPS pieces ("NF3", "BC4", "QXD5")
+    if (/^[A-H][1-8][+#]?$/.test(normCastle)) {
+      normCastle = normCastle.toLowerCase();
+    } else if (/^[KQRBN][A-H]?[1-8]?[Xx]?[A-H][1-8](?:=[QRBN])?[+#]?$/.test(normCastle)) {
+      normCastle = normCastle[0].toUpperCase() + normCastle.slice(1).toLowerCase().replace(/=([qrbn])/, (_, p: string) => `=${p.toUpperCase()}`);
+    }
     const isUci = /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(normCastle);
     let directMv = isUci ? pos.parseUci(normCastle.toLowerCase()) : null;
     if (!directMv && /^(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?|[nrqk][a-h]?[1-8]?x?[a-h][1-8]|b[a-h][1-8])[+#]?$/i.test(normCastle)) {

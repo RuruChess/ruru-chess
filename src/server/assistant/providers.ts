@@ -135,6 +135,7 @@ async function fetchJsonWithTimeout(
   init: RequestInit,
   apiKey: string,
   timeoutMs = 60_000,
+  opts: { retry429?: boolean } = {},
 ): Promise<Record<string, unknown>> {
   const MAX_ATTEMPTS = 3;
   const BACKOFF_MS = [700, 1600];
@@ -157,8 +158,22 @@ async function fetchJsonWithTimeout(
         } catch {
           // plain text error
         }
-        const err = new Error(scrubSecret(`HTTP ${res.status}: ${detail}`, apiKey));
-        if (RETRYABLE_HTTP.has(res.status) && attempt < MAX_ATTEMPTS - 1 && !init.signal?.aborted) {
+        const cleanDetail =
+          res.status === 429
+            ? (() => {
+                const retrySec = /retry in\s+(\d+(?:\.\d+)?)s/i.exec(detail)?.[1];
+                return retrySec
+                  ? `Rate limit reached (retry in ${Math.ceil(Number(retrySec))}s).`
+                  : 'Rate limit reached. Wait a few seconds and try again.';
+              })()
+            : detail;
+        const err = new Error(scrubSecret(`HTTP ${res.status}: ${cleanDetail}`, apiKey));
+        const shouldRetry =
+          RETRYABLE_HTTP.has(res.status) &&
+          (res.status !== 429 || opts.retry429 !== false) &&
+          attempt < MAX_ATTEMPTS - 1 &&
+          !init.signal?.aborted;
+        if (shouldRetry) {
           lastErr = err;
           clearTimeout(timer);
           await sleepAbortable(BACKOFF_MS[attempt] ?? 1600, init.signal);
@@ -640,6 +655,7 @@ export async function transcribeAudioWithProvider(opts: {
       },
       key,
       35_000,
+      { retry429: false },
     );
 
     const candidates = Array.isArray(data.candidates) ? (data.candidates as Array<Record<string, unknown>>) : [];

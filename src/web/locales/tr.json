@@ -1688,5 +1688,6 @@
   "Stop live voice (Alt+M)": "Canli sesi durdur (Alt+M)",
   "Hands-free live voice (Alt+M)": "Eller serbest canli ses (Alt+M)",
   "Microphone turned off.": "Mikrofon kapatildi.",
-  "Microphone stopped due to inactivity.": "Mikrofon hareketsizlik nedeniyle durduruldu."
+  "Microphone stopped due to inactivity.": "Mikrofon hareketsizlik nedeniyle durduruldu.",
+  "Voice recognition language (EL / EN)": "Ses tanima dili (EL / EN)"
 }

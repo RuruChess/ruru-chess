@@ -1688,5 +1688,6 @@
   "Stop live voice (Alt+M)": "Зупинити живий голос (Alt+M)",
   "Hands-free live voice (Alt+M)": "Голосовий режим без рук (Alt+M)",
   "Microphone turned off.": "Мікрофон вимкнено.",
-  "Microphone stopped due to inactivity.": "Мікрофон вимкнено через бездіяльність."
+  "Microphone stopped due to inactivity.": "Мікрофон вимкнено через бездіяльність.",
+  "Voice recognition language (EL / EN)": "Мова розпізнавання голосу (EL / EN)"
 }

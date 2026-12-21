@@ -1688,5 +1688,6 @@
   "Stop live voice (Alt+M)": "Live-Sprache stoppen (Alt+M)",
   "Hands-free live voice (Alt+M)": "Freihand-Sprachmodus (Alt+M)",
   "Microphone turned off.": "Mikrofon ausgeschaltet.",
-  "Microphone stopped due to inactivity.": "Mikrofon wegen Inaktivitaet gestoppt."
+  "Microphone stopped due to inactivity.": "Mikrofon wegen Inaktivitaet gestoppt.",
+  "Voice recognition language (EL / EN)": "Spracherkennungssprache (EL / EN)"
 }

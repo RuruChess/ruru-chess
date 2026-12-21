@@ -1688,5 +1688,6 @@
   "Stop live voice (Alt+M)": "停止实时语音 (Alt+M)",
   "Hands-free live voice (Alt+M)": "免提实时语音 (Alt+M)",
   "Microphone turned off.": "麦克风已关闭。",
-  "Microphone stopped due to inactivity.": "因长时间无语音，麦克风已自动关闭。"
+  "Microphone stopped due to inactivity.": "因长时间无语音，麦克风已自动关闭。",
+  "Voice recognition language (EL / EN)": "语音识别语言 (EL / EN)"
 }

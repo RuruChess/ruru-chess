@@ -1688,5 +1688,6 @@
   "Stop live voice (Alt+M)": "Остановить живой голос (Alt+M)",
   "Hands-free live voice (Alt+M)": "Голосовой режим без рук (Alt+M)",
   "Microphone turned off.": "Микрофон выключен.",
-  "Microphone stopped due to inactivity.": "Микрофон выключен из-за бездействия."
+  "Microphone stopped due to inactivity.": "Микрофон выключен из-за бездействия.",
+  "Voice recognition language (EL / EN)": "Язык распознавания речи (EL / EN)"
 }

@@ -88,6 +88,7 @@ export function AssistantDock() {
   const [ready, setReady] = useState(false);
   const [canServerTranscribe, setCanServerTranscribe] = useState(false);
   const [voiceAutoSend, setVoiceAutoSend] = useState(true);
+  const [voiceLang, setVoiceLang] = useState<'el' | 'en'>(() => (language() === 'el' ? 'el' : 'en'));
   const [cfg, setCfg] = useState<AssistantPublicConfig | null>(null);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -254,6 +255,7 @@ export function AssistantDock() {
 
   const voice = useVoiceInput({
     canServerTranscribe,
+    voiceLang,
     fen: board?.fen,
     onTranscript: handleVoiceTranscript,
     onNotice: handleVoiceNotice,
@@ -620,7 +622,7 @@ export function AssistantDock() {
             >
               <input
                 type="text"
-                value={input}
+                value={voice.interimText ? voice.interimText : input}
                 disabled={busy && !voice.active}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={
@@ -682,14 +684,28 @@ export function AssistantDock() {
                   {L('Αντιγραφή Brief', 'Copy Brief')}
                 </button>
                 {voice.available && (
-                  <label className="ra-voice-opt" title={L('Αυτόματη αποστολή μόλις τελειώσεις να μιλάς', 'Auto-send immediately when you stop speaking')}>
-                    <input
-                      type="checkbox"
-                      checked={voiceAutoSend}
-                      onChange={(e) => setVoiceAutoSend(e.target.checked)}
-                    />
-                    <span>{L('Αυτόματη φωνή', 'Auto voice')}</span>
-                  </label>
+                  <>
+                    <label className="ra-voice-opt" title={L('Αυτόματη αποστολή μόλις τελειώσεις να μιλάς', 'Auto-send immediately when you stop speaking')}>
+                      <input
+                        type="checkbox"
+                        checked={voiceAutoSend}
+                        onChange={(e) => setVoiceAutoSend(e.target.checked)}
+                      />
+                      <span>{L('Αυτόματη φωνή', 'Auto voice')}</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="ra-lang-pill"
+                      onClick={() => {
+                        const next = voiceLang === 'el' ? 'en' : 'el';
+                        if (voice.active) voice.stop();
+                        setVoiceLang(next);
+                      }}
+                      title={L('Γλώσσα αναγνώρισης φωνής (EL / EN)', 'Voice recognition language (EL / EN)')}
+                    >
+                      {voiceLang.toUpperCase()}
+                    </button>
+                  </>
                 )}
               </div>
               <span>

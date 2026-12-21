@@ -1688,5 +1688,6 @@
   "Stop live voice (Alt+M)": "Jonli ovozni toxtatish (Alt+M)",
   "Hands-free live voice (Alt+M)": "Qolsiz jonli ovoz (Alt+M)",
   "Microphone turned off.": "Mikrofon ochirildi.",
-  "Microphone stopped due to inactivity.": "Mikrofon harakatsizlik sababli toxtatildi."
+  "Microphone stopped due to inactivity.": "Mikrofon harakatsizlik sababli toxtatildi.",
+  "Voice recognition language (EL / EN)": "Ovozni tanish tili (EL / EN)"
 }
