@@ -1260,5 +1260,15 @@
   "Great move": "Starker Zug",
   "great move": "starker Zug",
   "Triggered game save.": "Speichern der Partie ausgelöst.",
-  "No active board open to save.": "Kein aktives Brett zum Speichern geöffnet."
+  "No active board open to save.": "Kein aktives Brett zum Speichern geöffnet.",
+  "Recently synced (1-minute cooldown).": "Vor Kurzem synchronisiert (1 Minute Abklingzeit).",
+  "Synced": "Synchronisiert",
+  "new games.": "neue Partien.",
+  "My Games is already up to date.": "Meine Partien sind bereits aktuell.",
+  "Created database:": "Datenbank erstellt:",
+  "Renamed to:": "Umbenannt in:",
+  "Deleted database:": "Datenbank geloescht:",
+  "Deleted": "Geloescht",
+  "games.": "Partien.",
+  "Working…": "Ausfuehren…"
 }

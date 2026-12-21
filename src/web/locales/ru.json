@@ -1260,5 +1260,15 @@
   "Great move": "Сильный ход",
   "great move": "сильный ход",
   "Triggered game save.": "Запущено сохранение партии.",
-  "No active board open to save.": "Нет открытой активной доски для сохранения."
+  "No active board open to save.": "Нет открытой активной доски для сохранения.",
+  "Recently synced (1-minute cooldown).": "Недавно синхронизировано (пауза 1 минута).",
+  "Synced": "Синхронизировано",
+  "new games.": "новых партий.",
+  "My Games is already up to date.": "Мои партии уже актуальны.",
+  "Created database:": "База создана:",
+  "Renamed to:": "Переименовано в:",
+  "Deleted database:": "База удалена:",
+  "Deleted": "Удалено",
+  "games.": "партий.",
+  "Working…": "Выполняется…"
 }

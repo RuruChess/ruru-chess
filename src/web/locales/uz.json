@@ -1260,5 +1260,15 @@
   "Great move": "Kuchli yurish",
   "great move": "kuchli yurish",
   "Triggered game save.": "Partiyani saqlash boshlandi.",
-  "No active board open to save.": "Saqlash uchun ochiq faol taxta yoʻq."
+  "No active board open to save.": "Saqlash uchun ochiq faol taxta yoʻq.",
+  "Recently synced (1-minute cooldown).": "Yaqinda sinxronlandi (1 daqiqa kutish).",
+  "Synced": "Sinxronlandi",
+  "new games.": "yangi oyin.",
+  "My Games is already up to date.": "Mening oyinlarim allaqachon yangilangan.",
+  "Created database:": "Baza yaratildi:",
+  "Renamed to:": "Qayta nomlandi:",
+  "Deleted database:": "Baza ochirildi:",
+  "Deleted": "Ochirildi",
+  "games.": "oyin.",
+  "Working…": "Bajarilmoqda…"
 }

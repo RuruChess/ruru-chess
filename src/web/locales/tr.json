@@ -1260,5 +1260,15 @@
   "Great move": "Harika hamle",
   "great move": "harika hamle",
   "Triggered game save.": "Oyun kaydetme başlatıldı.",
-  "No active board open to save.": "Kaydedilecek açık aktif tahta yok."
+  "No active board open to save.": "Kaydedilecek açık aktif tahta yok.",
+  "Recently synced (1-minute cooldown).": "Yakinda esitlendi (1 dakika bekleme).",
+  "Synced": "Esitlendi",
+  "new games.": "yeni oyun.",
+  "My Games is already up to date.": "Oyunlarim zaten guncel.",
+  "Created database:": "Veritabani olusturuldu:",
+  "Renamed to:": "Yeni ad:",
+  "Deleted database:": "Veritabani silindi:",
+  "Deleted": "Silindi",
+  "games.": "oyun.",
+  "Working…": "Isleniyor…"
 }

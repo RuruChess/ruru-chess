@@ -3943,5 +3943,15 @@
   "Great move": "Lance forte",
   "great move": "lance forte",
   "Triggered game save.": "Salvamento da partida iniciado.",
-  "No active board open to save.": "Nenhum tabuleiro ativo aberto para salvar."
+  "No active board open to save.": "Nenhum tabuleiro ativo aberto para salvar.",
+  "Recently synced (1-minute cooldown).": "Sincronizado recentemente (espera de 1 minuto).",
+  "Synced": "Sincronizadas",
+  "new games.": "novas partidas.",
+  "My Games is already up to date.": "Minhas Partidas ja estao atualizadas.",
+  "Created database:": "Base criada:",
+  "Renamed to:": "Renomeada para:",
+  "Deleted database:": "Base excluida:",
+  "Deleted": "Excluidas",
+  "games.": "partidas.",
+  "Working…": "Executando…"
 }

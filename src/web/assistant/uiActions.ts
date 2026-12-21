@@ -4,7 +4,9 @@
  * automatically opening a fresh board tab and queueing actions if no board tab is currently active.
  */
 import type { AssistantAppTab, AssistantUiAction } from '../../core/assistant/types.ts';
+import { api, type SearchCriteria } from '../api.ts';
 import { L } from '../i18n.ts';
+import { requestPrep } from '../prep/request.ts';
 import { newTabId, useApp, type Tab } from '../store.ts';
 import { useAssistantStore } from './store.ts';
 
@@ -48,6 +50,70 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
     if (action.kind === 'open_app_tab') {
       openSectionTab(action.tab, { fen: action.fen, pgn: action.pgn, engine: action.engine, title: action.title });
       if (action.tab === 'new_board') openedNewBoard = true;
+      continue;
+    }
+
+    if (action.kind === 'open_db_tab') {
+      const existingDb = app.tabs.find((t) => t.kind === 'db' && t.dbId === action.dbId);
+      if (existingDb) {
+        if (action.fen || action.filter) {
+          app.updateTab(existingDb.id, {
+            ...(action.fen ? { fen: action.fen } : {}),
+            ...(action.filter ? { filter: action.filter as SearchCriteria } : {}),
+          });
+        }
+        app.activate(existingDb.id);
+      } else {
+        app.openTab({
+          id: newTabId('db'),
+          kind: 'db',
+          dbId: action.dbId,
+          title: action.title,
+          ...(action.fen ? { fen: action.fen } : {}),
+          ...(action.filter ? { filter: action.filter as SearchCriteria } : {}),
+        });
+      }
+      continue;
+    }
+
+    if (action.kind === 'open_db_game') {
+      app.openTab({
+        id: newTabId('game'),
+        kind: 'game',
+        title: action.title,
+        source: { dbId: action.dbId, gameId: action.gameId },
+        ...(action.ply !== undefined ? { ply: action.ply } : {}),
+      });
+      openedNewBoard = true;
+      continue;
+    }
+
+    if (action.kind === 'start_prep') {
+      requestPrep({ name: action.name });
+      openSectionTab('prep');
+      continue;
+    }
+
+    if (action.kind === 'sync_my_games') {
+      void api
+        .post<{ added?: number; cooldown?: boolean }>('/api/mygames/sync', {})
+        .then((res) => {
+          if (res.cooldown) {
+            app.toast(L('Πρόσφατος συγχρονισμός (όριο 1 λεπτό).', 'Recently synced (1-minute cooldown).'), 'info');
+          } else {
+            const added = res.added ?? 0;
+            app.toast(
+              added > 0
+                ? `${L('Συγχρονίστηκαν', 'Synced')} ${added} ${L('νέες παρτίδες.', 'new games.')}`
+                : L('Οι παρτίδες σου είναι ήδη ενημερωμένες.', 'My Games is already up to date.'),
+              'ok',
+            );
+            void app.refreshLibrary();
+          }
+        })
+        .catch((err) => {
+          app.toast((err as Error).message, 'error');
+        });
       continue;
     }
 

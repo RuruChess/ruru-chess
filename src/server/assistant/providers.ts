@@ -110,39 +110,79 @@ function safeParseJsonObj(raw: unknown): Record<string, unknown> {
   return {};
 }
 
+const RETRYABLE_HTTP = new Set([429, 502, 503, 504]);
+
+function sleepAbortable(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      return;
+    }
+    const t = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 async function fetchJsonWithTimeout(
   url: string,
   init: RequestInit,
   apiKey: string,
   timeoutMs = 60_000,
 ): Promise<Record<string, unknown>> {
-  const timeoutAc = new AbortController();
-  const timer = setTimeout(() => timeoutAc.abort(), timeoutMs);
-  const combinedSignal = init.signal ? AbortSignal.any([init.signal, timeoutAc.signal]) : timeoutAc.signal;
-  try {
-    const res = await fetch(url, { ...init, signal: combinedSignal });
-    const text = await res.text();
-    if (!res.ok) {
-      let detail = text.slice(0, 260);
-      try {
-        const parsed = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
-        if (typeof parsed.error === 'string') detail = parsed.error;
-        else if (parsed.error?.message) detail = parsed.error.message;
-        else if (parsed.message) detail = parsed.message;
-      } catch {
-        // plain text error
+  const MAX_ATTEMPTS = 3;
+  const BACKOFF_MS = [700, 1600];
+  let lastErr: Error | null = null;
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const timeoutAc = new AbortController();
+    const timer = setTimeout(() => timeoutAc.abort(), timeoutMs);
+    const combinedSignal = init.signal ? AbortSignal.any([init.signal, timeoutAc.signal]) : timeoutAc.signal;
+    try {
+      const res = await fetch(url, { ...init, signal: combinedSignal });
+      const text = await res.text();
+      if (!res.ok) {
+        let detail = text.slice(0, 260);
+        try {
+          const parsed = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
+          if (typeof parsed.error === 'string') detail = parsed.error;
+          else if (parsed.error?.message) detail = parsed.error.message;
+          else if (parsed.message) detail = parsed.message;
+        } catch {
+          // plain text error
+        }
+        const err = new Error(scrubSecret(`HTTP ${res.status}: ${detail}`, apiKey));
+        if (RETRYABLE_HTTP.has(res.status) && attempt < MAX_ATTEMPTS - 1 && !init.signal?.aborted) {
+          lastErr = err;
+          clearTimeout(timer);
+          await sleepAbortable(BACKOFF_MS[attempt] ?? 1600, init.signal);
+          continue;
+        }
+        throw err;
       }
-      throw new Error(scrubSecret(`HTTP ${res.status}: ${detail}`, apiKey));
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch (err) {
+      const e = err as Error;
+      if (e.name === 'AbortError' && init.signal?.aborted) throw e;
+      if (e.name === 'AbortError') throw new Error('Λήξη χρόνου αναμονής από τον πάροχο AI.');
+      if (attempt < MAX_ATTEMPTS - 1 && /fetch failed|ECONNRESET|ETIMEDOUT/i.test(e.message) && !init.signal?.aborted) {
+        lastErr = e;
+        clearTimeout(timer);
+        await sleepAbortable(BACKOFF_MS[attempt] ?? 1600, init.signal);
+        continue;
+      }
+      throw new Error(scrubSecret(e.message || 'Σφάλμα επικοινωνίας με τον πάροχο AI.', apiKey));
+    } finally {
+      clearTimeout(timer);
     }
-    return JSON.parse(text) as Record<string, unknown>;
-  } catch (err) {
-    const e = err as Error;
-    if (e.name === 'AbortError' && init.signal?.aborted) throw e;
-    if (e.name === 'AbortError') throw new Error('Λήξη χρόνου αναμονής από τον πάροχο AI.');
-    throw new Error(scrubSecret(e.message || 'Σφάλμα επικοινωνίας με τον πάροχο AI.', apiKey));
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastErr ?? new Error('Σφάλμα επικοινωνίας με τον πάροχο AI.');
 }
 
 /** Call Google Gemini native REST API (API key strictly in `x-goog-api-key` header, NEVER in URL!). */

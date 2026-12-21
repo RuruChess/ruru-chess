@@ -14,6 +14,7 @@ import type {
   ConfirmationCard,
 } from '../../core/assistant/types.ts';
 import { createBoardTools } from './boardTools.ts';
+import { createDbAndOtbTools } from './dbOtbTools.ts';
 import { langDisplayName } from '../../core/assistant/bookAi.ts';
 import { isAppLang, type AppLang } from '../../core/lang.ts';
 import {
@@ -782,6 +783,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
       },
     },
     ...createBoardTools(),
+    ...createDbAndOtbTools(services),
   ];
 
   return new Map(tools.map((t) => [t.schema.name, t]));

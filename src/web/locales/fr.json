@@ -1260,5 +1260,15 @@
   "Great move": "Très bon coup",
   "great move": "très bon coup",
   "Triggered game save.": "Enregistrement de la partie lancé.",
-  "No active board open to save.": "Aucun échiquier actif ouvert à enregistrer."
+  "No active board open to save.": "Aucun échiquier actif ouvert à enregistrer.",
+  "Recently synced (1-minute cooldown).": "Synchronise recemment (delai de 1 minute).",
+  "Synced": "Synchronisees",
+  "new games.": "nouvelles parties.",
+  "My Games is already up to date.": "Mes parties sont deja a jour.",
+  "Created database:": "Base creee :",
+  "Renamed to:": "Renommee en :",
+  "Deleted database:": "Base supprimee :",
+  "Deleted": "Supprimees",
+  "games.": "parties.",
+  "Working…": "Traitement…"
 }

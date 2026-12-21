@@ -1260,5 +1260,15 @@
   "Great move": "Gran jugada",
   "great move": "gran jugada",
   "Triggered game save.": "Guardado de la partida iniciado.",
-  "No active board open to save.": "No hay ningún tablero activo abierto para guardar."
+  "No active board open to save.": "No hay ningún tablero activo abierto para guardar.",
+  "Recently synced (1-minute cooldown).": "Sincronizado hace poco (espera de 1 minuto).",
+  "Synced": "Sincronizadas",
+  "new games.": "partidas nuevas.",
+  "My Games is already up to date.": "Mis partidas ya estan actualizadas.",
+  "Created database:": "Base de datos creada:",
+  "Renamed to:": "Renombrada a:",
+  "Deleted database:": "Base de datos eliminada:",
+  "Deleted": "Eliminadas",
+  "games.": "partidas.",
+  "Working…": "Procesando…"
 }

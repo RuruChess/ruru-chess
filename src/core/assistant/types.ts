@@ -206,7 +206,11 @@ export type AssistantUiAction =
       panes?: Partial<Record<'engine' | 'tree' | 'review' | 'symbols', boolean>>;
       startFullAnalysis?: { preset?: 'fast' | 'normal' | 'deep'; sides?: 'both' | 'white' | 'black' };
     }
-  | { kind: 'open_app_tab'; tab: AssistantAppTab; fen?: string; pgn?: string; engine?: boolean; title?: string };
+  | { kind: 'open_app_tab'; tab: AssistantAppTab; fen?: string; pgn?: string; engine?: boolean; title?: string }
+  | { kind: 'open_db_tab'; dbId: string; title: string; fen?: string; filter?: Record<string, unknown> }
+  | { kind: 'open_db_game'; dbId: string; gameId: number; title: string; ply?: number }
+  | { kind: 'start_prep'; name: string }
+  | { kind: 'sync_my_games' };
 
 export interface AssistantToolBadge {
   name: string;
@@ -221,7 +225,10 @@ export type ConfirmationActionKind =
   | 'annotate_repertoire_with_ai'
   | 'open_endgame_drill'
   | 'translate_database_comments'
-  | 'save_active_game';
+  | 'save_active_game'
+  | 'create_database'
+  | 'rename_database'
+  | 'delete_database_or_games';
 
 export interface ConfirmationCard {
   id: string;

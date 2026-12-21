@@ -1260,5 +1260,15 @@
   "Great move": "Сильний хід",
   "great move": "сильний хід",
   "Triggered game save.": "Запущено збереження партії.",
-  "No active board open to save.": "Немає відкритої активної дошки для збереження."
+  "No active board open to save.": "Немає відкритої активної дошки для збереження.",
+  "Recently synced (1-minute cooldown).": "Нещодавно синхронізовано (пауза 1 хвилина).",
+  "Synced": "Синхронізовано",
+  "new games.": "нових партій.",
+  "My Games is already up to date.": "Мої партії вже актуальні.",
+  "Created database:": "Базу створено:",
+  "Renamed to:": "Перейменовано на:",
+  "Deleted database:": "Базу видалено:",
+  "Deleted": "Видалено",
+  "games.": "партій.",
+  "Working…": "Виконується…"
 }

@@ -1260,5 +1260,15 @@
   "Great move": "妙招",
   "great move": "妙招",
   "Triggered game save.": "已触发保存对局。",
-  "No active board open to save.": "没有可保存的活动棋盘。"
+  "No active board open to save.": "没有可保存的活动棋盘。",
+  "Recently synced (1-minute cooldown).": "刚刚同步过（冷却时间1分钟）。",
+  "Synced": "已同步",
+  "new games.": "局新对局。",
+  "My Games is already up to date.": "我的对局已是最新。",
+  "Created database:": "已创建数据库：",
+  "Renamed to:": "已重命名为：",
+  "Deleted database:": "已删除数据库：",
+  "Deleted": "已删除",
+  "games.": "局对局。",
+  "Working…": "处理中…"
 }

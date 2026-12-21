@@ -206,6 +206,51 @@ export function registerAssistant(
       return { ok: true, clientAction: 'save_active_game' };
     }
 
+    if (kind === 'create_database') {
+      const name = String(payload.name ?? '').trim();
+      if (!name) throw new HttpError(400, 'Λείπει το όνομα της νέας βάσης.');
+      const created = lib.create(name);
+      let games = 0;
+      const pgn = typeof payload.pgn === 'string' && payload.pgn.trim() ? payload.pgn.trim() : '';
+      if (pgn) {
+        if (!lib.addPgn) throw new HttpError(500, 'Δεν είναι έτοιμη η αποθήκευση PGN.');
+        games = lib.addPgn(created.id, pgn);
+      }
+      const updated = lib.list().find((d) => d.id === created.id) ?? { ...created, games };
+      r.broadcast('library', lib.list());
+      return { ok: true, entry: updated, games };
+    }
+
+    if (kind === 'rename_database') {
+      const dbId = String(payload.dbId ?? '').trim();
+      const newName = String(payload.newName ?? '').trim();
+      if (!dbId || !newName) throw new HttpError(400, 'Λείπει η βάση ή το νέο όνομα.');
+      const renamed = lib.rename(dbId, newName);
+      const updated = lib.list().find((d) => d.id === renamed.id) ?? renamed;
+      r.broadcast('library', lib.list());
+      return { ok: true, entry: updated };
+    }
+
+    if (kind === 'delete_database_or_games') {
+      const dbId = String(payload.dbId ?? '').trim();
+      if (!dbId) throw new HttpError(400, 'Λείπει το αναγνωριστικό βάσης.');
+      const entry = lib.find(dbId);
+      if (payload.deleteDatabase === true) {
+        lib.remove(dbId, true);
+        r.broadcast('library', lib.list());
+        return { ok: true, deletedDatabase: true, dbId, dbName: entry.name };
+      }
+      const gameIds = Array.isArray(payload.gameIds)
+        ? payload.gameIds.map((x) => Math.round(Number(x))).filter((n) => Number.isInteger(n) && n > 0)
+        : [];
+      if (!gameIds.length) throw new HttpError(400, 'Δεν επιλέχθηκαν παρτίδες για διαγραφή.');
+      const h = lib.handle(dbId);
+      const removed = h.db.deleteGames(gameIds);
+      lib.markChanged(dbId);
+      r.broadcast('library', lib.list());
+      return { ok: true, deletedDatabase: false, dbId, dbName: entry.name, removed };
+    }
+
     if (kind === 'translate_database_comments') {
       const dbId = String(payload.dbId ?? '').trim();
       const rawLang = String(payload.targetLang ?? lang).trim().toLowerCase();

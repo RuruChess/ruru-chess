@@ -236,9 +236,13 @@ export function AssistantDock() {
       const r = await api.post<{
         ok: boolean;
         entry?: DbInfo;
+        games?: number;
         appliedNotes?: number;
         drill?: Record<string, unknown>;
         dbId?: string;
+        dbName?: string;
+        deletedDatabase?: boolean;
+        removed?: number;
         translatedGames?: number;
         translatedComments?: number;
       }>('/api/assistant/confirm', {
@@ -306,6 +310,29 @@ export function AssistantDock() {
           ...(dbIdStr ? { openedDb: { id: dbIdStr, name: dbNameStr || 'Book' } } : {}),
         });
         toast(`${L('Ολοκληρώθηκε η μετάφραση:', 'Translation complete:')} ${dbNameStr}`, 'ok');
+      } else if (card.kind === 'create_database' && r.entry) {
+        await refreshLibrary();
+        updateConfirmation(msgId, card.id, {
+          status: 'confirmed',
+          resultMessage: `${L('Δημιουργήθηκε η βάση:', 'Created database:')} ${r.entry.name}`,
+          openedDb: { id: r.entry.id, name: r.entry.name },
+        });
+        toast(`${L('Δημιουργήθηκε η βάση:', 'Created database:')} ${r.entry.name}`, 'ok');
+      } else if (card.kind === 'rename_database' && r.entry) {
+        await refreshLibrary();
+        updateConfirmation(msgId, card.id, {
+          status: 'confirmed',
+          resultMessage: `${L('Μετονομάστηκε σε:', 'Renamed to:')} ${r.entry.name}`,
+          openedDb: { id: r.entry.id, name: r.entry.name },
+        });
+        toast(`${L('Μετονομάστηκε σε:', 'Renamed to:')} ${r.entry.name}`, 'ok');
+      } else if (card.kind === 'delete_database_or_games') {
+        await refreshLibrary();
+        const msg = r.deletedDatabase
+          ? `${L('Διαγράφηκε η βάση:', 'Deleted database:')} ${r.dbName || String(card.payload.dbName ?? '')}`
+          : `${L('Διαγράφηκαν', 'Deleted')} ${r.removed ?? 0} ${L('παρτίδες.', 'games.')}`;
+        updateConfirmation(msgId, card.id, { status: 'confirmed', resultMessage: msg });
+        toast(msg, 'ok');
       }
     } catch (err) {
       updateConfirmation(msgId, card.id, { status: 'error', resultMessage: (err as Error).message });
@@ -452,7 +479,9 @@ export function AssistantDock() {
                                   : L('Αποθήκευση…', 'Saving…')
                                 : card.kind === 'translate_database_comments'
                                   ? L('Μετάφραση…', 'Translating…')
-                                  : L('Άνοιγμα…', 'Opening…')
+                                  : card.kind === 'create_database' || card.kind === 'rename_database' || card.kind === 'delete_database_or_games'
+                                    ? L('Εκτέλεση…', 'Working…')
+                                    : L('Άνοιγμα…', 'Opening…')
                               : L('Επιβεβαίωση', 'Confirm')}
                           </button>
                           <button
