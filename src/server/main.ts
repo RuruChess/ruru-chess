@@ -197,6 +197,7 @@ async function start(): Promise<void> {
   }
   const url = `http://127.0.0.1:${port}`;
   appUrl = url;
+  assistant.listening(port);
   console.log(`Ruru: ${url}`);
   if (!router.staticDir) console.log('(το περιβάλλον δεν έχει χτιστεί — τρέξε «npm run build» ή «npm run dev»)');
   void autoEngines();

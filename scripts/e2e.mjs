@@ -478,6 +478,35 @@ async function main() {
     assert((await ok('GET', '/api/settings')).showCoordinates === false, 'η «Αποθήκευση» δεν κράτησε τη ρύθμιση');
   });
 
+  await check('Άλλα προγράμματα AI (MCP): κλειστά από την αρχή, και αλλαγή μόνο με άδεια στο παράθυρο', async () => {
+    await page.getByRole('button', { name: 'Ρυθμίσεις', exact: true }).click();
+    assert((await fetch(`${base}/api/mcp`, { method: 'POST' })).status === 403, 'η σύνδεση ήταν ήδη ανοιχτή');
+    await win().getByRole('checkbox', { name: /MCP/ }).click();
+    await win().getByRole('button', { name: 'Αντιγραφή κλειδιού' }).waitFor();
+    const { key } = await ok('GET', '/api/assistant/mcp');
+    const create = async (name) => {
+      const res = await fetch(`${base}/api/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'request_change', arguments: { name: 'create_database', arguments: { name } } } }),
+      });
+      return JSON.parse((await res.json()).result.content[0].text);
+    };
+    const names = async () => (await ok('GET', '/api/library')).databases.map((d) => d.name);
+    const ask = page.getByRole('dialog', { name: 'Ένα πρόγραμμα AI ζητάει άδεια' });
+    for (const [name, button, allowed] of [['Ανεπιθύμητη', 'Όχι', false], ['Από το AI', 'Επιτρέπω', true]]) {
+      const reply = create(name);
+      await ask.getByText(name).waitFor();
+      assert(!(await names()).includes(name), 'η βάση φτιάχτηκε πριν από την άδεια');
+      await ask.getByRole('button', { name: button }).click();
+      assert((await reply).allowed === allowed, `«${button}»: άλλη απάντηση στο πρόγραμμα`);
+      await ask.waitFor({ state: 'detached' });
+      assert((await names()).includes(name) === allowed, `«${button}»: λάθος αποτέλεσμα στις βάσεις`);
+    }
+    await win().getByRole('checkbox', { name: /MCP/ }).click();
+    await win().getByRole('button', { name: 'Αντιγραφή κλειδιού' }).waitFor({ state: 'detached' });
+  });
+
   await check('Καρτέλα «Παίξε»: Ματς, Τουρνουά και Bots, τελευταία κατηγορία, απόκρυψη', async () => {
     const playTab = () => page.locator('.tab .tab-title', { hasText: /^Παίξε$/ });
     const cat = (name) => win().getByRole('tab', { name, exact: true });

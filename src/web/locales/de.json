@@ -1761,5 +1761,17 @@
   "Listening. Alt+M closes it": "Hört zu. Alt+M schaltet es aus",
   "say no for {move}": "sag no für {move}",
   "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "Freihändig: Das Mikrofon geht mit dem Brett an („sleep“ und „wake up“ per Sprache)",
-  "Forget my voice": "Meine Stimme vergessen"
+  "Forget my voice": "Meine Stimme vergessen",
+  "An AI program asks for permission": "Ein KI-Programm bittet um Erlaubnis",
+  "Allow": "Erlauben",
+  "Save repertoire": "Repertoire speichern",
+  "Connect other AI programs (MCP)": "Andere KI-Programme verbinden (MCP)",
+  "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "Ein KI-Programm auf diesem Computer (zum Beispiel Claude oder Cursor) kann deine Datenbanken durchsuchen, die Engines befragen und das offene Brett sehen, solange Ruru geöffnet ist. Es liest nur: Für jede Änderung fragt es dich hier. Was es liest, kann an die Firma gesendet werden, die es herstellt.",
+  "Copy settings": "Einstellungen kopieren",
+  "Paste them into the MCP settings of the program (JSON).": "Füge sie in die MCP-Einstellungen des Programms ein (JSON).",
+  "Copy address": "Adresse kopieren",
+  "Copy key": "Schlüssel kopieren",
+  "New key": "Neuer Schlüssel",
+  "Programs that have the old key are disconnected.": "Programme mit dem alten Schlüssel werden getrennt.",
+  "For programs that connect with an address and a key (Bearer).": "Für Programme, die sich mit Adresse und Schlüssel verbinden (Bearer)."
 }

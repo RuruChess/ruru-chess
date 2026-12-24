@@ -1761,5 +1761,17 @@
   "Listening. Alt+M closes it": "正在聆听。Alt+M 关闭",
   "say no for {move}": "说 no 改走 {move}",
   "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "免手动：麦克风随棋盘一起打开（语音说“sleep”和“wake up”）",
-  "Forget my voice": "忘记我的声音"
+  "Forget my voice": "忘记我的声音",
+  "An AI program asks for permission": "一个 AI 程序请求许可",
+  "Allow": "允许",
+  "Save repertoire": "保存开局库",
+  "Connect other AI programs (MCP)": "连接其他 AI 程序 (MCP)",
+  "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "这台电脑上的 AI 程序（例如 Claude 或 Cursor）可以在 Ruru 打开时搜索你的棋谱库、询问引擎并查看打开的棋盘。它只能读取：任何更改都会先在这里询问你。它读取的内容可能会发送给其开发公司。",
+  "Copy settings": "复制设置",
+  "Paste them into the MCP settings of the program (JSON).": "将其粘贴到该程序的 MCP 设置中 (JSON)。",
+  "Copy address": "复制地址",
+  "Copy key": "复制密钥",
+  "New key": "新密钥",
+  "Programs that have the old key are disconnected.": "使用旧密钥的程序会断开连接。",
+  "For programs that connect with an address and a key (Bearer).": "适用于通过地址和密钥 (Bearer) 连接的程序。"
 }

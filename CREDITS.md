@@ -37,6 +37,7 @@
 | Chess Diagram Net (θέσεις από διαγράμματα-εικόνες), αμετάβλητο, στο ίδιο προαιρετικό πακέτο | [regard2462/chess-diagram-net](https://github.com/regard2462/chess-diagram-net) | AGPL-3.0-or-later |
 | Εγγενές OCR & απόδοση σελίδων PDF για macOS (Apple Vision / PDFKit, `src/server/books/macos-ocr.swift`, `src/server/books/ocr.ts`) | R. L. | GPL-3.0-or-later |
 | Γερμανική σημειογραφία κομματιών (K, D, T, L, S) στα PDF, το OCR, τα αποκόμματα και τα EPUB (`src/core/booknotation.ts`) | R. L. | GPL-3.0-or-later |
+| Τοπικός MCP server για προγράμματα AI (`src/server/assistant/mcp.ts`): η ιδέα για μία είσοδο με λίγα εργαλεία και δικό της κλειδί. Ο κώδικας γράφτηκε από την αρχή | R. L. | GPL-3.0-or-later |
 | ts-fsrs (διαστήματα επανάληψης FSRS) | open-spaced-repetition | MIT |
 | pdf.js (`pdfjs-dist`, ανάγνωση του κειμένου των PDF για το «Βιβλίο σε βάση»· μπαίνει στο πακέτο χωρίς canvas) | Mozilla και οι συντελεστές του [mozilla/pdf.js](https://github.com/mozilla/pdf.js) | Apache-2.0 |
 | Κύρια συλλογή puzzles (λήψη από την Τακτική, δεν περιλαμβάνεται στο πακέτο) | ανοιχτά δεδομένα | CC0 1.0 |

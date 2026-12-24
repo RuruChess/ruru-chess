@@ -1761,5 +1761,17 @@
   "Listening. Alt+M closes it": "Tinglayapti. Alt+M yopadi",
   "say no for {move}": "{move} uchun no deng",
   "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "Qo‘lsiz: mikrofon taxta bilan birga ochiladi (ovoz bilan \"sleep\" va \"wake up\")",
-  "Forget my voice": "Ovozimni unut"
+  "Forget my voice": "Ovozimni unut",
+  "An AI program asks for permission": "AI dasturi ruxsat so'rayapti",
+  "Allow": "Ruxsat berish",
+  "Save repertoire": "Repertuarni saqlash",
+  "Connect other AI programs (MCP)": "Boshqa AI dasturlarini ulash (MCP)",
+  "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "Bu kompyuterdagi AI dasturi (masalan, Claude yoki Cursor) Ruru ochiq turganida bazalaringizdan qidirishi, dvijoklardan so'rashi va ochiq taxtani ko'rishi mumkin. U faqat o'qiydi: har bir o'zgarish uchun sizdan shu yerda so'raydi. U o'qigan narsalar uni yaratgan kompaniyaga yuborilishi mumkin.",
+  "Copy settings": "Sozlamalarni nusxalash",
+  "Paste them into the MCP settings of the program (JSON).": "Ularni dasturning MCP sozlamalariga joylashtiring (JSON).",
+  "Copy address": "Manzilni nusxalash",
+  "Copy key": "Kalitni nusxalash",
+  "New key": "Yangi kalit",
+  "Programs that have the old key are disconnected.": "Eski kalitga ega dasturlar uziladi.",
+  "For programs that connect with an address and a key (Bearer).": "Manzil va kalit (Bearer) bilan ulanadigan dasturlar uchun."
 }

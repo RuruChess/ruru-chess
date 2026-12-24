@@ -1761,5 +1761,17 @@
   "Listening. Alt+M closes it": "Dinliyor. Alt+M kapatır",
   "say no for {move}": "{move} için no de",
   "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "Eller serbest: mikrofon tahtayla birlikte açılır (sesle \"sleep\" ve \"wake up\")",
-  "Forget my voice": "Sesimi unut"
+  "Forget my voice": "Sesimi unut",
+  "An AI program asks for permission": "Bir yapay zekâ programı izin istiyor",
+  "Allow": "İzin ver",
+  "Save repertoire": "Repertuvarı kaydet",
+  "Connect other AI programs (MCP)": "Başka yapay zekâ programlarını bağla (MCP)",
+  "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "Bu bilgisayardaki bir yapay zekâ programı (Claude veya Cursor gibi), Ruru açıkken veritabanlarında arama yapabilir, motorlara sorabilir ve açık tahtayı görebilir. Yalnızca okur: her değişiklik için sana burada sorar. Okudukları, onu yapan şirkete gönderilebilir.",
+  "Copy settings": "Ayarları kopyala",
+  "Paste them into the MCP settings of the program (JSON).": "Bunları programın MCP ayarlarına yapıştır (JSON).",
+  "Copy address": "Adresi kopyala",
+  "Copy key": "Anahtarı kopyala",
+  "New key": "Yeni anahtar",
+  "Programs that have the old key are disconnected.": "Eski anahtara sahip programların bağlantısı kesilir.",
+  "For programs that connect with an address and a key (Bearer).": "Adres ve anahtarla (Bearer) bağlanan programlar için."
 }

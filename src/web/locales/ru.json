@@ -1761,5 +1761,17 @@
   "Listening. Alt+M closes it": "Слушаю. Alt+M выключает",
   "say no for {move}": "скажи no для {move}",
   "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "Без рук: микрофон включается вместе с доской («sleep» и «wake up» голосом)",
-  "Forget my voice": "Забыть мой голос"
+  "Forget my voice": "Забыть мой голос",
+  "An AI program asks for permission": "Программа с ИИ просит разрешения",
+  "Allow": "Разрешить",
+  "Save repertoire": "Сохранить репертуар",
+  "Connect other AI programs (MCP)": "Подключить другие программы с ИИ (MCP)",
+  "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "Программа с ИИ на этом компьютере (например, Claude или Cursor) может искать в твоих базах, спрашивать движки и видеть открытую доску, пока Ruru открыт. Она только читает: о любом изменении она спросит тебя здесь. То, что она читает, может быть отправлено компании, которая её делает.",
+  "Copy settings": "Копировать настройки",
+  "Paste them into the MCP settings of the program (JSON).": "Вставь их в настройки MCP этой программы (JSON).",
+  "Copy address": "Копировать адрес",
+  "Copy key": "Копировать ключ",
+  "New key": "Новый ключ",
+  "Programs that have the old key are disconnected.": "Программы со старым ключом отключаются.",
+  "For programs that connect with an address and a key (Bearer).": "Для программ, которые подключаются по адресу и ключу (Bearer)."
 }

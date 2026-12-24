@@ -1761,5 +1761,17 @@
   "Listening. Alt+M closes it": "Слухаю. Alt+M вимикає",
   "say no for {move}": "скажи no для {move}",
   "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "Без рук: мікрофон вмикається разом із дошкою («sleep» і «wake up» голосом)",
-  "Forget my voice": "Забути мій голос"
+  "Forget my voice": "Забути мій голос",
+  "An AI program asks for permission": "Програма зі ШІ просить дозволу",
+  "Allow": "Дозволити",
+  "Save repertoire": "Зберегти репертуар",
+  "Connect other AI programs (MCP)": "Підключити інші програми зі ШІ (MCP)",
+  "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "Програма зі ШІ на цьому комп’ютері (наприклад, Claude або Cursor) може шукати у твоїх базах, питати рушії та бачити відкриту дошку, поки Ruru відкритий. Вона лише читає: про будь-яку зміну вона запитає тебе тут. Те, що вона читає, може бути надіслане компанії, яка її робить.",
+  "Copy settings": "Копіювати налаштування",
+  "Paste them into the MCP settings of the program (JSON).": "Встав їх у налаштування MCP цієї програми (JSON).",
+  "Copy address": "Копіювати адресу",
+  "Copy key": "Копіювати ключ",
+  "New key": "Новий ключ",
+  "Programs that have the old key are disconnected.": "Програми зі старим ключем від’єднуються.",
+  "For programs that connect with an address and a key (Bearer).": "Для програм, які підключаються за адресою та ключем (Bearer)."
 }

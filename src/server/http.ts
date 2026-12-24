@@ -187,7 +187,8 @@ export class Router {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     const url = new URL(req.url ?? '/', 'http://localhost');
     const method = req.method ?? 'GET';
-    if (url.pathname.startsWith('/api/')) {
+    // (an AI program with a wrong key looks for a sign-in under .well-known: not our page)
+    if (/^\/(api|\.well-known)\//.test(url.pathname)) {
       for (const r of this.routes) {
         if (r.method !== method) continue;
         const m = r.re.exec(url.pathname);

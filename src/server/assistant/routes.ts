@@ -21,6 +21,7 @@ import { isAppLang, type AppLang } from '../../core/lang.ts';
 import { getBookReaderToc, translateDatabaseComments } from './bookAi.ts';
 import { annotateRepertoireWithAi, buildVerifiedBrief, runAssistantTurn } from './agent.ts';
 import { AssistantConfigStore } from './config.ts';
+import { registerMcp } from './mcp.ts';
 import { MoveEars, wavSamples } from './moveEars.ts';
 import {
   listGeminiModels,
@@ -73,7 +74,7 @@ export function registerAssistant(
   lib: Library,
   analysis: AnalysisManager,
   tournaments?: TournamentStore,
-): { close: () => void; configStore: AssistantConfigStore } {
+): { close: () => void; configStore: AssistantConfigStore; listening: (port: number) => void } {
   const configStore = new AssistantConfigStore();
   const explorer = new LichessExplorerClient({ getToken: lichessToken });
   const human = new HumanMovePredictor(() => lib.settings.engines, analysis);
@@ -292,12 +293,7 @@ export function registerAssistant(
   });
 
   // 6. Execute an explicitly user-confirmed action card
-  r.post('/api/assistant/confirm', async (req) => {
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const kind = String(body.kind ?? '');
-    const payload = (body.payload && typeof body.payload === 'object' ? body.payload : {}) as Record<string, unknown>;
-    const lang: 'el' | 'en' = body.lang === 'en' ? 'en' : 'el';
-
+  const confirm = async (kind: string, payload: Record<string, unknown>, lang: 'el' | 'en') => {
     if (kind === 'save_repertoire_to_db') {
       const previewId = String(payload.previewId ?? '');
       const built = previews.get(previewId);
@@ -407,7 +403,13 @@ export function registerAssistant(
     }
 
     throw new HttpError(400, 'Άγνωστη ενέργεια επιβεβαίωσης.');
+  };
+  r.post('/api/assistant/confirm', (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const payload = (body.payload && typeof body.payload === 'object' ? body.payload : {}) as Record<string, unknown>;
+    return confirm(String(body.kind ?? ''), payload, body.lang === 'en' ? 'en' : 'el');
   });
+  const { listening } = registerMcp(r, services, (kind, payload) => confirm(kind, payload, 'en'));
 
   // 7. 100% Offline / No-Key Verified Brief generator
   r.post('/api/assistant/brief', async (req) => {
@@ -493,6 +495,7 @@ export function registerAssistant(
 
   return {
     configStore,
+    listening,
     close: () => {
       for (const ac of activeChats.values()) ac.abort();
       activeChats.clear();

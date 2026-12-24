@@ -17,6 +17,7 @@ import { Field } from '../components/ui.tsx';
 import { StockfishInstall } from '../components/StockfishInstall.tsx';
 import { Lc0Install } from '../components/Lc0Install.tsx';
 import { AssistantSettings } from '../assistant/AssistantSettings.tsx';
+import { McpSettings } from '../assistant/Mcp.tsx';
 import { AboutSection, useAppInfo } from '../components/About.tsx';
 import { MyGamesSetting } from '../components/MyGamesSetting.tsx';
 import { previewSound, soundThemeName, soundThemeNote } from '../components/SoundControl.tsx';
@@ -633,6 +634,7 @@ export function SettingsWindow() {
             </h2>
             <p className="settings-sec-desc">{L('Προαιρετική σύνδεση με δικό σου API key ή τοπικό Ollama για το Ruru Assistant και σχόλια ρεπερτορίου.', 'Optional connection to your own API key or local Ollama for Ruru Assistant and repertoire comments.')}</p>
             <AssistantSettings />
+            <McpSettings />
           </section>
 
           <section id="set-system">

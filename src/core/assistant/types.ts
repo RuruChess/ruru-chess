@@ -280,6 +280,17 @@ export interface ConfirmationCard {
   openedDb?: { id: string; name: string };
 }
 
+/** The connection for AI programs on this computer (server: assistant/mcp.ts). */
+export interface McpInfo {
+  enabled: boolean;
+  url: string;
+  key: string;
+  /** for programs that start a command; null where Ruru has no lasting path */
+  command: { command: string; args: string[] } | null;
+  /** a change that waits for the user's answer */
+  asking: ConfirmationCard | null;
+}
+
 export interface AssistantChatMessage {
   id: string;
   role: 'user' | 'assistant';

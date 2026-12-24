@@ -724,8 +724,8 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           kind: 'create_database',
           titleEl: 'Δημιουργία νέας βάσης',
           titleEn: 'Create new database',
-          summaryEl: gameCount ? `${name} (${gameCount} παρτίδες PGN)` : name,
-          summaryEn: gameCount ? `${name} (${gameCount} PGN games)` : name,
+          summaryEl: gameCount ? `${name} (παρτίδες: ${gameCount})` : name,
+          summaryEn: gameCount ? `${name} (games: ${gameCount})` : name,
           payload: { name, ...(pgn ? { pgn } : {}) },
           status: 'pending',
         };
