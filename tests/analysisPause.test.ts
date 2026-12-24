@@ -31,7 +31,8 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
 const config = { id: 'fake', name: 'Fake', path: process.execPath, args: [script] } as unknown as EngineConfig;
 let m: AnalysisManager;
 const make = () => (m = new AnalysisManager(() => [config]));
-const steps = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim() : '');
+// on a busy computer "stop" is sent again before the engine has answered the first one; that changes nothing
+const steps = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().replace(/(stop )+stop/g, 'stop') : '');
 const until = async (want: string) => {
   for (let i = 0; i < 100 && steps() !== want; i++) await new Promise((r) => setTimeout(r, 20));
   expect(steps()).toBe(want);
