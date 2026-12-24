@@ -40,6 +40,261 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '4.3.0',
+    date: { el: 'Δεκέμβριος 2026', en: 'December 2026' },
+    headline: {
+      el: 'Ruru Chess 4.3: Ιδιωτικά Τουρνουά, Βοηθός AI & Χτίσιμο Ρεπερτορίου',
+      en: 'Ruru Chess 4.3: Private Tournaments, AI Assistant & Repertoire Builder',
+    },
+    subtitle: {
+      el: 'Τουρνουά με φίλους, με τον όμιλο ή με μια τάξη, και με bots. Προαιρετικός Βοηθός AI με δικό σου κλειδί ή στον υπολογιστή σου. Ρεπερτόριο στο επίπεδό σου με Leela, Maia και Stockfish. Βιβλία που διαβάζονται δίπλα στη σκακιέρα, βάσεις HIARCS (.hce), θέση από εικόνα και Πορτογαλικά Βραζιλίας.',
+      en: 'Tournaments with friends, your club or a class, and with bots. An optional AI Assistant with your own key or on your own computer. A repertoire at your level with Leela, Maia and Stockfish. Books you read next to the board, HIARCS databases (.hce), a position from an image, and Brazilian Portuguese.',
+    },
+    devNote: [
+      {
+        el: 'Γεια σε όλους. Η ιδέα για τουρνουά μέσα στο Ruru ήρθε από ένα μήνυμά σας στο Feedback. Τώρα μπορείτε να στήσετε τουρνουά με φίλους, με τον όμιλο ή με μια τάξη, και να βάλετε και bots για παρέα. Τα ονόματα και τα αποτελέσματα μένουν στον υπολογιστή σας.',
+        en: 'Hello everyone. The idea for tournaments inside Ruru came from one of your Feedback messages. You can now run a tournament with friends, your club or a class, and add bots for company. The names and the results stay on your computer.',
+      },
+      {
+        el: 'Ο Βοηθός AI είναι προαιρετικός και κλειστός ώσπου να τον ανοίξετε. Για να σας απαντήσει ψάχνει στις βάσεις σας και ρωτά τη μηχανή, και τις κινήσεις που γράφει τις ελέγχει πρώτα στη σκακιέρα. Αν δεν θέλετε AI, το Ruru δουλεύει όπως πριν.',
+        en: 'The AI Assistant is optional and stays off until you turn it on. To answer you it searches your databases and asks the engine, and it checks the moves it writes on the board first. If you do not want AI, Ruru works as before.',
+      },
+      {
+        el: 'Ένα μεγάλο ευχαριστώ στους R. L., @DarcioAlberico, @kadron141 και @vashisht-k για τη συμβολή τους σε αυτή την έκδοση, και σε όλους σας για τις ιδέες και το feedback.',
+        en: 'A big thank you to R. L., @DarcioAlberico, @kadron141 and @vashisht-k for their contributions to this release, and to everyone for the ideas and the feedback.',
+      },
+    ],
+    highlights: [
+      {
+        icon: 'share',
+        title: { el: 'Ιδιωτικά τουρνουά & τάξεις', en: 'Private Tournaments & Classes' },
+        desc: {
+          el: 'Ελβετικό, όλοι με όλους, νοκ άουτ και διπλό νοκ άουτ, με φίλους, μαθητές ή bots. Ζευγάρια, αποτελέσματα, κατάταξη, εκτύπωση και οι παρτίδες σε βάση.',
+          en: 'Swiss, round-robin, knockout and double knockout, with friends, pupils or bots. Pairings, results, standings, printing, and the games in a database.',
+        },
+      },
+      {
+        icon: 'app',
+        title: { el: 'Προαιρετικός Βοηθός AI', en: 'Optional AI Assistant' },
+        desc: {
+          el: 'Ρωτάς γραπτά ή με φωνή, και ψάχνει στις βάσεις, στη σκακιέρα και στα τουρνουά. Με δικό σου κλειδί ή με AI στον υπολογιστή σου (Ollama, LM Studio).',
+          en: 'Ask by typing or speaking, and it looks in your databases, on the board and in tournaments. With your own key or with AI on your computer (Ollama, LM Studio).',
+        },
+      },
+      {
+        icon: 'training',
+        title: { el: 'Χτίσε ρεπερτόριο στο επίπεδό σου', en: 'Build a Repertoire at Your Level' },
+        desc: {
+          el: 'Διαλέγεις άνοιγμα, Elo και στυλ, και το Ruru φτιάχνει κεφάλαια για προπόνηση με Leela, Maia, Stockfish και παρτίδες ειδικών από τη βάση σου.',
+          en: 'Choose an opening, a rating and a style, and Ruru builds chapters to train with Leela, Maia, Stockfish and games of specialists from your database.',
+        },
+      },
+      {
+        icon: 'db',
+        title: { el: 'Βιβλία, HIARCS & θέση από εικόνα', en: 'Books, HIARCS & Position from an Image' },
+        desc: {
+          el: 'Προβολή Βιβλίου δίπλα στη σκακιέρα με ασκήσεις, άνοιγμα βάσεων .hce, και «Στήσε θέση» από μια εικόνα με σκακιέρα.',
+          en: 'Book View next to the board with exercises, .hce databases, and “Set up position” from a picture of a board.',
+        },
+      },
+    ],
+    sections: [
+      {
+        category: 'share',
+        title: { el: 'Παίξε & Τουρνουά', en: 'Play & Tournaments' },
+        items: [
+          {
+            kind: 'new',
+            fromUsers: true,
+            title: { el: 'Ιδιωτικά τουρνουά και τάξεις', en: 'Private tournaments and classes' },
+            desc: {
+              el: 'Βάζεις παίκτες από μια τάξη, από τους φίλους σου, bots ή ονόματα με Elo, λες πόσο χρόνο έχεις και το Ruru προτείνει μορφή: ελβετικό, όλοι με όλους, νοκ άουτ ή διπλό νοκ άουτ. Βγάζει τα ζευγάρια, περνάς τα αποτελέσματα με ένα κλικ, βλέπεις κατάταξη ή πίνακα, δηλώνεις απουσίες και τυπώνεις τις λίστες.',
+              en: 'Add players from a class, your friends, bots or names with a rating, say how much time you have, and Ruru suggests a format: Swiss, round-robin, knockout or double knockout. It makes the pairings, you enter results with one click, see the standings or the bracket, mark absences and print the sheets.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Παρτίδες του τουρνουά, ζωντανά', en: 'Tournament games, live' },
+            desc: {
+              el: 'Οι παρτίδες ανάμεσα σε bots παίζονται μόνες τους και τις βλέπεις ζωντανά. Παίζεις κι εσύ απέναντι σε bot, με κάποιον στην ίδια οθόνη ή online με link. Οι κινήσεις μπαίνουν σε βάση του τουρνουά στη Βιβλιοθήκη.',
+              en: 'Games between bots play by themselves and you watch them live. You can play a bot, someone on the same screen, or online with a link. The moves go into a database of the tournament in your Library.',
+            },
+          },
+          {
+            kind: 'improved',
+            title: { el: 'Μία καρτέλα «Παίξε»', en: 'One Play tab' },
+            desc: {
+              el: 'Ματς, Τουρνουά και Bots μαζί. Καλείς έναν φίλο, μια ολόκληρη ομάδα ή οποιονδήποτε με link, κωδικό QR για το κινητό ή κωδικό 8 χαρακτήρων.',
+              en: 'Match, Tournaments and Bots together. Invite a friend, a whole team, or anyone with a link, a QR code for phones or an 8 character code.',
+            },
+          },
+          {
+            kind: 'fix',
+            title: { el: 'Τα bots παίζουν στη δύναμη που γράφει η κάρτα τους', en: 'Bots play at the strength on their card' },
+            desc: {
+              el: 'Πολλά bots έπαιζαν εκατοντάδες πόντους πιο δυνατά από το Elo τους. Τώρα η δύναμή τους μετρήθηκε και διορθώθηκε, και στα τουρνουά η Leela έχει τον χρόνο που χρειάζεται για να σκεφτεί.',
+              en: 'Many bots played hundreds of points above their rating. Their strength is now measured and corrected, and in tournaments Leela gets enough time to think.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Αυτόματη αποθήκευση', en: 'Automatic saving' },
+            desc: {
+              el: 'Οι παρτίδες με φίλο και οι κοινές αναλύσεις μπαίνουν μόνες τους στο «Οι παρτίδες μου» ή σε βάση που διαλέγεις. Κλείνει από τις Ρυθμίσεις.',
+              en: 'Games with a friend and shared analyses go to “My games”, or to a database you choose, by themselves. You can turn it off in Settings.',
+            },
+          },
+          {
+            kind: 'improved',
+            title: { el: 'Το chat της παρτίδας μένει ανάμεσα στους δύο παίκτες', en: 'The match chat stays between the two players' },
+            desc: {
+              el: 'Όσοι παρακολουθούν μια παρτίδα με φίλο δεν βλέπουν τα μηνύματα των παικτών.',
+              en: 'Those who watch a game with a friend do not see the messages of the players.',
+            },
+          },
+        ],
+      },
+      {
+        category: 'app',
+        title: { el: 'Βοηθός AI & προγράμματα AI', en: 'AI Assistant & AI programs' },
+        items: [
+          {
+            kind: 'new',
+            title: { el: 'Βοηθός AI (Ruru Assistant)', en: 'AI Assistant (Ruru Assistant)' },
+            desc: {
+              el: 'Ρωτάς με απλά λόγια: βρίσκει παρτίδες και στατιστικά στις βάσεις σου, εξηγεί τη θέση με τη βοήθεια της μηχανής, σημειώνει και παίζει κινήσεις στη σκακιέρα, ξεκινά προπόνηση ή παρτίδα με bot και ψάχνει OTB τουρνουά. Δουλεύει με δικό σου κλειδί (Gemini, OpenAI, Anthropic, OpenRouter) ή με AI στον υπολογιστή σου (Ollama, LM Studio). Κλειστός ώσπου να τον ανοίξεις στις Ρυθμίσεις.',
+              en: 'Ask in plain words: it finds games and statistics in your databases, explains the position with the help of the engine, marks and plays moves on the board, starts training or a game with a bot, and searches OTB tournaments. It works with your own key (Gemini, OpenAI, Anthropic, OpenRouter) or with AI on your computer (Ollama, LM Studio). Off until you turn it on in Settings.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Φωνή στον υπολογιστή σου με Whisper', en: 'Voice on your computer with Whisper' },
+            desc: {
+              el: 'Μιλάς στον βοηθό αντί να γράφεις. Με την προαιρετική λήψη του Whisper η φωνή σου γίνεται κείμενο στον υπολογιστή σου.',
+              en: 'Speak to the assistant instead of typing. With the optional Whisper download your voice becomes text on your own computer.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Σύνδεση με προγράμματα AI (MCP), ιδέα του R. L.', en: 'Connection for AI programs (MCP), an idea by R. L.' },
+            desc: {
+              el: 'Ένα πρόγραμμα AI που υποστηρίζει MCP μπορεί να διαβάζει τις βάσεις σου, τη θέση στη σκακιέρα και τις απαντήσεις των μηχανών σου. Κλειστό από την αρχή, μόνο από αυτόν τον υπολογιστή και με δικό του κλειδί. Για κάθε αλλαγή το Ruru ζητά πρώτα την άδειά σου.',
+              en: 'An AI program that supports MCP can read your databases, the position on the board and the answers of your engines. Off by default, only from this computer and with a key of its own. For every change Ruru asks for your permission first.',
+            },
+          },
+        ],
+      },
+      {
+        category: 'training',
+        title: { el: 'Ρεπερτόριο, Coach & Προπόνηση', en: 'Repertoire, Coach & Training' },
+        items: [
+          {
+            kind: 'new',
+            title: { el: 'Χτίσιμο ρεπερτορίου με Leela, Maia και Stockfish', en: 'Repertoire builder with Leela, Maia and Stockfish' },
+            desc: {
+              el: 'Διαλέγεις πλευρά, θέση, επίπεδο και στυλ. Το Ruru βλέπει τι απαντούν συνήθως οι παίκτες στο επίπεδό σου, ελέγχει κάθε δική σου κίνηση με το Stockfish και φτιάχνει βάση με κεφάλαια που προπονείς στα «Ανοίγματα». Βρίσκει και ειδικούς της θέσης στη βάση σου. Τα σχόλια με AI είναι προαιρετικά.',
+              en: 'Choose a side, a position, a level and a style. Ruru looks at what players at your level usually answer, checks each of your moves with Stockfish, and makes a database with chapters that you train in Openings. It also finds specialists of the position in your database. Notes with AI are optional.',
+            },
+          },
+          {
+            kind: 'improved',
+            title: { el: 'Ruru Coach: λιγότερα και πιο σωστά σχόλια', en: 'Ruru Coach: fewer and more accurate comments' },
+            desc: {
+              el: 'Πιο συγκεκριμένες εξηγήσεις στα λάθη, χωρίς περιττά σχόλια σε απλές ανταλλαγές, και πιο αυστηρά σύμβολα !!, ! και □.',
+              en: 'More specific explanations of mistakes, no needless comments on simple exchanges, and stricter !!, ! and □ symbols.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Φινάλε από τις παρτίδες σου', en: 'Endgames from your own games' },
+            desc: {
+              el: 'Το Ruru βρίσκει φινάλε όπου μπήκες ίσα ή καλύτερα και έχασες το αποτέλεσμα, και τα παίζεις ξανά απέναντι στη μηχανή.',
+              en: 'Ruru finds endgames that you entered equal or better and lost the result, and you play them again against the engine.',
+            },
+          },
+        ],
+      },
+      {
+        category: 'db',
+        title: { el: 'Βάσεις & Βιβλία', en: 'Databases & Books' },
+        items: [
+          {
+            kind: 'new',
+            title: { el: 'Βάσεις HIARCS Chess Explorer (.hce), από τον R. L.', en: 'HIARCS Chess Explorer databases (.hce), by R. L.' },
+            desc: {
+              el: 'Ανοίγουν από τη Βιβλιοθήκη όπως οι άλλες μορφές, με σχόλια, βαριάντες, βέλη και σύμβολα. Το αρχικό αρχείο δεν αλλάζει. Το Ruru δεν έχει σχέση με τη HIARCS.',
+              en: 'They open from the Library like the other formats, with comments, variations, arrows and symbols. The original file does not change. Ruru is not affiliated with HIARCS.',
+            },
+          },
+          {
+            kind: 'new',
+            fromUsers: true,
+            title: { el: 'Θέση από εικόνα', en: 'A position from an image' },
+            desc: {
+              el: 'Στο «Στήσε θέση» διαλέγεις μια εικόνα με σκακιέρα (PNG, JPEG ή WebP) και το Ruru στήνει τα κομμάτια. Χρειάζεται το δωρεάν πακέτο σκαναρισμένων βιβλίων.',
+              en: 'In “Set up position” you choose a picture of a board (PNG, JPEG or WebP) and Ruru places the pieces. It needs the free scanned-book reader pack.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Προβολή Βιβλίου δίπλα στη σκακιέρα', en: 'Book View next to the board' },
+            desc: {
+              el: 'Διαβάζεις το βιβλίο σαν βιβλίο: κείμενο, περιεχόμενα και κινήσεις που πατιούνται, και ασκήσεις με κρυφή λύση. Με τον Βοηθό AI μεταφράζεις και τα σχόλια, χωρίς να αλλάξει καμία κίνηση.',
+              en: 'Read the book as a book: text, contents and moves you can click, and exercises with a hidden solution. With the AI Assistant you can also translate the comments, without changing a single move.',
+            },
+          },
+          {
+            kind: 'improved',
+            title: { el: 'Πιο σωστή ανάγνωση βιβλίων (και 16 διορθώσεις από @DarcioAlberico)', en: 'More accurate book reading (with 16 fixes by @DarcioAlberico)' },
+            desc: {
+              el: 'Λύσεις που βρίσκουν την άσκησή τους, καλύτεροι τίτλοι κεφαλαίων, σκαναρισμένες σελίδες με στήλες και πλαίσια, και παρτίδες που δεν κόβονται στη μέση. Προαιρετικά, το AI συμπληρώνει κινήσεις που δεν διαβάστηκαν, και κάθε μία ελέγχεται στη σκακιέρα.',
+              en: 'Solutions that find their exercise, better chapter titles, scanned pages with columns and boxes, and games that are not cut in the middle. Optionally AI fills in moves that could not be read, and each one is checked on the board.',
+            },
+          },
+          {
+            kind: 'improved',
+            title: { el: 'Δέντρο ανοιγμάτων: πιο γρήγορο, με πλήκτρα και ταξινόμηση (@kadron141)', en: 'Opening tree: faster, with keys and sorting (@kadron141)' },
+            desc: {
+              el: 'Σε μεγάλες βάσεις το δέντρο ανοίγει χωρίς να κολλά η εφαρμογή, διαλέγεις κινήσεις με τα βελάκια και ταξινομείς τις στήλες με ένα κλικ.',
+              en: 'In big databases the tree opens without freezing the app, you choose moves with the arrow keys and sort the columns with one click.',
+            },
+          },
+        ],
+      },
+      {
+        category: 'app',
+        title: { el: 'Εφαρμογή', en: 'App' },
+        items: [
+          {
+            kind: 'new',
+            title: { el: 'Πορτογαλικά Βραζιλίας (@DarcioAlberico)', en: 'Brazilian Portuguese (@DarcioAlberico)' },
+            desc: {
+              el: 'Η ενδέκατη γλώσσα του Ruru, και στα μαθήματα, στα ονόματα των ανοιγμάτων και στα σχόλια του Coach.',
+              en: 'The eleventh language of Ruru, also in the lessons, the opening names and the comments of the Coach.',
+            },
+          },
+          {
+            kind: 'improved',
+            title: { el: 'Πιο ομαλή σκακιέρα και πιο εύκολο πέρασμα στις παρτίδες', en: 'A smoother board and easier browsing of games' },
+            desc: {
+              el: 'Το κομμάτι ακολουθεί το ποντίκι χωρίς κολλήματα, η δεξιά στήλη μεγαλώνει όσο θέλεις, και με Ctrl+↓ και Ctrl+↑ πας στην επόμενη και στην προηγούμενη παρτίδα.',
+              en: 'The piece follows the mouse without stutter, the right column can be as wide as you like, and Ctrl+↓ and Ctrl+↑ go to the next and the previous game.',
+            },
+          },
+          {
+            kind: 'fix',
+            fromUsers: true,
+            title: { el: 'Μικρές διορθώσεις', en: 'Small fixes' },
+            desc: {
+              el: 'Οι κάρτες της Βιβλιοθήκης δεν τεντώνουν πια (@vashisht-k), και το Feedback λέει καθαρά ότι το email χρειάζεται μόνο αν θέλεις απάντηση.',
+              en: 'The cards of the Library no longer stretch (@vashisht-k), and Feedback says clearly that an email is needed only if you want a reply.',
+            },
+          },
+        ],
+      },
+    ],
+  },
+  {
     version: '4.2.0',
     date: { el: 'Δεκέμβριος 2026', en: 'December 2026' },
     headline: {

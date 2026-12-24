@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { RELEASE_NOTES, findReleaseNote, latestReleaseVersion, notesSince, shouldAutoShowReleaseNotes } from '../src/core/releaseNotes.ts';
 
 describe('release notes data and auto-show logic', () => {
-  it('has complete bilingual (el & en) user-facing notes for 4.2.0, 4.1.0, 4.0.0, 3.3.0, 3.2.1, 3.2.0, 3.1.0 and 3.0.0', () => {
-    expect(RELEASE_NOTES.length).toBeGreaterThanOrEqual(8);
-    expect(latestReleaseVersion()).toBe('4.2.0');
+  it('has complete bilingual (el & en) user-facing notes for 4.3.0, 4.2.0, 4.1.0, 4.0.0, 3.3.0, 3.2.1, 3.2.0, 3.1.0 and 3.0.0', () => {
+    expect(RELEASE_NOTES.length).toBeGreaterThanOrEqual(9);
+    expect(latestReleaseVersion()).toBe('4.3.0');
     const seen = new Set<string>();
     for (const r of RELEASE_NOTES) {
       expect(seen.has(r.version)).toBe(false);
@@ -28,24 +28,28 @@ describe('release notes data and auto-show logic', () => {
         }
       }
     }
-    const r42 = findReleaseNote('4.2.0');
-    expect(r42.version).toBe('4.2.0');
-    expect(r42.devNote?.length).toBeGreaterThanOrEqual(2);
-    expect(r42.devNote?.every((p) => p.el.trim() && p.en.trim())).toBe(true);
-    const all42Strings = [
-      r42.date.el,
-      r42.date.en,
-      r42.headline.el,
-      r42.headline.en,
-      r42.subtitle.el,
-      r42.subtitle.en,
-      ...(r42.devNote ?? []).flatMap((p) => [p.el, p.en]),
-      ...r42.highlights.flatMap((h) => [h.title.el, h.title.en, h.desc.el, h.desc.en]),
-      ...r42.sections.flatMap((s) => [s.title.el, s.title.en, ...s.items.flatMap((i) => [i.title.el, i.title.en, i.desc.el, i.desc.en])]),
-    ];
-    for (const text of all42Strings) {
-      expect(text).not.toMatch(/[\u2013\u2014]/);
+    for (const version of ['4.3.0', '4.2.0']) {
+      const r = findReleaseNote(version);
+      expect(r.version).toBe(version);
+      expect(r.devNote?.length).toBeGreaterThanOrEqual(2);
+      expect(r.devNote?.every((p) => p.el.trim() && p.en.trim())).toBe(true);
+      const strings = [
+        r.date.el,
+        r.date.en,
+        r.headline.el,
+        r.headline.en,
+        r.subtitle.el,
+        r.subtitle.en,
+        ...(r.devNote ?? []).flatMap((p) => [p.el, p.en]),
+        ...r.highlights.flatMap((h) => [h.title.el, h.title.en, h.desc.el, h.desc.en]),
+        ...r.sections.flatMap((s) => [s.title.el, s.title.en, ...s.items.flatMap((i) => [i.title.el, i.title.en, i.desc.el, i.desc.en])]),
+      ];
+      for (const text of strings) {
+        expect(text).not.toMatch(/[\u2013\u2014]/);
+      }
     }
+    // what came from R. L. is credited
+    expect(findReleaseNote('4.3.0').sections.flatMap((s) => s.items).filter((i) => i.title.en.includes('R. L.')).length).toBe(2);
     expect(findReleaseNote('4.1.0').version).toBe('4.1.0');
     expect(findReleaseNote('4.1.0').devNote?.every((p) => p.el.trim() && p.en.trim())).toBe(true);
     expect(findReleaseNote('4.0.0').version).toBe('4.0.0');
@@ -84,6 +88,9 @@ describe('release notes data and auto-show logic', () => {
     // from 4.1.0 to 4.2.0: only current; from 4.0.0: also 4.1.0
     expect(v('4.2.0', '4.1.0')).toEqual([]);
     expect(v('4.2.0', '4.0.0')).toEqual(['4.1.0']);
+    // from 4.2.0 to 4.3.0: only current; from 4.1.0: also 4.2.0
+    expect(v('4.3.0', '4.2.0')).toEqual([]);
+    expect(v('4.3.0', '4.1.0')).toEqual(['4.2.0']);
   });
 
   it('auto-shows once after an update and skips popups, already-seen, or brand-new guide runs', () => {
