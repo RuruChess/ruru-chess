@@ -163,7 +163,7 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
   };
 
   const current = library.find((d) => d.id === dbId);
-  const fileIcon = (n: string) => (/\.(7z|zip)$/i.test(n) ? <Archive size={14} /> : /\.(cbh|cbv|cbz|si4|si5|kbdb|skdb)$/i.test(n) ? <Database size={14} /> : <FileText size={14} />);
+  const fileIcon = (n: string) => (/\.(7z|zip)$/i.test(n) ? <Archive size={14} /> : /\.(cbh|cbv|cbz|si4|si5|hce|kbdb|skdb)$/i.test(n) ? <Database size={14} /> : <FileText size={14} />);
 
   return (
     <div className="gx">

@@ -318,7 +318,8 @@ export function composeComment(node: GameNode, includeText = true): string {
   return parts.join(' ');
 }
 
-function applyComment(node: GameNode, raw: string, pre: boolean): void {
+/** Adds a raw comment to a move: its text, and the arrows, squares, clocks and evaluation written in it. */
+export function applyComment(node: GameNode, raw: string, pre: boolean): void {
   const c = parseComment(raw);
   if (pre) {
     if (c.text) node.preComment = node.preComment ? node.preComment + ' ' + c.text : c.text;

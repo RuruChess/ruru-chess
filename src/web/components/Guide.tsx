@@ -42,8 +42,8 @@ const TOPICS: Topic[] = [
         title: () => L('Καλώς ήρθες στο Ruru!', 'Welcome to Ruru!'),
         text: () =>
           L(
-            'Ξεκίνα από εδώ: η «Νέα βάση» φτιάχνει μια νέα τοπική βάση του Ruru στον υπολογιστή σου (όχι αρχείο ChessBase), π.χ. για τις παρτίδες ή το ρεπερτόριό σου. Έτοιμα αρχεία (PGN, .cbh, .cbv, .si4, .si5) ανοίγουν με το «Άνοιγμα αρχείου».',
-            'Start here: “New database” creates a new local Ruru database on your computer (not a ChessBase file), e.g. for your games or repertoire. Existing files (PGN, .cbh, .cbv, .si4, .si5) open with “Open file”.',
+            'Ξεκίνα από εδώ: η «Νέα βάση» φτιάχνει μια νέα τοπική βάση του Ruru στον υπολογιστή σου (όχι αρχείο ChessBase), π.χ. για τις παρτίδες ή το ρεπερτόριό σου. Έτοιμα αρχεία (PGN, .cbh, .cbv, .si4, .si5, .hce) ανοίγουν με το «Άνοιγμα αρχείου».',
+            'Start here: “New database” creates a new local Ruru database on your computer (not a ChessBase file), e.g. for your games or repertoire. Existing files (PGN, .cbh, .cbv, .si4, .si5, .hce) open with “Open file”.',
           ),
       },
       {

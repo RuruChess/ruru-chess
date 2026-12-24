@@ -13,6 +13,7 @@ import { APP_DIR, defaultDatabasesDir, ensureDir, migrateAppDir, quickFolders, r
 import { safeFileName } from './text.ts';
 import { CbhDatabase } from './formats/cbh.ts';
 import { extractCbv } from './formats/cbv.ts';
+import { HceDatabase } from './formats/hce.ts';
 import { isAppLang, normalizeLang, type AppLang } from '../core/lang.ts';
 
 export interface DbSource {
@@ -441,8 +442,8 @@ export class Library {
           'Άνοιξέ το μία φορά με το ChessBase (Αρχείο → Άνοιγμα) για να γίνει βάση .cbh και μετά άνοιξε εδώ το .cbh.',
       );
     }
-    if (!['.pgn', '.cbh', '.cbv', '.si4', '.si5', '.7z', '.zip', '.gz', '.bz2', '.xz'].includes(ext)) {
-      throw new HttpError(400, `Μη υποστηριζόμενη μορφή: ${ext || 'χωρίς κατάληξη'} (υποστηρίζονται .pgn, .cbh, .cbv, .si4, .si5, .7z, .zip, .kbdb)`);
+    if (!['.pgn', '.cbh', '.cbv', '.si4', '.si5', '.hce', '.7z', '.zip', '.gz', '.bz2', '.xz'].includes(ext)) {
+      throw new HttpError(400, `Μη υποστηριζόμενη μορφή: ${ext || 'χωρίς κατάληξη'} (υποστηρίζονται .pgn, .cbh, .cbv, .si4, .si5, .hce, .7z, .zip, .kbdb)`);
     }
     if (ext === '.si4' || ext === '.si5') {
       const ver = ext === '.si5' ? '5' : '4';
@@ -450,6 +451,13 @@ export class Library {
       const missing = [`.sn${ver}`, `.sg${ver}`].filter((x) => !fs.existsSync(stem + x));
       if (missing.length) {
         throw new HttpError(422, `Η βάση Scid «${path.basename(abs)}» είναι ελλιπής: λείπουν τα αρχεία ${missing.join(', ')}. Αντίγραψε και τα τρία αρχεία (.si${ver}, .sn${ver}, .sg${ver}) στον ίδιο φάκελο.`);
+      }
+    }
+    if (ext === '.hce') {
+      try {
+        new HceDatabase(abs).close();
+      } catch (e) {
+        throw new HttpError(422, (e as Error).message);
       }
     }
     if (ext === '.cbh') {
@@ -515,7 +523,7 @@ export class Library {
       }
       importFile = inner;
     }
-    const name = path.basename(abs).replace(/\.(pgn|cbh|cbv|si4|si5|7z|zip|gz|bz2|xz)$/i, '').replace(/\.pgn$/i, '');
+    const name = path.basename(abs).replace(/\.(pgn|cbh|cbv|si4|si5|hce|7z|zip|gz|bz2|xz)$/i, '').replace(/\.pgn$/i, '');
     const target = this.uniqueFile(name);
     const entry: DbEntry = {
       id: idFor(target),

@@ -54,7 +54,7 @@ describe('Windows: PowerShell όπως πριν (golden)', () => {
       '',
       [
         '$d = New-Object System.Windows.Forms.OpenFileDialog',
-        "$d.Filter = 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.kbdb;*.7z;*.zip)|*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.kbdb;*.skdb;*.7z;*.zip|PGN (*.pgn)|*.pgn|ChessBase (*.cbh;*.cbv)|*.cbh;*.cbv|Scid (*.si4;*.si5)|*.si4;*.si5|Αρχειοθήκες (*.7z;*.zip)|*.7z;*.zip|Όλα τα αρχεία (*.*)|*.*'",
+        "$d.Filter = 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.hce;*.kbdb;*.7z;*.zip)|*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.hce;*.kbdb;*.skdb;*.7z;*.zip|PGN (*.pgn)|*.pgn|ChessBase (*.cbh;*.cbv)|*.cbh;*.cbv|Scid (*.si4;*.si5)|*.si4;*.si5|HIARCS (*.hce)|*.hce|Αρχειοθήκες (*.7z;*.zip)|*.7z;*.zip|Όλα τα αρχεία (*.*)|*.*'",
         '$d.Multiselect = $true',
         "$d.InitialDirectory = 'C:\\Users\\u\\Έγγραφα\\Ruru'",
       ],
@@ -84,10 +84,11 @@ describe('Windows: PowerShell όπως πριν (golden)', () => {
 describe('φίλτρα', () => {
   it('από τη μία πηγή των Windows: «Όνομα|*.a;*.b», *.* → *', () => {
     expect(parseWinFilter(winFilter('open'))).toEqual([
-      { name: 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.kbdb;*.7z;*.zip)', extensions: ['pgn', 'cbh', 'cbv', 'si4', 'si5', 'kbdb', 'skdb', '7z', 'zip'] },
+      { name: 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.hce;*.kbdb;*.7z;*.zip)', extensions: ['pgn', 'cbh', 'cbv', 'si4', 'si5', 'hce', 'kbdb', 'skdb', '7z', 'zip'] },
       { name: 'PGN (*.pgn)', extensions: ['pgn'] },
       { name: 'ChessBase (*.cbh;*.cbv)', extensions: ['cbh', 'cbv'] },
       { name: 'Scid (*.si4;*.si5)', extensions: ['si4', 'si5'] },
+      { name: 'HIARCS (*.hce)', extensions: ['hce'] },
       { name: 'Αρχειοθήκες (*.7z;*.zip)', extensions: ['7z', 'zip'] },
       { name: 'Όλα τα αρχεία (*.*)', extensions: ['*'] },
     ]);
@@ -109,7 +110,7 @@ describe('φίλτρα', () => {
       { name: 'Βιβλία Polyglot (*.bin)', extensions: ['bin', 'BIN'] },
       { name: 'Όλα τα αρχεία (*.*)', extensions: ['*'] },
     ]);
-    expect(dialogFilters('open', 'linux')[4]).toEqual({ name: 'Αρχειοθήκες (*.7z;*.zip)', extensions: ['7z', '7Z', 'zip', 'ZIP'] });
+    expect(dialogFilters('open', 'linux')[5]).toEqual({ name: 'Αρχειοθήκες (*.7z;*.zip)', extensions: ['7z', '7Z', 'zip', 'ZIP'] });
     expect(dialogFilters('save', 'darwin')).toEqual([{ name: 'PGN (*.pgn)', extensions: ['pgn'] }]);
     expect(dialogFilters('save', 'win32')).toEqual([{ name: 'PGN (*.pgn)', extensions: ['pgn'] }]);
   });
@@ -158,9 +159,9 @@ describe('Linux: zenity / kdialog', () => {
     const args = zenityArgs('open', startPath('/home/u/Σκάκι', ''));
     expect(args.slice(0, 4)).toEqual(['--file-selection', '--filename=/home/u/Σκάκι/', '--multiple', '--separator=\n']);
     const filters = args.filter((a) => a.startsWith('--file-filter='));
-    expect(filters).toHaveLength(6);
+    expect(filters).toHaveLength(7);
     expect(filters[1]).toBe('--file-filter=PGN (*.pgn) | *.pgn *.PGN');
-    expect(filters[5]).toBe('--file-filter=Όλα τα αρχεία (*.*) | *');
+    expect(filters[6]).toBe('--file-filter=Όλα τα αρχεία (*.*) | *');
   });
 
   it('zenity, αποθήκευση: κάθε όνομα αυτούσιο μέσα σε ένα --filename=…, ποτέ ως χωριστό όρισμα', () => {
@@ -176,8 +177,8 @@ describe('Linux: zenity / kdialog', () => {
     const open = kdialogArgs('open', startPath('/home/u/Σκάκι', ''));
     expect(open[0]).toBe('--getopenfilename');
     expect(open[1]).toBe('/home/u/Σκάκι/');
-    expect(open[2].split('\n')).toHaveLength(6);
-    expect(open[2].split('\n')[5]).toBe('*|Όλα τα αρχεία (*.*)');
+    expect(open[2].split('\n')).toHaveLength(7);
+    expect(open[2].split('\n')[6]).toBe('*|Όλα τα αρχεία (*.*)');
     expect(open.slice(3)).toEqual(['--multiple', '--separate-output']);
     for (const name of NASTY) {
       const save = kdialogArgs('savedb', startPath('/home/u', name));

@@ -16,6 +16,7 @@ import { autoMaxPly } from '../../core/indexDepth.ts';
 import { IndexBuilder, createGameInfo, growGameInfo, type GameInfo } from './posindex.ts';
 import type { BatchResult } from './importWorker.ts';
 import { CbhDatabase } from '../formats/cbh.ts';
+import { HceDatabase } from '../formats/hce.ts';
 import { ScidDatabase } from '../formats/scid.ts';
 import { parseElo, parsePgnDate, parseResult } from '../text.ts';
 
@@ -625,6 +626,23 @@ export async function importScid(file: string, db: GameDatabase, base: string, o
   });
 }
 
+/** Import a HIARCS (.hce) database. */
+export async function importHce(file: string, db: GameDatabase, base: string, opts: ImportOptions = {}): Promise<ImportProgress> {
+  const h = new HceDatabase(file);
+  const { count, maxId } = h;
+  h.close();
+  return runImport(db, base, opts, count, maxId, async (pool, sink, report) => {
+    const step = 1000;
+    let seq = 0;
+    for (let from = 1; from <= maxId; from += step) {
+      if (opts.signal?.aborted) throw new Error('Ακυρώθηκε');
+      const i = await pool.acquire();
+      pool.send(i, { type: 'hce', seq: seq++, file, from, to: from + step, maxPly: sink.maxPly });
+      report(Math.min(maxId, from + step - 1));
+    }
+  });
+}
+
 /** Select the appropriate importer based on the file extension. */
 export async function importAny(file: string, db: GameDatabase, base: string, opts: ImportOptions = {}): Promise<ImportProgress> {
   const ext = path.extname(file).toLowerCase();
@@ -632,5 +650,6 @@ export async function importAny(file: string, db: GameDatabase, base: string, op
   if (ext === '.7z' || ext === '.zip' || ext === '.gz' || ext === '.bz2' || ext === '.xz') return importArchive(file, db, base, opts);
   if (ext === '.cbh') return importCbh(file, db, base, opts);
   if (ext === '.si4' || ext === '.si5') return importScid(file, db, base, opts);
+  if (ext === '.hce') return importHce(file, db, base, opts);
   throw new Error(`Μη υποστηριζόμενη μορφή αρχείου: ${ext}`);
 }

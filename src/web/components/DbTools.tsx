@@ -374,7 +374,7 @@ export function ReferenceDownload() {
       </div>
       <div className="ref-own">
         <b>{L('Ή δική σου βάση', 'Or your own database')}</b>
-        <div className="muted small">{L('Οποιαδήποτε βάση με πολλές παρτίδες (PGN, .cbh/.cbv, Scid .si4/.si5).', 'Any database with many games (PGN, .cbh/.cbv, Scid .si4/.si5).')}</div>
+        <div className="muted small">{L('Οποιαδήποτε βάση με πολλές παρτίδες (PGN, .cbh/.cbv, Scid .si4/.si5, HIARCS .hce).', 'Any database with many games (PGN, .cbh/.cbv, Scid .si4/.si5, HIARCS .hce).')}</div>
         <div className="ref-own-row">
           <select
             value={own.some((d) => d.id === refId) ? refId : ''}
