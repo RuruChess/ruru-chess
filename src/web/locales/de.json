@@ -1773,5 +1773,7 @@
   "Copy key": "Schlüssel kopieren",
   "New key": "Neuer Schlüssel",
   "Programs that have the old key are disconnected.": "Programme mit dem alten Schlüssel werden getrennt.",
-  "For programs that connect with an address and a key (Bearer).": "Für Programme, die sich mit Adresse und Schlüssel verbinden (Bearer)."
+  "For programs that connect with an address and a key (Bearer).": "Für Programme, die sich mit Adresse und Schlüssel verbinden (Bearer).",
+  "Email (optional)": "E-Mail (optional)",
+  "Add your email only if you want a reply": "Nur angeben, wenn du eine Antwort möchtest"
 }

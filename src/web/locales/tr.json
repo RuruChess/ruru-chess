@@ -1773,5 +1773,7 @@
   "Copy key": "Anahtarı kopyala",
   "New key": "Yeni anahtar",
   "Programs that have the old key are disconnected.": "Eski anahtara sahip programların bağlantısı kesilir.",
-  "For programs that connect with an address and a key (Bearer).": "Adres ve anahtarla (Bearer) bağlanan programlar için."
+  "For programs that connect with an address and a key (Bearer).": "Adres ve anahtarla (Bearer) bağlanan programlar için.",
+  "Email (optional)": "E-posta (isteğe bağlı)",
+  "Add your email only if you want a reply": "Yalnızca yanıt istiyorsan ekle"
 }

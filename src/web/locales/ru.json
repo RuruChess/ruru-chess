@@ -1773,5 +1773,7 @@
   "Copy key": "Копировать ключ",
   "New key": "Новый ключ",
   "Programs that have the old key are disconnected.": "Программы со старым ключом отключаются.",
-  "For programs that connect with an address and a key (Bearer).": "Для программ, которые подключаются по адресу и ключу (Bearer)."
+  "For programs that connect with an address and a key (Bearer).": "Для программ, которые подключаются по адресу и ключу (Bearer).",
+  "Email (optional)": "Email (необязательно)",
+  "Add your email only if you want a reply": "Укажи, только если хочешь получить ответ"
 }

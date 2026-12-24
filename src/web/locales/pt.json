@@ -897,7 +897,6 @@
   "Elo from": "Elo de",
   "Elo limit applies to both players": "O limite de Elo vale para os dois jogadores",
   "Elo rating (max per year)": "Rating Elo (máximo por ano)",
-  "Email (optional, only if you want a reply)": "E-mail (opcional, só se você quiser uma resposta)",
   "Emerald Argyle": "Losangos Esmeralda",
   "Emma from the club": "Emília do clube",
   "Empty board": "Tabuleiro vazio",
@@ -4438,5 +4437,7 @@
   "Copy key": "Copiar chave",
   "New key": "Nova chave",
   "Programs that have the old key are disconnected.": "Os programas que têm a chave antiga são desconectados.",
-  "For programs that connect with an address and a key (Bearer).": "Para programas que se conectam com um endereço e uma chave (Bearer)."
+  "For programs that connect with an address and a key (Bearer).": "Para programas que se conectam com um endereço e uma chave (Bearer).",
+  "Email (optional)": "E-mail (opcional)",
+  "Add your email only if you want a reply": "Preencha só se quiser uma resposta"
 }

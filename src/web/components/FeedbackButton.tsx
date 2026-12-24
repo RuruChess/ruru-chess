@@ -92,8 +92,14 @@ export function FeedbackButton() {
               <textarea rows={7} maxLength={FEEDBACK_MAX} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
             </label>
             <label className="field">
-              {L('Email (προαιρετικό, μόνο αν θέλεις απάντηση)', 'Email (optional, only if you want a reply)')}
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={badEmail} />
+              {L('Email (προαιρετικό)', 'Email (optional)')}
+              <input
+                type="email"
+                value={email}
+                placeholder={L('Βάλε email μόνο αν θέλεις απάντηση', 'Add your email only if you want a reply')}
+                onChange={(e) => setEmail(e.target.value)}
+                aria-invalid={badEmail}
+              />
             </label>
             {badEmail && <p className="small error-text">{L('Το email δεν φαίνεται σωστό.', 'The email does not look right.')}</p>}
             {error && <p className="small error-text">{error}</p>}

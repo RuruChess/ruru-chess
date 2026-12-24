@@ -1773,5 +1773,7 @@
   "Copy key": "Копіювати ключ",
   "New key": "Новий ключ",
   "Programs that have the old key are disconnected.": "Програми зі старим ключем від’єднуються.",
-  "For programs that connect with an address and a key (Bearer).": "Для програм, які підключаються за адресою та ключем (Bearer)."
+  "For programs that connect with an address and a key (Bearer).": "Для програм, які підключаються за адресою та ключем (Bearer).",
+  "Email (optional)": "Email (необов’язково)",
+  "Add your email only if you want a reply": "Вкажи, лише якщо хочеш отримати відповідь"
 }

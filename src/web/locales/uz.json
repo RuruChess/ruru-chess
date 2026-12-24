@@ -1773,5 +1773,7 @@
   "Copy key": "Kalitni nusxalash",
   "New key": "Yangi kalit",
   "Programs that have the old key are disconnected.": "Eski kalitga ega dasturlar uziladi.",
-  "For programs that connect with an address and a key (Bearer).": "Manzil va kalit (Bearer) bilan ulanadigan dasturlar uchun."
+  "For programs that connect with an address and a key (Bearer).": "Manzil va kalit (Bearer) bilan ulanadigan dasturlar uchun.",
+  "Email (optional)": "Email (ixtiyoriy)",
+  "Add your email only if you want a reply": "Faqat javob olishni istasangiz yozing"
 }

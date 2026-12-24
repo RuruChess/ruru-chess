@@ -1773,5 +1773,7 @@
   "Copy key": "复制密钥",
   "New key": "新密钥",
   "Programs that have the old key are disconnected.": "使用旧密钥的程序会断开连接。",
-  "For programs that connect with an address and a key (Bearer).": "适用于通过地址和密钥 (Bearer) 连接的程序。"
+  "For programs that connect with an address and a key (Bearer).": "适用于通过地址和密钥 (Bearer) 连接的程序。",
+  "Email (optional)": "邮箱（可选）",
+  "Add your email only if you want a reply": "仅在需要回复时填写"
 }
