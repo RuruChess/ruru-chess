@@ -2,6 +2,7 @@
  * Bots with personality and Elo rating: definitions, style-based move selection, reference-database book,
  * draw acceptance and result handling, with intermediate levels, node limits, and "blunders" for weak bots.
  */
+import { Position } from '../../core/chess.ts';
 import { deadLine } from '../../core/pressure.ts';
 
 export type BotStyle = 'beginner' | 'balanced' | 'aggressive' | 'solid';
@@ -29,7 +30,7 @@ export interface BotSpec {
   multipv: number;
   /** how much worse (in centipawns) the chosen move may be compared to the best move */
   window: number;
-  /** probability of an entirely random move (beginner blunder) */
+  /** probability of an entirely random move (beginner blunder): the only way below the engine's lowest level, about 20 points per 1% */
   blunder: number;
   /** "book" plies (moves from the reference database tree); 0 = none */
   book: number;
@@ -37,7 +38,11 @@ export interface BotSpec {
   says: { hi: [string, string]; won: [string, string]; lost: [string, string]; draw: [string, string] };
 }
 
-/** The ladder of opponents, from beginner up to full engine (Stockfish or whichever engine is default). */
+/**
+ * The ladder of opponents, from beginner up to full engine (Stockfish or whichever engine is default). Ratings are on
+ * Stockfish's own scale: 24/12/2026, about 60 games each against Stockfish at fixed `UCI_Elo`, all within 50 points except
+ * Mark (70). Not a rating against people.
+ */
 export const ENGINE_BOTS: BotSpec[] = [
   {
     id: 'beginner',
@@ -50,7 +55,7 @@ export const ENGINE_BOTS: BotSpec[] = [
     nodes: 600,
     multipv: 5,
     window: 450,
-    blunder: 0.14,
+    blunder: 0.23,
     book: 0,
     says: {
       hi: ['Γεια! Ελπίζω να μη με κερδίσεις πολύ γρήγορα…', 'Hi! I hope you won’t beat me too quickly…'],
@@ -65,12 +70,12 @@ export const ENGINE_BOTS: BotSpec[] = [
     blurb: ['Παίζει στο σχολικό πρωτάθλημα. Βλέπει απειλές ενός βήματος, όχι δύο.', 'Plays in the school championship. Sees one-move threats, not two.'],
     elo: 1000,
     style: 'beginner',
-    strength: { skill: 1 },
+    strength: { skill: 0 },
     movetime: 120,
     nodes: 2500,
     multipv: 4,
     window: 230,
-    blunder: 0.06,
+    blunder: 0.15,
     book: 2,
     says: {
       hi: ['Γεια σου! Η δασκάλα μου λέει να βγάζω πρώτα τα κομμάτια.', 'Hello! My teacher says to develop my pieces first.'],
@@ -85,12 +90,12 @@ export const ENGINE_BOTS: BotSpec[] = [
     blurb: ['Παίζει γρήγορα και του αρέσουν οι αλλαγές και τα σαχ. Συχνά ξεχνά ένα κομμάτι.', 'Plays fast and loves trades and checks. Often forgets a piece.'],
     elo: 1200,
     style: 'aggressive',
-    strength: { skill: 3 },
+    strength: { skill: 0 },
     movetime: 200,
     nodes: 7000,
     multipv: 4,
     window: 130,
-    blunder: 0.03,
+    blunder: 0.04,
     book: 4,
     says: {
       hi: ['Έλα, μια γρήγορη πριν κρυώσει ο καφές!', 'Come on, a quick one before the coffee gets cold!'],
@@ -110,7 +115,7 @@ export const ENGINE_BOTS: BotSpec[] = [
     nodes: 18_000,
     multipv: 3,
     window: 80,
-    blunder: 0.015,
+    blunder: 0,
     book: 8,
     says: {
       hi: ['Γεια! Διάβασα χθες για το ισπανικό άνοιγμα.', 'Hi! I read about the Spanish opening yesterday.'],
@@ -130,7 +135,7 @@ export const ENGINE_BOTS: BotSpec[] = [
     nodes: 45_000,
     multipv: 3,
     window: 55,
-    blunder: 0.008,
+    blunder: 0,
     book: 10,
     says: {
       hi: ['Καλή παρτίδα! Παίζουμε σοβαρά όμως.', 'Have a good game! We play seriously, though.'],
@@ -326,37 +331,27 @@ function styleBonus(style: BotStyle, san: string, uci: string, ahead: boolean, w
 }
 
 /**
- * Bot move selection from engine lines: only moves within `window` centipawns of the best;
- * "beginner" picks nearly randomly, "balanced" uses weights favoring stronger moves,
- * "aggressive" and "solid" apply style bonuses. No lines: null (falls back to bestmove).
+ * Style of a bot with limited strength: "aggressive" and "solid" may swap the engine's own move for a line that suits them
+ * more, but only for one that is no better (up to `window` centipawns worse), so their strength stays where it was set.
  */
-export function chooseBotMove(lines: BotLine[], spec: Pick<BotSpec, 'style' | 'window'>, whiteToMove: boolean, rng: Rng = Math.random): string | null {
-  const cands = lines.filter((l) => l.uci.length > 0);
-  if (!cands.length) return null;
-  const scored = cands.map((l) => ({ l, s: lineScore(l, whiteToMove) }));
-  const best = Math.max(...scored.map((x) => x.s));
-  // checkmate for us: always play the best move (no bot misses a mate it sees)
-  if (best >= 9000) return scored.find((x) => x.s === best)!.l.uci[0];
-  const pool = scored.filter((x) => best - x.s <= spec.window && x.s > -9000);
-  const list = pool.length ? pool : [scored.find((x) => x.s === best)!];
-  if (list.length === 1) return list[0].l.uci[0];
-  const ahead = best > 150;
-  if (spec.style === 'aggressive' || spec.style === 'solid') {
-    let pick = list[0];
-    let top = -Infinity;
-    for (const x of list) {
-      const v = x.s + styleBonus(spec.style, x.l.san[0] ?? '', x.l.uci[0], ahead, whiteToMove) + rng() * 8;
-      if (v > top) {
-        top = v;
-        pick = x;
-      }
+export function styledMove(own: string, lines: BotLine[], spec: Pick<BotSpec, 'style' | 'window'>, whiteToMove: boolean, rng: Rng = Math.random): string {
+  if (spec.style !== 'aggressive' && spec.style !== 'solid') return own;
+  const mine = lines.find((l) => l.uci[0] === own);
+  const score = mine ? lineScore(mine, whiteToMove) : null;
+  // not among the lines, or a mate (for or against): nothing to compare
+  if (score === null || Math.abs(score) >= 9000) return own;
+  let pick = own;
+  let top = -Infinity;
+  for (const l of lines) {
+    const s = lineScore(l, whiteToMove);
+    if (!l.uci.length || s > score || score - s > spec.window) continue;
+    const v = s + styleBonus(spec.style, l.san[0] ?? '', l.uci[0], score > 150, whiteToMove) + rng() * 8;
+    if (v > top) {
+      top = v;
+      pick = l.uci[0];
     }
-    return pick.l.uci[0];
   }
-  // weights: beginner nearly uniform, balanced exponentially favoring stronger moves
-  const k = spec.style === 'beginner' ? 400 : Math.max(10, spec.window / 2);
-  const weights = list.map((x) => Math.exp(-(best - x.s) / k));
-  return list[weighted(weights, rng)].l.uci[0];
+  return pick;
 }
 
 /**
@@ -400,6 +395,36 @@ export function avoidRepetition(cands: RepCandidate[], tol: number, rng: Rng = M
   const list = pool.filter((c) => c.seen === fewest);
   const k = Math.max(4, tol / 2);
   return list[weighted(list.map((c) => Math.exp(-(best - c.score) / k)), rng)].uci;
+}
+
+/**
+ * The move a bot plays from the engine's answer, against a person and in tournaments alike. With limited strength
+ * (`UCI_Elo`, `Skill Level`) it is `bestmove`: that is the only thing the engine weakens. Its lines keep full strength,
+ * so a bot that chooses the best among them plays far above its rating.
+ * A bot that is not worse avoids repeating a position, or a dead draw, while another line is comparable. The engine at
+ * full strength also varies among equal moves.
+ */
+export function pickBotMove(answer: { bestmove?: string | null; lines: BotLine[] }, bot: BotSpec, fen: string, fens: string[], rng: Rng = Math.random): string | null {
+  const whiteToMove = fen.split(' ')[1] !== 'b';
+  const lines = answer.lines.filter((l) => l.uci.length > 0);
+  const limited = bot.strength.elo !== undefined || (bot.strength.skill ?? 20) < 20;
+  const best = answer.bestmove ?? lines[0]?.uci[0] ?? null;
+  const own = best && limited ? styledMove(best, lines, bot, whiteToMove, rng) : best;
+  if (!own || lines.length < 2 || fens.length < 2) return own;
+  const before = new Map<string, number>();
+  for (const f of fens) before.set(repetitionKey(f), (before.get(repetitionKey(f)) ?? 0) + 1);
+  const seen = (uci: string) => {
+    const p = Position.fromFen(fen);
+    const m = p.parseUci(uci);
+    if (!m) return -1;
+    p.makeMove(m);
+    return before.get(repetitionKey(p.fen())) ?? 0;
+  };
+  const cands = lines.map((l) => ({ uci: l.uci[0], score: lineScore(l, whiteToMove), seen: seen(l.uci[0]), dead: deadLine(fen, l.uci) })).filter((c) => c.seen >= 0);
+  // tolerance: strong bots stick nearly to equal moves, weaker bots play slightly wider
+  const other = avoidRepetition(cands, Math.max(12, Math.min(40, bot.window / 2)), rng);
+  const keeps = limited && seen(own) <= 0 && !cands.some((c) => c.uci === own && c.dead);
+  return other && !keeps ? other : own;
 }
 
 /** Index chosen with probability proportional to weight. */

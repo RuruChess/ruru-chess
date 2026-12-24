@@ -12,10 +12,9 @@ import { api, type PvLine } from '../api.ts';
 import {
   ENGINE_BOTS,
   LEELA_BOT,
-  avoidRepetition,
-  chooseBotMove,
   lineScore,
   maiaBot,
+  pickBotMove,
   repetitionKey,
   sampleHuman,
   type BotSpec,
@@ -38,39 +37,20 @@ export function botSpecFor(bot: TournamentBot, displayName?: string): BotSpec {
   // Custom Elo bot (supports full 600..3190 range cleanly on Stockfish/UCI engines)
   const elo = Math.max(600, Math.min(3190, Math.round(bot.elo)));
   const label = displayName || `Bot ${elo}`;
-  if (elo < 1320) {
-    const skill = Math.max(0, Math.min(4, Math.round((elo - 750) / 140)));
-    const nodes = Math.max(600, Math.min(18_000, Math.round(600 + ((elo - 600) / 720) * 16_000)));
-    const blunder = elo < 950 ? 0.1 : elo < 1150 ? 0.04 : 0.015;
-    const window = elo < 950 ? 350 : elo < 1150 ? 180 : 100;
-    return {
-      id: 'custom',
-      name: [label, label],
-      blurb: [`Bot επιπέδου ~${elo}`, `Bot rated ~${elo}`],
-      elo,
-      style: 'balanced',
-      strength: { skill },
-      movetime: 150,
-      nodes,
-      multipv: 4,
-      window,
-      blunder,
-      book: 0,
-      says: { hi: ['Έτοιμο.', 'Ready.'], won: ['Καλή παρτίδα.', 'Good game.'], lost: ['Μπράβο σου.', 'Well played.'], draw: ['Ισοπαλία.', 'Draw.'] },
-    };
-  }
+  // Stockfish's own scale starts at 1320 (skill 0). Below it, each 1% of random moves costs about 20 points (measured).
+  const below = elo < 1320;
   return {
     id: 'custom',
     name: [label, label],
     blurb: [`Bot επιπέδου ~${elo}`, `Bot rated ~${elo}`],
     elo,
     style: 'balanced',
-    strength: { elo },
+    strength: below ? { skill: 0 } : { elo },
     movetime: 400,
     nodes: 0,
     multipv: 2,
     window: elo < 1700 ? 50 : elo < 2100 ? 25 : 10,
-    blunder: 0,
+    blunder: below ? (1330 - elo) / 2000 : 0,
     book: 0,
     says: { hi: ['Έτοιμο.', 'Ready.'], won: ['Καλή παρτίδα.', 'Good game.'], lost: ['Μπράβο σου.', 'Well played.'], draw: ['Ισοπαλία.', 'Draw.'] },
   };
@@ -133,6 +113,8 @@ async function fastBotMove(
         multipv: 5,
         movetime: 45,
         ...history,
+        // (the same Lc0 process as for the moves: a second one would load the network again)
+        ...(bot.kind === 'leela' ? { play: true } : {}),
       },
       { signal },
     );
@@ -163,7 +145,8 @@ async function fastBotMove(
 
   const strength = bot.strength.elo ? { elo: bot.strength.elo } : bot.strength.skill !== undefined ? { skill: bot.strength.skill } : {};
   const fastNodes = bot.nodes > 0 ? Math.min(bot.nodes, 16_000) : 0;
-  const fastTime = bot.elo >= 2400 ? 85 : bot.elo >= 1800 ? 60 : 40;
+  // Lc0 keeps 200 ms of every move in reserve: on a CPU 85 ms let Leela look at 1 to 3 positions, a second at about 300
+  const fastTime = bot.kind === 'leela' ? 1000 : bot.elo >= 2400 ? 85 : bot.elo >= 1800 ? 60 : 40;
   const limits = fastNodes ? { nodes: fastNodes } : { movetime: fastTime };
   const multipv = Math.max(bot.multipv, 3);
 
@@ -182,26 +165,7 @@ async function fastBotMove(
   );
 
   const lines = (r.lines ?? (r.line ? [r.line] : [])).filter((l) => l.uci.length);
-  const picked = bot.multipv > 1 ? chooseBotMove(lines, bot, whiteToMove) : null;
-  let uci = picked ?? r.bestmove ?? lines[0]?.uci[0] ?? null;
-
-  if (lines.length > 1 && fens.length > 2) {
-    const seen = new Map<string, number>();
-    for (const f of fens) seen.set(repetitionKey(f), (seen.get(repetitionKey(f)) ?? 0) + 1);
-    const cands = lines
-      .map((l) => {
-        const p2 = Position.fromFen(fen);
-        const mv = p2.parseUci(l.uci[0]);
-        if (!mv) return null;
-        p2.makeMove(mv);
-        return { uci: l.uci[0], score: lineScore(l, whiteToMove), seen: seen.get(repetitionKey(p2.fen())) ?? 0, dead: false };
-      })
-      .filter((c): c is NonNullable<typeof c> => c !== null);
-    const alt = avoidRepetition(cands, Math.max(15, Math.min(45, bot.window / 2)));
-    const pickedSeen = uci ? (cands.find((c) => c.uci === uci)?.seen ?? 0) : 0;
-    if (alt && (pickedSeen > 0 || bot.multipv === 1)) uci = alt;
-  }
-
+  const uci = pickBotMove({ bestmove: r.bestmove, lines }, bot, fen, fens);
   const line = lines.find((l) => l.uci[0] === uci) ?? lines[0];
   return { uci, score: line ? lineScore(line, whiteToMove) : null };
 }

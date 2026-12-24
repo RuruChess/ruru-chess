@@ -5,8 +5,7 @@
 import { Position, START_FEN } from '../../core/chess.ts';
 import { api, type PvLine, type TreeMoveInfo } from '../api.ts';
 import { L } from '../i18n.ts';
-import { deadLine } from '../../core/pressure.ts';
-import { avoidRepetition, chooseBotMove, keepAlive, lineScore, pickBookMove, repetitionKey, sampleHuman, thinkMs, thinkStyle, type BotSpec, type GameOutcome, type ThinkContext } from './bots.ts';
+import { keepAlive, lineScore, pickBookMove, pickBotMove, sampleHuman, thinkMs, thinkStyle, type BotSpec, type GameOutcome, type ThinkContext } from './bots.ts';
 
 export interface PlayHints {
   /** best-move arrow */
@@ -193,28 +192,7 @@ export async function requestBotMove(s: PlaySettings, ctx: BotMoveContext): Prom
   let lines = r.lines ?? (r.line ? [r.line] : []);
   // motivated: avoid lines leading immediately to a dead draw while the bot still has something to play
   if (s.pressure) lines = keepAlive(ctx.fen, lines, whiteToMove);
-  const picked = bot.multipv > 1 ? chooseBotMove(lines, bot, whiteToMove) : null;
-  let uci = picked ?? r.bestmove ?? null;
-  if (varied && lines.length > 1 && ctx.fens) {
-    const seen = new Map<string, number>();
-    for (const f of ctx.fens) seen.set(repetitionKey(f), (seen.get(repetitionKey(f)) ?? 0) + 1);
-    const after = (u: string) => {
-      const p = Position.fromFen(ctx.fen);
-      const m = p.parseUci(u);
-      if (!m) return -1;
-      p.makeMove(m);
-      return seen.get(repetitionKey(p.fen())) ?? 0;
-    };
-    const cands = lines
-      .filter((l) => l.uci.length)
-      .map((l) => ({ uci: l.uci[0], score: lineScore(l, whiteToMove), seen: after(l.uci[0]), dead: deadLine(ctx.fen, l.uci) }))
-      .filter((c) => c.seen >= 0);
-    // tolerance: strong bots stick nearly to equal moves, weaker bots play slightly wider
-    const alt = avoidRepetition(cands, Math.max(12, Math.min(40, bot.window / 2)));
-    const pickedSeen = uci ? (cands.find((c) => c.uci === uci)?.seen ?? 0) : 0;
-    // the style choice holds, unless it repeats a position or the position is "flat" for the full engine
-    if (alt && (pickedSeen > 0 || bot.multipv === 1)) uci = alt;
-  }
+  const uci = pickBotMove({ bestmove: r.bestmove, lines }, bot, ctx.fen, ctx.fens ?? []);
   const line = lines.find((l) => l.uci[0] === uci) ?? lines[0];
   // the engine often replies immediately (node limit): the character "thinks" as long as a human would
   await pace(uci, { scores: lines.map((l) => lineScore(l, whiteToMove)).sort((a, b) => b - a) });

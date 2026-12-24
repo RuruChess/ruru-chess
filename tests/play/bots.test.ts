@@ -1,8 +1,13 @@
 /** Playing against bots: move selection by style, book, draws, results, repetition. */
 import { describe, expect, it } from 'vitest';
 import { Position, START_FEN } from '../../src/core/chess.ts';
-import { ENGINE_BOTS, acceptsDraw, addOutcome, avoidRepetition, chooseBotMove, lineScore, outcomeFor, pickBookMove, repetitions, thinkMs, thinkStyle, weighted } from '../../src/web/play/bots.ts';
+import { ENGINE_BOTS, LEELA_BOT, acceptsDraw, addOutcome, avoidRepetition, lineScore, outcomeFor, pickBookMove, pickBotMove, repetitions, styledMove, thinkMs, thinkStyle, weighted, type BotSpec } from '../../src/web/play/bots.ts';
 import { clockMovetime, threatFen } from '../../src/web/play/session.ts';
+import { botSpecFor } from '../../src/web/tournament/botMatch.ts';
+
+const line = (uci: string, cp: number, san = uci) => ({ cp, mate: null, uci: [uci], san: [san] });
+/** «Δικές σου ρυθμίσεις», as in BotsWindow. */
+const custom = (strength: BotSpec['strength']): BotSpec => ({ ...ENGINE_BOTS.at(-1)!, id: 'custom', strength });
 
 describe('bots', () => {
   it('lineScore: από την πλευρά που παίζει, το ματ μετρά πάνω από κάθε αξιολόγηση', () => {
@@ -13,30 +18,44 @@ describe('bots', () => {
     expect(lineScore({ cp: null, mate: -2 }, false)).toBe(9998);
   });
 
-  it('chooseBotMove: μόνο κινήσεις μέσα στο παράθυρο, και το ματ πάντα', () => {
-    const lines = [
-      { cp: 40, mate: null, uci: ['e2e4'], san: ['e4'] },
-      { cp: 20, mate: null, uci: ['d2d4'], san: ['d4'] },
-      { cp: -300, mate: null, uci: ['g2g4'], san: ['g4'] },
-    ];
-    for (let i = 0; i < 20; i++) expect(['e2e4', 'd2d4']).toContain(chooseBotMove(lines, { style: 'balanced', window: 60 }, true, Math.random));
-    expect(chooseBotMove(lines, { style: 'balanced', window: 0 }, true)).toBe('e2e4');
-    const mate = [
-      { cp: 10, mate: null, uci: ['a2a3'], san: ['a3'] },
-      { cp: null, mate: 1, uci: ['h5f7'], san: ['Qxf7#'] },
-    ];
-    expect(chooseBotMove(mate, { style: 'beginner', window: 500 }, true, () => 0.99)).toBe('h5f7');
-    expect(chooseBotMove([], { style: 'balanced', window: 50 }, true)).toBeNull();
+  it('με όριο δύναμης παίζει την κίνηση που διάλεξε η μηχανή, όχι την καλύτερη από τις γραμμές της', () => {
+    // MultiPV lines keep full strength: until v4.2 the bots chose among them and a "1500" played like 2200
+    const lines = [line('e2e4', 60), line('d2d4', 55), line('g1f3', 50), line('g2g4', -180)];
+    const fens = [START_FEN, START_FEN.replace(' 0 1', ' 2 2')].map((f) => f.replace('PPPPPPPP', 'PPPPPPP1'));
+    for (const bot of [...ENGINE_BOTS.filter((b) => b.id !== 'full'), custom({ elo: 1500 }), custom({ skill: 8 }), botSpecFor({ botId: 'custom', elo: 1500 }), botSpecFor({ botId: 'custom', elo: 900 })])
+      for (const own of ['g2g4', 'a2a3']) for (let i = 0; i < 20; i++) expect(pickBotMove({ bestmove: own, lines }, bot, START_FEN, fens), bot.id).toBe(own);
+    // full strength (and level 20): varies among equal moves, never the bad one
+    for (const bot of [ENGINE_BOTS.at(-1)!, custom({ skill: 20 }), LEELA_BOT]) {
+      const got = new Set<string | null>();
+      for (let i = 0; i < 100; i++) got.add(pickBotMove({ bestmove: 'e2e4', lines }, bot, START_FEN, fens));
+      expect([...got].sort(), bot.id).toEqual(['d2d4', 'e2e4', 'g1f3']);
+    }
+    expect(pickBotMove({ bestmove: null, lines: [] }, ENGINE_BOTS[0], START_FEN, [])).toBeNull();
   });
 
-  it('ο επιθετικός προτιμά σαχ και αιχμαλωσίες ανάμεσα σε ισοδύναμες κινήσεις, ο σταθερός το ροκέ', () => {
-    const lines = [
-      { cp: 30, mate: null, uci: ['b1c3'], san: ['Nc3'] },
-      { cp: 20, mate: null, uci: ['f3e5'], san: ['Nxe5'] },
-      { cp: 15, mate: null, uci: ['e1g1'], san: ['O-O'] },
-    ];
-    expect(chooseBotMove(lines, { style: 'aggressive', window: 70 }, true, () => 0)).toBe('f3e5');
-    expect(chooseBotMove(lines, { style: 'solid', window: 35 }, true, () => 0)).toBe('e1g1');
+  it('ύφος: ο επιθετικός προτιμά σαχ και αιχμαλωσίες, ο σταθερός το ροκέ, αλλά ποτέ κίνηση καλύτερη από τη δική του', () => {
+    const lines = [line('f3g5', 90, 'Ng5+'), line('b1c3', 30, 'Nc3'), line('f3e5', 20, 'Nxe5'), line('e1g1', 15, 'O-O'), line('d1h5', -200, 'Qxh5+')];
+    const pick = (own: string, style: 'aggressive' | 'solid' | 'balanced', window = 70) => styledMove(own, lines, { style, window }, true, () => 0);
+    expect(pick('b1c3', 'aggressive')).toBe('f3e5');
+    expect(pick('b1c3', 'solid', 35)).toBe('e1g1');
+    expect(pick('b1c3', 'balanced')).toBe('b1c3');
+    // outside the window, unknown, or a mate: its own move
+    expect(pick('b1c3', 'solid', 5)).toBe('b1c3');
+    expect(pick('a2a3', 'aggressive')).toBe('a2a3');
+    expect(styledMove('h5f7', [{ cp: null, mate: 1, uci: ['h5f7'], san: ['Qxf7#'] }, ...lines], { style: 'aggressive', window: 70 }, true, () => 0)).toBe('h5f7');
+  });
+
+  it('με όριο δύναμης αφήνει την κίνησή του μόνο όταν ξαναφέρνει θέση ή οδηγεί σε νεκρή ισοπαλία', () => {
+    // the king has already been on h1 and h2: the engine's move would repeat the position
+    const kings = ['7k/8/8/8/8/8/5PP1/R6K w - - 0 1', '7k/8/8/8/8/8/5PPK/R7 b - - 1 1', '6k1/8/8/8/8/8/5PPK/R7 w - - 2 2'];
+    const lines = [line('a1a7', 600), line('a1b1', 590), line('h2h1', 580)];
+    const bot = ENGINE_BOTS.find((b) => b.id === 'expert')!;
+    const back = [...kings, '6k1/8/8/8/8/8/5PP1/R6K b - - 3 2'];
+    expect(pickBotMove({ bestmove: 'h2h1', lines }, bot, kings[2], kings, () => 0)).toBe('h2h1');
+    expect(pickBotMove({ bestmove: 'h2h1', lines }, bot, kings[2], back, () => 0)).toBe('a1a7');
+    // worse: the repetition is welcome
+    const bad = lines.map((l) => ({ ...l, cp: l.cp - 900 }));
+    expect(pickBotMove({ bestmove: 'h2h1', lines: bad }, bot, kings[2], back, () => 0)).toBe('h2h1');
   });
 
   it('weighted: πιθανότητες ανάλογες των βαρών', () => {
@@ -84,7 +103,7 @@ describe('bots', () => {
       expect(b.multipv).toBeGreaterThanOrEqual(1);
       expect(b.multipv).toBeLessThanOrEqual(5);
       expect(b.blunder).toBeGreaterThanOrEqual(0);
-      expect(b.blunder).toBeLessThan(0.2);
+      expect(b.blunder).toBeLessThan(0.25);
       for (const p of [b.name, b.blurb, b.says.hi, b.says.won, b.says.lost, b.says.draw]) expect(p[0] && p[1]).toBeTruthy();
     }
   });
