@@ -1775,5 +1775,11 @@
   "Programs that have the old key are disconnected.": "Eski anahtara sahip programların bağlantısı kesilir.",
   "For programs that connect with an address and a key (Bearer).": "Adres ve anahtarla (Bearer) bağlanan programlar için.",
   "Email (optional)": "E-posta (isteğe bağlı)",
-  "Add your email only if you want a reply": "Yalnızca yanıt istiyorsan ekle"
+  "Add your email only if you want a reply": "Yalnızca yanıt istiyorsan ekle",
+  "From an image…": "Görüntüden…",
+  "Positions from images need one free download, only the first time.": "Görüntülerden konum almak için yalnızca ilk seferde ücretsiz bir indirme gerekir.",
+  "No chess board was found in the image. Crop it close to the board and try again.": "Görüntüde satranç tahtası bulunamadı. Tahtaya yakın kırpıp tekrar dene.",
+  "Check the position and choose who is to move.": "Konumu kontrol et ve sıranın kimde olduğunu seç.",
+  "Installed. Now choose the image.": "Kuruldu. Şimdi görüntüyü seç.",
+  "The file does not open as an image.": "Dosya görüntü olarak açılmıyor."
 }

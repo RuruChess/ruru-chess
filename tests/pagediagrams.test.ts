@@ -244,6 +244,16 @@ describe('διαγράμματα σελίδας με το πακέτο', () => {
     }
   }, 30000);
 
+  it('εικόνα χωρίς σκακιέρα: τίποτα, εκτός αν το πακέτο είναι σίγουρο για ό,τι διάβασε', async () => {
+    const blank = { w: 200, h: 200, px: new Uint8Array(200 * 200).fill(255) };
+    const read = (placement: string, confidence: number) => pageDiagrams(blank, { single: true, read: async () => [placement ? { placement, confidence } : null] });
+    expect(await read('', 0)).toEqual([]);
+    expect(await read('k1R5/8/8/8/8/8/8/8', 0.5)).toEqual([]);
+    expect(await read('8/8/8/8/8/8/8/8', 0.9)).toEqual([]);
+    expect(await read('8/pp6/8/8/8/8/PP6/8', 0.98)).toMatchObject([{ placement: '8/pp6/8/8/8/8/PP6/8', valid: false, source: 'net' }]);
+    expect(await read('4k3/8/8/8/8/8/8/4K3', 0.5)).toMatchObject([{ valid: true, source: 'net' }]);
+  });
+
   it('χωρίς εγκατεστημένο πακέτο: κανένας αναγνώστης', () => {
     process.env.KNIGHTBASE_CDN_DIR = path.join(cdn, 'missing');
     expect(warmReader()).toBeNull();

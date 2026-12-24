@@ -20,6 +20,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'knightbase-e2e-'));
 const docs = path.join(home, 'Documents');
 fs.mkdirSync(docs, { recursive: true });
+const scanPack = path.join(home, 'scanpack');
 
 const DB_NAME = 'Δοκιμή e2e';
 const PGN = `[Event "Smoke"]
@@ -166,6 +167,9 @@ async function startServer() {
     // Linux: local data and user-dirs.dirs scoped to the temporary home directory (ignored on Windows / macOS)
     XDG_DATA_HOME: path.join(home, '.local', 'share'),
     XDG_CONFIG_HOME: path.join(home, '.config'),
+    // no Scan Pack, until a check puts a small one here
+    KNIGHTBASE_CDN_DIR: path.join(scanPack, 'cdn'),
+    KNIGHTBASE_PPOCR_DIR: path.join(scanPack, 'ppocr'),
   };
   server = spawn(process.execPath, [path.join(root, 'src', 'server', 'main.ts')], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   server.stdout.on('data', (d) => (serverLog += d));
@@ -476,6 +480,29 @@ async function main() {
     await status('Όλα αποθηκευμένα');
     await waitCoords(0);
     assert((await ok('GET', '/api/settings')).showCoordinates === false, 'η «Αποθήκευση» δεν κράτησε τη ρύθμιση');
+  });
+
+  await check('Στήσε θέση από εικόνα: πρώτα η δωρεάν λήψη, μετά η θέση στη σκακιέρα', async () => {
+    await page.getByRole('button', { name: 'Νέα παρτίδα (Ctrl+N)' }).click();
+    await waitFen(FEN.start);
+    const picture = { name: 'σκακιέρα.jpg', mimeType: 'image/jpeg', buffer: await board().screenshot({ type: 'jpeg' }) };
+    await win().getByRole('button', { name: 'Στήσε θέση', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Θέση' });
+    const fromImage = dialog.getByRole('button', { name: 'Από εικόνα…' });
+    await fromImage.click();
+    await dialog.getByRole('button', { name: /Λήψη αναγνώστη σκαναρισμένων/ }).waitFor();
+    // a Scan Pack that answers with the same position for every picture
+    fs.mkdirSync(path.join(scanPack, 'cdn', 'diagram'), { recursive: true });
+    fs.writeFileSync(path.join(scanPack, 'cdn', 'diagram', 'recognize.js'), "export const recognize = () => ({ ok: true, placement: '4k3/8/8/8/8/8/8/R3K2R', confidence: 1 });");
+    fs.mkdirSync(path.join(scanPack, 'ppocr'));
+    fs.writeFileSync(path.join(scanPack, 'ppocr', 'ppocr.json'), JSON.stringify({ runtime: 'ppocr.json', det: 'ppocr.json', rec: 'ppocr.json', dict: 'ppocr.json' }));
+    const chooser = page.waitForEvent('filechooser');
+    await fromImage.click();
+    await (await chooser).setFiles(picture);
+    await dialog.getByText('Έλεγξε τη θέση και διάλεξε ποιος παίζει.').waitFor();
+    await dialog.getByRole('button', { name: 'OK' }).click();
+    await waitFen('4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1');
+    fs.rmSync(scanPack, { recursive: true, force: true });
   });
 
   await check('Άλλα προγράμματα AI (MCP): κλειστά από την αρχή, και αλλαγή μόνο με άδεια στο παράθυρο', async () => {

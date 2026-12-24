@@ -5,8 +5,10 @@ import type { GameNode } from '../../core/game.ts';
 import { EVAL_NAGS, MOVE_NAGS, NAG_NAMES, OTHER_NAGS, nagGroup, nagSymbol } from '../../core/nag.ts';
 import { MEDALS, medalsToText, textToMedals } from '../../core/medals.ts';
 import { api, pickFiles, type DbInfo } from '../api.ts';
+import { asPng, findDiagrams } from '../books/findDiagrams.ts';
+import { ScanPack, type PackInfo } from '../books/ScanPack.tsx';
 import { L, Ls, fmtNum } from '../i18n.ts';
-import { useApp } from '../store.ts';
+import { reportError, useApp } from '../store.ts';
 import type { GameController } from '../gameModel.ts';
 import { Board, pieceUrl } from './Board.tsx';
 import { AutocompleteInput, todayPgnDate, type DictName } from './AutocompleteInput.tsx';
@@ -276,6 +278,8 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
   const [brush, setBrush] = useState<number>(PAWN);
   const [fenText, setFenText] = useState('');
   const [flipped, setFlipped] = useState(false);
+  const [picture, setPicture] = useState<'' | 'pack' | 'reading' | 'none' | 'done'>('');
+  const pictureInput = useRef<HTMLInputElement>(null);
 
   const fen = useMemo(() => {
     let s = '';
@@ -311,6 +315,30 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
     setBoard(b);
   };
 
+  /** Pictures are read by the Scan Pack: without it, only where there is none for this system. */
+  const scanPack = () => api.get<PackInfo>('/api/book/scanpack');
+  const choosePicture = async () => {
+    const pack = await scanPack();
+    if (pack.supported && !pack.installed) setPicture('pack');
+    else pictureInput.current?.click();
+  };
+  const readPicture = async (file: File) => {
+    setPicture('reading');
+    try {
+      const [found] = await findDiagrams(await asPng(file));
+      if (!found || (found.source !== 'net' && (await scanPack()).supported)) return setPicture('none');
+      const p = parse(found.fen);
+      setBoard(p.board);
+      setCastling(p.castling === '-' ? '' : p.castling);
+      setEp('-');
+      setMoveNo(1);
+      setPicture('done');
+    } catch (e) {
+      setPicture('');
+      reportError(e);
+    }
+  };
+
   const toggleCastle = (c: string) => setCastling((x) => (x.includes(c) ? x.replace(c, '') : 'KQkq'.split('').filter((k) => k === c || x.includes(k)).join('')));
 
   return (
@@ -331,6 +359,18 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
       <div className="setup">
         <div className="setup-board">
           <Board fen={fen} orientation={flipped ? 'black' : 'white'} movable="none" theme={settings?.boardTheme} pieceSet={settings?.pieceSet} onSquareClick={apply} frame={false} />
+          {picture === 'pack' && (
+            <>
+              <div className="small">{L('Για τις θέσεις από εικόνες χρειάζεται μία δωρεάν λήψη, μόνο την πρώτη φορά.', 'Positions from images need one free download, only the first time.')}</div>
+              <ScanPack variant="picture" />
+            </>
+          )}
+          {picture === 'none' && (
+            <div className="small error-text" role="alert">
+              {L('Δεν βρέθηκε σκακιέρα στην εικόνα. Κόψε την κοντά στη σκακιέρα και δοκίμασε ξανά.', 'No chess board was found in the image. Crop it close to the board and try again.')}
+            </div>
+          )}
+          {picture === 'done' && <div className="small">{L('Έλεγξε τη θέση και διάλεξε ποιος παίζει.', 'Check the position and choose who is to move.')}</div>}
         </div>
         <div className="setup-side">
           <div className="palette">
@@ -442,6 +482,20 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
             <button className={flipped ? 'on' : ''} aria-pressed={flipped} onClick={() => setFlipped((f) => !f)}>
               {L('Γύρισμα σκακιέρας', 'Flip board')}
             </button>
+            <button disabled={picture === 'reading'} onClick={() => void choosePicture().catch(reportError)}>
+              {picture === 'reading' ? L('Ανάγνωση της εικόνας…', 'Reading the image…') : L('Από εικόνα…', 'From an image…')}
+            </button>
+            <input
+              ref={pictureInput}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void readPicture(file);
+              }}
+            />
           </div>
         </div>
       </div>

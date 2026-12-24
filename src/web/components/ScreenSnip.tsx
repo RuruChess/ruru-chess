@@ -8,7 +8,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Crop, FileInput, Pencil, Plus, ScanSearch, Trash2 } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
 import { api, onServerEvent } from '../api.ts';
-import { L, Ls, language } from '../i18n.ts';
+import { findDiagrams, type DetectedDiagram } from '../books/findDiagrams.ts';
+import { L, language } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { Board } from './Board.tsx';
 import { setupProblem } from './GameDialogs.tsx';
@@ -31,13 +32,6 @@ interface ScreenSnipReply {
   height?: number;
   dpi?: number;
   snips?: CapturedSnip[];
-}
-
-interface DetectedDiagram {
-  box: { x: number; y: number; w: number; h: number };
-  fen: string;
-  valid: boolean;
-  source: 'net' | 'shapes';
 }
 
 interface SnipGame {
@@ -227,23 +221,6 @@ function snipErrorText(code: string): string {
   return L('Δεν ήταν δυνατή η λήψη αποκόμματος οθόνης.', 'Could not capture the screen.');
 }
 
-async function detectDiagrams(pngB64: string): Promise<DetectedDiagram[]> {
-  const blob = base64ToPngBlob(pngB64);
-  const run = async (single: boolean) => {
-    const res = await fetch(`/api/book/page-diagrams${single ? '?single=1' : ''}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'image/png' },
-      body: blob,
-    });
-    const data = (await res.json().catch(() => null)) as { diagrams?: DetectedDiagram[]; error?: string } | null;
-    if (!res.ok || !data) throw new Error(Ls(data?.error ?? `HTTP ${res.status}`));
-    return Array.isArray(data.diagrams) ? data.diagrams : [];
-  };
-  const first = await run(true);
-  if (first.length > 0) return first;
-  return await run(false);
-}
-
 /** Top-bar icon button (shown only in Electron with `screen-snip`). */
 export function ScreenSnipTopButton() {
   const can = useCanScreenSnip();
@@ -398,7 +375,7 @@ export function ScreenSnipHost() {
     setDiagIdx(0);
     setTurn('w');
     try {
-      const found = await detectDiagrams(activeSnip.png);
+      const found = await findDiagrams(base64ToPngBlob(activeSnip.png));
       if (!found.length) {
         setNote(L('Δεν βρέθηκε σκακιστικό διάγραμμα στο απόκομμα. Δοκίμασε να κόψεις πιο κοντά στη σκακιέρα.', 'No chess diagram was found in the snip. Try cropping closer to the board.'));
       } else {

@@ -1775,5 +1775,11 @@
   "Programs that have the old key are disconnected.": "Eski kalitga ega dasturlar uziladi.",
   "For programs that connect with an address and a key (Bearer).": "Manzil va kalit (Bearer) bilan ulanadigan dasturlar uchun.",
   "Email (optional)": "Email (ixtiyoriy)",
-  "Add your email only if you want a reply": "Faqat javob olishni istasangiz yozing"
+  "Add your email only if you want a reply": "Faqat javob olishni istasangiz yozing",
+  "From an image…": "Tasvirdan…",
+  "Positions from images need one free download, only the first time.": "Tasvirdan pozitsiya olish uchun faqat birinchi marta bepul yuklab olish kerak.",
+  "No chess board was found in the image. Crop it close to the board and try again.": "Tasvirda shaxmat taxtasi topilmadi. Uni taxtaga yaqin qirqib, qayta urinib ko'ring.",
+  "Check the position and choose who is to move.": "Pozitsiyani tekshiring va yurish kimniki ekanini tanlang.",
+  "Installed. Now choose the image.": "O'rnatildi. Endi tasvirni tanlang.",
+  "The file does not open as an image.": "Fayl tasvir sifatida ochilmadi."
 }

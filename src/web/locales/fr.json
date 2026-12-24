@@ -1775,5 +1775,11 @@
   "Programs that have the old key are disconnected.": "Les programmes qui ont l’ancienne clé sont déconnectés.",
   "For programs that connect with an address and a key (Bearer).": "Pour les programmes qui se connectent avec une adresse et une clé (Bearer).",
   "Email (optional)": "E-mail (facultatif)",
-  "Add your email only if you want a reply": "Ajoute-le seulement si tu veux une réponse"
+  "Add your email only if you want a reply": "Ajoute-le seulement si tu veux une réponse",
+  "From an image…": "Depuis une image…",
+  "Positions from images need one free download, only the first time.": "Les positions tirées d’images demandent un téléchargement gratuit, seulement la première fois.",
+  "No chess board was found in the image. Crop it close to the board and try again.": "Aucun échiquier trouvé dans l’image. Recadre-la au plus près de l’échiquier et réessaie.",
+  "Check the position and choose who is to move.": "Vérifie la position et choisis qui a le trait.",
+  "Installed. Now choose the image.": "Installé. Choisis maintenant l’image.",
+  "The file does not open as an image.": "Le fichier ne s’ouvre pas comme image."
 }

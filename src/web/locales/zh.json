@@ -1775,5 +1775,11 @@
   "Programs that have the old key are disconnected.": "使用旧密钥的程序会断开连接。",
   "For programs that connect with an address and a key (Bearer).": "适用于通过地址和密钥 (Bearer) 连接的程序。",
   "Email (optional)": "邮箱（可选）",
-  "Add your email only if you want a reply": "仅在需要回复时填写"
+  "Add your email only if you want a reply": "仅在需要回复时填写",
+  "From an image…": "从图像识别…",
+  "Positions from images need one free download, only the first time.": "从图像识别局面需要一次免费下载，仅首次需要。",
+  "No chess board was found in the image. Crop it close to the board and try again.": "图像中未找到棋盘。请裁剪到靠近棋盘的位置后重试。",
+  "Check the position and choose who is to move.": "请检查局面，并选择轮到哪方走棋。",
+  "Installed. Now choose the image.": "已安装。现在请选择图像。",
+  "The file does not open as an image.": "该文件无法作为图像打开。"
 }

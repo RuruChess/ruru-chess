@@ -1775,5 +1775,11 @@
   "Programs that have the old key are disconnected.": "Программы со старым ключом отключаются.",
   "For programs that connect with an address and a key (Bearer).": "Для программ, которые подключаются по адресу и ключу (Bearer).",
   "Email (optional)": "Email (необязательно)",
-  "Add your email only if you want a reply": "Укажи, только если хочешь получить ответ"
+  "Add your email only if you want a reply": "Укажи, только если хочешь получить ответ",
+  "From an image…": "Из изображения…",
+  "Positions from images need one free download, only the first time.": "Для позиций из изображений нужна одна бесплатная загрузка, только в первый раз.",
+  "No chess board was found in the image. Crop it close to the board and try again.": "На изображении не найдена доска. Обрежь его ближе к доске и попробуй снова.",
+  "Check the position and choose who is to move.": "Проверь позицию и выбери, чей ход.",
+  "Installed. Now choose the image.": "Установлено. Теперь выбери изображение.",
+  "The file does not open as an image.": "Файл не открывается как изображение."
 }

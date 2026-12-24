@@ -70,6 +70,8 @@ export async function pageDiagrams(src: Gray, opts: { single?: boolean; read?: N
       };
     });
     const read = await opts.read(crops);
+    // (a picture without any board: the package may still read one, but unsure and with a king missing)
+    if (whole && (!read[0] || (!validPlacement(read[0].placement) && read[0].confidence < 0.6) || !/[a-z]/i.test(read[0].placement))) return [];
     boards.fixed = new Map(read.flatMap((r, i) => (r ? [[i, r.placement] as [number, string]] : [])));
   }
   const pl = placements(boards);

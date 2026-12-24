@@ -1,8 +1,9 @@
 /**
  * Download the scanned-books pack (server: books/scanpack.ts): the image reader handles scanned books much
  * better than Windows OCR. `hint`: shown below "Choose PDF..." (and "installed" when present); `offer`: shown on
- * an OCR-read book card only while the pack is missing. Non-Windows without a downloadable archive: only a
- * gentle note in `hint` (nothing in `offer`: the card error already states what is missing).
+ * an OCR-read book card only while the pack is missing; `picture`: the same in "Set up position". Non-Windows
+ * without a downloadable archive: only a gentle note in `hint` (nothing in `offer`: the card error already states
+ * what is missing).
  */
 import { useEffect, useState } from 'react';
 import { Check, Download, ScanSearch } from 'lucide-react';
@@ -10,14 +11,14 @@ import { api, onServerEvent } from '../api.ts';
 import { L, fmtBytes } from '../i18n.ts';
 import { reportError } from '../store.ts';
 
-interface PackState {
+export interface PackState {
   status: 'downloading' | 'installing' | 'done' | 'error';
   got: number;
   total: number;
   error?: string;
   vcRedist?: boolean;
 }
-interface PackInfo {
+export interface PackInfo {
   supported: boolean;
   installed: boolean;
   /** server OS-architecture, e.g. `win32-x64`, `linux-x64` */
@@ -30,7 +31,7 @@ interface PackInfo {
   layout?: { installed: boolean; bytes: number; state: PackState | null };
 }
 
-export function ScanPack({ variant }: { variant: 'hint' | 'offer' }) {
+export function ScanPack({ variant }: { variant: 'hint' | 'offer' | 'picture' }) {
   const [info, setInfo] = useState<PackInfo | null>(null);
 
   useEffect(() => {
@@ -93,13 +94,15 @@ export function ScanPack({ variant }: { variant: 'hint' | 'offer' }) {
   else if (st?.status === 'installing') status = L('Εγκατάσταση και έλεγχος…', 'Installing and checking…');
 
   return (
-    <div className={`scanpack${st?.status === 'done' ? ' done' : ' card'}${variant === 'offer' ? ' offer' : ''}`}>
+    <div className={`scanpack${st?.status === 'done' ? ' done' : ' card'}${variant !== 'hint' ? ' offer' : ''}`}>
       {st?.status === 'done' ? (
         <p className="scanpack-done">
           <Check size={14} aria-hidden />{' '}
           {variant === 'offer'
             ? L('Εγκαταστάθηκε. Ξαναδιάβασε το βιβλίο για να το διαβάσει ο νέος αναγνώστης.', 'Installed. Read the book again to use the new reader.')
-            : L('Εγκαταστάθηκε: τα σκαναρισμένα βιβλία διαβάζονται πια με τον νέο αναγνώστη.', 'Installed: scanned books are now read with the new reader.')}
+            : variant === 'picture'
+              ? L('Εγκαταστάθηκε. Διάλεξε τώρα την εικόνα.', 'Installed. Now choose the image.')
+              : L('Εγκαταστάθηκε: τα σκαναρισμένα βιβλία διαβάζονται πια με τον νέο αναγνώστη.', 'Installed: scanned books are now read with the new reader.')}
         </p>
       ) : (
         <>
