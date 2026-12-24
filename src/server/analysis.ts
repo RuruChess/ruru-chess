@@ -17,6 +17,8 @@ interface Session {
   starting: Promise<EngineIdentity> | null;
   /** request sequence number: stale analyses are ignored */
   ticket: number;
+  /** what the live analysis is looking at, or null when it is stopped */
+  now: { fen: string; multipv: number } | null;
 }
 
 export type { GameEval };
@@ -306,7 +308,7 @@ export class AnalysisManager {
     if (!s) {
       const cfg = this.config(engineId);
       const engine = new UciEngine(cfg.path, cfg.args);
-      s = { id: sessionId, engineId, engine, starting: null, ticket: 0 };
+      s = { id: sessionId, engineId, engine, starting: null, ticket: 0, now: null };
       this.sessions.set(sessionId, s);
       s.starting = engine.start().then((idn) => {
         for (const [k, v] of Object.entries({ ...ANALYSIS_OPTIONS, ...(cfg.options ?? {}) })) engine.setOption(k, v);
@@ -323,19 +325,45 @@ export class AnalysisManager {
     const s = await this.session(sessionId, engineId);
     const name = s.engine.identity.name;
     if (this.seq.get(sessionId) !== my) return { engine: name };
+    s.now = { fen, multipv: Math.max(1, Math.min(10, multipv)) };
+    if (!this.pauses) this.run(s);
+    return { engine: name };
+  }
+
+  private run(s: Session): void {
+    if (!s.now) return;
     const ticket = ++s.ticket;
+    const engine = s.engine.identity.name;
     void s.engine
-      .analyse(fen, { infinite: true }, Math.max(1, Math.min(10, multipv)), (u) => {
-        if (ticket === s.ticket) this.onUpdate(sessionId, { ...u, engine: name });
+      .analyse(s.now.fen, { infinite: true }, s.now.multipv, (u) => {
+        if (ticket === s.ticket) this.onUpdate(s.id, { ...u, engine });
       })
       .catch(() => {});
-    return { engine: name };
+  }
+
+  private pauses = 0;
+  /** Live analysis stands still (e.g. while a spoken move is recognized) until the returned function is called. */
+  pause(): () => void {
+    if (this.pauses++ === 0) {
+      for (const s of this.sessions.values()) {
+        if (!s.now) continue;
+        s.ticket++;
+        void s.engine.stop();
+      }
+    }
+    let paused = true;
+    return () => {
+      if (!paused) return;
+      paused = false;
+      if (--this.pauses === 0) for (const s of this.sessions.values()) this.run(s);
+    };
   }
 
   async stop(sessionId: string): Promise<void> {
     this.bump(sessionId);
     const s = this.sessions.get(sessionId);
     if (!s) return;
+    s.now = null;
     s.ticket++;
     await s.engine.stop();
   }

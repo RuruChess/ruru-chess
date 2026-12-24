@@ -7,8 +7,9 @@
 export const WHISPER_SAMPLE_RATE = 16_000;
 
 /**
- * Downsample arbitrary Float32 PCM chunks (typically 44.1kHz or 48kHz from Web Audio) to 16kHz mono Int16 WAV.
- * Uses linear interpolation and writes an exact 44-byte RIFF/WAVE header.
+ * Float32 PCM chunks (typically 44.1kHz or 48kHz from Web Audio) to a 16kHz mono Int16 WAV.
+ * Sounds above 8 kHz are filtered out first: 16 kHz cannot hold them, and without the filter they fold back as false
+ * tones on top of the voice.
  */
 export function encodePcm16kWav(chunks: readonly Float32Array[], inputSampleRate: number): Uint8Array {
   let totalIn = 0;
@@ -24,21 +25,49 @@ export function encodePcm16kWav(chunks: readonly Float32Array[], inputSampleRate
     offset += c.length;
   }
 
-  const ratio = inputSampleRate / WHISPER_SAMPLE_RATE;
-  const outLen = Math.max(1, Math.floor(totalIn / ratio));
-  const pcm = new Int16Array(outLen);
-
-  for (let i = 0; i < outLen; i++) {
-    const srcIdx = i * ratio;
-    const lo = Math.floor(srcIdx);
-    const hi = Math.min(totalIn - 1, lo + 1);
-    const frac = srcIdx - lo;
-    const sample = merged[lo] + (merged[hi] - merged[lo]) * frac;
-    const clamped = Math.max(-1, Math.min(1, sample));
+  const samples = inputSampleRate === WHISPER_SAMPLE_RATE ? merged : resample(merged, inputSampleRate / WHISPER_SAMPLE_RATE);
+  const pcm = new Int16Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
     pcm[i] = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff);
   }
-
   return buildWavHeaderAndSamples(pcm, WHISPER_SAMPLE_RATE);
+}
+
+/** Every `ratio`-th sample through a low-pass filter (windowed sinc, 32 output samples to each side). */
+function resample(x: Float32Array, ratio: number): Float32Array {
+  const out = new Float32Array(Math.max(1, Math.floor(x.length / ratio)));
+  const cut = Math.min(0.5, 0.46 / ratio);
+  const reach = Math.ceil(32 * Math.max(1, ratio));
+  // the filter depends only on where between two samples the output falls: 48 kHz needs one, 44.1 kHz 160
+  const filters = new Map<number, Float32Array>();
+  const filterAt = (frac: number) => {
+    const key = Math.round(frac * 1e6);
+    let f = filters.get(key);
+    if (!f) {
+      f = new Float32Array(2 * reach + 1);
+      let sum = 0;
+      for (let k = 0; k < f.length; k++) {
+        const d = k - reach - frac;
+        const a = 2 * Math.PI * cut * d;
+        f[k] = Math.abs(d) > reach ? 0 : (a === 0 ? 1 : Math.sin(a) / a) * (0.5 + 0.5 * Math.cos((Math.PI * d) / (reach + 1)));
+        sum += f[k];
+      }
+      for (let k = 0; k < f.length; k++) f[k] /= sum;
+      filters.set(key, f);
+    }
+    return f;
+  };
+  for (let i = 0; i < out.length; i++) {
+    const at = i * ratio;
+    const base = Math.floor(at);
+    const f = filterAt(at - base);
+    const first = base - reach;
+    let v = 0;
+    for (let k = Math.max(0, -first); k < f.length && first + k < x.length; k++) v += f[k] * x[first + k];
+    out[i] = v;
+  }
+  return out;
 }
 
 function buildWavHeaderAndSamples(pcm: Int16Array, sampleRate: number): Uint8Array {

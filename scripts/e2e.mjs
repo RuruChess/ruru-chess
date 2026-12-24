@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { fakeEngine, voiceArgs, voiceChecks } from './e2e-voice.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'knightbase-e2e-'));
@@ -121,6 +122,8 @@ function assert(cond, message) {
 }
 
 async function check(name, fn) {
+  // while working on one part: E2E_ONLY='Εισαγωγή|Φωνή' runs only the checks with these words in their name
+  if (process.env.E2E_ONLY && !new RegExp(process.env.E2E_ONLY).test(name)) return;
   const t = Date.now();
   try {
     const note = await fn();
@@ -186,9 +189,10 @@ async function startServer() {
 async function launchBrowser() {
   const tried = [];
   const first = (e) => e.message.split('\n')[0];
+  const args = voiceArgs(home);
   for (const [channel, name] of [['msedge', 'Microsoft Edge'], ['chrome', 'Google Chrome']]) {
     try {
-      return { browser: await chromium.launch({ channel }), name };
+      return { browser: await chromium.launch({ channel, args }), name };
     } catch (e) {
       tried.push(`${name} (channel ${channel}): ${first(e)}`);
     }
@@ -197,7 +201,7 @@ async function launchBrowser() {
   const exe = findChromium();
   if (exe) {
     try {
-      return { browser: await chromium.launch({ executablePath: exe }), name: exe };
+      return { browser: await chromium.launch({ executablePath: exe, args }), name: exe };
     } catch (e) {
       tried.push(`${exe}: ${first(e)}`);
     }
@@ -277,6 +281,9 @@ const isGamePut = (dbId, gid) => (r) => r.request().method() === 'PUT' && r.url(
 async function main() {
   console.log(`KnightBase e2e (προσωρινός φάκελος ${home})`);
   if (!fs.existsSync(path.join(root, 'dist', 'web', 'index.html'))) throw new Error('λείπει το dist/web: τρέξε πρώτα `npx vite build` (το `npm run e2e` το κάνει μόνο του)');
+  // its own small engine from the start, so that no installed one is looked for
+  fs.mkdirSync(path.join(docs, 'Ruru', '.knightbase'), { recursive: true });
+  fs.writeFileSync(path.join(docs, 'Ruru', '.knightbase', 'settings.json'), JSON.stringify({ engines: [fakeEngine(home)], defaultEngine: 'fake' }));
   const version = await startServer();
   // tabs instead of windows, no onboarding wizard / "Welcome", no piece animations, and no Lichess
   await ok('PUT', '/api/settings', {
@@ -290,7 +297,7 @@ async function main() {
   const launched = await launchBrowser();
   browser = launched.browser;
   console.log(`  server ${version.version} στη ${base} · ${launched.name} ${browser.version()}`);
-  const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, permissions: ['microphone'] });
   page = await context.newPage();
   page.setDefaultTimeout(5000);
   // console "Failed to load resource" messages are caught with their URL by the response checker
@@ -606,11 +613,13 @@ async function main() {
     await win().locator('.gl-row').first().waitFor();
   });
 
+  const expected = await voiceChecks({ page, home, ok, check, assert, win, waitFen, keys, clickMove, openGame, fen: FEN, dbName: DB_NAME });
+
   await check('Κανένα σφάλμα στην κονσόλα, στη σελίδα ή στον server', async () => {
     const serverErrors = serverErr
       .split(/\r?\n/)
       .filter((l) => l.trim() && !/ExperimentalWarning|--trace-warnings/.test(l));
-    const all = [...errors, ...serverErrors.map((l) => `server: ${l}`)];
+    const all = [...errors.filter((e) => !expected.includes(e)), ...serverErrors.map((l) => `server: ${l}`)];
     assert(!all.length, all.slice(0, 10).join('\n'));
   });
 }

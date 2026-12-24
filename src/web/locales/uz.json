@@ -1745,5 +1745,21 @@
   "Over-the-board (OTB): print the pairings from the top right and enter the results here. Every round was made at the start: choose a round at the top left.": "Taxtada (OTB): juftliklarni yuqori oʻngdan chop eting va natijalarni shu yerga kiriting. Barcha turlar boshida tuzilgan: yuqori chapdan turni tanlang.",
   "Over-the-board (OTB): print the pairings from the top right and enter the results here. To correct an earlier round, choose it at the top left.": "Taxtada (OTB): juftliklarni yuqori oʻngdan chop eting va natijalarni shu yerga kiriting. Oldingi turni tuzatish uchun uni yuqori chapdan tanlang.",
   "Switch to In-app mode": "Ilova ichidagi rejimga oʻtish",
-  "Switch to OTB mode": "OTB rejimiga oʻtish"
+  "Switch to OTB mode": "OTB rejimiga oʻtish",
+  "No microphone found": "Mikrofon topilmadi",
+  "The microphone was not allowed": "Mikrofonga ruxsat berilmadi",
+  "The microphone was disconnected": "Mikrofon uzildi",
+  "It is not your move now": "Hozir yurish navbati sizda emas",
+  "Taken back. Say it again": "Yurish qaytarildi. Qayta ayting",
+  "Asleep. Say \"wake up\"": "Uxlayapti. \"wake up\" deng",
+  "Listening": "Tinglayapti",
+  "the speech model ({mb} MB)": "nutq modeli ({mb} MB)",
+  "the Scan Pack": "skanerlash paketi",
+  "Missing for spoken moves: {what}": "Ovozli yurishlar uchun yetishmaydi: {what}",
+  "I did not catch that. Say it again": "Buni eshitolmadim. Qayta ayting",
+  "Spoken moves, in English (Alt+M). The sound stays on your computer": "Ovozli yurishlar, ingliz tilida (Alt+M). Ovoz kompyuteringizda qoladi",
+  "Listening. Alt+M closes it": "Tinglayapti. Alt+M yopadi",
+  "say no for {move}": "{move} uchun no deng",
+  "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "Qo‘lsiz: mikrofon taxta bilan birga ochiladi (ovoz bilan \"sleep\" va \"wake up\")",
+  "Forget my voice": "Ovozimni unut"
 }

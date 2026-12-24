@@ -1745,5 +1745,21 @@
   "Over-the-board (OTB): print the pairings from the top right and enter the results here. Every round was made at the start: choose a round at the top left.": "Очный (OTB): распечатайте пары вверху справа и вводите здесь результаты. Все туры составлены заранее: выберите тур вверху слева.",
   "Over-the-board (OTB): print the pairings from the top right and enter the results here. To correct an earlier round, choose it at the top left.": "Очный (OTB): распечатайте пары вверху справа и вводите здесь результаты. Чтобы исправить прошлый тур, выберите его вверху слева.",
   "Switch to In-app mode": "Переключить в режим в приложении",
-  "Switch to OTB mode": "Переключить в режим OTB"
+  "Switch to OTB mode": "Переключить в режим OTB",
+  "No microphone found": "Микрофон не найден",
+  "The microphone was not allowed": "Доступ к микрофону не разрешён",
+  "The microphone was disconnected": "Микрофон отключился",
+  "It is not your move now": "Сейчас не твой ход",
+  "Taken back. Say it again": "Ход отменён. Повторите",
+  "Asleep. Say \"wake up\"": "Спит. Скажи «wake up»",
+  "Listening": "Слушаю",
+  "the speech model ({mb} MB)": "модель речи ({mb} МБ)",
+  "the Scan Pack": "пакет для сканов",
+  "Missing for spoken moves: {what}": "Для ходов голосом не хватает: {what}",
+  "I did not catch that. Say it again": "Не расслышал. Повторите",
+  "Spoken moves, in English (Alt+M). The sound stays on your computer": "Ходы голосом, на английском (Alt+M). Звук остаётся на твоём компьютере",
+  "Listening. Alt+M closes it": "Слушаю. Alt+M выключает",
+  "say no for {move}": "скажи no для {move}",
+  "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "Без рук: микрофон включается вместе с доской («sleep» и «wake up» голосом)",
+  "Forget my voice": "Забыть мой голос"
 }

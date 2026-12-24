@@ -318,3 +318,14 @@ export interface AiAnnotateRepertoireStats {
   rejectedNotes: number;
   side: RepertoireSide;
 }
+
+/** Can this computer hear spoken moves? */
+export interface MoveEarsStatus {
+  ready: boolean;
+  /** size of the speech model if it is missing, in MB */
+  missingModelMb: number;
+  /** the Scan Pack, which has the program that runs the model */
+  missingRuntime: boolean;
+  /** something is stored about this voice */
+  learned: boolean;
+}

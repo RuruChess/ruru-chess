@@ -1,0 +1,354 @@
+// Spoken moves in the browser, part of `npm run e2e`: a tone stands in for the voice, and the answers of the model are
+// ready scores. What is checked is the board: the same rules as with the mouse, in every mode.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A microphone that "speaks" for 0.16 s and is quiet for 0.68 s, again and again. */
+export function voiceArgs(dir) {
+  const rate = 48_000;
+  const wav = Buffer.alloc(44 + Math.round(rate * 0.84) * 2);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  [16, 1 | (1 << 16), rate, rate * 2, 2 | (16 << 16)].forEach((v, i) => wav.writeUInt32LE(v, 16 + i * 4));
+  wav.write('data', 36);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  for (let i = 0; i < rate * 0.16; i++) wav.writeInt16LE(Math.round(9000 * Math.sin((2 * Math.PI * 220 * i) / rate)), 44 + i * 2);
+  const file = path.join(dir, 'tone.wav');
+  fs.writeFileSync(file, wav);
+  return ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${file}`];
+}
+
+/** A chess engine that knows two things: 1. f3 e5 2. g4 was a blunder (2. d4 was best), and to answer 1. e4 with e5 after a while. */
+export function fakeEngine(dir) {
+  const file = path.join(dir, 'engine.mjs');
+  fs.writeFileSync(
+    file,
+    `import readline from 'node:readline';
+const out = (s) => process.stdout.write(s + '\\n');
+let at = '';
+let timer;
+readline.createInterface({ input: process.stdin }).on('line', (l) => {
+  if (l === 'uci') out('id name Fake\\nuciok');
+  else if (l === 'isready') out('readyok');
+  else if (l.startsWith('position ')) at = l;
+  else if (l.startsWith('go')) {
+    const lost = /\\/6P1\\/|g2g4/.test(at);
+    const e4 = /\\/4P3\\/|e2e4/.test(at);
+    const white = (at.split(' moves ')[1] ?? '').split(' ').filter(Boolean).length % 2 === (at.includes(' b ') ? 1 : 0);
+    const best = lost ? 'd8h4' : white ? 'd2d4' : 'e7e5';
+    const answer = () => { out('info depth 12 multipv 1 score cp ' + (lost ? 900 : 10) + ' nodes 9 nps 9 time 1 pv ' + best); out('bestmove ' + best); };
+    clearTimeout(timer);
+    if (l.includes('infinite')) return;
+    timer = setTimeout(answer, e4 ? 2500 : 5);
+  } else if (l === 'stop') { clearTimeout(timer); out('bestmove 0000'); }
+  else if (l === 'quit') process.exit(0);
+});
+`,
+  );
+  return { id: 'fake', name: 'Fake', path: process.execPath, options: {}, args: [file] };
+}
+
+const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+const D4 = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1';
+const C4 = 'rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1';
+const E4E5 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+const F3E5 = 'rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2';
+
+const move = (uci, san, score = -1) => ({ kind: 'move', uci, san, score });
+const command = (c) => ({ kind: 'command', command: c, score: -1 });
+const [e4, d4] = [move('e2e4', 'e4'), move('d2d4', 'd4', -1.3)];
+
+export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys, clickMove, openGame, fen: FEN, dbName }) {
+  const mic = (state) => win().locator(`.voice-mic${state ? `.${state}` : ''}`);
+  const line = (text) => win().locator('.voice-line', { hasText: text }).waitFor();
+  const moves = () => win().locator('.notation .move').count();
+  /** the model's next answers; without one, it heard only a noise */
+  const answers = [];
+  /** errors these checks cause on purpose */
+  const expected = [];
+  const learned = [];
+  let asked = null;
+  const heard = async (said, more = {}) => {
+    const a = { said, ...more };
+    a.sent = new Promise((r) => (a.took = r));
+    answers.push(a);
+    let late;
+    await Promise.race([a.sent, new Promise((_, no) => (late = setTimeout(() => no(new Error('το μικρόφωνο δεν έστειλε φράση')), 6000)))]).finally(() => clearTimeout(late));
+  };
+  const openMic = async () => {
+    await mic().click();
+    await mic('on').waitFor();
+  };
+  const newBoard = async () => {
+    await keys('Control+n');
+    await waitFen(START);
+  };
+  /** leaves the tab without saving */
+  const leave = async () => {
+    await page.locator('.tab.active .tab-close').click();
+    const no = win().getByRole('dialog', { name: 'Παρτίδα' }).getByRole('button', { name: 'Όχι' });
+    await no.click({ timeout: 700 }).catch(() => {});
+  };
+
+  await check('Φωνή: χωρίς το μοντέλο λέει τι λείπει και πόσο είναι, και δεν ανοίγει τίποτα άλλο', async () => {
+    const sent = [];
+    const note = (r) => r.method() === 'POST' && sent.push(r.url());
+    await newBoard();
+    page.on('request', note);
+    await mic().click();
+    await page.locator('.toast', { hasText: '146 MB' }).waitFor();
+    await mic('off').waitFor();
+    page.off('request', note);
+    assert(!sent.some((u) => /transcribe|moves/.test(u)), `στάλθηκε ήχος: ${sent.join(', ')}`);
+  });
+
+  await page.route('**/api/assistant/moves', (r) => r.fulfill({ json: { ready: true, missingModelMb: 0, missingRuntime: false, learned: false } }));
+  await page.route('**/api/assistant/moves/open', (r) => r.fulfill({ json: {} }));
+  await page.route('**/api/assistant/moves/learn', (r) => {
+    learned.push(r.request().postDataJSON().uci);
+    return r.fulfill({ json: {} });
+  });
+  await page.route('**/api/assistant/moves/hear', async (r) => {
+    const a = answers.shift();
+    if (a) asked = r.request().postDataJSON();
+    a?.took();
+    await a?.until;
+    await r.fulfill(a?.error ? { status: 503, json: { error: a.error } } : { json: { said: a?.said ?? [], half: false, noise: a?.noise ?? !a } }).catch(() => {});
+  });
+
+  await check('Φωνή στην ανάλυση: δεν ρωτάει, το «no» παίζει τη δεύτερη, το «no, c4» ό,τι είπα', async () => {
+    await keys('Alt+m');
+    await mic('on').waitFor();
+    await heard([e4, d4]);
+    await waitFen(E4);
+    await line('πες no για d4');
+    await heard([command('no')]);
+    await waitFen(D4);
+    assert(asked.before === START, '«no» χωρίς την προηγούμενη θέση');
+    await heard([{ ...move('c2c4', 'c4'), kind: 'fix' }]);
+    await waitFen(C4);
+    assert((await moves()) === 1, 'έμεινε κίνηση που πήρα πίσω');
+    await heard([move('e7e5', 'e5')]);
+    await page.waitForFunction(() => document.querySelectorAll('section.window.active .notation .move').length === 2);
+    assert(learned.at(-1) === 'c2c4', `έμαθε ${learned.join(', ')}, όχι την κίνηση που έμεινε`);
+    await heard([command('undo')]);
+    await waitFen(C4);
+    await heard([command('back')]);
+    await waitFen(START);
+    await heard([command('forward')]);
+    await waitFen(C4);
+  });
+
+  await check('Φωνή: όταν δεν καταλαβαίνει το δείχνει και το λέει με ήχο, ως τρεις φορές στη σειρά, και ποτέ για θόρυβο ή «yes»', async () => {
+    await page.evaluate(() => {
+      const { start } = OscillatorNode.prototype;
+      window.tones = 0;
+      OscillatorNode.prototype.start = function (...a) {
+        window.tones++;
+        return start.apply(this, a);
+      };
+    });
+    const tones = async (n, what) => {
+      await sleep(900);
+      const now = await page.evaluate(() => window.tones);
+      assert(now === n, `${what}: ${now} τόνοι, όχι ${n}`);
+    };
+    await heard([command('yes')]);
+    await heard([], { noise: true });
+    await tones(0, 'θόρυβος και «yes»');
+    await heard([]);
+    await line('Δεν το κατάλαβα. Πες το ξανά');
+    await mic('again').waitFor();
+    for (let i = 0; i < 4; i++) await heard([]);
+    await tones(6, 'πέντε φορές στη σειρά');
+    await waitFen(C4);
+    // refused, with nothing else to play: back, and not again
+    await heard([move('b7b5', 'b5', -6), move('f7f6', 'f6', -12)]);
+    await page.waitForFunction(() => document.querySelectorAll('section.window.active .notation .move').length === 2);
+    await heard([command('no')]);
+    await line('Πες την ξανά');
+    await waitFen(C4);
+    await heard([move('b7b5', 'b5', -6)]);
+    await tones(10, 'μετά το «no»');
+    await waitFen(C4);
+  });
+
+  await check('Φωνή: το «no» δεν αγγίζει ό,τι άλλαξε με το ποντίκι, και η καθυστερημένη απάντηση πετιέται', async () => {
+    await heard([command('back')]);
+    await waitFen(START);
+    await clickMove('e2', 'e4');
+    await waitFen(E4);
+    await heard([command('no')]);
+    await heard([]);
+    await waitFen(E4);
+    let free;
+    const until = new Promise((r) => (free = r));
+    await heard([move('c7c5', 'c5')], { until });
+    await clickMove('e7', 'e5');
+    await waitFen(E4E5);
+    free();
+    await heard([]);
+    await waitFen(E4E5);
+  });
+
+  await check('Φωνή: μία δουλειά κάθε μικρόφωνο, Alt+M κατά το πεδίο, κλείσιμο με την καρτέλα', async () => {
+    // (the chat may use the browser's own recognition: here an empty one)
+    await page.evaluate(() => {
+      window.SpeechRecognition = window.webkitSpeechRecognition = class {
+        start() {}
+        stop() {}
+        abort() {}
+      };
+    });
+    await page.locator('.ra-launcher').dispatchEvent('click'); // (a message may stand in front of it)
+    await page.locator('.ra-foot input[type=text]').click();
+    await page.keyboard.press('Alt+m');
+    await mic('off').waitFor();
+    await keys('Alt+m');
+    await mic('on').waitFor();
+    await page.locator('.ra-head button').last().click();
+    await page.locator('[data-guide="tab-library"]').click();
+    await page.locator('.tab', { hasText: 'Νέα παρτίδα' }).last().click();
+    await mic('off').waitFor();
+    await leave();
+  });
+
+  await check('Φωνή στην Εκπαίδευση: ίδιοι κανόνες με το ποντίκι, ρωτάει όταν δύο είναι κοντά', async () => {
+    await page.locator('[data-guide="tab-library"]').click();
+    await win().locator('.db-card').filter({ hasText: dbName }).getByRole('button', { name: 'Άνοιγμα' }).click();
+    await openGame();
+    const before = await moves();
+    await win().locator('.bw-tb', { hasText: 'Εκπαίδευση' }).click();
+    await openMic();
+    await heard([move('a2a3', 'a3')]);
+    await line('Όχι αυτή');
+    await waitFen(FEN.start);
+    // the chat goes through the same door
+    const chat = async (text) => {
+      await page.locator('.ra-foot input[type=text]').fill(text);
+      await page.locator('.ra-foot input[type=text]').press('Enter');
+    };
+    await page.locator('.ra-launcher').dispatchEvent('click');
+    await chat('h3 h6');
+    await sleep(300);
+    await waitFen(FEN.start);
+    await page.locator('.ra-launcher').dispatchEvent('click');
+    await heard([d4, e4]);
+    await win().locator('.voice-line.ask button').nth(1).waitFor();
+    assert((await win().locator('svg.board .voice-number').count()) === 2, 'λείπουν τα νούμερα από τη σκακιέρα');
+    await keys('2');
+    await waitFen(E4);
+    await win().locator('.bw-tb', { hasText: 'Τέλος εκπαίδευσης' }).click();
+    assert((await moves()) === before, 'μπήκε κίνηση στην παρτίδα');
+  });
+
+  await check('Φωνή: το forward σε διακλάδωση ανοίγει τη λίστα και διαλέγω με νούμερο', async () => {
+    await heard([command('forward')]);
+    await waitFen(FEN.e4e5);
+    await heard([command('forward')]);
+    await win().getByRole('listbox', { name: 'Επιλογή βαριάντας' }).waitFor();
+    await heard([{ kind: 'answer', index: 1, score: -1 }]);
+    await waitFen(FEN.f4);
+    assert(asked.question?.length === 2, 'δεν στάλθηκαν οι βαριάντες');
+    await leave();
+  });
+
+  await check('Φωνή σε παρτίδα με τη μηχανή: δεν παίζει για τη μηχανή', async () => {
+    await newBoard();
+    await win().locator('.bw-tb:has(.lucide-ellipsis)').click();
+    await page.locator('.context-menu button', { hasText: 'Παίξε με μηχανή' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Έναρξη' }).click();
+    await openMic();
+    await heard([e4]);
+    await waitFen(E4);
+    await heard([move('c7c5', 'c5')]);
+    await line('Δεν παίζεις εσύ τώρα');
+    await waitFen(E4);
+    await waitFen(E4E5);
+    await heard([move('g1f3', 'Nf3')]);
+    await waitFen(FEN.nf3);
+    await leave();
+  });
+
+  await check('Φωνή στην εξάσκηση στα λάθη: ίδια με το ποντίκι, τα βελάκια δεν κάνουν τίποτα', async () => {
+    await newBoard();
+    for (const [a, b] of [['f2', 'f3'], ['e7', 'e5'], ['g2', 'g4']]) await clickMove(a, b);
+    await page.waitForFunction(() => document.querySelectorAll('section.window.active .notation .move').length === 3);
+    await win().getByRole('button', { name: 'Πλήρης ανάλυση' }).click();
+    await win().getByRole('button', { name: 'Έναρξη' }).click();
+    await win().getByRole('button', { name: /^Εξάσκηση στα λάθη/ }).click({ timeout: 15_000 });
+    await win().locator('.mode-banner.practice').waitFor();
+    await waitFen(F3E5);
+    await openMic();
+    for (const c of ['back', 'undo', 'forward']) await heard([command(c)]);
+    await heard([move('c2c4', 'c4'), { ...d4, score: -1.2 }]);
+    await waitFen(F3E5);
+    await win().locator('.voice-line.ask button').nth(1).waitFor();
+    await heard([{ kind: 'answer', index: 1, score: -1 }]);
+    await win().locator('.mode-banner.practice.ok').waitFor();
+    await win().locator('.mode-banner.practice').getByRole('button', { name: 'Έξοδος' }).click();
+    await waitFen(F3E5);
+    assert((await moves()) === 3, 'μπήκε κίνηση στην παρτίδα');
+    await leave();
+  });
+
+  await check('Φωνή σε κοινή ανάλυση: ούτε κρυμμένες κινήσεις ανοίγει, ούτε κλειδωμένη σκακιέρα παίζει', async () => {
+    // a guest in a room of a made-up relay: the host hides the moves, later also locks the board
+    let relay = null;
+    const rules = (editors, hideMoves) => relay.send(JSON.stringify({ t: 'rules', rules: { editors, silenced: [], hideMoves } }));
+    await page.routeWebSocket('ws://relay.test/**', (ws) => {
+      relay = ws;
+      ws.send(JSON.stringify({ t: 'welcome', pid: 'g1', role: 'guest', v: 3 }));
+      ws.send(JSON.stringify({ t: 'init', pgn: '1. e4 e5 *', seq: 1, chat: [], presence: { online: ['h', 'g1'], names: { h: 'A', g1: 'B' } }, cursors: {}, engine: null, host: 'h', rules: { editors: ['g1'], silenced: [], hideMoves: true } }));
+    });
+    await page.evaluate(() => localStorage.setItem('kb.share.last', JSON.stringify({ server: 'http://relay.test', id: 'room', token: 't', title: 'Δωμάτιο', at: Date.now() })));
+    await page.locator('.tab', { hasText: 'Κοινή ανάλυση' }).click();
+    await win().getByRole('button', { name: /Δωμάτιο|Συνέχισε|Συνέχεια|Επιστροφή/ }).first().click();
+    await win().locator('.voice-mic').waitFor();
+    await page.waitForFunction(() => document.querySelector('section.window.active .nav-bar button[title^="Μπροστά"]')?.disabled);
+    await waitFen(START);
+    await openMic();
+    await heard([command('forward')]);
+    await heard([]);
+    await waitFen(START);
+    rules([], false);
+    await page.waitForFunction(() => !document.querySelector('section.window.active .nav-bar button[title^="Μπροστά"]')?.disabled);
+    await heard([d4]);
+    await line('Δεν παίζεις εσύ τώρα');
+    await waitFen(START);
+    await heard([command('forward')]);
+    await waitFen(E4);
+  });
+
+  await check('Φωνή «Χωρίς χέρια»: ανοίγει με τη σκακιέρα, το stop μόνο κοιμίζει, ξυπνά με wake up', async () => {
+    const { ui } = await ok('GET', '/api/settings');
+    await ok('PUT', '/api/settings', { ui: { ...ui, voiceHandsFree: true } });
+    await page.reload();
+    await win().waitFor();
+    await newBoard();
+    await mic('on').waitFor();
+    await heard([command('stop')]);
+    await mic('asleep').waitFor();
+    await heard([e4]);
+    await heard([]);
+    await waitFen(START);
+    await heard([command('wake')]);
+    await mic('on').waitFor();
+    // an error passes: nobody could open the microphone again
+    expected.push('503 POST /api/assistant/moves/hear');
+    await heard([], { error: 'Σφάλμα δοκιμής' });
+    await line('Σφάλμα δοκιμής');
+    await heard([e4]);
+    await waitFen(E4);
+    await leave();
+    await ok('PUT', '/api/settings', { ui });
+    await page.reload();
+    await win().waitFor();
+  });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  return expected;
+}

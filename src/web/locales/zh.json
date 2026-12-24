@@ -1745,5 +1745,21 @@
   "Over-the-board (OTB): print the pairings from the top right and enter the results here. Every round was made at the start: choose a round at the top left.": "线下（OTB）：可从右上角打印对阵表并在此录入结果。所有轮次已在开赛时排好：可在左上角选择轮次。",
   "Over-the-board (OTB): print the pairings from the top right and enter the results here. To correct an earlier round, choose it at the top left.": "线下（OTB）：可从右上角打印对阵表并在此录入结果。如需修改之前的轮次，请在左上角选择该轮次。",
   "Switch to In-app mode": "切换为应用内模式",
-  "Switch to OTB mode": "切换为 OTB 模式"
+  "Switch to OTB mode": "切换为 OTB 模式",
+  "No microphone found": "未找到麦克风",
+  "The microphone was not allowed": "未获得麦克风使用权限",
+  "The microphone was disconnected": "麦克风已断开",
+  "It is not your move now": "现在还没轮到你走",
+  "Taken back. Say it again": "已悔棋，请再说一遍",
+  "Asleep. Say \"wake up\"": "休眠中。请说“wake up”",
+  "Listening": "正在聆听",
+  "the speech model ({mb} MB)": "语音模型（{mb} MB）",
+  "the Scan Pack": "扫描包",
+  "Missing for spoken moves: {what}": "语音走棋缺少：{what}",
+  "I did not catch that. Say it again": "没有听清，请再说一遍",
+  "Spoken moves, in English (Alt+M). The sound stays on your computer": "语音走棋，使用英语（Alt+M）。声音只留在你的电脑上",
+  "Listening. Alt+M closes it": "正在聆听。Alt+M 关闭",
+  "say no for {move}": "说 no 改走 {move}",
+  "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "免手动：麦克风随棋盘一起打开（语音说“sleep”和“wake up”）",
+  "Forget my voice": "忘记我的声音"
 }

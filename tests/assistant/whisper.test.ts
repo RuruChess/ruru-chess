@@ -35,6 +35,21 @@ describe('16kHz mono PCM WAV encoder', () => {
     expect(Buffer.from(b64, 'base64').byteLength).toBe(wav.byteLength);
   });
 
+  it('keeps the voice and removes what 16 kHz cannot hold, instead of folding it back as a false tone', () => {
+    for (const rate of [48_000, 44_100]) {
+      const peak = (hz: number) => {
+        const wav = encodePcm16kWav([Float32Array.from({ length: rate }, (_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / rate))], rate);
+        const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+        let max = 0;
+        for (let i = 4000; i < 12_000; i++) max = Math.max(max, Math.abs(view.getInt16(44 + i * 2, true)) / 32768);
+        return max;
+      };
+      expect(peak(300)).toBeCloseTo(0.5, 2);
+      expect(peak(3400)).toBeCloseTo(0.5, 2);
+      expect(peak(10_000)).toBeLessThan(0.002);
+    }
+  });
+
   it('handles empty audio cleanly with a valid 44-byte header', () => {
     const wav = encodePcm16kWav([], 48_000);
     expect(wav.byteLength).toBe(44);

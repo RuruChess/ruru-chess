@@ -1,0 +1,329 @@
+/**
+ * Spoken moves at the board: the microphone in the row under it, the one line of text there, and the numbers of a
+ * question. What was said is decided in core/assistant (spokenMove, voiceBoard); here it only reaches the board, through
+ * the same functions as the mouse and the keys.
+ */
+import { Mic, Moon } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { GameNode } from '../../core/game.ts';
+import { PhraseListener } from '../../core/assistant/phraseListener.ts';
+import type { Heard, SpokenOption } from '../../core/assistant/spokenMove.ts';
+import type { MoveEarsStatus } from '../../core/assistant/types.ts';
+import { answer as answerWith, moved, newVoiceBoard, played, questionSquares, react, type Reaction } from '../../core/assistant/voiceBoard.ts';
+import { bytesToBase64, encodePcm16kWav } from '../../core/assistant/wav.ts';
+import { api, isAbortError } from '../api.ts';
+import { openMoveMic, type MoveMic } from '../assistant/moveMic.ts';
+import { isChatField, useAssistantStore } from '../assistant/store.ts';
+import type { GameController } from '../gameModel.ts';
+import { L, Lv } from '../i18n.ts';
+import { playSayAgain, tellSounds } from '../sounds.ts';
+
+const CLOSE_AFTER_MS = 5 * 60_000;
+/** the sound leaves the speakers a little later than it is played */
+const SOUND_TAIL_MS = 250;
+/** People talking in the room should not make it ask all the time. */
+const ASK_AGAIN_IN_A_ROW = 3;
+
+/** The board, as the voice uses it: everything under the rules of the mouse and the keys. */
+export interface VoiceBoard {
+  ctrl: GameController;
+  active: boolean;
+  handsFree: boolean;
+  /** a wrong move costs something: practice, training, a game against the engine */
+  careful: boolean;
+  /** the list of variations is open */
+  choices: SpokenOption[] | null;
+  pick: (index: number | null) => void;
+  /** false when a move is not allowed now */
+  play: (uci: string) => boolean;
+  undo: () => void;
+  back: () => void;
+  forward: () => void;
+  flip: () => void;
+  toast: (message: string, kind: 'info' | 'error') => void;
+}
+
+type Line =
+  | { kind: 'played'; san: string; next?: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'again'; text: string }
+  | { kind: 'ask'; options: SpokenOption[] };
+
+export interface VoiceMoves {
+  state: 'off' | 'opening' | 'on' | 'asleep';
+  line: Line | null;
+  /** squares of the numbers on the board */
+  numbers: number[] | undefined;
+  toggle: () => void;
+  /** by key or mouse; null closes the question. False when there is none */
+  answer: (index: number | null) => boolean;
+  /** shows the voice level */
+  levelRef: React.RefObject<HTMLSpanElement | null>;
+}
+
+export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
+  const { ctrl, active, handsFree } = board;
+  const now = useRef(board);
+  now.current = board;
+  const [state, setState] = useState<VoiceMoves['state']>('off');
+  const [line, setLine] = useState<Line | null>(null);
+  const voice = useRef(newVoiceBoard());
+  const mic = useRef<{ close: () => void } | null>(null);
+  const levelRef = useRef<HTMLSpanElement | null>(null);
+  /** what the last said move changed, to know that nothing else happened since */
+  const mine = useRef<{ node: unknown; edits: number; added: boolean } | null>(null);
+  /** phrases in a row that were not understood */
+  const misses = useRef(0);
+  const lineTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const show = useCallback((l: Line | null, ms = 6000) => {
+    clearTimeout(lineTimer.current);
+    setLine(l);
+    if (l && l.kind !== 'ask') lineTimer.current = setTimeout(() => setLine(null), ms);
+  }, []);
+
+  const close = useCallback(() => {
+    mic.current?.close();
+    mic.current = null;
+    voice.current = newVoiceBoard();
+    show(null);
+    setState('off');
+  }, [show]);
+
+  const canTakeBack = useCallback(() => mine.current?.node === ctrl.node && mine.current.edits === ctrl.edits, [ctrl]);
+
+  const carryOut = useCallback(
+    ({ act, state: next, learn }: Reaction) => {
+      const b = now.current;
+      voice.current = next;
+      if (learn) void api.post('/api/assistant/moves/learn', learn).catch(() => {});
+      const takeBack = () => {
+        if (mine.current?.added) ctrl.undo();
+        else if (ctrl.node.parent) ctrl.goTo(ctrl.node.parent);
+      };
+      if (act.do === 'play') {
+        if (act.takeBack) takeBack();
+        const { node, edits } = ctrl;
+        const allowed = b.play(act.move.uci);
+        const changed = ctrl.node !== node;
+        mine.current = changed ? { node: ctrl.node, edits: ctrl.edits, added: ctrl.edits !== edits } : null;
+        voice.current = played(voice.current, changed ? ctrl.node.fen : null);
+        if (allowed) show({ kind: 'played', san: act.move.san, next: changed && !b.careful ? act.next?.san : undefined });
+        else show({ kind: 'text', text: L('Δεν παίζεις εσύ τώρα', 'It is not your move now') }, 2500);
+      } else if (act.do === 'takeBack') {
+        takeBack();
+        playSayAgain();
+        show({ kind: 'again', text: L('Πίσω. Πες την ξανά', 'Taken back. Say it again') }, 4000);
+      } else if (act.do === 'ask') show({ kind: 'ask', options: act.options });
+      else if (act.do === 'pick') b.pick(act.index);
+      else if (act.do === 'command') {
+        const { command } = act;
+        if (command === 'stop') return close();
+        if (command === 'undo') b.undo();
+        else if (command === 'back') b.back();
+        else if (command === 'forward') b.forward();
+        else if (command === 'flip') b.flip();
+        else if (command === 'cancel' && b.choices) b.pick(null);
+        setState(voice.current.asleep ? 'asleep' : 'on');
+        show(command === 'sleep' ? { kind: 'text', text: L('Κοιμάμαι. Πες «wake up»', 'Asleep. Say "wake up"') } : command === 'wake' ? { kind: 'text', text: L('Σε ακούω', 'Listening') } : null, 4000);
+      }
+    },
+    [ctrl, close, show],
+  );
+
+  const open = useCallback(async () => {
+    if (mic.current) return;
+    let stopped = false;
+    let real: MoveMic | null = null;
+    const me = {
+      close: () => {
+        stopped = true;
+        real?.close();
+        listener?.reset();
+        tellSounds(null);
+        clearInterval(timer);
+      },
+    };
+    let listener: PhraseListener<{ heard: Heard; node: GameNode; choices: SpokenOption[] | null }> | null = null;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    mic.current = me;
+    const fail = (message: string) => {
+      if (mic.current !== me) return;
+      close();
+      now.current.toast(message, 'error');
+    };
+    setState('opening');
+    useAssistantStore.getState().stopVoiceFn?.();
+    try {
+      const status = await api.get<MoveEarsStatus>('/api/assistant/moves');
+      if (stopped) return;
+      if (!status.ready) {
+        const missing = [
+          status.missingModelMb ? Lv('το μοντέλο φωνής ({mb} MB)', 'the speech model ({mb} MB)', { mb: status.missingModelMb }) : '',
+          status.missingRuntime ? L('το Πακέτο σκαναρισμένων βιβλίων', 'the Scan Pack') : '',
+        ].filter(Boolean);
+        return fail(Lv('Για κινήσεις με τη φωνή λείπει: {what}', 'Missing for spoken moves: {what}', { what: missing.join(', ') }));
+      }
+      let blocks: Float32Array[] | null = [];
+      // the user can speak at once: what is said while the model starts waits for it
+      real = await openMoveMic(
+        (block) => {
+          if (blocks) blocks.push(block);
+          else listener!.push(block);
+          levelRef.current?.style.setProperty('--level', String(Math.min(1, (listener?.level ?? 0) * 9)));
+        },
+        () => fail(L('Το μικρόφωνο αποσυνδέθηκε', 'The microphone was disconnected')),
+      );
+      if (stopped) return real.close();
+      const { rate } = real;
+      listener = new PhraseListener(rate, {
+        recognize: async (sound, signal) => {
+          const { choices } = now.current;
+          const { node } = ctrl;
+          const { asleep, question, last } = voice.current;
+          const before = canTakeBack() && last?.after === node.fen ? last.before : null;
+          const wav = bytesToBase64(encodePcm16kWav([sound], rate));
+          const heard = await api.post<Heard>('/api/assistant/moves/hear', { wav, fen: node.fen, before, question: choices ?? question?.options ?? null, asleep }, { signal });
+          return { heard, node, choices };
+        },
+        unfinished: ({ heard }) => heard.half,
+        done: ({ heard, node, choices }) => {
+          // the board changed while it was thinking: the answer was for another position
+          if (stopped || node !== ctrl.node || Boolean(choices) !== Boolean(now.current.choices)) return;
+          const { careful, handsFree: free } = now.current;
+          const reaction = react(voice.current, ctrl.node.fen, heard.said, { careful, handsFree: free, canTakeBack: canTakeBack() });
+          if (reaction.act.do !== 'again') {
+            misses.current = 0;
+            return carryOut(reaction);
+          }
+          const loud = !heard.noise && ++misses.current <= ASK_AGAIN_IN_A_ROW;
+          if (loud) playSayAgain();
+          // (an open question stays where it is)
+          if (!voice.current.question) show({ kind: loud ? 'again' : 'text', text: L('Δεν το κατάλαβα. Πες το ξανά', 'I did not catch that. Say it again') }, loud ? 4000 : 1500);
+        },
+        failed: (e) => {
+          if (isAbortError(e)) return;
+          // hands-free it goes on listening: nobody could open it again
+          if (now.current.handsFree) show({ kind: 'text', text: (e as Error).message }, 4000);
+          else fail((e as Error).message);
+        },
+      });
+      await api.post('/api/assistant/moves/open');
+      if (stopped) return;
+      const listens = listener;
+      for (const b of blocks) listens.push(b);
+      blocks = null;
+      tellSounds((ms) => listens.ignore(ms + SOUND_TAIL_MS));
+      timer = setInterval(() => {
+        if (!now.current.handsFree && listens.silentMs > CLOSE_AFTER_MS) close();
+      }, 1000);
+      setState('on');
+    } catch (e) {
+      fail((e as Error).message);
+    }
+  }, [ctrl, canTakeBack, carryOut, close, show]);
+
+  const toggle = useCallback(() => {
+    if (mic.current) close();
+    else void open();
+  }, [open, close]);
+
+  // the board of another tab, or a closed one, hears nothing; the two microphones are never open together
+  const chatListening = useAssistantStore((s) => s.chatListening);
+  useEffect(() => {
+    if (!active || chatListening) return;
+    if (now.current.handsFree) void open();
+    return close;
+  }, [active, chatListening, handsFree, open, close]);
+
+  const { node } = ctrl;
+  useEffect(() => {
+    const path: string[] = [];
+    for (let n: typeof node | null = node; n; n = n.parent) path.unshift(n.fen);
+    const next = moved(voice.current, path);
+    if (voice.current.question && !next.question) show(null);
+    voice.current = next;
+  }, [node, show]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.key.toLowerCase() !== 'm' || isChatField(document.activeElement)) return;
+      e.preventDefault();
+      toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, toggle]);
+
+  const answer = useCallback(
+    (index: number | null) => {
+      const { question } = voice.current;
+      if (!question || (index !== null && !question.options[index])) return false;
+      if (index === null) {
+        voice.current = { ...voice.current, question: null };
+        show(null);
+      } else carryOut(answerWith(voice.current, index));
+      return true;
+    },
+    [carryOut, show],
+  );
+
+  const numbers = line?.kind === 'ask' && voice.current.question ? questionSquares(voice.current.question.fen, line.options) : undefined;
+  return { state, line, numbers, toggle, answer, levelRef };
+}
+
+export function VoiceButton({ voice: { state, line, toggle, levelRef } }: { voice: VoiceMoves }) {
+  const title =
+    state === 'off'
+      ? L('Κινήσεις με τη φωνή, στα αγγλικά (Alt+M). Ο ήχος μένει στον υπολογιστή σου', 'Spoken moves, in English (Alt+M). The sound stays on your computer')
+      : state === 'asleep'
+        ? L('Κοιμάμαι. Πες «wake up»', 'Asleep. Say "wake up"')
+        : L('Σε ακούω. Κλείσιμο με Alt+M', 'Listening. Alt+M closes it');
+  return (
+    <button className={`icon-btn voice-mic ${state}${line?.kind === 'again' ? ' again' : ''}`} title={title} aria-label={title} aria-pressed={state !== 'off'} onClick={toggle}>
+      {state === 'asleep' ? <Moon size={16} /> : <Mic size={16} />}
+      {state === 'on' && <span ref={levelRef} className="level" />}
+    </button>
+  );
+}
+
+/** What stands in the place of "White to move" for a while, always in one line. `message`: what the board says itself. */
+export function VoiceLine({ voice, sanOf, message }: { voice: VoiceMoves; sanOf: (san: string) => string; message?: string }) {
+  const { line, answer, numbers } = voice;
+  if (!line) return null;
+  if (line.kind === 'ask') {
+    return (
+      <span className={`voice-line ask${numbers ? ' marked' : ''}`} role="status">
+        {line.options.map((o, i) => (
+          <button key={o.uci} onClick={() => answer(i)}>
+            <i>{i + 1}</i>
+            {/* a promotion has no numbers on the board: the piece tells them apart */}
+            <span>{numbers ? sanOf(o.san) : sanOf(o.san).replace(/^.*=|[+#]$/g, '')}</span>
+          </button>
+        ))}
+      </span>
+    );
+  }
+  if (line.kind === 'text' || line.kind === 'again') {
+    return (
+      <span className={`voice-line ${line.kind}`} role="status" title={line.text}>
+        <span className="rest">{line.text}</span>
+      </span>
+    );
+  }
+  const next = line.next && sanOf(line.next);
+  return (
+    <span className="voice-line" role="status" title={message}>
+      <b>{sanOf(line.san)}</b>
+      {next ? (
+        <span className="rest">
+          · <span className="wide">{Lv('πες no για {move}', 'say no for {move}', { move: next })}</span>
+          <span className="narrow">no: {next}</span>
+        </span>
+      ) : (
+        message && <span className="rest">· {message}</span>
+      )}
+    </span>
+  );
+}

@@ -25,7 +25,7 @@ import { analysisSaveKey } from '../../core/autosave.ts';
 import { autoSaveOn, saveFor, sendOnExit } from '../autosave.ts';
 
 import { lichessLogin } from '../watch/account.ts';
-import { Position, START_FEN, F_NULL, NULL_MOVE, moveFrom, moveTo } from '../../core/chess.ts';
+import { Position, START_FEN, F_CASTLE, F_NULL, NULL_MOVE, castleRookSquare, moveFrom, movePromo, moveTo } from '../../core/chess.ts';
 import type { GameNode, Shape } from '../../core/game.ts';
 import { writeGame } from '../../core/pgn.ts';
 import { rememberStudy, type StudyRecord } from '../study.ts';
@@ -52,6 +52,7 @@ import { printGame, printScoresheet } from '../print.ts';
 import { OpeningReportDialog } from '../components/OpeningReport.tsx';
 import type { AssistantUiAction } from '../../core/assistant/types.ts';
 import { useAssistantStore } from '../assistant/store.ts';
+import { VoiceButton, VoiceLine, useVoiceMoves } from './voiceMoves.tsx';
 
 type GameTab = Extract<Tab, { kind: 'game' }>;
 /** the same database game */
@@ -581,6 +582,11 @@ export function BoardWindow({
   assistantActionsRef.current = {
     execute: (action) => {
       if (action.kind === 'play_moves') {
+        // practice, training and a game against the engine take one move at a time, like the mouse
+        if (movableRef.current !== 'both' || training) {
+          if (action.ucis[0]) playUci(action.ucis[0]);
+          return;
+        }
         ctrl.edit(() => {
           let cur = ctrl.node;
           if (action.asVariation && cur.children.length > 0) {
@@ -605,6 +611,8 @@ export function BoardWindow({
         return;
       }
       if (action.kind === 'navigate') {
+        // like the keys: nothing moves in practice, and hidden moves stay hidden
+        if (practice || (shareHideMoves && (action.target === 'end' || action.target === 'forward'))) return;
         if (action.target === 'start') ctrl.toStart();
         else if (action.target === 'end') ctrl.toEnd();
         else if (action.target === 'back') {
@@ -612,7 +620,8 @@ export function BoardWindow({
           for (let i = 0; i < steps; i++) ctrl.back();
         } else if (action.target === 'forward') {
           const steps = Math.max(1, action.steps ?? 1);
-          for (let i = 0; i < steps; i++) ctrl.forward();
+          if (steps === 1) goForward();
+          else for (let i = 0; i < steps; i++) ctrl.forward();
         } else if (action.target === 'ply' && typeof action.ply === 'number') {
           const line = [ctrl.game.root, ...ctrl.game.mainline()];
           const idx = Math.max(0, Math.min(line.length - 1, action.ply));
@@ -649,7 +658,9 @@ export function BoardWindow({
         else if (action.op === 'make_mainline') ctrl.makeMainline();
         else if (action.op === 'delete_variation') ctrl.deleteVariation();
         else if (action.op === 'delete_remaining') ctrl.deleteRemaining();
-        else if (action.op === 'undo') ctrl.undo();
+        else if (action.op === 'undo') {
+          if (!practice) ctrl.undo();
+        }
         else if (action.op === 'redo') ctrl.redo();
         return;
       }
@@ -696,11 +707,9 @@ export function BoardWindow({
   };
   const playFromAssistant = useCallback(
     (uci: string) => {
-      const p = Position.fromFen(ctrl.node.fen);
-      const m = p.parseUci(uci);
-      if (m) ctrl.play(m);
+      playUciRef.current(uci);
     },
-    [ctrl],
+    [],
   );
   const executeFromAssistant = useCallback((action: AssistantUiAction) => {
     assistantActionsRef.current.execute(action);
@@ -748,7 +757,9 @@ export function BoardWindow({
 
   const playMove = useCallback(
     (from: number, to: number, promo: number) => {
-      const m = pos.findMove(from, to, promo);
+      // (from the controller: a spoken "no" takes a move back and plays the next one before the window draws again)
+      const { node } = ctrl;
+      const m = Position.fromFen(node.fen).findMove(from, to, promo);
       if (!m) return;
       if (practice) {
         checkPractice(m);
@@ -775,8 +786,20 @@ export function BoardWindow({
       }
       ctrl.play(m);
     },
-    [pos, ctrl, training, node, practice, rv], // eslint-disable-line react-hooks/exhaustive-deps
+    [ctrl, training, node, practice, rv], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  /** A move that was said or came from the chat: only when the mouse could play it too. */
+  const movableRef = useRef<'none' | 'white' | 'black' | 'both'>('none');
+  const playUci = (uci: string): boolean => {
+    const p = Position.fromFen(ctrl.node.fen);
+    const m = p.parseUci(uci);
+    const may = movableRef.current;
+    if (!m || may === 'none' || (may !== 'both' && may !== (p.turn === 0 ? 'white' : 'black'))) return false;
+    playMove(moveFrom(m), m & F_CASTLE ? castleRookSquare(m) : moveTo(m), movePromo(m));
+    return true;
+  };
+  const playUciRef = useRef(playUci);
+  playUciRef.current = playUci;
 
   /**
    * Book exercise (header "Exercise"): opens in training mode, from the side to move's perspective, with the
@@ -1459,6 +1482,25 @@ export function BoardWindow({
   };
 
   // ---------------------------------------------------------------------
+  // spoken moves
+
+  const voice = useVoiceMoves({
+    ctrl,
+    active,
+    handsFree: ui.voiceHandsFree === true,
+    careful: Boolean(practice || training || play),
+    choices: varPick ? varPick.node.children.slice(0, 8).map((c) => ({ uci: Position.fromFen(varPick.node.fen).moveToUci(c.move), san: c.san })) : null,
+    pick: (i) => (i === null ? setVarPick(null) : pickVariation(i)),
+    play: playUci,
+    // in practice the position stays, like with the keys
+    undo: () => !practice && ctrl.undo(),
+    back: () => !practice && ctrl.back(),
+    forward: () => !practice && goForward(),
+    flip: () => setOrientation((o) => (o === 'white' ? 'black' : 'white')),
+    toast,
+  });
+
+  // ---------------------------------------------------------------------
   // keyboard
 
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -1467,6 +1509,10 @@ export function BoardWindow({
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (dialog || closeRequest === tab.id) return;
+    if ((/^[1-9]$/.test(e.key) && voice.answer(Number(e.key) - 1)) || (e.key === 'Escape' && voice.answer(null))) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Escape' && (ruru || practice)) {
       e.preventDefault();
       if (ruru) setRuru(false);
@@ -1707,6 +1753,7 @@ export function BoardWindow({
             ? 'white'
             : 'black'
           : 'both';
+  movableRef.current = movable;
 
   const isBookDb = Boolean(source && library.find((d) => d.id === source.dbId)?.origin === 'book');
   const hasAnyComments = useMemo(() => {
@@ -2010,6 +2057,7 @@ export function BoardWindow({
             // badge on move square: analysis classification, otherwise NAG (not in training mode: would give away the answer)
             badge={training || practice || !badgesOn || node.isRoot || node.move & F_NULL ? null : { sq: moveTo(node.move), nag: qualityNag(node.nags), cls: reviewMove?.cls ?? undefined }}
             shapes={practice ? [] : node.shapes}
+            numbers={voice.numbers}
             // engine arrows, otherwise analysis arrows (disabled in training / practice)
             hintArrows={practice || training ? [] : showArrows && engineHints.length ? engineHints : reviewArrows}
             theme={settings?.boardTheme}
@@ -2065,6 +2113,7 @@ export function BoardWindow({
         <button className="icon-btn" title={L('Γύρισμα σκακιέρας (F)', 'Flip board (F)')} onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
           <FlipVertical2 size={17} />
         </button>
+        <VoiceButton voice={voice} />
         {source?.viewKey && (
           <>
             <span className="sep" />
@@ -2078,9 +2127,13 @@ export function BoardWindow({
         )}
         <span className="spacer" />
         {/* (in training mode, its message stays on a single line: no box resizing that shifts the board) */}
-        <span className="fen-turn" title={training?.message}>
-          {training ? training.message : pos.turn === 0 ? L('Παίζουν τα λευκά', 'White to move') : L('Παίζουν τα μαύρα', 'Black to move')}
-        </span>
+        {voice.line ? (
+          <VoiceLine voice={voice} sanOf={(san) => displaySan(san, style)} message={training?.message} />
+        ) : (
+          <span className="fen-turn" title={training?.message}>
+            {training ? training.message : pos.turn === 0 ? L('Παίζουν τα λευκά', 'White to move') : L('Παίζουν τα μαύρα', 'Black to move')}
+          </span>
+        )}
       </div>
       {practice && (
         <div className={`mode-banner practice${practice.state === 'ok' ? ' ok' : practice.state === 'bad' ? ' bad' : ''}`}>

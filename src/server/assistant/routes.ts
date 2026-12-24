@@ -3,20 +3,25 @@
  * Registered cleanly in `src/server/main.ts` without touching `src/server/api.ts` or tournament routes.
  * SECURITY: Never returns raw API keys in any response; strictly validates provider URLs.
  */
+import path from 'node:path';
+import type { Situation } from '../../core/assistant/spokenMove.ts';
+import type { Lesson } from '../../core/assistant/voiceBoard.ts';
 import type { AssistantProviderId, ChatBoardContext } from '../../core/assistant/types.ts';
 import { normalizeSpokenChessInPrompt } from '../../core/assistant/voiceChess.ts';
 import type { RepertoireBuildResult, RepertoireSide } from '../../core/repertoire/types.ts';
 import type { AnalysisManager } from '../analysis.ts';
 import { LichessExplorerClient } from '../explorer.ts';
-import type { Router } from '../http.ts';
+import { HANDLED, type Router } from '../http.ts';
 import { HttpError, type Library } from '../library.ts';
 import type { TournamentStore } from '../tournaments.ts';
 import { HumanMovePredictor } from '../maia2.ts';
+import { APP_DIR } from '../paths.ts';
 import { lichessToken } from '../watch.ts';
 import { isAppLang, type AppLang } from '../../core/lang.ts';
 import { getBookReaderToc, translateDatabaseComments } from './bookAi.ts';
 import { annotateRepertoireWithAi, buildVerifiedBrief, runAssistantTurn } from './agent.ts';
 import { AssistantConfigStore } from './config.ts';
+import { MoveEars, wavSamples } from './moveEars.ts';
 import {
   listGeminiModels,
   listOllamaModels,
@@ -72,6 +77,7 @@ export function registerAssistant(
   const configStore = new AssistantConfigStore();
   const explorer = new LichessExplorerClient({ getToken: lichessToken });
   const human = new HumanMovePredictor(() => lib.settings.engines, analysis);
+  const ears = new MoveEars(path.join(APP_DIR, 'voice-letters.json'), () => analysis.pause());
   const previews = new Map<string, RepertoireBuildResult>();
   const saveGuard = new PreviewSaveGuard();
   const activeChats = new Map<string, AbortController>();
@@ -185,6 +191,35 @@ export function registerAssistant(
   });
 
   r.del('/api/assistant/whisper', () => whisper.uninstall());
+
+  // 2d. Spoken moves at the board: only on this computer, no fallback
+  r.get('/api/assistant/moves', () => ears.status());
+
+  r.post('/api/assistant/moves/open', async () => {
+    await ears.open();
+    return ears.status();
+  });
+
+  r.post('/api/assistant/moves/hear', async (req) => {
+    const b = (req.body ?? {}) as { wav?: string } & Situation;
+    if (typeof b.wav !== 'string' || typeof b.fen !== 'string') throw new HttpError(400, 'Μη έγκυρος ήχος');
+    const gone = new AbortController();
+    req.res.on('close', () => gone.abort());
+    try {
+      return await ears.hear(wavSamples(Buffer.from(b.wav, 'base64')), b, gone.signal);
+    } catch (err) {
+      if (gone.signal.aborted) return HANDLED;
+      throw err;
+    }
+  });
+
+  r.post('/api/assistant/moves/learn', (req) => {
+    const b = (req.body ?? {}) as Partial<Lesson>;
+    if (!Array.isArray(b.heard) || typeof b.uci !== 'string') throw new HttpError(400, 'Μη έγκυρη κίνηση');
+    ears.learn(b as Lesson);
+  });
+
+  r.del('/api/assistant/moves/voice', () => ears.forget());
 
   // 3. Test connection (uses server-stored key or optional unsaved draft key without returning it)
   r.post('/api/assistant/test', async (req) => {
@@ -464,6 +499,7 @@ export function registerAssistant(
       for (const ac of activeTranslations.values()) ac.abort();
       activeTranslations.clear();
       whisper.close();
+      ears.close();
       human.close();
       explorer.flush();
     },

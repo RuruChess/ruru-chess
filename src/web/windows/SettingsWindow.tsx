@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppWindow, Bot, Check, Cpu, Globe, Info, LayoutGrid, Palette, Plus, RefreshCw, Trash2, Type, Volume2 } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
+import type { MoveEarsStatus } from '../../core/assistant/types.ts';
 import { WINDOW_ID, api, pickFiles, type EngineConfig, type Settings } from '../api.ts';
 import { APP_LANGS, intlLocale, type AppLang } from '../../core/lang.ts';
 import { L, Ls, language, loadLanguage } from '../i18n.ts';
@@ -419,6 +420,11 @@ export function SettingsWindow() {
                 <input type="checkbox" checked={ui.oneClick !== false} onChange={(e) => setUi('oneClick', e.target.checked)} />
                 <span>{L('Κίνηση με ένα κλικ στον προορισμό (όταν πάει εκεί ένα μόνο κομμάτι)', 'One-click move on the target square (when only one piece can go there)')}</span>
               </label>
+              <label className="check wide">
+                <input type="checkbox" checked={ui.voiceHandsFree === true} onChange={(e) => setUi('voiceHandsFree', e.target.checked)} />
+                <span>{L('Χωρίς χέρια: το μικρόφωνο ανοίγει μαζί με τη σκακιέρα («sleep» και «wake up» με τη φωνή)', 'Hands-free: the microphone opens with the board ("sleep" and "wake up" by voice)')}</span>
+              </label>
+              <ForgetVoice />
               <Field label={L(`Κίνηση κομματιών: ${draft.animationMs ? `${draft.animationMs} ms` : 'χωρίς'}`, `Piece movement: ${draft.animationMs ? `${draft.animationMs} ms` : 'off'}`)}>
                 <input type="range" min={0} max={600} step={25} value={draft.animationMs} onChange={(e) => set({ animationMs: Number(e.target.value) })} />
               </Field>
@@ -675,6 +681,23 @@ export function SettingsWindow() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Eight numbers are all that is kept about a voice; this removes them. Shown only when there are any. */
+function ForgetVoice() {
+  const [learned, setLearned] = useState(false);
+  useEffect(() => {
+    void api
+      .get<MoveEarsStatus>('/api/assistant/moves')
+      .then((s) => setLearned(s.learned))
+      .catch(() => {});
+  }, []);
+  if (!learned) return null;
+  return (
+    <button className="wide" onClick={() => void api.del('/api/assistant/moves/voice').then(() => setLearned(false), reportError)}>
+      {L('Ξέχνα τη φωνή μου', 'Forget my voice')}
+    </button>
   );
 }
 

@@ -53,11 +53,14 @@ interface AssistantUiState {
   pendingWatch: PendingWatchRequest | null;
   configVersion: number;
   stopVoiceFn: (() => void) | null;
+  /** the microphone of the chat is open; the one under the board then closes, and the other way round */
+  chatListening: boolean;
   openDock: (board?: ActiveBoardBridge | null) => void;
   closeDock: () => void;
   toggleDock: () => void;
   setBoard: (board: ActiveBoardBridge | null) => void;
   setStopVoiceFn: (fn: (() => void) | null) => void;
+  setChatListening: (on: boolean) => void;
   enqueueBoardActions: (actions: AssistantUiAction[]) => void;
   consumeBoardActions: () => AssistantUiAction[];
   pushMessage: (m: AssistantChatMessage) => void;
@@ -79,6 +82,9 @@ interface AssistantUiState {
   bumpConfig: () => void;
 }
 
+/** The place where the chat is written: its microphone talks to the AI, the one of the board only plays moves. */
+export const isChatField = (el: Element | null): boolean => Boolean(el?.closest('.ra-foot'));
+
 export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   open: false,
   messages: [],
@@ -91,11 +97,13 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   pendingWatch: null,
   configVersion: 0,
   stopVoiceFn: null,
+  chatListening: false,
   openDock: (board) => set((s) => ({ open: true, ...(board !== undefined ? { board } : { board: s.board }) })),
   closeDock: () => set({ open: false }),
   toggleDock: () => set((s) => ({ open: !s.open })),
   setBoard: (board) => set({ board }),
   setStopVoiceFn: (stopVoiceFn) => set({ stopVoiceFn }),
+  setChatListening: (chatListening) => set({ chatListening }),
   enqueueBoardActions: (actions) => set((s) => ({ pendingBoardActions: [...s.pendingBoardActions, ...actions] })),
   consumeBoardActions: () => {
     const items = get().pendingBoardActions;

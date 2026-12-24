@@ -158,6 +158,12 @@ export interface SoundOptions {
   preview?: SoundConfig;
 }
 
+let heardBy: ((ms: number) => void) | null = null;
+/** The open microphone wants to know when, and for how long, the board itself makes a sound. */
+export function tellSounds(fn: ((ms: number) => void) | null): void {
+  heardBy = fn;
+}
+
 /** Plays a sound (no-op if sound is muted or the browser blocks audio yet). */
 export function playSound(kind: MoveSound, opts: SoundOptions = {}): void {
   const c = opts.preview ?? cfg;
@@ -177,6 +183,7 @@ export function playSound(kind: MoveSound, opts: SoundOptions = {}): void {
       g.gain.value = (c.volume / 100) ** 1.5;
       src.connect(g).connect(a.destination);
       src.start();
+      heardBy?.(buf.duration * 1000);
     });
 }
 
@@ -185,13 +192,24 @@ export function playSound(kind: MoveSound, opts: SoundOptions = {}): void {
  * much quieter than move sounds; silent if sound is muted.
  */
 export function playChime(): void {
+  // E5 -> A5, second tone slightly quieter
+  playTones([[659.25, 0, 1], [880, 0.13, 0.8]], 0.09);
+}
+
+/** "Say it again": two low tones going down, so that nobody takes it for a move. */
+export function playSayAgain(): void {
+  playTones([[392, 0, 1], [293.66, 0.14, 1]], 0.16);
+}
+
+/** Tones as [Hz, start in s, loudness]. */
+function playTones(tones: ReadonlyArray<readonly [number, number, number]>, loud: number): void {
   if (!cfg.on || cfg.volume <= 0) return;
   const a = audio();
   if (!a) return;
-  const peak = 0.09 * (cfg.volume / 100) ** 1.5;
+  const peak = loud * (cfg.volume / 100) ** 1.5;
   const t0 = a.currentTime + 0.01;
-  // E5 -> A5, second tone slightly quieter
-  ([[659.25, 0, 1], [880, 0.13, 0.8]] as const).forEach(([hz, at, k]) => {
+  heardBy?.(500);
+  tones.forEach(([hz, at, k]) => {
     const o = a.createOscillator();
     const g = a.createGain();
     o.type = 'sine';

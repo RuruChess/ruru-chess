@@ -129,6 +129,8 @@ export interface BoardProps {
   /** quality badge (NAG 1-6: ! ? !! ?? !? ?!) at top-right of square `sq` */
   /** badge on the move square: full-review classification (`cls`), or fallback to NAG */
   badge?: { sq: number; nag: number; cls?: string } | null;
+  /** numbers to choose from (spoken moves): on the square, 1, 2, 3 in this order */
+  numbers?: readonly number[];
   /** optional board border/frame (false = always hidden, undefined = follow settings) */
   frame?: BoardFrame | false;
 }
@@ -819,6 +821,17 @@ export const Board = memo(function Board(props: BoardProps) {
       {hints}
       {arrows}
       {badge}
+      {props.numbers?.map((sq, i) => {
+        const [x, y] = sqXY(sq, flipped);
+        return (
+          <g key={sq} className="voice-number" style={{ pointerEvents: 'none' }}>
+            <circle cx={x + 0.72} cy={y + 0.28} r={0.27} fill="#1f5aa6" stroke="#fff" strokeWidth={0.05} />
+            <text x={x + 0.72} y={y + 0.29} fontSize={0.36} fontWeight={700} textAnchor="middle" dominantBaseline="central" fill="#fff">
+              {i + 1}
+            </text>
+          </g>
+        );
+      })}
       {/* dragged piece: HTML overlay on its own compositor layer, so moving it does not repaint the board */}
       {dragging &&
         createPortal(

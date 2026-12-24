@@ -18,7 +18,7 @@ import { L, language } from '../i18n.ts';
 import { useSocial } from '../social/social.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { reportError, useApp } from '../store.ts';
-import { useAssistantStore } from './store.ts';
+import { isChatField, useAssistantStore } from './store.ts';
 import { executeAssistantUiActions } from './uiActions.ts';
 import { formatVoiceSeconds, useVoiceInput } from './useVoiceInput.ts';
 import './assistant.css';
@@ -80,6 +80,7 @@ export function AssistantDock() {
   const clearMessages = useAssistantStore((s) => s.clearMessages);
   const setPendingDrill = useAssistantStore((s) => s.setPendingDrill);
   const setStopVoiceFn = useAssistantStore((s) => s.setStopVoiceFn);
+  const setChatListening = useAssistantStore((s) => s.setChatListening);
   const configVersion = useAssistantStore((s) => s.configVersion);
 
   const openSocialChats = useSocial((s) => s.chats);
@@ -317,11 +318,17 @@ export function AssistantDock() {
     return () => setStopVoiceFn(null);
   }, [setStopVoiceFn, voice.cancel]);
 
-  // Hands-free shortcut Alt+M to toggle continuous live voice listening while the Assistant dock is open
+  const chatListening = voice.state !== 'idle';
+  useEffect(() => {
+    setChatListening(chatListening);
+    return () => setChatListening(false);
+  }, [chatListening, setChatListening]);
+
+  // Alt+M in the chat field opens this microphone; everywhere else it opens the one for moves (voiceMoves.tsx)
   useEffect(() => {
     if (!open || !voice.available) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm') {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm' && isChatField(document.activeElement)) {
         e.preventDefault();
         voice.toggle();
       }

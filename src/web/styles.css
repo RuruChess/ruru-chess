@@ -1541,6 +1541,151 @@ button:focus-visible,
   display: flex;
   align-items: center;
   gap: 2px;
+  container-type: inline-size;
+}
+
+/* spoken moves: the microphone, and its one line in the place of .fen-turn; the row never grows, so the board never moves */
+.icon-btn.voice-mic {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid transparent;
+}
+
+.icon-btn.voice-mic.opening {
+  opacity: 0.55;
+}
+
+.icon-btn.voice-mic.on {
+  color: #d92d2d;
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.icon-btn.voice-mic.asleep {
+  color: #fff;
+  border-color: #4b6478;
+  background: #4b6478;
+}
+
+.icon-btn.voice-mic.again {
+  color: #7a4a00;
+  border-color: #e08a00;
+  background: #ffc44d;
+  animation: voice-again 0.4s 2;
+}
+
+@keyframes voice-again {
+  50% {
+    transform: scale(1.25);
+  }
+}
+
+.voice-mic .level {
+  position: absolute;
+  inset: 0;
+  background: rgba(217, 45, 45, 0.28);
+  transform: scaleY(var(--level, 0));
+  transform-origin: bottom;
+  pointer-events: none;
+}
+
+.voice-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 24px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.voice-line b {
+  flex: none;
+}
+
+.voice-line .rest {
+  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voice-line.again .rest {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ffc44d;
+  color: #4d2f00;
+  font-weight: 600;
+}
+
+.voice-line .narrow {
+  display: none;
+}
+
+.voice-line.ask button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 24px;
+  min-height: 0;
+  padding: 0 7px 0 2px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.voice-line.ask i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+@container (max-width: 400px) {
+  .voice-line .wide {
+    display: none;
+  }
+
+  .voice-line .narrow {
+    display: inline;
+  }
+
+  .voice-line.ask {
+    gap: 2px;
+  }
+
+  .voice-line.ask button {
+    gap: 1px;
+    padding: 0 2px 0 1px;
+  }
+
+  .voice-line.ask i {
+    width: 15px;
+    height: 15px;
+    font-size: 11px;
+  }
+}
+
+/* the numbers alone are enough when they also stand on the board */
+@container (max-width: 500px) {
+  .voice-line.ask.marked button {
+    padding: 0 2px;
+  }
+
+  .voice-line.ask.marked button span {
+    display: none;
+  }
 }
 
 .nav-bar .sep {

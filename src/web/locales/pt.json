@@ -4410,5 +4410,21 @@
   "Over-the-board (OTB): print the pairings from the top right and enter the results here. Every round was made at the start: choose a round at the top left.": "Presencial (OTB): imprima os emparceiramentos no canto superior direito e informe os resultados aqui. Todas as rodadas foram geradas no início: escolha uma rodada no canto superior esquerdo.",
   "Over-the-board (OTB): print the pairings from the top right and enter the results here. To correct an earlier round, choose it at the top left.": "Presencial (OTB): imprima os emparceiramentos no canto superior direito e informe os resultados aqui. Para corrigir uma rodada anterior, escolha-a no canto superior esquerdo.",
   "Switch to In-app mode": "Mudar para modo no app",
-  "Switch to OTB mode": "Mudar para modo OTB"
+  "Switch to OTB mode": "Mudar para modo OTB",
+  "No microphone found": "Nenhum microfone encontrado",
+  "The microphone was not allowed": "O uso do microfone não foi permitido",
+  "The microphone was disconnected": "O microfone foi desconectado",
+  "It is not your move now": "Agora não é a sua vez",
+  "Taken back. Say it again": "Lance desfeito. Repita",
+  "Asleep. Say \"wake up\"": "Dormindo. Diga \"wake up\"",
+  "Listening": "Ouvindo",
+  "the speech model ({mb} MB)": "o modelo de voz ({mb} MB)",
+  "the Scan Pack": "o pacote de digitalização",
+  "Missing for spoken moves: {what}": "Falta para os lances por voz: {what}",
+  "I did not catch that. Say it again": "Não entendi. Repita",
+  "Spoken moves, in English (Alt+M). The sound stays on your computer": "Lances por voz, em inglês (Alt+M). O som fica no seu computador",
+  "Listening. Alt+M closes it": "Ouvindo. Alt+M desliga",
+  "say no for {move}": "diga no para {move}",
+  "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "Mãos livres: o microfone abre com o tabuleiro (\"sleep\" e \"wake up\" por voz)",
+  "Forget my voice": "Esquecer minha voz"
 }

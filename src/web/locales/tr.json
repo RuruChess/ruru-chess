@@ -1745,5 +1745,21 @@
   "Over-the-board (OTB): print the pairings from the top right and enter the results here. Every round was made at the start: choose a round at the top left.": "Masa başı (OTB): Eşleştirmeleri sağ üstten yazdır ve sonuçları buraya gir. Tüm turlar başlangıçta oluşturuldu: sol üstten bir tur seç.",
   "Over-the-board (OTB): print the pairings from the top right and enter the results here. To correct an earlier round, choose it at the top left.": "Masa başı (OTB): Eşleştirmeleri sağ üstten yazdır ve sonuçları buraya gir. Önceki bir turu düzeltmek için sol üstten seç.",
   "Switch to In-app mode": "Uygulama içi moda geç",
-  "Switch to OTB mode": "OTB moduna geç"
+  "Switch to OTB mode": "OTB moduna geç",
+  "No microphone found": "Mikrofon bulunamadı",
+  "The microphone was not allowed": "Mikrofona izin verilmedi",
+  "The microphone was disconnected": "Mikrofonun bağlantısı kesildi",
+  "It is not your move now": "Şu anda hamle sırası sende değil",
+  "Taken back. Say it again": "Hamle geri alındı. Tekrar söyleyin",
+  "Asleep. Say \"wake up\"": "Uyuyor. \"wake up\" de",
+  "Listening": "Dinliyor",
+  "the speech model ({mb} MB)": "konuşma modeli ({mb} MB)",
+  "the Scan Pack": "tarama paketi",
+  "Missing for spoken moves: {what}": "Sesli hamleler için eksik: {what}",
+  "I did not catch that. Say it again": "Bunu anlayamadım. Tekrar söyleyin",
+  "Spoken moves, in English (Alt+M). The sound stays on your computer": "Sesli hamleler, İngilizce (Alt+M). Ses bilgisayarında kalır",
+  "Listening. Alt+M closes it": "Dinliyor. Alt+M kapatır",
+  "say no for {move}": "{move} için no de",
+  "Hands-free: the microphone opens with the board (\"sleep\" and \"wake up\" by voice)": "Eller serbest: mikrofon tahtayla birlikte açılır (sesle \"sleep\" ve \"wake up\")",
+  "Forget my voice": "Sesimi unut"
 }
