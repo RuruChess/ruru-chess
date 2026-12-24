@@ -7,7 +7,7 @@ import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { ExternalLink, FileSpreadsheet, Search, Target, Upload, X } from 'lucide-react';
 import { normalizeSearchText, type XlsxScoutResult } from '../../core/otb.ts';
 import { api } from '../api.ts';
-import { L } from '../i18n.ts';
+import { L, Ls } from '../i18n.ts';
 import { PREP_TAB, reportError, useApp } from '../store.ts';
 import { requestPrep } from '../prep/request.ts';
 
@@ -193,7 +193,7 @@ export function OtbXlsxScout({
         <div className="otb-scout-body">
           <div className="otb-scout-file">
             <span>{result.fileName}</span>
-            {result.warnings.length > 0 && <span className="otb-warn-inline">{result.warnings.join(' · ')}</span>}
+            {result.warnings.length > 0 && <span className="otb-warn-inline">{result.warnings.map(Ls).join(' · ')}</span>}
           </div>
 
           <div className="otb-scout-stats">

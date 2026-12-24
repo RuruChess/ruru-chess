@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseAst } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   APP_LANGS,
@@ -515,6 +516,47 @@ describe('server messages (Greek on the server, translated by the window)', () =
     const pieces = (k: string) => k.split(/\{\d+\}|(?<=\.) /);
     const stale = Object.keys(readDict('en')).filter((k) => pieces(k).some((piece) => piece.trim().length >= 3 && !all.includes(piece)));
     expect(stale).toEqual([]);
+  });
+
+  it('every error, message and job title that the server writes in Greek has its English and Portuguese text', async () => {
+    const GREEK = /[\u0370-\u03ff\u1f00-\u1fff]/;
+    type Ast = Record<string, any>;
+    const nameOf = (n: Ast | null | undefined): string => (n?.type === 'Identifier' ? n.name : n?.type === 'MemberExpression' ? nameOf(n.property) : '');
+    /** What an expression can say, with "x" for values. A pair chosen by the language of the request has its own English. */
+    const texts = (n: Ast, src: string): string[] => {
+      const join = (parts: string[][]) => parts.reduce((all, p) => all.flatMap((a) => p.map((b) => a + b)), ['']);
+      if (n.type === 'Literal' && typeof n.value === 'string') return [n.value];
+      if (n.type === 'TemplateLiteral') return join(n.quasis.flatMap((q: Ast, i: number) => [[q.value.cooked], ...(i < n.expressions.length ? [texts(n.expressions[i], src)] : [])]));
+      if (n.type === 'BinaryExpression' && n.operator === '+') return join([texts(n.left, src), texts(n.right, src)]);
+      if (n.type === 'ConditionalExpression') return /\bel\b/.test(src.slice(n.test.start, n.test.end)) ? ['x'] : [...texts(n.consequent, src), ...texts(n.alternate, src)];
+      if (n.type === 'LogicalExpression') return [...texts(n.left, src), ...texts(n.right, src)];
+      return ['x'];
+    };
+    const found = new Set<string>();
+    const visit = (n: unknown, src: string): void => {
+      if (Array.isArray(n)) return n.forEach((x) => visit(x, src));
+      if (!n || typeof n !== 'object') return;
+      const node = n as Ast;
+      const key = node.type === 'Property' ? nameOf(node.key) : '';
+      if (key === 'el') return;
+      const said: Ast | undefined =
+        node.type === 'NewExpression' && /Error$/.test(nameOf(node.callee)) ? node.arguments[nameOf(node.callee) === 'HttpError' ? 1 : 0]
+        : node.type === 'CallExpression' && nameOf(node.callee) === 'runJob' ? node.arguments[1]
+        : ['error', 'message', 'title', 'note'].includes(key) ? node.value
+        : undefined;
+      if (said) for (const t of texts(said, src)) if (GREEK.test(t)) found.add(t);
+      for (const v of Object.values(node)) visit(v, src);
+    };
+    for (const f of fs.readdirSync(path.join(ROOT, 'src', 'server'), { recursive: true, encoding: 'utf8' })) {
+      if (!f.endsWith('.ts')) continue;
+      const src = fs.readFileSync(path.join(ROOT, 'src', 'server', f), 'utf8');
+      visit(parseAst(src, { lang: 'ts' }), src);
+    }
+    expect(found.size).toBeGreaterThan(300);
+    for (const l of ['en', 'pt'] as const) {
+      await loadLanguage(l);
+      expect([...found].filter((t) => GREEK.test(Ls(t))), l).toEqual([]);
+    }
   });
 
   it('Ls() and localizeServer() translate server text, nested messages included', async () => {
