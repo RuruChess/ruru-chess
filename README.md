@@ -23,7 +23,7 @@ Free, open-source chess database, live shared analysis, book study, screen scann
   <img src="site/src/img/analysis-en.webp" alt="Ruru Chess multi-line Stockfish analysis with board arrows, evaluation bar, and figurine notation" width="960">
 </p>
 
-Ruru Chess is a desktop chess workspace for Windows, macOS, and Linux built around a local SQLite database. It opens .pgn, .cbh, .cbv, .si4, and .si5 files read-only (including inside .7z and .zip archives; you bring your own files, not affiliated with ChessBase GmbH) and includes live shared analysis rooms, PDF and DRM-free EPUB book study, a screen scanner, offline game review with Stockfish/Lc0/Maia, an OTB tournament finder, and training tools. No ads, subscriptions, or telemetry.
+Ruru Chess is a desktop chess workspace for Windows, macOS, and Linux built around a local SQLite database. It opens .pgn, .cbh, .cbv, .si4, .si5, and .hce files read-only (PGN and Scid also inside .7z and .zip archives; you bring your own files, not affiliated with ChessBase GmbH or HIARCS) and includes live shared analysis rooms, private tournaments, PDF and DRM-free EPUB book study, a screen scanner, offline game review with Stockfish/Lc0/Maia, an optional AI assistant, an OTB tournament finder, and training tools. No ads, subscriptions, or telemetry.
 
 ## What's New in v4.2.0
 
@@ -60,12 +60,15 @@ Full notes: [v4.2.0 release](https://github.com/RuruChess/ruru-chess/releases/ta
 
 ## Features & Guides
 
-- [Local Chess Database (.pgn, .cbh, .cbv, .si4, .si5)](https://ruruchess.com/open-cbh-cbv-files/): SQLite indexes with configurable position depth (12 moves to full game), search by player, Elo, ECO, exact position, pawn structure, material, or maneuvers, Stockfish/Lc0/Maia analysis, 7-piece Syzygy tablebases, [Lichess study import & online game sync](https://ruruchess.com/lichess-study-to-pgn-database/), and PGN export. ([Mac & Linux guide](https://ruruchess.com/chessbase-alternative-mac-linux/))
+- [Local Chess Database (.pgn, .cbh, .cbv, .si4, .si5, .hce)](https://ruruchess.com/open-cbh-cbv-files/): SQLite indexes with configurable position depth (12 moves to full game), search by player, Elo, ECO, exact position, pawn structure, material, or maneuvers, Stockfish/Lc0/Maia analysis, 7-piece Syzygy tablebases, position setup from an image, [Lichess study import & online game sync](https://ruruchess.com/lichess-study-to-pgn-database/), and PGN export. ([Mac & Linux guide](https://ruruchess.com/chessbase-alternative-mac-linux/))
 - [Live Shared Analysis & Video](https://ruruchess.com/live-chess-analysis/): host a shared analysis room on `play.ruruchess.com` where guests join in any browser without an account. Includes synced moves, variations, arrows, shared host engine, encrypted WebRTC voice and multi-camera video, Raise Hand, Hide notation, synced YouTube/Twitch/Kick playback, and optional Friends & Study Teams (16+).
+- Private Tournaments & Play: Swiss, round-robin, knockout, and double knockout for friends, a club, or a class, with bots as players, live bot games, printed pairings and standings, and the games in a local database. Names and results stay on your computer. Play a friend, a team, or anyone by link, QR code, or short code.
 - [PDF/EPUB Book Study, Book to Database & Screen Snip](https://ruruchess.com/pdf-chess-book-to-pgn/): read PDF and DRM-free EPUB books you own beside the board, convert them locally into playable databases (with variations, commentary, exercise mode, Greek and German notation, native macOS Vision OCR, optional PP-DocLayout-S layout model, and optional Scan Packs for Windows, Linux, and Apple Silicon), or use [Global Desktop Screen Snip](https://ruruchess.com/chess-screen-scanner-fen-pgn/) to capture diagrams and multi-page move lists from anywhere on screen.
 - [Offline Full Game Review Coach & Bots](https://ruruchess.com/free-chess-game-review/): two-pass parallel Stockfish review with a deterministic board-verified Ruru Coach (no LLM), Game Story, phase accuracy, move quality badges (including `□` only-move), "Practise my mistakes", and 10 human-like bots plus Maia.
 - [OTB Tournaments Finder & Opponent Prep](https://ruruchess.com/otb-chess-tournaments/): browse European OTB tournaments with personal entry fee calculation (by Elo, title, age, early-bird deadlines, and "Offers for me" across 79 currencies, with .ics export; always confirm details in the official brochure), and load Chess-Results .xlsx lists locally for 1-click [Opponent Prep](https://ruruchess.com/chess-opponent-preparation/) across FIDE/OTB, Lichess, and Chess.com.
-- Training, Watch Live & Themes: 10 interface languages, Glicko-2 tactics trainer with spaced repetition, Coordinate Trainer, Opening Trainer, 50 strategy lessons, 36 endgame lessons and engine drills, Watch Live tournament broadcasts, UI Zoom, customizable tabs, and classic/wood board themes.
+- Repertoire Builder: pick a position, a rating, and a style, and Ruru combines Leela, Maia, Stockfish, Lichess statistics, and specialists found in your own database into a repertoire with chapters you can train.
+- AI Assistant (optional, off by default): ask about your databases, the position on the board, or OTB events, with your own key (Gemini, OpenAI, Anthropic, OpenRouter) or a model on your computer (Ollama, LM Studio). A local MCP server, also off by default, lets AI programs on the same computer read your databases and engine analysis; every change needs your approval in the app.
+- Training, Watch Live & Themes: 11 interface languages, Glicko-2 tactics trainer with spaced repetition, Coordinate Trainer, Opening Trainer, 50 strategy lessons, 36 endgame lessons and engine drills, Watch Live tournament broadcasts, UI Zoom, customizable tabs, and classic/wood board themes.
 
 ## Run from Source
 
@@ -94,7 +97,7 @@ Or double-click `Ruru.cmd` on Windows.
 
 - Databases are stored locally in `Documents\Ruru\*.kbdb` (SQLite) alongside position/opening indexes (`*.pos`, `*.tree`).
 - Settings and catalog metadata live in a hidden subfolder inside your databases folder.
-- Your original PGN, ChessBase, and Scid files are never modified; use Export PGN anytime.
+- Your original PGN, ChessBase, Scid, and HIARCS files are never modified; use Export PGN anytime.
 
 ## Privacy, Terms & Licenses
 
@@ -112,4 +115,4 @@ Or double-click `Ruru.cmd` on Windows.
 
 ---
 
-Ruru Chess is licensed under [GPL-3.0-or-later](LICENSE), with components under [AGPL-3.0](licenses/AGPL-3.0.txt) from Lichess, provided with no warranty. Ruru Chess is not affiliated with ChessBase GmbH, Lichess, Chess.com, FIDE, YouTube, Twitch, Kick, Stockfish, GitHub, or any other mentioned service; all trademarks belong to their respective owners.
+Ruru Chess is licensed under [GPL-3.0-or-later](LICENSE), with components under [AGPL-3.0](licenses/AGPL-3.0.txt) from Lichess, provided with no warranty. Ruru Chess is not affiliated with ChessBase GmbH, HIARCS, Lichess, Chess.com, FIDE, YouTube, Twitch, Kick, Stockfish, GitHub, or any other mentioned service; all trademarks belong to their respective owners.

@@ -12,6 +12,7 @@ Evangelos Polymeras, Grécia. Contato e denúncias: ruruchessofficial@gmail.com
 
 - Uma conta só se você quiser usar Amigos (um apelido, sem e-mail nem senha). Sem anúncios, sem estatísticas de uso, sem cookies nas nossas páginas. A página de um link guarda seu nome, idioma e chave da sala naquele navegador.
 - Seus bancos de dados, livros, torneios privados e turmas, configurações e progresso nos treinos ficam no seu computador.
+- O Assistente de IA e a conexão para outros programas de IA ficam desligados até você ativá-los. A partir daí, partes das suas partidas e livros podem ir para o serviço de IA que você escolheu.
 - A internet é usada apenas pelas funções online listadas abaixo. Algumas vêm ativadas por padrão e podem ser desativadas em Configurações.
 
 ## Uma partida ou análise compartilhada por link
@@ -79,22 +80,47 @@ Se você não tiver acesso ao aplicativo, escreva para o endereço acima informa
 
 ## Torneios privados e turmas
 
-Torneios e turmas (listas de nomes de jogadores) ficam armazenados apenas no seu computador e não são enviados a nenhum lugar. Para alunos, escreva o primeiro nome ou um apelido. Você pode excluí-los no aplicativo quando quiser. “De uma equipe” copia para o torneio apenas os apelidos dos membros de uma equipe de Amigos. As partidas que você registra vão para um banco de dados da Biblioteca no seu computador. O banco permanece quando você exclui o torneio, e você o exclui separadamente.
+Torneios e turmas (listas de nomes de jogadores) ficam armazenados apenas no seu computador e não são enviados a nenhum lugar. Somente o Assistente de IA, se você o ativar, pode ver os nomes e o tamanho deles, e as partidas nos seus bancos de dados. Para alunos, escreva o primeiro nome ou um apelido. Você pode excluí-los no aplicativo quando quiser. “De uma equipe” copia para o torneio apenas os apelidos dos membros de uma equipe de Amigos. As partidas que você registra vão para um banco de dados da Biblioteca no seu computador. O banco permanece quando você exclui o torneio, e você o exclui separadamente.
 
 ## Feedback
 
 O botão Feedback (no canto superior direito) envia sua mensagem ao nosso servidor somente quando você clica em Enviar: o tipo (problema, ideia, outro), seu texto, a versão e o idioma do aplicativo e o seu e-mail, apenas se você o escrever para que possamos responder. Guardamos a mensagem até que ela seja lida e tratada, e por no máximo 12 meses. Seu endereço IP é mantido por uma hora, apenas para impedir abusos (no máximo 5 mensagens por hora). Base legal: tratamento da mensagem que você escolheu enviar (artigo 6(1)(f)) e, se você informou um e-mail, o seu consentimento para receber uma resposta (artigo 6(1)(a)). Para que uma mensagem seja excluída antes desse prazo, escreva para o endereço acima.
+
+## Assistente de IA
+
+Desligado até você ativá-lo em Configurações, com a sua própria chave de um serviço de IA ou com um programa de IA no seu próprio computador (Ollama, LM Studio). Nada disso passa pelo nosso servidor. A chave fica em um arquivo no seu computador e vai somente para o serviço que você escolheu.
+
+Com um serviço na internet (Google Gemini, OpenAI, Anthropic, OpenRouter ou um endereço que você digita), seu computador envia a ele:
+
+- o que você escreve ou fala ao assistente, com as últimas 10 mensagens da conversa,
+- a posição ou partida no tabuleiro, com seus jogadores, resultado e comentários,
+- o que o assistente consulta para responder: por exemplo, partidas, nomes de jogadores e estatísticas dos seus bancos de dados, ou os nomes e o tamanho dos seus torneios e turmas,
+- se você escolher a opção de IA em um livro ou repertório: o texto, os lances e os comentários dele, e imagens dos seus diagramas.
+
+O serviço aplica a própria política de privacidade e os termos da sua conta nele, e pode tratar os dados fora da UE. Com um programa de IA no seu próprio computador, nada sai dele. A conversa não é salva e desaparece quando você fecha a janela.
+
+## Lances por voz e fala com o assistente
+
+O microfone abre quando você clica no botão dele. Ele só abre junto com o tabuleiro se você ativar “Mãos livres” em Configurações.
+
+- Os lances que você fala no tabuleiro são entendidos no seu computador, com um modelo que é baixado uma única vez. O som não é salvo nem enviado a nenhum lugar. O Ruru guarda no seu computador apenas oito números, um para cada letra do tabuleiro, para entender melhor a sua voz. “Esquecer minha voz” em Configurações os apaga.
+- Quando você fala com o assistente, suas palavras viram texto no seu computador se você tiver instalado o Whisper em Configurações. Caso contrário, e na velocidade “0.2s” para lances instantâneos, o som vai para o serviço de fala do navegador em que o aplicativo roda (por exemplo, do Google ou da Microsoft), ou para o Gemini ou a OpenAI com a sua chave.
+
+## Outros programas de IA
+
+Desligado até você ativar em Configurações. A partir daí, programas de IA neste computador que tenham a chave do Ruru podem ler seus bancos de dados, a posição no tabuleiro e as respostas dos seus motores. Um programa assim normalmente envia o que lê ao próprio serviço de IA, sob a política de privacidade desse serviço. Uma alteração (banco de dados novo ou renomeado, repertório salvo) só é feita depois que você clica em “Permitir” no Ruru. O Ruru aceita essas conexões somente deste computador e não nos envia nada sobre elas.
 
 ## Outros serviços que o aplicativo contata
 
 Essas solicitações saem diretamente do seu computador. Cada serviço vê seu endereço IP e aplica a própria política de privacidade.
 
 - Lichess, ativado por padrão: os grandes torneios em andamento são verificados enquanto a janela principal está aberta (Configurações → Assistir ao vivo), e posições com até 7 peças são consultadas em tablebases de finais (Configurações → Tablebases online).
-- Lichess, quando você o usa: partidas ao vivo, o login que você mesmo inicia (o token fica armazenado apenas no seu computador), partidas dos nomes de usuário que você digita.
+- Lichess, quando você o usa: partidas ao vivo, o login que você mesmo inicia (o token fica armazenado apenas no seu computador), partidas dos nomes de usuário que você digita, estatísticas de aberturas para as posições de um repertório que você monta.
 - Chess.com, quando você o usa: partidas públicas dos nomes de usuário que você digita.
 - Lichess (consultas de jogadores da FIDE), quando você o usa: o ID FIDE que você pesquisa ao se preparar para um adversário.
-- GitHub e GitHub Pages (ruruchess.github.io): a verificação de nova versão, ativada por padrão (Configurações), o download de uma nova versão, que começa sozinho a menos que você o desative em Configurações (a instalação sempre espera o seu clique), o catálogo de torneios quando você abre a aba Torneios presenciais (atualizado no máximo a cada 6 horas) e os downloads que você pede (Stockfish, Lc0, Maia, coleções de problemas e o pacote opcional do leitor de livros escaneados). O Stockfish é baixado na primeira inicialização se você o deixar selecionado no instalador.
-- database.lichess.org e storage.lczero.org: downloads que você pede.
+- GitHub e GitHub Pages (ruruchess.github.io): a verificação de nova versão, ativada por padrão (Configurações), o download de uma nova versão, que começa sozinho a menos que você o desative em Configurações (a instalação sempre espera o seu clique), o catálogo de torneios quando você abre a aba Torneios presenciais (atualizado no máximo a cada 6 horas) e os downloads que você pede (Stockfish, Lc0, Maia, coleções de problemas, o pacote opcional do leitor de livros escaneados, o modelo para lances por voz e o programa Whisper). O Stockfish é baixado na primeira inicialização se você o deixar selecionado no instalador.
+- database.lichess.org, storage.lczero.org e huggingface.co (o modelo do Whisper): downloads que você pede.
+- O serviço de IA que você mesmo conecta: veja “Assistente de IA”.
 - lumbrasgigabase.com, chess-results.com, calendar.fide.com e translate.google.com: abrem no seu navegador apenas quando você clica nos links deles (página do banco de dados de referência ou links de torneios presenciais).
 - YouTube (Google), Twitch (Amazon) e Kick, apenas quando você usa o painel Vídeo: nada se conecta até você mesmo colar um link de vídeo ou, em uma análise compartilhada, clicar em “Assistir” em um vídeo compartilhado pelo anfitrião ou por um participante com permissão para editar (de novo a cada novo vídeo). Os vídeos são carregados diretamente de youtube-nocookie.com, player.twitch.tv ou player.kick.com, sob a política de privacidade de cada serviço (para o YouTube: Política de Privacidade do Google em https://policies.google.com/privacy e Termos de Serviço do YouTube em https://www.youtube.com/t/terms).
 

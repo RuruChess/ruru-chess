@@ -193,7 +193,7 @@ export function AboutSection({ databasesDir }: { databasesDir: string }) {
       <p className="small">
         <b>{L('Το Ruru Chess δεν έχει καμία σχέση με την ChessBase GmbH.', 'Ruru Chess has no connection with ChessBase GmbH.')}</b>
         <br />
-        {L('Ούτε με το Lichess, το Chess.com ή τη FIDE. Τα σήματα ανήκουν στους κατόχους τους.', 'Nor with Lichess, Chess.com or FIDE. Trademarks belong to their owners.')}
+        {L('Ούτε με το Lichess, το Chess.com, τη HIARCS ή τη FIDE. Τα σήματα ανήκουν στους κατόχους τους.', 'Nor with Lichess, Chess.com, HIARCS or FIDE. Trademarks belong to their owners.')}
       </p>
       <div className="row gap wrap">
         <button onClick={() => openTab(NOTES_TAB)}>
