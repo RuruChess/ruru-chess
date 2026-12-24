@@ -560,7 +560,9 @@ async function main() {
   });
 
   await check('Καρτέλα Ανοίγματα: κινήσεις, βελάκια, ταξινόμηση στηλών, Πίσω/Μπροστά/Αρχή', async () => {
-    await page.locator('.tab', { hasText: DB_NAME }).click();
+    // from the library, not from its tab: the reload in the «Παίξε» check closes the tabs of databases
+    await page.locator('[data-guide="tab-library"]').click();
+    await win().locator('.db-card').filter({ hasText: DB_NAME }).getByRole('button', { name: 'Άνοιγμα' }).click();
     await win().locator('.db-side button', { hasText: 'Ανοίγματα' }).click();
     await win().locator('.openings-pane').waitFor();
     // wait for starting tree to load (e4 and d4)
