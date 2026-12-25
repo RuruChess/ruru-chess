@@ -307,10 +307,10 @@ async function main() {
   // console "Failed to load resource" messages are caught with their URL by the response checker
   page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && errors.push(`κονσόλα: ${m.text()}`));
   page.on('pageerror', (e) => errors.push(`σελίδα: ${e.message}`));
-  // exception: 410 on list rows invalidated by a save (the list gets a new key and reloads)
+  // exceptions: 410 on list rows invalidated by a save (the list gets a new key and reloads), 499 on a search the page itself cancelled
   page.on('response', (r) => {
     const url = r.url().replace(base, '');
-    if (r.status() >= 400 && !(r.status() === 410 && /^\/api\/db\/[^/]+\/rows\?/.test(url))) errors.push(`${r.status()} ${r.request().method()} ${url}`);
+    if (r.status() >= 400 && r.status() !== 499 && !(r.status() === 410 && /^\/api\/db\/[^/]+\/rows\?/.test(url))) errors.push(`${r.status()} ${r.request().method()} ${url}`);
   });
 
   const pgnFile = path.join(docs, `${DB_NAME}.pgn`);
