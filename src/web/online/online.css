@@ -390,9 +390,11 @@
   overflow: auto;
   --topbar-h: 52px;
   --statusbar-h: 0px;
+  /* the same as --topbar-h, which .tx sets for the app */
+  --ol-top: 52px;
 }
 .ol-page .tx {
-  min-height: 100%;
+  height: calc(100% - var(--ol-top));
 }
 .ol-top {
   display: flex;
@@ -443,6 +445,8 @@
   }
   .ol-page .tx {
     --pad: 12px;
+    height: auto;
+    min-height: calc(100% - var(--ol-top));
   }
   .ol-page .tx-side {
     overflow: visible;

@@ -2,6 +2,12 @@
  * Guest page: opened via the /g/<id> link sent by the host from Ruru. Requires no
  * installation or account; the guest token stays in their browser so they can rejoin the same game.
  */
+// before the components, which bring their own styles: online.css has the last word on this page
+import '../../src/web/styles.css';
+import '../../src/web/tactics/tactics.css';
+import '../../src/web/play/play.css';
+import '../../src/web/online/online.css';
+import '../../src/web/watch/watch.css';
 import { StrictMode, Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Copy, Download, Moon, Radio, Swords } from 'lucide-react';
@@ -14,11 +20,6 @@ import { useOnlineRoom } from '../../src/web/online/useRoom.ts';
 import { FriendsRace } from '../../src/web/race/FriendsRace.tsx';
 import { AnalysisPage } from './analysis.tsx';
 import { LegalText, legalTitle, type LegalDoc } from '../../src/web/components/LegalText.tsx';
-import '../../src/web/styles.css';
-import '../../src/web/tactics/tactics.css';
-import '../../src/web/play/play.css';
-import '../../src/web/online/online.css';
-import '../../src/web/watch/watch.css';
 
 // separate chunk: license texts are not downloaded by users joining a game
 const Licenses = lazy(() => import('./licenses.tsx'));
