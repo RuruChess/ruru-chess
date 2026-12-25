@@ -1,0 +1,506 @@
+/**
+ * Night Flight with friends: shared live tactics race over the relay (/wr/<id>).
+ * Everyone solves the same 12 puzzles while every owl flies live up the sky to the moon.
+ * Shared between the Ruru desktop app and the /r/<id> guest browser page.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { Check, CircleStop, Copy, FlipVertical2, LogOut, Moon, Play, RotateCcw, Trophy, Users } from 'lucide-react';
+import {
+  FLIGHT,
+  RACE_OWLS,
+  REST_MS,
+  flightTime,
+  raceStandings,
+  type RaceLevel,
+  type RacePuzzle,
+} from '../../core/race.ts';
+import { Board } from '../components/Board.tsx';
+import { Spinner } from '../components/ui/Progress.tsx';
+import { Segmented } from '../components/ui/Segmented.tsx';
+import { L, Lv, fmtNum } from '../i18n.ts';
+import { BotFace } from '../play/faces.tsx';
+import { playSound } from '../sounds.ts';
+import { MoveInput, fmtRating, useBoardSettings } from '../tactics/common.tsx';
+import { boardUci, firstSolverPly, sideToMove, type LinePuzzle } from '../tactics/logic.ts';
+import { usePuzzleBoard, type OnBoard } from '../tactics/usePuzzleBoard.ts';
+import { Sky, type Flyer } from './Sky.tsx';
+import { useRaceRoom } from './useRaceRoom.ts';
+
+const RACE_LEVEL_LABELS: Record<RaceLevel, () => string> = {
+  easy: () => L('Εύκολο', 'Easy'),
+  medium: () => L('Μεσαίο', 'Medium'),
+  hard: () => L('Δύσκολο', 'Hard'),
+};
+
+function toLinePuzzle(p: RacePuzzle): LinePuzzle {
+  return { id: p.id, fen: p.fen, moves: p.moves, pre: sideToMove(p.fen) !== p.color, color: p.color, rating: p.rating };
+}
+
+function partOf(cur: OnBoard | null): number {
+  if (!cur || cur.right || cur.flash) return 0;
+  const first = firstSolverPly(cur.p);
+  return (cur.ply - first) / (cur.p.moves.length - first + 1);
+}
+
+function formatCode(id: string): string {
+  return `${id.slice(0, 4)} ${id.slice(4)}`;
+}
+
+/** Local progress through the current round's puzzles. */
+interface LocalFlight {
+  round: number;
+  started: boolean;
+  solved: number;
+  way: RacePuzzle[];
+  spare: RacePuzzle[];
+  missed: string[];
+  restEnd: number | null;
+}
+
+export function FriendsRace({
+  server,
+  id,
+  token,
+  name,
+  onToken,
+  onLoadNewRound,
+  onRetry,
+  onLeave,
+}: {
+  server: string;
+  id: string;
+  token: string | null;
+  name?: string;
+  onToken?: (t: string) => void;
+  /** desktop host only: loads a fresh puzzle batch for another round in the same room */
+  onLoadNewRound?: (level: RaceLevel) => Promise<{ puzzles: RacePuzzle[]; spare: RacePuzzle[] }>;
+  onRetry?: (ids: string[]) => void;
+  onLeave?: () => void;
+}) {
+  const bs = useBoardSettings();
+  const conn = useRaceRoom(server, id, token, { name, onToken });
+  const state = conn.state;
+  const [now, setNow] = useState(Date.now());
+  const [copied, setCopied] = useState(false);
+  const [flipped, setFlipped] = useState(false);
+  const [nextLevel, setNextLevel] = useState<RaceLevel>('medium');
+  const [busyAgain, setBusyAgain] = useState(false);
+  const [local, setLocal] = useState<LocalFlight | null>(null);
+  const localRef = useRef<LocalFlight | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const putLocal = (next: LocalFlight | null) => {
+    localRef.current = next;
+    setLocal(next);
+  };
+
+  // keep default rematch level synced to room level
+  useEffect(() => {
+    if (state?.level) setNextLevel(state.level);
+  }, [state?.level]);
+
+  // tick every 150ms while flying (for countdown, clock, and resting indicators)
+  const flying = state?.phase === 'fly';
+  useEffect(() => {
+    if (!flying) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 150);
+    return () => clearInterval(t);
+  }, [flying]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+
+  const board = usePuzzleBoard({
+    solved: () => {
+      const r = localRef.current;
+      const st = stateRef.current;
+      if (!r || !r.started || st?.phase !== 'fly') return;
+      const idx = r.solved;
+      conn.send({ t: 'solve', round: r.round, idx });
+      const nextSolved = idx + 1;
+      const nextWay = r.way.slice(1);
+      const next: LocalFlight = { ...r, solved: nextSolved, way: nextWay, restEnd: null };
+      putLocal(next);
+      if (nextSolved >= FLIGHT || !nextWay.length) {
+        board.stop();
+        playSound('success');
+      } else {
+        setFlipped(false);
+        board.show(toLinePuzzle(nextWay[0]));
+      }
+    },
+    missed: () => {
+      const r = localRef.current;
+      const st = stateRef.current;
+      if (!r || !r.started || st?.phase !== 'fly') return;
+      const missed = r.way[0];
+      conn.send({ t: 'miss', round: r.round, idx: r.solved });
+      const other = [...r.spare].sort((a, b) => Math.abs(a.rating - missed.rating) - Math.abs(b.rating - missed.rating))[0] ?? missed;
+      const restEnd = Date.now() + REST_MS;
+      const next: LocalFlight = {
+        ...r,
+        missed: r.missed.includes(missed.id) ? r.missed : [...r.missed, missed.id],
+        way: [other, ...r.way.slice(1)],
+        spare: r.spare.filter((p) => p !== other),
+        restEnd,
+      };
+      putLocal(next);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        const cur = localRef.current;
+        if (!cur || stateRef.current?.phase !== 'fly' || cur.solved >= FLIGHT) return;
+        putLocal({ ...cur, restEnd: null });
+        setFlipped(false);
+        if (cur.way[0]) board.show(toLinePuzzle(cur.way[0]));
+      }, REST_MS);
+    },
+  });
+
+  // synchronise local flight with room round & phase
+  useEffect(() => {
+    if (!state) return;
+    const me = state.players.find((p) => p.pid === conn.pid);
+    if (state.phase === 'lobby') {
+      clearTimeout(timer.current);
+      board.clear();
+      putLocal(null);
+      return;
+    }
+    if (state.phase === 'over') {
+      clearTimeout(timer.current);
+      board.stop();
+      return;
+    }
+    if (state.phase === 'fly' && state.puzzles.length) {
+      const cur = localRef.current;
+      if (!cur || cur.round !== state.round) {
+        clearTimeout(timer.current);
+        board.clear();
+        const alreadySolved = me?.solved ?? 0;
+        const way = state.puzzles.slice(alreadySolved);
+        putLocal({
+          round: state.round,
+          started: false,
+          solved: alreadySolved,
+          way,
+          spare: [...state.spare],
+          missed: [],
+          restEnd: null,
+        });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.phase, state?.round, state?.puzzles.length, conn.pid]);
+
+  // begin showing the first puzzle right when the synchronised countdown reaches 0
+  const serverNow = now + conn.offset;
+  const countdownLeft = state?.phase === 'fly' ? Math.max(0, state.startedAt - serverNow) : 0;
+  const countNum = countdownLeft > 0 ? Math.min(3, Math.ceil(countdownLeft / 700)) : 0;
+  const raceElapsed =
+    state?.phase === 'fly'
+      ? Math.max(0, serverNow - state.startedAt)
+      : state?.phase === 'over' && state.startedAt && state.endedAt
+        ? Math.max(0, state.endedAt - state.startedAt)
+        : 0;
+
+  useEffect(() => {
+    if (state?.phase !== 'fly' || !local || local.started || local.solved >= FLIGHT) return;
+    if (countdownLeft > 0) return;
+    const startedLocal: LocalFlight = { ...local, started: true };
+    putLocal(startedLocal);
+    if (startedLocal.way[0]) {
+      setFlipped(false);
+      board.show(toLinePuzzle(startedLocal.way[0]));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.phase, local?.round, local?.started, countdownLeft]);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const link = `${server.replace(/\/+$/, '')}/r/${id}`;
+  const isHost = conn.role === 'host';
+  const me = state?.players.find((p) => p.pid === conn.pid) ?? null;
+  const cur = board.cur;
+  const color = cur?.p.color ?? 'white';
+  const finishedMe = (local?.solved ?? me?.solved ?? 0) >= FLIGHT;
+  const canMove = Boolean(state?.phase === 'fly' && local?.started && !finishedMe && local.restEnd === null && cur?.open);
+
+  const flyers: Flyer[] = (state?.players ?? []).map((p) => {
+    const isMe = p.pid === conn.pid;
+    const at = isMe
+      ? Math.min(1, ((local?.solved ?? p.solved) + (state?.phase === 'fly' && local?.started && !finishedMe ? partOf(cur) : 0)) / FLIGHT)
+      : p.finishedMs !== null
+        ? 1
+        : Math.min(1, p.solved / FLIGHT);
+    const resting = isMe ? local?.restEnd !== null : p.restUntil > 0 && raceElapsed < p.restUntil;
+    return {
+      id: p.pid,
+      name: isMe ? L('Εσύ', 'You') : p.name,
+      owl: p.owl,
+      at,
+      you: isMe,
+      resting: state?.phase === 'fly' && countdownLeft === 0 ? resting : false,
+      mood: p.finishedMs !== null ? 'proud' : resting ? 'worried' : 'calm',
+    };
+  });
+
+  const handleAgain = async () => {
+    if (!onLoadNewRound || busyAgain) return;
+    setBusyAgain(true);
+    try {
+      const batch = await onLoadNewRound(nextLevel);
+      conn.send({ t: 'again', level: nextLevel, puzzles: batch.puzzles, spare: batch.spare });
+    } finally {
+      setBusyAgain(false);
+    }
+  };
+
+  if (conn.status === 'gone' || conn.status === 'full') {
+    return (
+      <div className="tx-center">
+        <div className="panel tx-task" style={{ maxWidth: 420 }}>
+          <h1>{conn.status === 'full' ? L('Ο αγώνας είναι γεμάτος', 'The race is full') : L('Ο αγώνας δεν υπάρχει πια', 'This race no longer exists')}</h1>
+          <p className="muted">
+            {conn.status === 'full'
+              ? L('Το δωμάτιο έφτασε το όριο παικτών.', 'This room has reached the player limit.')
+              : L('Το link έληξε ή δεν είναι σωστό.', 'The link has expired or is not valid.')}
+          </p>
+          {onLeave && (
+            <button type="button" className="btn btn-primary" onClick={onLeave}>
+              {L('Πίσω', 'Back')}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (!state) {
+    return (
+      <div className="tx-center">
+        <Spinner label={L('Σύνδεση στον αγώνα…', 'Connecting to the race…')} />
+      </div>
+    );
+  }
+
+  const standings = raceStandings(state.players);
+  const myMissed = local?.missed ?? [];
+
+  return (
+    <div className="tx-main">
+      <section className="tx-board" aria-label={L('Σκακιέρα', 'Board')} data-puzzle={cur?.p.id}>
+        <Board
+          fen={cur?.fen ?? '8/8/8/8/8/8/8/8 w - - 0 1'}
+          orientation={flipped ? (color === 'white' ? 'black' : 'white') : color}
+          movable={canMove ? color : 'none'}
+          lastMove={cur?.last}
+          shapes={cur?.right ? [cur.right.shape] : undefined}
+          theme={bs.theme}
+          pieceSet={bs.pieceSet}
+          coordinates={bs.coordinates}
+          animationMs={Math.min(bs.animationMs, 160)}
+          oneClick={bs.oneClick}
+          onMove={(from, to, promo) => {
+            const uci = canMove && cur ? boardUci(cur.fen, from, to, promo) : null;
+            if (uci) board.move(uci);
+          }}
+        />
+        {cur?.flash && <span className="tx-flash" aria-hidden>{`✗ ${cur.flash}`}</span>}
+      </section>
+
+      <aside className="tx-side">
+        <div className="panel tx-task tx-run">
+          <div className="tx-turn">
+            <Moon className="ic" aria-hidden />
+            <span>
+              {L('Νυχτερινή πτήση', 'Night Flight')} · {RACE_LEVEL_LABELS[state.level]()}
+            </span>
+            {state.phase === 'fly' && cur && !finishedMe && (
+              <span className="faint tx-id">
+                {color === 'white' ? L('Λευκά', 'White') : L('Μαύρα', 'Black')} · {fmtRating(cur.p.rating)}
+              </span>
+            )}
+            {onLeave && (
+              <button type="button" className="btn btn-ghost btn-icon btn-sm" style={{ marginLeft: 'auto' }} title={L('Έξοδος από τον αγώνα', 'Leave the race')} aria-label={L('Έξοδος από τον αγώνα', 'Leave the race')} onClick={onLeave}>
+                <LogOut className="ic ic-sm" aria-hidden />
+              </button>
+            )}
+          </div>
+
+          {state.phase === 'lobby' && (
+            <>
+              <div className="race-link-row">
+                <input className="input" readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="Link" />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    void navigator.clipboard?.writeText(link).then(
+                      () => setCopied(true),
+                      () => {},
+                    )
+                  }
+                >
+                  {copied ? <Check className="ic ic-sm" aria-hidden /> : <Copy className="ic ic-sm" aria-hidden />}
+                  {copied ? L('Αντιγράφηκε', 'Copied') : L('Αντιγραφή', 'Copy')}
+                </button>
+              </div>
+              <div className="faint small race-code">
+                {L('Κωδικός:', 'Code:')} <b className="tnum">{formatCode(state.id)}</b> · <Users className="ic ic-sm" aria-hidden /> {state.players.filter((p) => p.online).length}
+              </div>
+
+              <div className="race-owl-pick" role="group" aria-label={L('Διάλεξε κουκουβάγια', 'Choose your owl')}>
+                {RACE_OWLS.slice(0, 8).map((o) => (
+                  <button
+                    key={o}
+                    type="button"
+                    className={`race-owl-btn${me?.owl === o ? ' on' : ''}`}
+                    aria-pressed={me?.owl === o}
+                    onClick={() => conn.send({ t: 'owl', owl: o })}
+                  >
+                    <BotFace bot={{ id: o }} mood={me?.owl === o ? 'happy' : 'calm'} />
+                  </button>
+                ))}
+              </div>
+
+              <ul className="race-roster">
+                {state.players.map((p) => (
+                  <li key={p.pid} className={p.pid === conn.pid ? 'is-you' : undefined}>
+                    <span className="flight-face" aria-hidden>
+                      <BotFace bot={{ id: p.owl }} mood="calm" />
+                    </span>
+                    <span className="ellipsis">{p.pid === conn.pid ? L('Εσύ', 'You') : p.name}</span>
+                    {!p.online && <span className="faint small">{L('εκτός', 'offline')}</span>}
+                  </li>
+                ))}
+              </ul>
+
+              {isHost ? (
+                <div className="tx-actions tx-actions-done">
+                  <button type="button" className="btn btn-primary btn-lg" disabled={conn.status !== 'open'} onClick={() => conn.send({ t: 'start' })}>
+                    <Play className="ic" aria-hidden />
+                    {L('Ξεκίνα τον αγώνα', 'Start the race')}
+                  </button>
+                </div>
+              ) : (
+                <p className="muted small" style={{ margin: 0 }}>
+                  {L('Περιμένουμε τον οικοδεσπότη να ξεκινήσει τον αγώνα…', 'Waiting for the host to start the race…')}
+                </p>
+              )}
+            </>
+          )}
+
+          {state.phase === 'fly' && (
+            <>
+              <div className="tx-run-top">
+                <div className="tx-clock tnum" role="timer" aria-label={L('Χρόνος', 'Time')}>
+                  {countdownLeft > 0 ? `0:00` : flightTime(raceElapsed).slice(0, -2)}
+                </div>
+                <div className="tx-score">
+                  <span className="tnum">
+                    {local?.solved ?? me?.solved ?? 0}/{FLIGHT}
+                  </span>
+                </div>
+              </div>
+
+              {finishedMe ? (
+                <div className="tx-verdict is-ok" role="status">
+                  <Trophy className="ic" aria-hidden />
+                  <span>
+                    {me?.finishedMs != null
+                      ? Lv('Έφτασες στο φεγγάρι σε {t}!', 'You reached the moon in {t}!', { t: flightTime(me.finishedMs) })
+                      : L('Έφτασες στο φεγγάρι!', 'You reached the moon!')}
+                  </span>
+                </div>
+              ) : local?.restEnd !== null && local ? (
+                <div className="flight-rest" role="status">
+                  <span>{cur?.right ? Lv('Σωστό ήταν {san}', '{san} was right', { san: cur.right.san }) : '…'}</span>
+                  <i style={{ animationDuration: `${REST_MS}ms` }} aria-hidden />
+                </div>
+              ) : countdownLeft === 0 ? (
+                <MoveInput ref={inputRef} fen={cur?.fen ?? ''} ready={canMove} onMove={board.move} resetKey={cur?.p.id ?? ''} />
+              ) : null}
+
+              <div className="tx-actions">
+                <span style={{ flex: 1 }} />
+                <button type="button" className="btn btn-ghost btn-icon" onClick={() => setFlipped((x) => !x)} aria-label={L('Γύρισμα σκακιέρας', 'Flip board')} title={L('Γύρισμα σκακιέρας', 'Flip board')}>
+                  <FlipVertical2 className="ic" aria-hidden />
+                </button>
+                {isHost && (
+                  <button type="button" className="btn btn-ghost" onClick={() => conn.send({ t: 'end' })}>
+                    <CircleStop className="ic" aria-hidden />
+                    {L('Τέλος', 'End')}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          {state.phase === 'over' && (
+            <>
+              <div className="tx-run-over">
+                <h1>
+                  {standings[0]?.pid === conn.pid && standings[0]?.finishedMs !== null
+                    ? L('Πρώτος στο φεγγάρι!', 'First to the moon!')
+                    : L('Τελική κατάταξη', 'Final standings')}
+                </h1>
+              </div>
+
+              <ol className="flight-times">
+                {standings.map((p, i) => (
+                  <li key={p.pid} className={p.pid === conn.pid ? 'is-you' : undefined}>
+                    <span className="tnum">{i + 1}</span>
+                    <span className="flight-face" aria-hidden>
+                      <BotFace bot={{ id: p.owl }} mood={i === 0 ? 'proud' : 'calm'} />
+                    </span>
+                    <span className="ellipsis">{p.pid === conn.pid ? L('Εσύ', 'You') : p.name}</span>
+                    <b className="tnum">{p.finishedMs !== null ? flightTime(p.finishedMs) : `${p.solved}/${FLIGHT}`}</b>
+                  </li>
+                ))}
+              </ol>
+
+              {isHost && onLoadNewRound && (
+                <>
+                  <Segmented<RaceLevel>
+                    value={nextLevel}
+                    label={L('Επίπεδο', 'Level')}
+                    onChange={setNextLevel}
+                    options={(Object.keys(RACE_LEVEL_LABELS) as RaceLevel[]).map((v) => ({ value: v, label: RACE_LEVEL_LABELS[v]() }))}
+                  />
+                  <div className="tx-actions tx-actions-done">
+                    <button type="button" className="btn btn-primary" disabled={busyAgain} onClick={() => void handleAgain()}>
+                      <RotateCcw className="ic" aria-hidden />
+                      {L('Νέος αγώνας', 'New race')}
+                    </button>
+                    {onRetry && myMissed.length > 0 && (
+                      <button type="button" className="btn btn-secondary" onClick={() => onRetry(myMissed)}>
+                        {Lv('Τα λάθη ξανά ({n})', 'Your mistakes again ({n})', { n: fmtNum(myMissed.length) })}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {(!isHost || !onLoadNewRound) && onRetry && myMissed.length > 0 && (
+                <div className="tx-actions tx-actions-done">
+                  <button type="button" className="btn btn-secondary" onClick={() => onRetry(myMissed)}>
+                    {Lv('Τα λάθη ξανά ({n})', 'Your mistakes again ({n})', { n: fmtNum(myMissed.length) })}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <Sky flyers={flyers} flying={state.phase === 'fly' && countdownLeft === 0} message={countNum ? String(countNum) : undefined} />
+      </aside>
+    </div>
+  );
+}

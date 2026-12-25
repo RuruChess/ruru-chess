@@ -1,12 +1,20 @@
 /**
  * Night Flight, the tactics race of the owls: everyone has the same number of puzzles to solve, and each solved puzzle
  * brings an owl closer to the moon. A missed one gives nothing and costs a short rest, while its solution is shown.
+ * Works both solo (against your best flight and a steady owl) and with friends over the relay.
  */
+import { Position } from './chess.ts';
 
 /** Puzzles to solve on the way to the moon. */
 export const FLIGHT = 12;
 /** Rest after a mistake (ms). */
 export const REST_MS = 5000;
+/** Maximum players in a friends race room. */
+export const RACE_MAX_PLAYERS = 12;
+/** Countdown before the race starts (ms). */
+export const RACE_COUNTDOWN_MS = 2100;
+/** Tolerance for network delay at the end of a rest penalty (ms). */
+const REST_GRACE_MS = 400;
 
 export type RaceLevel = 'easy' | 'medium' | 'hard';
 
@@ -16,6 +24,30 @@ export const RACE_LEVELS: Record<RaceLevel, { ratings: number[]; owl: string; pa
   medium: { ratings: [1150, 1250, 1350, 1450], owl: 'student', pace: 14_000 },
   hard: { ratings: [1700, 1850, 2000, 2150], owl: 'expert', pace: 24_000 },
 };
+
+/** Owl portraits available for players in a friends race. */
+export const RACE_OWLS = [
+  'full',
+  'chick',
+  'attacker',
+  'student',
+  'endgame',
+  'cafe',
+  'solid',
+  'kid',
+  'hunter',
+  'wall',
+  'beginner',
+  'expert',
+  'club',
+  'knight',
+  'master',
+  'oracle',
+] as const;
+
+export const isRaceLevel = (v: unknown): v is RaceLevel => v === 'easy' || v === 'medium' || v === 'hard';
+
+export const isRaceOwl = (v: unknown): v is string => typeof v === 'string' && (RACE_OWLS as readonly string[]).includes(v);
 
 /** The level that suits a puzzle rating. */
 export const raceLevelFor = (rating: number): RaceLevel => (rating < 1100 ? 'easy' : rating < 1650 ? 'medium' : 'hard');
@@ -36,4 +68,203 @@ export function flownAt(splits: readonly number[], ms: number): number {
 export function flightTime(ms: number): string {
   const tenths = Math.max(0, Math.round(ms / 100));
   return `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`;
+}
+
+// ---------------------------------------------------------------------------
+// Friends race (relay room rules)
+
+/** Compact puzzle carried over the relay for a friends race. */
+export interface RacePuzzle {
+  id: string;
+  fen: string;
+  moves: string[];
+  rating: number;
+  color: 'white' | 'black';
+}
+
+export interface RacePlayer {
+  pid: string;
+  name: string;
+  owl: string;
+  online: boolean;
+  solved: number;
+  /** ms from startedAt when each puzzle was solved */
+  splits: number[];
+  errors: number;
+  /** ms from startedAt until which the owl rests (0 if not resting) */
+  restUntil: number;
+  /** ms from startedAt when the player reached the moon, or null */
+  finishedMs: number | null;
+}
+
+export interface RaceRoomState {
+  id: string;
+  round: number;
+  level: RaceLevel;
+  phase: 'lobby' | 'fly' | 'over';
+  host: string;
+  /** server timestamp (ms) when the flight begins (after countdown); 0 in lobby */
+  startedAt: number;
+  /** server timestamp (ms) when the race ended; 0 until over */
+  endedAt: number;
+  players: RacePlayer[];
+  /** puzzles of the round; hidden (empty) while in lobby */
+  puzzles: RacePuzzle[];
+  spare: RacePuzzle[];
+}
+
+export type RaceClientMsg =
+  | { t: 'start' }
+  | { t: 'solve'; round: number; idx: number }
+  | { t: 'miss'; round: number; idx: number }
+  | { t: 'end' }
+  | { t: 'again'; level: RaceLevel; puzzles: RacePuzzle[]; spare: RacePuzzle[] }
+  | { t: 'owl'; owl: string }
+  | { t: 'ping' };
+
+export type RaceServerMsg =
+  | { t: 'welcome'; pid: string; role: 'host' | 'guest'; token?: string }
+  | { t: 'state'; state: RaceRoomState; now: number }
+  | { t: 'error'; msg: string }
+  | { t: 'pong' };
+
+const UCI_RE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+
+/** Validates and normalises a list of compact puzzles from the network; null if invalid. */
+export function cleanRacePuzzles(raw: unknown, min: number, max: number): RacePuzzle[] | null {
+  if (!Array.isArray(raw) || raw.length < min || raw.length > max) return null;
+  const out: RacePuzzle[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') return null;
+    const o = item as Record<string, unknown>;
+    if (typeof o.id !== 'string' || !o.id.trim() || o.id.length > 48) return null;
+    if (typeof o.fen !== 'string' || o.fen.length > 120) return null;
+    try {
+      Position.fromFen(o.fen);
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(o.moves) || o.moves.length < 1 || o.moves.length > 16) return null;
+    if (!o.moves.every((m) => typeof m === 'string' && UCI_RE.test(m))) return null;
+    const rating = Math.round(Number(o.rating));
+    if (!Number.isFinite(rating) || rating < 0 || rating > 4000) return null;
+    if (o.color !== 'white' && o.color !== 'black') return null;
+    out.push({ id: o.id.trim(), fen: o.fen, moves: [...o.moves], rating, color: o.color });
+  }
+  return out;
+}
+
+/** Extracts an 8-char race room id from a link (".../r/abcdefgh") or raw code ("abcd efgh"). */
+export function parseRaceLink(input: string): string | null {
+  const s = input.trim();
+  const urlMatch = /\/r\/([a-z2-9]{8})(?:[/?#]|$)/i.exec(s);
+  if (urlMatch) return urlMatch[1].toLowerCase();
+  const clean = s.toLowerCase().replace(/[\s-]+/g, '');
+  return /^[a-z2-9]{8}$/.test(clean) ? clean : null;
+}
+
+export function createRaceState(id: string, hostName: string, level: RaceLevel, puzzles: RacePuzzle[], spare: RacePuzzle[]): RaceRoomState {
+  return {
+    id,
+    round: 1,
+    level,
+    phase: 'lobby',
+    host: 'h',
+    startedAt: 0,
+    endedAt: 0,
+    players: [
+      {
+        pid: 'h',
+        name: hostName,
+        owl: RACE_OWLS[0],
+        online: false,
+        solved: 0,
+        splits: [],
+        errors: 0,
+        restUntil: 0,
+        finishedMs: null,
+      },
+    ],
+    puzzles,
+    spare,
+  };
+}
+
+/** State sent to clients: hides the puzzles until the race has started. */
+export function raceStateView(state: RaceRoomState): RaceRoomState {
+  if (state.phase === 'lobby') return { ...state, puzzles: [], spare: [] };
+  return state;
+}
+
+/** Starts the race from the lobby with a short synchronised countdown. */
+export function startRace(state: RaceRoomState, now: number): RaceRoomState | null {
+  if (state.phase !== 'lobby' || state.puzzles.length < FLIGHT) return null;
+  return {
+    ...state,
+    phase: 'fly',
+    startedAt: now + RACE_COUNTDOWN_MS,
+    endedAt: 0,
+    players: state.players.map((p) => ({ ...p, solved: 0, splits: [], errors: 0, restUntil: 0, finishedMs: null })),
+  };
+}
+
+/** Records a solved puzzle for `pid`. Closes the race automatically once all online players reach the moon. */
+export function recordRaceSolve(state: RaceRoomState, pid: string, round: number, idx: number, now: number): RaceRoomState | null {
+  if (state.phase !== 'fly' || round !== state.round || now < state.startedAt) return null;
+  const p = state.players.find((x) => x.pid === pid);
+  if (!p || p.solved !== idx || p.solved >= FLIGHT) return null;
+  const ms = Math.max(1, now - state.startedAt);
+  if (p.restUntil && ms + REST_GRACE_MS < p.restUntil) return null;
+  const solved = p.solved + 1;
+  const splits = [...p.splits, ms];
+  const finishedMs = solved === FLIGHT ? ms : null;
+  const players = state.players.map((x) => (x.pid === pid ? { ...x, solved, splits, restUntil: 0, finishedMs } : x));
+  const active = players.filter((x) => x.online);
+  const allDone = active.length > 0 && active.every((x) => x.finishedMs !== null);
+  return { ...state, players, phase: allDone ? 'over' : 'fly', endedAt: allDone ? now : 0 };
+}
+
+/** Records a mistake for `pid` and applies the 5-second rest penalty. */
+export function recordRaceMiss(state: RaceRoomState, pid: string, round: number, idx: number, now: number): RaceRoomState | null {
+  if (state.phase !== 'fly' || round !== state.round || now < state.startedAt) return null;
+  const p = state.players.find((x) => x.pid === pid);
+  if (!p || p.solved !== idx || p.solved >= FLIGHT) return null;
+  const ms = Math.max(0, now - state.startedAt);
+  const players = state.players.map((x) => (x.pid === pid ? { ...x, errors: x.errors + 1, restUntil: ms + REST_MS } : x));
+  return { ...state, players };
+}
+
+/** Ends a running race early (host action). */
+export function finishRace(state: RaceRoomState, now: number): RaceRoomState | null {
+  if (state.phase !== 'fly') return null;
+  return { ...state, phase: 'over', endedAt: now };
+}
+
+/** Prepares a fresh round in the same room with new puzzles and returns to the lobby. */
+export function resetRaceRound(state: RaceRoomState, level: RaceLevel, puzzles: RacePuzzle[], spare: RacePuzzle[]): RaceRoomState {
+  return {
+    ...state,
+    round: state.round + 1,
+    level,
+    phase: 'lobby',
+    startedAt: 0,
+    endedAt: 0,
+    puzzles,
+    spare,
+    players: state.players.map((p) => ({ ...p, solved: 0, splits: [], errors: 0, restUntil: 0, finishedMs: null })),
+  };
+}
+
+/** Standings: finishers first (fastest time), then by most puzzles solved, then earliest last split / fewest mistakes. */
+export function raceStandings(players: readonly RacePlayer[]): RacePlayer[] {
+  return [...players].sort((a, b) => {
+    if (a.finishedMs !== null && b.finishedMs !== null) return a.finishedMs - b.finishedMs;
+    if (a.finishedMs !== null) return -1;
+    if (b.finishedMs !== null) return 1;
+    if (b.solved !== a.solved) return b.solved - a.solved;
+    const la = a.splits.at(-1) ?? 0;
+    const lb = b.splits.at(-1) ?? 0;
+    if (la !== lb) return la - lb;
+    return a.errors - b.errors;
+  });
 }

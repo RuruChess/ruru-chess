@@ -15,12 +15,12 @@ Evangelos Polymeras, Grécia. Contato e denúncias: ruruchessofficial@gmail.com
 - O Assistente de IA e a conexão para outros programas de IA ficam desligados até você ativá-los. A partir daí, partes das suas partidas e livros podem ir para o serviço de IA que você escolheu.
 - A internet é usada apenas pelas funções online listadas abaixo. Algumas vêm ativadas por padrão e podem ser desativadas em Configurações.
 
-## Uma partida ou análise compartilhada por link
+## Uma partida, análise compartilhada ou corrida de tática por link
 
 Se você cria ou abre um link desses, nosso servidor (Cloudflare Workers) recebe:
 
 - o nome que você digita (pode ser um apelido),
-- os lances e o relógio da partida, ou a partida compartilhada com suas variantes, comentários, setas e linhas do motor,
+- os lances e o relógio da partida, a partida compartilhada com suas variantes, comentários, setas, linhas do motor e perguntas/respostas de quiz, ou os exercícios, respostas e tempos de uma corrida de tática,
 - as mensagens de chat de uma partida ou análise compartilhada, com o nome e o horário de cada uma,
 - seu endereço IP e dados do navegador, que a Cloudflare trata para entregar e proteger a conexão.
 

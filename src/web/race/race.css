@@ -248,3 +248,80 @@
     transform: scaleX(0);
   }
 }
+
+/* ---- Night Flight with friends ---- */
+.race-friends-setup {
+  display: grid;
+  gap: 10px;
+}
+
+.race-join-row,
+.race-link-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.race-join-row .input,
+.race-link-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.race-code {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.race-owl-pick {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.race-owl-btn {
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--surface-2);
+  cursor: pointer;
+  overflow: hidden;
+  aspect-ratio: 1;
+}
+
+.race-owl-btn svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.race-owl-btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.race-roster {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 150px;
+  overflow: auto;
+}
+
+.race-roster > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  font-size: 14px;
+}
+
+.race-roster > li.is-you {
+  background: var(--accent-soft);
+  font-weight: var(--fw-semibold);
+}
+

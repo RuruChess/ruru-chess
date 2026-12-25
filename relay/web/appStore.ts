@@ -3,8 +3,20 @@
  * /api/events, which only exists in the app: here it would fail and retry every 2s while the page stayed open.
  * The board only reads its UI settings (settings.ui); they do not exist here, so defaults apply.
  */
-type AppState = { settings?: { ui?: Record<string, unknown> } };
+type AppState = {
+  settings?: {
+    boardTheme?: string;
+    pieceSet?: string;
+    showCoordinates?: boolean;
+    animationMs?: number;
+    ui?: Record<string, unknown>;
+  };
+};
 
 export function useApp<T>(select: (s: AppState) => T): T {
   return select({});
+}
+
+export function reportError(e: unknown): void {
+  console.error(e);
 }

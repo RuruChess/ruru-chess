@@ -4,13 +4,14 @@
  */
 import { StrictMode, Suspense, lazy, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Copy, Download, Radio, Swords } from 'lucide-react';
+import { Copy, Download, Moon, Radio, Swords } from 'lucide-react';
 import { CONTACT_EMAIL } from '../../src/core/features.ts';
 import { APP_LANGS, isAppLang, normalizeLang, type AppLang } from '../../src/core/lang.ts';
 import { L, language, loadLanguage, setLanguage } from '../../src/web/i18n.ts';
 import { parseRoomCode } from '../../src/core/online.ts';
 import { OnlineGame } from '../../src/web/online/OnlineGame.tsx';
 import { useOnlineRoom } from '../../src/web/online/useRoom.ts';
+import { FriendsRace } from '../../src/web/race/FriendsRace.tsx';
 import { AnalysisPage } from './analysis.tsx';
 import { LegalText, legalTitle, type LegalDoc } from '../../src/web/components/LegalText.tsx';
 import '../../src/web/styles.css';
@@ -51,6 +52,7 @@ setLanguage(initialLang);
 
 const ROOM = /^\/g\/([a-z2-9]{8})\/?$/.exec(location.pathname)?.[1] ?? null;
 const SHARED = /^\/a\/([a-z2-9]{8})\/?$/.exec(location.pathname)?.[1] ?? null;
+const RACE = /^\/r\/([a-z2-9]{8})\/?$/.exec(location.pathname)?.[1] ?? null;
 
 const LEGAL = (/^\/(terms|privacy)\/?$/.exec(location.pathname)?.[1] ?? null) as LegalDoc | null;
 const LICENSES = /^\/licenses\/?$/.test(location.pathname);
@@ -78,13 +80,19 @@ function Page() {
   };
   const licensesTitle = L('Κώδικας και άδειες', 'Code and licences');
   const docTitle = LICENSES ? licensesTitle : LEGAL ? legalTitle(LEGAL) : null;
-  document.title = docTitle ? `${docTitle} - Ruru Chess` : SHARED ? L('Κοινή ανάλυση - Ruru', 'Shared analysis - Ruru') : L('Παρτίδα σκάκι - Ruru', 'Chess game - Ruru');
+  document.title = docTitle
+    ? `${docTitle} - Ruru Chess`
+    : SHARED
+      ? L('Κοινή ανάλυση - Ruru', 'Shared analysis - Ruru')
+      : RACE
+        ? L('Νυχτερινή πτήση - Ruru', 'Night Flight - Ruru')
+        : L('Παρτίδα σκάκι - Ruru', 'Chess game - Ruru');
   return (
     <div className="ol-page" key={`${lang}-${ready ? 1 : 0}`}>
       <header className="ol-top">
         <img src="/icon.png" alt="" />
         <span>Ruru</span>
-        <span className="faint small">· {docTitle ?? (SHARED ? L('Κοινή ανάλυση', 'Shared analysis') : L('Παρτίδα με φίλο', 'Game with a friend'))}</span>
+        <span className="faint small">· {docTitle ?? (SHARED ? L('Κοινή ανάλυση', 'Shared analysis') : RACE ? L('Νυχτερινή πτήση', 'Night Flight') : L('Παρτίδα με φίλο', 'Game with a friend'))}</span>
         <span className="ol-spacer" />
         <select
           className="btn btn-ghost btn-sm"
@@ -104,6 +112,8 @@ function Page() {
         <Join id={ROOM} kind="game" />
       ) : SHARED ? (
         <Join id={SHARED} kind="analysis" />
+      ) : RACE ? (
+        <Join id={RACE} kind="race" />
       ) : LICENSES ? (
         <main className="ol-legal">
           <Suspense fallback={null}>
@@ -189,8 +199,8 @@ function NoRoom() {
   );
 }
 
-function Join({ id, kind }: { id: string; kind: 'game' | 'analysis' }) {
-  const tokenKey = `kb.${kind === 'game' ? 'online' : 'share'}.${id}`;
+function Join({ id, kind }: { id: string; kind: 'game' | 'analysis' | 'race' }) {
+  const tokenKey = `kb.${kind === 'game' ? 'online' : kind === 'analysis' ? 'share' : 'race'}.${id}`;
   const [token] = useState(() => read(tokenKey));
   const [name, setName] = useState(() => read('kb.online.name') ?? '');
   const [joined, setJoined] = useState(Boolean(token));
@@ -209,14 +219,20 @@ function Join({ id, kind }: { id: string; kind: 'game' | 'analysis' }) {
           go();
         }}
       >
-        <h1>{kind === 'game' ? L('Σε προσκάλεσαν σε μια παρτίδα σκάκι', 'You are invited to a chess game') : L('Σε προσκάλεσαν σε κοινή ανάλυση', 'You are invited to a shared analysis')}</h1>
+        <h1>
+          {kind === 'game'
+            ? L('Σε προσκάλεσαν σε μια παρτίδα σκάκι', 'You are invited to a chess game')
+            : kind === 'analysis'
+              ? L('Σε προσκάλεσαν σε κοινή ανάλυση', 'You are invited to a shared analysis')
+              : L('Σε προσκάλεσαν σε Νυχτερινή πτήση', 'You are invited to a Night Flight race')}
+        </h1>
         <label className="field">
           <span className="field-label">{L('Το όνομά σου', 'Your name')}</span>
           <input className="input" autoFocus maxLength={24} value={name} placeholder={L('Φίλος', 'Friend')} onChange={(e) => setName(e.target.value)} />
         </label>
         <button type="submit" className="btn btn-primary bots-start">
-          <Swords className="ic" aria-hidden />
-          {kind === 'game' ? L('Μπες στην παρτίδα', 'Join the game') : L('Μπες στην ανάλυση', 'Join the analysis')}
+          {kind === 'race' ? <Moon className="ic" aria-hidden /> : <Swords className="ic" aria-hidden />}
+          {kind === 'game' ? L('Μπες στην παρτίδα', 'Join the game') : kind === 'analysis' ? L('Μπες στην ανάλυση', 'Join the analysis') : L('Μπες στον αγώνα', 'Join the race')}
         </button>
         <span className="faint small">{L('Δεν χρειάζεται λογαριασμός ούτε εγκατάσταση.', 'No account or installation needed.')}</span>
       </form>
@@ -225,6 +241,12 @@ function Join({ id, kind }: { id: string; kind: 'game' | 'analysis' }) {
   }
   const who = name.trim() || L('Φίλος', 'Friend');
   if (kind === 'analysis') return <AnalysisPage id={id} token={token} name={who} onToken={(t) => write(tokenKey, t)} />;
+  if (kind === 'race')
+    return (
+      <div className="tx">
+        <FriendsRace server={location.origin} id={id} token={token} name={who} onToken={(t) => write(tokenKey, t)} />
+      </div>
+    );
   return <Game id={id} token={token} name={who} onToken={(t) => write(tokenKey, t)} />;
 }
 

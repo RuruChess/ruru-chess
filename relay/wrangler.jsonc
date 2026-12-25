@@ -23,6 +23,7 @@
 			"/api/*",
 			"/ws/*",
 			"/wa/*",
+			"/wr/*",
 			"/social"
 		]
 	},
@@ -71,6 +72,10 @@
 				"name": "ANALYSIS",
 				"class_name": "AnalysisRoom"
 			},
+			{
+				"name": "RACE",
+				"class_name": "RaceRoom"
+			},
 			// Φίλοι (src/social.ts)
 			{
 				"name": "DIRECTORY",
@@ -116,6 +121,13 @@
 			"tag": "v4",
 			"new_sqlite_classes": [
 				"Team"
+			]
+		},
+		// Νυχτερινή πτήση με φίλους
+		{
+			"tag": "v5",
+			"new_sqlite_classes": [
+				"RaceRoom"
 			]
 		}
 	]

@@ -3,23 +3,26 @@
  * the level with its steady pace. Rules in `core/race.ts`; the flights are kept with the runs of the other fast modes.
  */
 import { useEffect, useRef, useState } from 'react';
-import { CircleStop, FlipVertical2, Moon, Play, RotateCcw, Trophy } from 'lucide-react';
+import { CircleStop, FlipVertical2, Link2, Moon, Play, RotateCcw, Trophy, Users } from 'lucide-react';
 import { owl } from '../../core/play/owls.ts';
-import { FLIGHT, RACE_LEVELS, REST_MS, flightTime, flownAt, raceLevelFor, steady, type RaceLevel } from '../../core/race.ts';
+import { FLIGHT, RACE_LEVELS, REST_MS, flightTime, flownAt, parseRaceLink, raceLevelFor, steady, type RaceLevel, type RacePuzzle } from '../../core/race.ts';
 import type { Command } from '../commands.ts';
 import { Board } from '../components/Board.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { Keys } from '../components/ui/Kbd.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv, fmtNum } from '../i18n.ts';
+import { playServer, serverBusy, serverDown } from '../online/server.ts';
 import { BotFace } from '../play/faces.tsx';
 import { t2 } from '../play/PlayGame.tsx';
+import { accountOf } from '../social/social.ts';
 import { reportError, useApp } from '../store.ts';
 import { tacticsApi, type CompactPuzzle, type RaceSet, type RunRow } from '../tactics/api.ts';
 import { MoveInput, fmtRating, useBoardSettings, useScreenKeys, type CommandsRef } from '../tactics/common.tsx';
 import { boardUci, firstSolverPly, fromCompact } from '../tactics/logic.ts';
 import { setUiLater, useTactics } from '../tactics/store.ts';
 import { usePuzzleBoard, type OnBoard } from '../tactics/usePuzzleBoard.ts';
+import { FriendsRace } from './FriendsRace.tsx';
 import { Sky, type Flyer } from './Sky.tsx';
 
 export const nightFlight = () => L('Νυχτερινή πτήση', 'Night Flight');
@@ -131,8 +134,19 @@ function Times({ rows }: { rows: Array<{ id: string; owl: string; name: string; 
   );
 }
 
+function toRaceBatch(set: RaceSet): { puzzles: RacePuzzle[]; spare: RacePuzzle[] } {
+  const map = (p: CompactPuzzle): RacePuzzle => ({ id: p.id, fen: p.fen, moves: p.moves, rating: p.rating, color: p.color });
+  return { puzzles: set.puzzles.slice(0, FLIGHT).map(map), spare: set.spare.slice(0, 24).map(map) };
+}
+
 export function NightFlight({ active, commandsRef, onRetry }: { active: boolean; commandsRef: CommandsRef; onRetry: (ids: string[]) => void }) {
   const bs = useBoardSettings();
+  const ui = useApp((s) => (s.settings?.ui ?? {}) as Record<string, unknown>);
+  const [mode, setMode] = useState<'solo' | 'friends'>('solo');
+  const [room, setRoom] = useState<{ server: string; id: string; token: string | null; name: string } | null>(null);
+  const [joinInput, setJoinInput] = useState('');
+  const [roomErr, setRoomErr] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [level, setLevel] = useState(flightLevel);
   const [f, setF] = useState<Flight | null>(null);
   const ref = useRef<Flight | null>(null);
@@ -275,6 +289,68 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
   const home = f?.phase === 'over' && f.splits.length === FLIGHT;
   const missed = f?.done.filter((d) => !d.win).map((d) => d.id) ?? [];
 
+  const playerName = () =>
+    accountOf(ui)?.name || (((ui.friend as { name?: string } | undefined)?.name ?? '') as string).trim() || L('Φίλος', 'Friend');
+
+  const createFriendsRace = async () => {
+    if (creating) return;
+    setRoomErr(null);
+    setCreating(true);
+    const server = playServer(ui);
+    try {
+      const set = await tacticsApi.race(level);
+      const batch = toRaceBatch(set);
+      if (batch.puzzles.length < FLIGHT || !batch.spare.length) {
+        setRoomErr(L('Δεν βρέθηκαν puzzles για τον αγώνα.', 'No puzzles were found for the race.'));
+        return;
+      }
+      const myName = playerName();
+      const res = await fetch(`${server}/api/race/new`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: myName, level, puzzles: batch.puzzles, spare: batch.spare }),
+      });
+      if (res.status === 429) {
+        setRoomErr(serverBusy());
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = (await res.json()) as { id: string; token: string };
+      setRoom({ server, id: j.id, token: j.token, name: myName });
+    } catch {
+      setRoomErr(serverDown(server));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const joinFriendsRace = () => {
+    setRoomErr(null);
+    const id = parseRaceLink(joinInput);
+    if (!id) {
+      setRoomErr(L('Λάθος link ή κωδικός αγώνα (8 γράμματα και ψηφία).', 'Invalid race link or code (8 letters and digits).'));
+      return;
+    }
+    setRoom({ server: playServer(ui), id, token: null, name: playerName() });
+  };
+
+  if (room) {
+    return (
+      <FriendsRace
+        server={room.server}
+        id={room.id}
+        token={room.token}
+        name={room.name}
+        onLoadNewRound={async (lv) => toRaceBatch(await tacticsApi.race(lv))}
+        onRetry={onRetry}
+        onLeave={() => {
+          setRoom(null);
+          setMode('friends');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="tx-main">
       <section className="tx-board" aria-label={L('Σκακιέρα', 'Board')} data-puzzle={cur?.p.id}>
@@ -313,6 +389,20 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
             </div>
           ) : f.phase === 'ready' || f.phase === 'count' ? (
             <>
+              {f.phase === 'ready' && (
+                <Segmented<'solo' | 'friends'>
+                  value={mode}
+                  label={L('Τρόπος', 'Mode')}
+                  onChange={(v) => {
+                    setMode(v);
+                    setRoomErr(null);
+                  }}
+                  options={[
+                    { value: 'solo', label: L('Μόνος', 'Solo') },
+                    { value: 'friends', label: L('Με φίλους', 'With friends') },
+                  ]}
+                />
+              )}
               <p className="muted tx-prompt">{Lv('Λύσε {n} puzzles και φτάσε στο φεγγάρι. Κάθε λάθος σε σταματά για {s}″.', 'Solve {n} puzzles and reach the moon. Every mistake stops you for {s}″.', { n: FLIGHT, s: REST_MS / 1000 })}</p>
               <Segmented<RaceLevel>
                 value={level}
@@ -324,15 +414,49 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
                 }}
                 options={(Object.keys(LEVELS) as RaceLevel[]).map((v) => ({ value: v, label: LEVELS[v]() }))}
               />
-              <Times rows={rivals} />
-              <div className="tx-actions tx-actions-done">
-                <button ref={startRef} type="button" className="btn btn-primary btn-lg" disabled={f.phase !== 'ready' || f.way.length < FLIGHT} onClick={start}>
-                  <Play className="ic" aria-hidden />
-                  {L('Ξεκίνα', 'Start')}
-                  <Keys keys="Enter" />
-                </button>
-              </div>
-              {f.way.length < FLIGHT && <p className="tx-type-err">{L('Δεν βρέθηκαν puzzles για τον γύρο.', 'No puzzles were found for the run.')}</p>}
+              {mode === 'solo' ? (
+                <>
+                  <Times rows={rivals} />
+                  <div className="tx-actions tx-actions-done">
+                    <button ref={startRef} type="button" className="btn btn-primary btn-lg" disabled={f.phase !== 'ready' || f.way.length < FLIGHT} onClick={start}>
+                      <Play className="ic" aria-hidden />
+                      {L('Ξεκίνα', 'Start')}
+                      <Keys keys="Enter" />
+                    </button>
+                  </div>
+                  {f.way.length < FLIGHT && <p className="tx-type-err">{L('Δεν βρέθηκαν puzzles για τον γύρο.', 'No puzzles were found for the run.')}</p>}
+                </>
+              ) : (
+                <div className="race-friends-setup">
+                  <button type="button" className="btn btn-primary btn-lg" disabled={creating || f.way.length < FLIGHT} onClick={() => void createFriendsRace()}>
+                    <Users className="ic" aria-hidden />
+                    {creating ? L('Ετοιμάζεται…', 'Creating…') : L('Φτιάξε αγώνα με link', 'Create race with a link')}
+                  </button>
+                  <div className="race-join-row">
+                    <input
+                      className="input"
+                      value={joinInput}
+                      placeholder={L('Link ή κωδικός αγώνα (π.χ. abcd efgh)', 'Race link or code (e.g. abcd efgh)')}
+                      onChange={(e) => {
+                        setJoinInput(e.target.value);
+                        setRoomErr(null);
+                      }}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === 'Enter') joinFriendsRace();
+                      }}
+                    />
+                    <button type="button" className="btn btn-secondary" disabled={!joinInput.trim()} onClick={joinFriendsRace}>
+                      <Link2 className="ic ic-sm" aria-hidden />
+                      {L('Μπες', 'Join')}
+                    </button>
+                  </div>
+                  {roomErr && <p className="tx-type-err">{roomErr}</p>}
+                  <p className="faint small" style={{ margin: 0 }}>
+                    {L('Οι φίλοι μπαίνουν από τον browser χωρίς λογαριασμό ή από το Ruru. Όλοι λύνουν τα ίδια 12 puzzles.', 'Friends join from their browser with no account, or from Ruru. Everyone solves the same 12 puzzles.')}
+                  </p>
+                </div>
+              )}
             </>
           ) : f.phase === 'fly' ? (
             <>

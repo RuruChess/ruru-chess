@@ -1,7 +1,38 @@
-/** Tests: rules of Night Flight (the tactics race). */
+/** Tests: rules of Night Flight (solo and friends tactics race). */
 import { describe, expect, it } from 'vitest';
 import { owl } from '../src/core/play/owls.ts';
-import { FLIGHT, RACE_LEVELS, flightTime, flownAt, raceLevelFor, steady, type RaceLevel } from '../src/core/race.ts';
+import {
+  FLIGHT,
+  RACE_COUNTDOWN_MS,
+  RACE_LEVELS,
+  REST_MS,
+  cleanRacePuzzles,
+  createRaceState,
+  finishRace,
+  flightTime,
+  flownAt,
+  parseRaceLink,
+  raceLevelFor,
+  raceStandings,
+  raceStateView,
+  recordRaceMiss,
+  recordRaceSolve,
+  resetRaceRound,
+  startRace,
+  steady,
+  type RaceLevel,
+  type RacePuzzle,
+} from '../src/core/race.ts';
+
+const SAMPLE_FEN = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
+const makePuzzles = (n: number, prefix = 'p'): RacePuzzle[] =>
+  Array.from({ length: n }, (_, i) => ({
+    id: `${prefix}${i + 1}`,
+    fen: SAMPLE_FEN,
+    moves: ['h5f7'],
+    rating: 1200 + i * 20,
+    color: 'white',
+  }));
 
 describe('Νυχτερινή πτήση', () => {
   it('μια κουκουβάγια με σταθερό ρυθμό προχωρά ομαλά ως το φεγγάρι και σταματά εκεί', () => {
@@ -38,5 +69,81 @@ describe('Νυχτερινή πτήση', () => {
     expect(flightTime(65_349)).toBe('1:05.3');
     expect(flightTime(59_960)).toBe('1:00.0');
     expect(flightTime(605_000)).toBe('10:05.0');
+  });
+
+  it('επικύρωση puzzles και link αγώνα με φίλους', () => {
+    const good = makePuzzles(FLIGHT);
+    expect(cleanRacePuzzles(good, FLIGHT, FLIGHT)).toHaveLength(FLIGHT);
+    expect(cleanRacePuzzles(good.slice(0, FLIGHT - 1), FLIGHT, FLIGHT)).toBeNull();
+    expect(cleanRacePuzzles([{ ...good[0], fen: 'bad fen' }], 1, 5)).toBeNull();
+    expect(cleanRacePuzzles([{ ...good[0], moves: ['nope'] }], 1, 5)).toBeNull();
+    expect(cleanRacePuzzles([{ ...good[0], color: 'red' }], 1, 5)).toBeNull();
+
+    expect(parseRaceLink('https://play.ruruchess.com/r/abcd2345')).toBe('abcd2345');
+    expect(parseRaceLink('  ABCD 2345 ')).toBe('abcd2345');
+    expect(parseRaceLink('abcd-2345')).toBe('abcd2345');
+    expect(parseRaceLink('bad!')).toBeNull();
+  });
+
+  it('αγώνας με φίλους: κρυφά puzzles στο lobby, rest μετά από λάθος, αυτόματος τερματισμός και κατάταξη', () => {
+    const puzzles = makePuzzles(FLIGHT);
+    const spare = makePuzzles(4, 's');
+    let st = createRaceState('abcd2345', 'Host', 'medium', puzzles, spare);
+    st.players[0].online = true;
+    st.players.push({ pid: 'g1', name: 'Anna', owl: 'chick', online: true, solved: 0, splits: [], errors: 0, restUntil: 0, finishedMs: null });
+
+    // puzzles stay hidden while in lobby
+    expect(raceStateView(st).puzzles).toEqual([]);
+    expect(raceStateView(st).spare).toEqual([]);
+
+    const T0 = 1_000_000;
+    st = startRace(st, T0)!;
+    expect(st.phase).toBe('fly');
+    expect(st.startedAt).toBe(T0 + RACE_COUNTDOWN_MS);
+    expect(raceStateView(st).puzzles).toHaveLength(FLIGHT);
+
+    // solve before countdown finishes is ignored
+    expect(recordRaceSolve(st, 'h', 1, 0, T0 + 1000)).toBeNull();
+
+    // Anna makes a mistake at +1s -> 5s rest
+    const start = st.startedAt;
+    st = recordRaceMiss(st, 'g1', 1, 0, start + 1000)!;
+    expect(st.players[1].errors).toBe(1);
+    expect(st.players[1].restUntil).toBe(1000 + REST_MS);
+    // cannot solve while resting
+    expect(recordRaceSolve(st, 'g1', 1, 0, start + 3000)).toBeNull();
+    // can solve once rest ends
+    st = recordRaceSolve(st, 'g1', 1, 0, start + 1000 + REST_MS)!;
+    expect(st.players[1].solved).toBe(1);
+    // wrong puzzle index is rejected
+    expect(recordRaceSolve(st, 'g1', 1, 0, start + 8000)).toBeNull();
+    expect(recordRaceSolve(st, 'g1', 1, 5, start + 8000)).toBeNull();
+
+    // Host finishes all 12 puzzles first
+    for (let i = 0; i < FLIGHT; i++) {
+      st = recordRaceSolve(st, 'h', 1, i, start + (i + 1) * 2000)!;
+    }
+    expect(st.players[0].finishedMs).toBe(FLIGHT * 2000);
+    // Anna is still flying so the race is still open
+    expect(st.phase).toBe('fly');
+
+    // Anna finishes the remaining 11 puzzles -> race closes automatically
+    for (let i = 1; i < FLIGHT; i++) {
+      st = recordRaceSolve(st, 'g1', 1, i, start + 10_000 + i * 3000)!;
+    }
+    expect(st.phase).toBe('over');
+    expect(raceStandings(st.players).map((p) => p.pid)).toEqual(['h', 'g1']);
+
+    // New round resets everyone and goes back to lobby
+    const next = resetRaceRound(st, 'hard', makePuzzles(FLIGHT, 'n'), makePuzzles(2, 'ns'));
+    expect(next.round).toBe(2);
+    expect(next.phase).toBe('lobby');
+    expect(next.level).toBe('hard');
+    expect(next.players.every((p) => p.solved === 0 && p.finishedMs === null)).toBe(true);
+
+    // Host can end a running race early
+    const started2 = startRace(next, start + 200_000)!;
+    const ended2 = finishRace(started2, start + 220_000)!;
+    expect(ended2.phase).toBe('over');
   });
 });

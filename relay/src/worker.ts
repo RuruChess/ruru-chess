@@ -72,6 +72,26 @@ import {
 } from '../../src/core/share.ts';
 import { PGN_MIME, readCapped } from '../../src/core/pgnFile.ts';
 import { answerQuiz, askQuiz, cleanQuestion, quizView, showQuiz, type Quiz } from '../../src/core/quiz.ts';
+import {
+  FLIGHT,
+  RACE_MAX_PLAYERS,
+  RACE_OWLS,
+  cleanRacePuzzles,
+  createRaceState,
+  finishRace,
+  isRaceLevel,
+  isRaceOwl,
+  raceStateView,
+  recordRaceMiss,
+  recordRaceSolve,
+  resetRaceRound,
+  startRace,
+  type RaceClientMsg,
+  type RaceLevel,
+  type RacePuzzle,
+  type RaceRoomState,
+  type RaceServerMsg,
+} from '../../src/core/race.ts';
 import { FILE_DAYS, FILE_MAX, FILE_RE, TEAM_RE, cleanFileName, hashKey, parseNameTag, parseRecovery, USER_RE } from '../../src/core/social.ts';
 import { Conversation, Directory, Team, UserHub, type SocialEnv } from './social.ts';
 import { FEEDBACK_MAX, cleanFeedback } from '../../src/core/feedback.ts';
@@ -81,6 +101,7 @@ export { Conversation, Directory, Team, UserHub };
 interface Env extends SocialEnv {
   ROOMS: DurableObjectNamespace<GameRoom>;
   ANALYSIS: DurableObjectNamespace<AnalysisRoom>;
+  RACE: DurableObjectNamespace<RaceRoom>;
   ASSETS: Fetcher;
   ROOMS_LIMIT: RateLimit;
   SOCIAL_LIMIT: RateLimit;
@@ -140,7 +161,7 @@ export default {
 
     // voice (/ice) has its own counter: a class joining voice together must not use up the new rooms
     const limiter =
-      url.pathname === '/api/new' || url.pathname === '/api/analysis/new' || url.pathname === '/api/feedback'
+      url.pathname === '/api/new' || url.pathname === '/api/analysis/new' || url.pathname === '/api/race/new' || url.pathname === '/api/feedback'
         ? env.ROOMS_LIMIT
         : /^\/api\/analysis\/[^/]+\/ice$/.test(url.pathname)
           ? env.VOICE_LIMIT
@@ -180,6 +201,28 @@ export default {
       for (let i = 0; i < 3; i++) {
         const id = randomId(8);
         const token = await env.ANALYSIS.get(env.ANALYSIS.idFromName(id)).create(id, cleanName(body.name, 'Host'), pgn, body.rules === true);
+        if (token) return json({ id, token });
+      }
+      return json({ error: 'busy' }, 503);
+    }
+
+    if (url.pathname === '/api/race/new') {
+      if (req.method !== 'POST') return json({ error: 'method' }, 405);
+      const text = await req.text();
+      if (text.length > 150_000) return json({ error: 'too large' }, 413);
+      let body: { name?: unknown; level?: unknown; puzzles?: unknown; spare?: unknown } = {};
+      try {
+        body = JSON.parse(text) as typeof body;
+      } catch {
+        return json({ error: 'bad request' }, 400);
+      }
+      const level = isRaceLevel(body.level) ? body.level : null;
+      const puzzles = cleanRacePuzzles(body.puzzles, FLIGHT, FLIGHT);
+      const spare = cleanRacePuzzles(body.spare, 1, 24);
+      if (!level || !puzzles || !spare) return json({ error: 'bad request' }, 400);
+      for (let i = 0; i < 3; i++) {
+        const id = randomId(8);
+        const token = await env.RACE.get(env.RACE.idFromName(id)).create(id, cleanName(body.name, 'Host'), level, puzzles, spare);
         if (token) return json({ id, token });
       }
       return json({ error: 'busy' }, 503);
@@ -257,6 +300,13 @@ export default {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
       if (!ROOM_RE.test(wa[1])) return new Response('Not found', { status: 404 });
       return env.ANALYSIS.get(env.ANALYSIS.idFromName(wa[1])).fetch(req);
+    }
+
+    const wr = /^\/wr\/([^/]+)$/.exec(url.pathname);
+    if (wr) {
+      if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
+      if (!ROOM_RE.test(wr[1])) return new Response('Not found', { status: 404 });
+      return env.RACE.get(env.RACE.idFromName(wr[1])).fetch(req);
     }
 
     const ws = /^\/ws\/([^/]+)$/.exec(url.pathname);
@@ -1235,5 +1285,247 @@ export class AnalysisRoom extends DurableObject<Env> {
       else await this.save({ meta: true });
     }
     this.broadcast({ t: 'presence', presence: this.presence(ws) }, ws);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Night Flight with friends (tactics race room)
+
+interface RaceMeta {
+  /** token -> pid */
+  tokens: Record<string, string>;
+  nextGuest: number;
+}
+interface RaceAttach {
+  pid: string;
+}
+
+const RACE_MAX_MSG = 150_000;
+
+export class RaceRoom extends DurableObject<Env> {
+  private meta: RaceMeta | null = null;
+  private state: RaceRoomState | null = null;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
+    void ctx.blockConcurrencyWhile(async () => {
+      const got = await ctx.storage.get<unknown>(['meta', 'state']);
+      this.meta = (got.get('meta') as RaceMeta | undefined) ?? null;
+      this.state = (got.get('state') as RaceRoomState | undefined) ?? null;
+    });
+  }
+
+  async create(id: string, hostName: string, level: RaceLevel, puzzles: RacePuzzle[], spare: RacePuzzle[]): Promise<string | null> {
+    if (this.meta || this.state) return null;
+    const token = randomId(24);
+    this.meta = { tokens: { [token]: 'h' }, nextGuest: 1 };
+    this.state = createRaceState(id, hostName, level, puzzles, spare);
+    await this.save();
+    return token;
+  }
+
+  private async save(): Promise<void> {
+    await this.ctx.storage.put({ meta: this.meta, state: this.state });
+    await this.ctx.storage.setAlarm(Date.now() + DAY);
+  }
+
+  async alarm(): Promise<void> {
+    if (this.open().length > 0) {
+      await this.ctx.storage.setAlarm(Date.now() + DAY);
+      return;
+    }
+    await this.ctx.storage.deleteAll();
+    this.meta = null;
+    this.state = null;
+  }
+
+  private open(): WebSocket[] {
+    return this.ctx.getWebSockets().filter((w) => w.readyState === WebSocket.OPEN);
+  }
+
+  private send(ws: WebSocket, m: RaceServerMsg): void {
+    try {
+      ws.send(JSON.stringify(m));
+    } catch {
+      // closed in the meantime
+    }
+  }
+
+  private onlinePids(exclude?: WebSocket): Set<string> {
+    const out = new Set<string>();
+    for (const w of this.open()) {
+      if (w === exclude) continue;
+      const a = w.deserializeAttachment() as RaceAttach | null;
+      if (a) out.add(a.pid);
+    }
+    return out;
+  }
+
+  private view(exclude?: WebSocket): RaceRoomState {
+    const st = this.state!;
+    const on = this.onlinePids(exclude);
+    return raceStateView({
+      ...st,
+      players: st.players.map((p) => ({ ...p, online: on.has(p.pid) })),
+    });
+  }
+
+  private broadcastState(exclude?: WebSocket): void {
+    if (!this.state) return;
+    const raw = JSON.stringify({ t: 'state', state: this.view(exclude), now: Date.now() } satisfies RaceServerMsg);
+    for (const w of this.open()) {
+      if (w === exclude) continue;
+      try {
+        w.send(raw);
+      } catch {
+        // closed
+      }
+    }
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    const meta = this.meta;
+    const state = this.state;
+    if (!meta || !state) {
+      this.ctx.acceptWebSocket(server);
+      server.close(4404, 'gone');
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    const url = new URL(req.url);
+    const tok = url.searchParams.get('t') ?? '';
+    const givenName = url.searchParams.get('name');
+    let pid = tok && meta.tokens[tok] ? meta.tokens[tok] : null;
+    let fresh: string | undefined;
+
+    if (!pid) {
+      if (state.players.length >= RACE_MAX_PLAYERS) {
+        this.ctx.acceptWebSocket(server);
+        server.close(4409, 'full');
+        return new Response(null, { status: 101, webSocket: client });
+      }
+      pid = `g${meta.nextGuest++}`;
+      fresh = TOKEN_RE.test(tok) && !meta.tokens[tok] ? tok : randomId(24);
+      meta.tokens[fresh] = pid;
+      const used = new Set(state.players.map((p) => p.owl));
+      const owl = RACE_OWLS.find((o) => !used.has(o)) ?? RACE_OWLS[state.players.length % RACE_OWLS.length];
+      state.players.push({
+        pid,
+        name: cleanName(givenName, 'Friend'),
+        owl,
+        online: true,
+        solved: 0,
+        splits: [],
+        errors: 0,
+        restUntil: 0,
+        finishedMs: null,
+      });
+      await this.save();
+    } else if (givenName !== null) {
+      const p = state.players.find((x) => x.pid === pid);
+      if (p) {
+        p.name = cleanName(givenName, p.name);
+        await this.save();
+      }
+    }
+
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ pid } satisfies RaceAttach);
+    this.send(server, { t: 'welcome', pid, role: pid === state.host ? 'host' : 'guest', ...(fresh ? { token: fresh } : {}) });
+    this.broadcastState();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    if (!this.state || !this.meta) return;
+    if (typeof raw !== 'string' || raw.length > RACE_MAX_MSG) return;
+    let m: RaceClientMsg;
+    try {
+      m = JSON.parse(raw) as RaceClientMsg;
+    } catch {
+      return;
+    }
+    const at = ws.deserializeAttachment() as RaceAttach | null;
+    if (!at) return;
+    const isHost = at.pid === this.state.host;
+    const now = Date.now();
+    // sync live online status into state before rule checks (e.g. all online players finished)
+    const on = this.onlinePids();
+    const cur: RaceRoomState = { ...this.state, players: this.state.players.map((p) => ({ ...p, online: on.has(p.pid) })) };
+
+    switch (m.t) {
+      case 'ping':
+        this.send(ws, { t: 'pong' });
+        return;
+      case 'owl': {
+        if (cur.phase !== 'lobby' || !isRaceOwl(m.owl)) return;
+        this.state = { ...cur, players: cur.players.map((p) => (p.pid === at.pid ? { ...p, owl: m.owl } : p)) };
+        await this.save();
+        this.broadcastState();
+        return;
+      }
+      case 'start': {
+        if (!isHost) return;
+        const next = startRace(cur, now);
+        if (!next) return;
+        this.state = next;
+        await this.save();
+        this.broadcastState();
+        return;
+      }
+      case 'solve': {
+        const next = recordRaceSolve(cur, at.pid, Number(m.round), Number(m.idx), now);
+        if (!next) return;
+        this.state = next;
+        await this.save();
+        this.broadcastState();
+        return;
+      }
+      case 'miss': {
+        const next = recordRaceMiss(cur, at.pid, Number(m.round), Number(m.idx), now);
+        if (!next) return;
+        this.state = next;
+        await this.save();
+        this.broadcastState();
+        return;
+      }
+      case 'end': {
+        if (!isHost) return;
+        const next = finishRace(cur, now);
+        if (!next) return;
+        this.state = next;
+        await this.save();
+        this.broadcastState();
+        return;
+      }
+      case 'again': {
+        if (!isHost) return;
+        const level = isRaceLevel(m.level) ? m.level : null;
+        const puzzles = cleanRacePuzzles(m.puzzles, FLIGHT, FLIGHT);
+        const spare = cleanRacePuzzles(m.spare, 1, 24);
+        if (!level || !puzzles || !spare) return;
+        this.state = resetRaceRound(cur, level, puzzles, spare);
+        await this.save();
+        this.broadcastState();
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    try {
+      ws.close(code === 1005 || code === 1006 ? 1000 : code, reason);
+    } catch {
+      // already closed
+    }
+    this.broadcastState(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    this.broadcastState(ws);
   }
 }

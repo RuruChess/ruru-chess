@@ -13,12 +13,12 @@ Evangelos Polymeras, Greece. Contact and reports: ruruchessofficial@gmail.com
 - The AI Assistant and the connection for other AI programs are off until you turn them on. Then parts of your games and books may go to the AI service you chose.
 - The internet is used only by the online functions listed below. Some are on by default and can be turned off in Settings.
 
-## A game or shared analysis by link
+## A game, shared analysis or tactics race by link
 
 If you create or open such a link, our server (Cloudflare Workers) receives:
 
 - the name you type (it can be a nickname),
-- the moves and clock of the game, or the shared game with its variations, comments, arrows and engine lines,
+- the moves and clock of the game, the shared game with its variations, comments, arrows, engine lines and quiz questions/answers, or the puzzles, answers and times of a tactics race,
 - the chat messages of a game or a shared analysis, with the name and time of each,
 - your IP address and browser details, which Cloudflare processes to deliver and protect the connection.
 
@@ -147,12 +147,12 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 - Ο Βοηθός AI και η σύνδεση για άλλα προγράμματα AI είναι κλειστά ώσπου να τα ανοίξεις. Τότε μέρη από τις παρτίδες και τα βιβλία σου μπορεί να πάνε στην υπηρεσία AI που διάλεξες.
 - Το διαδίκτυο το χρησιμοποιούν μόνο οι online λειτουργίες παρακάτω. Μερικές είναι ανοιχτές από την αρχή και κλείνουν από τις Ρυθμίσεις.
 
-## Παρτίδα ή κοινή ανάλυση με link
+## Παρτίδα, κοινή ανάλυση ή αγώνας τακτικών με link
 
 Αν φτιάξεις ή ανοίξεις τέτοιο link, ο server μας (Cloudflare Workers) λαμβάνει:
 
 - το όνομα που γράφεις (μπορεί να είναι ψευδώνυμο),
-- τις κινήσεις και το ρολόι της παρτίδας, ή την παρτίδα της κοινής ανάλυσης με βαριάντες, σχόλια, βέλη και γραμμές της μηχανής,
+- τις κινήσεις και το ρολόι της παρτίδας, την παρτίδα της κοινής ανάλυσης με βαριάντες, σχόλια, βέλη, γραμμές μηχανής και ερωτήσεις/απαντήσεις quiz, ή τα puzzles, τις απαντήσεις και τους χρόνους ενός αγώνα τακτικών,
 - τα μηνύματα του chat της παρτίδας ή της κοινής ανάλυσης, με το όνομα και την ώρα του καθενός,
 - τη διεύθυνση IP και στοιχεία του browser σου, που επεξεργάζεται η Cloudflare για να λειτουργεί και να προστατεύεται η σύνδεση.
 
