@@ -1980,8 +1980,9 @@
   "Peek at the board": "Taxtaga bir qarash",
   "Hide board again": "Taxtani yana yashirish",
   "Speak last move": "Oxirgi yurishni aytish",
-  "peek": "qarash",
-  "peeks": "qarash",
   "Tournament (Full)": "Turnir (To'liq)",
-  "First owl on the moon!": "Oyga birinchi yetgan boyo'g'li!"
+  "First owl on the moon!": "Oyga birinchi yetgan boyo'g'li!",
+  "peeks: {n}": "taxtaga qarashlar: {n}",
+  "Blindfold": "Ko'rmasdan",
+  "No pieces": "Donalarsiz"
 }

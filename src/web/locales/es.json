@@ -1980,8 +1980,9 @@
   "Peek at the board": "Echar un vistazo al tablero",
   "Hide board again": "Ocultar el tablero",
   "Speak last move": "Anunciar la última jugada",
-  "peek": "vistazo",
-  "peeks": "vistazos",
   "Tournament (Full)": "Torneo (Completo)",
-  "First owl on the moon!": "¡El primer búho en la luna!"
+  "First owl on the moon!": "¡El primer búho en la luna!",
+  "peeks: {n}": "vistazos: {n}",
+  "Blindfold": "A la ciega",
+  "No pieces": "Sin piezas"
 }

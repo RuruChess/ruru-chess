@@ -1980,8 +1980,9 @@
   "Peek at the board": "Tahtaya göz at",
   "Hide board again": "Tahtayı tekrar gizle",
   "Speak last move": "Son hamleyi sesli oku",
-  "peek": "bakış",
-  "peeks": "bakış",
   "Tournament (Full)": "Turnuva (Tam)",
-  "First owl on the moon!": "Aya ilk varan baykuş!"
+  "First owl on the moon!": "Aya ilk varan baykuş!",
+  "peeks: {n}": "bakış: {n}",
+  "Blindfold": "Körleme",
+  "No pieces": "Taşsız"
 }

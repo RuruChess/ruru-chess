@@ -4554,8 +4554,9 @@
   "Peek at the board": "Espiar o tabuleiro",
   "Hide board again": "Ocultar o tabuleiro novamente",
   "Speak last move": "Falar o último lance",
-  "peek": "espiada",
-  "peeks": "espiadas",
   "Tournament (Full)": "Torneio (Completo)",
-  "First owl on the moon!": "A primeira coruja na lua!"
+  "First owl on the moon!": "A primeira coruja na lua!",
+  "peeks: {n}": "espiadas: {n}",
+  "Blindfold": "Às cegas",
+  "No pieces": "Sem peças"
 }

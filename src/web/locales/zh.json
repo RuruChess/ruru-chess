@@ -1980,8 +1980,9 @@
   "Peek at the board": "偷看棋盘",
   "Hide board again": "再次隐藏棋盘",
   "Speak last move": "播报上一步着法",
-  "peek": "次偷看",
-  "peeks": "次偷看",
   "Tournament (Full)": "锦标赛（完整）",
-  "First owl on the moon!": "第一只登上月亮的猫头鹰！"
+  "First owl on the moon!": "第一只登上月亮的猫头鹰！",
+  "peeks: {n}": "偷看次数：{n}",
+  "Blindfold": "盲棋",
+  "No pieces": "不显示棋子"
 }

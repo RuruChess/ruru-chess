@@ -1980,8 +1980,9 @@
   "Peek at the board": "Взглянуть на доску",
   "Hide board again": "Снова скрыть доску",
   "Speak last move": "Озвучить последний ход",
-  "peek": "подсказка",
-  "peeks": "подсказки",
   "Tournament (Full)": "Турнир (Полный)",
-  "First owl on the moon!": "Первая сова на луне!"
+  "First owl on the moon!": "Первая сова на луне!",
+  "peeks: {n}": "взглядов на доску: {n}",
+  "Blindfold": "Вслепую",
+  "No pieces": "Без фигур"
 }

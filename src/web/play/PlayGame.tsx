@@ -168,7 +168,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const blindMode: BlindfoldMode = friend ? 'off' : (s.blindfold ?? 'off');
   const [peeking, setPeeking] = useState(false);
   const peeks = useRef(0);
-  const speakOn = !friend && (s.speakMoves === true || ui.voiceSpeakOpponent === true);
+  const speakOn = !friend && (s.speakMoves ?? ui.voiceSpeakOpponent === true);
   const blindActive = blindMode !== 'off' && !over && !peeking;
   const moveInputRef = useRef<HTMLInputElement>(null);
   const [say, setSay] = useState(speech && !friend ? t2(bot.says.hi) : '');
@@ -370,10 +370,8 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
 
   const togglePeek = () => {
     if (blindMode === 'off' || over) return;
-    setPeeking((p) => {
-      if (!p) peeks.current++;
-      return !p;
-    });
+    if (!peeking) peeks.current++;
+    setPeeking(!peeking);
   };
 
   useEffect(() => () => cancelSpeech(), []);
@@ -682,7 +680,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
           </div>
         )}
 
-        {!over && !friend && blindMode !== 'full' && (
+        {!over && !friend && (blindMode !== 'full' || peeking) && (
           <div className="play-voice-row">
             <VoiceButton voice={voice} />
             <VoiceLine voice={voice} sanOf={(san) => displaySan(san, style)} />
@@ -698,7 +696,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
             <div className="muted small">
               {goal && (goal === 'win' ? L('Στόχος: νίκη. ', 'Target: win. ') : L('Στόχος: ισοπαλία. ', 'Target: draw. '))}
               {reasonText(over.reason, over.outcome === 'loss')} · {count(Math.ceil(over.plies / 2), ['κίνηση', 'κινήσεις'], ['move', 'moves'])}
-              {over.peeks !== undefined ? ` · ${L('Στα τυφλά', 'Blindfold')} (${count(over.peeks, ['ματιά', 'ματιές'], ['peek', 'peeks'])})` : ''}
+              {over.peeks !== undefined ? ` · ${L('Στα τυφλά', 'Blindfold')} (${Lv('ματιές: {n}', 'peeks: {n}', { n: over.peeks })})` : ''}
               {over.takebacks ? ` · ${count(over.takebacks, ['πάρε πίσω', 'πάρε πίσω'], ['takeback', 'takebacks'])}` : ''}
               {over.hinted ? ` · ${count(over.hinted, ['κίνηση με βοήθειες', 'κινήσεις με βοήθειες'], ['move with hints', 'moves with hints'])}` : ''}
               {goal && coach && !friend ? ` · ${count(over.mistakes, ['κίνηση που έχασε τον στόχο', 'κινήσεις που έχασαν τον στόχο'], ['move that lost the goal', 'moves that lost the goal'])}` : ''}
@@ -764,27 +762,29 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
                 {L('Εγκατάλειψη', 'Resign')}
               </button>
             </div>
-            <div className="play-opt">
-              <span className="field-label play-sec">
-                <Lightbulb className="ic ic-sm" aria-hidden />
-                {L('Βοήθειες', 'Hints')}
-              </span>
-              <div className="play-hints">
-                {goal && !friend && (
-                  <Switch
-                    checked={coach}
-                    onChange={(v) => {
-                      setCoach(v);
-                      setUiLater({ playoutCoach: v });
-                    }}
-                    label={L('Έλεγχος κάθε κίνησης (κρατά τον στόχο;)', 'Check every move (does it keep the goal?)')}
-                  />
-                )}
-                <Switch checked={hints.best} onChange={(v) => setHints({ ...hints, best: v })} label={L('Βέλος καλύτερης κίνησης', 'Best-move arrow')} />
-                <Switch checked={hints.threat} onChange={(v) => setHints({ ...hints, threat: v })} label={L('Απειλή του αντιπάλου', 'Opponent’s threat')} />
-                <Switch checked={hints.evalBar} onChange={(v) => setHints({ ...hints, evalBar: v })} label={L('Μπάρα αξιολόγησης', 'Evaluation bar')} />
+            {blindMode === 'off' && (
+              <div className="play-opt">
+                <span className="field-label play-sec">
+                  <Lightbulb className="ic ic-sm" aria-hidden />
+                  {L('Βοήθειες', 'Hints')}
+                </span>
+                <div className="play-hints">
+                  {goal && !friend && (
+                    <Switch
+                      checked={coach}
+                      onChange={(v) => {
+                        setCoach(v);
+                        setUiLater({ playoutCoach: v });
+                      }}
+                      label={L('Έλεγχος κάθε κίνησης (κρατά τον στόχο;)', 'Check every move (does it keep the goal?)')}
+                    />
+                  )}
+                  <Switch checked={hints.best} onChange={(v) => setHints({ ...hints, best: v })} label={L('Βέλος καλύτερης κίνησης', 'Best-move arrow')} />
+                  <Switch checked={hints.threat} onChange={(v) => setHints({ ...hints, threat: v })} label={L('Απειλή του αντιπάλου', 'Opponent’s threat')} />
+                  <Switch checked={hints.evalBar} onChange={(v) => setHints({ ...hints, evalBar: v })} label={L('Μπάρα αξιολόγησης', 'Evaluation bar')} />
+                </div>
               </div>
-            </div>
+            )}
           </>
         )}
       </aside>

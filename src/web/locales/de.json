@@ -1980,8 +1980,9 @@
   "Peek at the board": "Kurz aufs Brett schauen",
   "Hide board again": "Brett wieder verbergen",
   "Speak last move": "Letzten Zug vorlesen",
-  "peek": "Blick",
-  "peeks": "Blicke",
   "Tournament (Full)": "Turnier (Vollständig)",
-  "First owl on the moon!": "Erste Eule auf dem Mond!"
+  "First owl on the moon!": "Erste Eule auf dem Mond!",
+  "peeks: {n}": "Blicke: {n}",
+  "Blindfold": "Blindspiel",
+  "No pieces": "Ohne Figuren"
 }

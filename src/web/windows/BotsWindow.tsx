@@ -192,7 +192,7 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const [tc, setTc] = useState(mem.tc ?? '');
   const [hints, setHints] = useState<PlayHints>(mem.hints ?? NO_HINTS);
   const [blindfold, setBlindfold] = useState<BlindfoldMode>(mem.blindfold ?? 'off');
-  const [speakMoves, setSpeakMoves] = useState<boolean>(mem.speakMoves ?? false);
+  const [speakMoves, setSpeakMoves] = useState<boolean>(mem.speakMoves ?? (settings?.ui as Record<string, unknown> | undefined)?.voiceSpeakOpponent === true);
   const [customMode, setCustomMode] = useState<'elo' | 'level'>(mem.customMode ?? 'elo');
   const [customElo, setCustomElo] = useState(mem.customElo ?? 1600);
   const [customLevel, setCustomLevel] = useState(mem.customLevel ?? 8);
@@ -375,7 +375,7 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
             }}
             options={[
               { value: 'off', label: L('Όχι', 'Off') },
-              { value: 'board', label: L('Άδεια σκακιέρα', 'Empty board') },
+              { value: 'board', label: L('Άδεια σκακιέρα', 'No pieces') },
               { value: 'full', label: L('Χωρίς σκακιέρα', 'No board') },
             ]}
           />

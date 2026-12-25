@@ -1980,8 +1980,9 @@
   "Peek at the board": "Jeter un œil à l'échiquier",
   "Hide board again": "Cacher l'échiquier",
   "Speak last move": "Annoncer le dernier coup",
-  "peek": "coup d'œil",
-  "peeks": "coups d'œil",
   "Tournament (Full)": "Tournoi (Complet)",
-  "First owl on the moon!": "Première chouette sur la lune !"
+  "First owl on the moon!": "Première chouette sur la lune !",
+  "peeks: {n}": "coups d'œil : {n}",
+  "Blindfold": "À l'aveugle",
+  "No pieces": "Sans pièces"
 }
