@@ -17,6 +17,8 @@ export interface PlayHints {
 
 export const NO_HINTS: PlayHints = { best: false, threat: false, evalBar: false };
 
+export type BlindfoldMode = 'off' | 'board' | 'full';
+
 export interface PlaySettings {
   color: 'white' | 'black';
   bot: BotSpec;
@@ -25,6 +27,10 @@ export interface PlaySettings {
   /** clock in seconds (base + increment); without a clock, the bot uses its own think time */
   clock: { base: number; inc: number } | null;
   hints: PlayHints;
+  /** blindfold mode: normal board, empty squares only, or no board */
+  blindfold?: BlindfoldMode;
+  /** announce opponent moves aloud (auto-mutes microphone) */
+  speakMoves?: boolean;
   /**
    * "Motivated" (Play the position): the full-strength engine picks from equal moves the one that puts
    * the most pressure on the opponent (`/api/engine/pressure`), and no bot simplifies into a dead draw.
@@ -48,6 +54,8 @@ export interface PlayResult {
   success: boolean | null;
   /** moves that missed the goal (from per-move verification) */
   mistakes: number;
+  /** blindfold peeks used during the game */
+  peeks?: number;
 }
 
 /** Result text ("Checkmate", "Resignation"...). */

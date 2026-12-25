@@ -1972,5 +1972,16 @@
   "You can clear this any time with \"Forget my voice\".": "Vous pouvez effacer cela à tout moment avec « Oublier ma voix ».",
   "Push-to-talk: hold Space or the microphone button to speak a move": "Appuyer pour parler : maintenez Espace ou le bouton micro pour dire un coup",
   "Speak opponent’s move aloud (auto-mutes the microphone)": "Annoncer à voix haute le coup de l'adversaire (coupe automatiquement le micro)",
-  "Calibrate voice (15s)": "Calibrer la voix (15 s)"
+  "Calibrate voice (15s)": "Calibrer la voix (15 s)",
+  "Off": "Non",
+  "No board": "Sans échiquier",
+  "Speak opponent’s move": "Annoncer le coup de l'adversaire",
+  "Blindfold game": "Partie à l'aveugle",
+  "Blindfold (no board)": "À l'aveugle (sans échiquier)",
+  "Hear again": "Réécouter",
+  "Peek at the board": "Jeter un œil à l'échiquier",
+  "Hide board again": "Cacher l'échiquier",
+  "Speak last move": "Annoncer le dernier coup",
+  "peek": "coup d'œil",
+  "peeks": "coups d'œil"
 }

@@ -1972,5 +1972,16 @@
   "You can clear this any time with \"Forget my voice\".": "Вы можете сбросить это в любой момент кнопкой «Забыть мой голос».",
   "Push-to-talk: hold Space or the microphone button to speak a move": "Нажать и говорить: удерживайте Пробел или кнопку микрофона, чтобы назвать ход",
   "Speak opponent’s move aloud (auto-mutes the microphone)": "Озвучивать ход соперника (автоматически отключает микрофон)",
-  "Calibrate voice (15s)": "Калибровка голоса (15 с)"
+  "Calibrate voice (15s)": "Калибровка голоса (15 с)",
+  "Off": "Выкл",
+  "No board": "Без доски",
+  "Speak opponent’s move": "Озвучивать ход соперника",
+  "Blindfold game": "Партия вслепую",
+  "Blindfold (no board)": "Вслепую (без доски)",
+  "Hear again": "Повторить вслух",
+  "Peek at the board": "Взглянуть на доску",
+  "Hide board again": "Снова скрыть доску",
+  "Speak last move": "Озвучить последний ход",
+  "peek": "подсказка",
+  "peeks": "подсказки"
 }

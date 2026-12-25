@@ -133,6 +133,8 @@ export interface BoardProps {
   numbers?: readonly number[];
   /** optional board border/frame (false = always hidden, undefined = follow settings) */
   frame?: BoardFrame | false;
+  /** blindfold mode: hides pieces, move highlights, legal dots, and dragged ghosts */
+  blindfold?: boolean;
 }
 
 /**
@@ -247,7 +249,7 @@ export function pieceUrl(set: string, piece: number): string {
 }
 
 export const Board = memo(function Board(props: BoardProps) {
-  const { fen, orientation, movable, lastMove, shapes = [], hintArrows = [], coordinates = true } = props;
+  const { fen, orientation, movable, lastMove, shapes = [], hintArrows = [], coordinates = true, blindfold = false } = props;
   const theme = BOARD_THEMES[props.theme ?? DEFAULT_BOARD_THEME] ?? BOARD_THEMES[DEFAULT_BOARD_THEME];
   const pieceSet = props.pieceSet ?? 'cburnett';
   const flipped = orientation === 'black';
@@ -598,7 +600,7 @@ export const Board = memo(function Board(props: BoardProps) {
   }, [theme, flipped]);
 
   const highlights = [];
-  if (lastMove && showLast) {
+  if (lastMove && showLast && !blindfold) {
     for (const sq of [moveFrom(lastMove), moveTo(lastMove)]) {
       const [x, y] = sqXY(sq, flipped);
       highlights.push(<rect key={`l${sq}`} x={x} y={y} width={1} height={1} fill={theme.lastFrom} />);
@@ -614,7 +616,7 @@ export const Board = memo(function Board(props: BoardProps) {
     const [x, y] = sqXY(selected, flipped);
     highlights.push(<rect key="sel" x={x} y={y} width={1} height={1} fill={theme.highlight} />);
   }
-  if (checkSq >= 0) {
+  if (checkSq >= 0 && !blindfold) {
     const [x, y] = sqXY(checkSq, flipped);
     highlights.push(<rect key="check" x={x} y={y} width={1} height={1} fill={`url(#${uid}-check)`} />);
   }
@@ -815,12 +817,12 @@ export const Board = memo(function Board(props: BoardProps) {
       {highlights}
       {coords}
       {coloredSquares}
-      {pieces}
-      {dots}
-      {picks}
-      {hints}
+      {!blindfold && pieces}
+      {!blindfold && dots}
+      {!blindfold && picks}
+      {!blindfold && hints}
       {arrows}
-      {badge}
+      {!blindfold && badge}
       {props.numbers?.map((sq, i) => {
         const [x, y] = sqXY(sq, flipped);
         return (
@@ -833,7 +835,7 @@ export const Board = memo(function Board(props: BoardProps) {
         );
       })}
       {/* dragged piece: HTML overlay on its own compositor layer, so moving it does not repaint the board */}
-      {dragging &&
+      {dragging && !blindfold &&
         createPortal(
           <img
             ref={dragImgRef}

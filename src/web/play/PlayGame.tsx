@@ -4,7 +4,7 @@
  * hints, and (for goal positions) engine move-checking on every move.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleCheck, CircleX, Copy, Flag, FlipVertical2, Handshake, Lightbulb, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleCheck, CircleX, Copy, Eye, EyeOff, Flag, FlipVertical2, Handshake, Lightbulb, RotateCcw, Volume2 } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
 import { Game, type GameNode } from '../../core/game.ts';
 import { Board } from '../components/Board.tsx';
@@ -17,17 +17,19 @@ import { Spinner } from '../components/ui/Progress.tsx';
 import { Switch } from '../components/ui/Switch.tsx';
 import { api, type PvLine } from '../api.ts';
 import { GameController, useController } from '../gameModel.ts';
-import { L, Lv } from '../i18n.ts';
+import { L, Lv, language } from '../i18n.ts';
 import { playMoveSound, playSound } from '../sounds.ts';
+import { cancelSpeech, speakMove } from '../speech.ts';
 import { useApp } from '../store.ts';
-import { useBoardSettings, useScreenKeys } from '../tactics/common.tsx';
+import { MoveInput, useBoardSettings, useScreenKeys } from '../tactics/common.tsx';
 import { setUiLater } from '../tactics/store.ts';
 import { evalLabel, keepsGoal, solverEval } from '../tactics/practice.ts';
 import { pressureAcceptsDraw } from '../../core/pressure.ts';
 import { acceptsDraw, outcomeFor, practiceSuccess, repetitions, type BotSpec } from '../../core/play/bots.ts';
-import { clockMovetime, reasonText, requestBotMove, type EndReason, type PlayHints, type PlayResult, type PlaySettings } from './session.ts';
+import { clockMovetime, reasonText, requestBotMove, type BlindfoldMode, type EndReason, type PlayHints, type PlayResult, type PlaySettings } from './session.ts';
 import { usePlayHints } from './useHints.ts';
 import { BotFace, feeling, type Mood } from './faces.tsx';
+import { VoiceButton, VoiceLine, useVoiceMoves } from '../windows/voiceMoves.tsx';
 
 export const t2 = (p: [string, string]) => L(p[0], p[1]);
 
@@ -163,6 +165,12 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const [error, setError] = useState<string | null>(null);
   const [orientation, setOrientation] = useState<'white' | 'black'>(s.color);
   const [hints, setHints] = useState<PlayHints>(s.hints);
+  const blindMode: BlindfoldMode = friend ? 'off' : (s.blindfold ?? 'off');
+  const [peeking, setPeeking] = useState(false);
+  const peeks = useRef(0);
+  const speakOn = !friend && (s.speakMoves === true || ui.voiceSpeakOpponent === true);
+  const blindActive = blindMode !== 'off' && !over && !peeking;
+  const moveInputRef = useRef<HTMLInputElement>(null);
   const [say, setSay] = useState(speech && !friend ? t2(bot.says.hi) : '');
   const [drawPending, setDrawPending] = useState(false);
   const [drawOfferPly, setDrawOfferPly] = useState(-10);
@@ -206,7 +214,9 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
       hinted: hinted.current,
       success: goal ? practiceSuccess(goal, outcome) : null,
       mistakes: mistakes.current,
+      ...(blindMode !== 'off' ? { peeks: peeks.current } : {}),
     };
+    setPeeking(false);
     overRef.current = r;
     setOver(r);
     setClock((c) => c && { ...c, [c.side]: left(c, c.side), since: Date.now() });
@@ -293,6 +303,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
         if (ctrl.node === cur) ctrl.play(m);
         else ctrl.addLine(cur, [m]);
         sound(san);
+        if (speakOn) speakMove(san, language());
       })
       .catch((e) => id === reqId.current && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => id === reqId.current && setThinking(false));
@@ -343,6 +354,45 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     sound(san);
     if (!friend) judge(n.fen, n.ply);
   };
+
+  const playUciMove = (uci: string): boolean => {
+    if (over || !atTip || !userTurn || thinking) return false;
+    const pos = Position.fromFen(tip.fen);
+    const m = pos.parseUci(uci);
+    if (!m) return false;
+    const san = pos.san(m);
+    if (hints.best || hints.threat || hints.evalBar) hinted.current++;
+    const n = ctrl.play(m);
+    sound(san);
+    if (!friend) judge(n.fen, n.ply);
+    return true;
+  };
+
+  const togglePeek = () => {
+    if (blindMode === 'off' || over) return;
+    setPeeking((p) => {
+      if (!p) peeks.current++;
+      return !p;
+    });
+  };
+
+  useEffect(() => () => cancelSpeech(), []);
+
+  const voice = useVoiceMoves({
+    ctrl,
+    active: active && !friend && !over,
+    handsFree: ui.voiceHandsFree === true,
+    pushToTalk: ui.voicePushToTalk === true,
+    careful: true,
+    choices: null,
+    pick: () => {},
+    play: playUciMove,
+    undo: () => {},
+    back: () => ctrl.back(),
+    forward: () => ctrl.forward(),
+    flip: () => setOrientation((o) => (o === 'white' ? 'black' : 'white')),
+    toast,
+  });
 
   // premove: played immediately once the bot moves if legal (otherwise cleared silently);
   // also cleared at game end or if the user navigates away from the latest position
@@ -508,30 +558,60 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
       <section className="tx-board bots-board" aria-label={L('Σκακιέρα', 'Board')}>
         {bar(top)}
         <div className="bots-boardwrap">
-          {hints.evalBar && (
+          {hints.evalBar && !blindActive && (
             <div className="bots-evalbar">
               <EvalBar cp={hintState.eval?.cp ?? null} mate={hintState.eval?.mate ?? null} flipped={orientation === 'black'} />
             </div>
           )}
           <div className="bots-boardbox">
-            <Board
-              fen={node.fen}
-              orientation={orientation}
-              movable={over || !atTip || !userTurn || thinking ? 'none' : friend ? turn : s.color}
-              lastMove={node.isRoot ? undefined : node.move}
-              shapes={drawn.shapes}
-              onShape={drawn.onShape}
-              premovable={!friend && !over && atTip ? s.color : undefined}
-              premove={atTip ? premove : null}
-              onPremove={setPremove}
-              hintArrows={atTip ? hintState.arrows : []}
-              theme={bs.theme}
-              pieceSet={bs.pieceSet}
-              coordinates={bs.coordinates}
-              animationMs={bs.animationMs}
-              oneClick={bs.oneClick}
-              onMove={onMove}
-            />
+            {blindMode === 'full' && blindActive ? (
+              <div className="blind-stage" role="region" aria-label={L('Παρτίδα στα τυφλά', 'Blindfold game')}>
+                <span className="blind-stage-badge">{L('Στα τυφλά (χωρίς σκακιέρα)', 'Blindfold (no board)')}</span>
+                <div className="blind-stage-last tnum">
+                  {tip.isRoot
+                    ? L('Αρχική θέση', 'Starting position')
+                    : `${Math.ceil(tip.ply / 2)}${tip.ply % 2 === 1 ? '.' : '…'} ${displaySan(tip.san, style)}`}
+                </div>
+                {!tip.isRoot && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => speakMove(tip.san, language())}>
+                    <Volume2 className="ic ic-sm" aria-hidden />
+                    {L('Άκουσε ξανά', 'Hear again')}
+                  </button>
+                )}
+                <div className="blind-stage-input">
+                  <MoveInput ref={moveInputRef} fen={tip.fen} ready={Boolean(!over && atTip && userTurn && !thinking)} onMove={playUciMove} resetKey={tip.fen} />
+                </div>
+                <div className="blind-stage-tools">
+                  <VoiceButton voice={voice} />
+                  <VoiceLine voice={voice} sanOf={(san) => displaySan(san, style)} />
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={togglePeek}>
+                    <Eye className="ic ic-sm" aria-hidden />
+                    {L('Ματιά στη σκακιέρα', 'Peek at the board')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <Board
+                fen={node.fen}
+                orientation={orientation}
+                movable={over || !atTip || !userTurn || thinking ? 'none' : friend ? turn : s.color}
+                lastMove={node.isRoot ? undefined : node.move}
+                shapes={drawn.shapes}
+                onShape={drawn.onShape}
+                premovable={!friend && !over && atTip && !blindActive ? s.color : undefined}
+                premove={atTip && !blindActive ? premove : null}
+                onPremove={setPremove}
+                hintArrows={atTip && !blindActive ? hintState.arrows : []}
+                numbers={voice.numbers}
+                blindfold={blindActive}
+                theme={bs.theme}
+                pieceSet={bs.pieceSet}
+                coordinates={bs.coordinates}
+                animationMs={bs.animationMs}
+                oneClick={bs.oneClick && !blindActive}
+                onMove={onMove}
+              />
+            )}
           </div>
         </div>
         {bar(bottom)}
@@ -585,6 +665,30 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
           </div>
         )}
 
+        {!over && blindMode !== 'off' && (blindMode === 'board' || peeking) && (
+          <div className="blind-controls">
+            {blindMode === 'board' && <MoveInput ref={moveInputRef} fen={tip.fen} ready={Boolean(atTip && userTurn && !thinking)} onMove={playUciMove} resetKey={tip.fen} />}
+            <div className="blind-controls-row">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={togglePeek}>
+                {peeking ? <EyeOff className="ic ic-sm" aria-hidden /> : <Eye className="ic ic-sm" aria-hidden />}
+                {peeking ? L('Κρύψε ξανά τη σκακιέρα', 'Hide board again') : L('Ματιά στη σκακιέρα', 'Peek at the board')}
+              </button>
+              {!tip.isRoot && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => speakMove(tip.san, language())} title={L('Εκφώνηση τελευταίας κίνησης', 'Speak last move')}>
+                  <Volume2 className="ic ic-sm" aria-hidden />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!over && !friend && blindMode !== 'full' && (
+          <div className="play-voice-row">
+            <VoiceButton voice={voice} />
+            <VoiceLine voice={voice} sanOf={(san) => displaySan(san, style)} />
+          </div>
+        )}
+
         {over && (
           <div className={`play-over ${overClass}`} role="status">
             <div className="play-over-head">
@@ -594,6 +698,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
             <div className="muted small">
               {goal && (goal === 'win' ? L('Στόχος: νίκη. ', 'Target: win. ') : L('Στόχος: ισοπαλία. ', 'Target: draw. '))}
               {reasonText(over.reason, over.outcome === 'loss')} · {count(Math.ceil(over.plies / 2), ['κίνηση', 'κινήσεις'], ['move', 'moves'])}
+              {over.peeks !== undefined ? ` · ${L('Στα τυφλά', 'Blindfold')} (${count(over.peeks, ['ματιά', 'ματιές'], ['peek', 'peeks'])})` : ''}
               {over.takebacks ? ` · ${count(over.takebacks, ['πάρε πίσω', 'πάρε πίσω'], ['takeback', 'takebacks'])}` : ''}
               {over.hinted ? ` · ${count(over.hinted, ['κίνηση με βοήθειες', 'κινήσεις με βοήθειες'], ['move with hints', 'moves with hints'])}` : ''}
               {goal && coach && !friend ? ` · ${count(over.mistakes, ['κίνηση που έχασε τον στόχο', 'κινήσεις που έχασαν τον στόχο'], ['move that lost the goal', 'moves that lost the goal'])}` : ''}

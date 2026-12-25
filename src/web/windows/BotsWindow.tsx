@@ -17,7 +17,7 @@ import { LEELA_BOT, OWLS, customBot, maiaBot, nextRival, owl } from '../../core/
 import { useLc0 } from '../play/lc0.ts';
 import { Lc0Install } from '../components/Lc0Install.tsx';
 import { Maia2Install } from '../components/Maia2Install.tsx';
-import { NO_HINTS, type PlayHints, type PlaySettings } from '../play/session.ts';
+import { NO_HINTS, type BlindfoldMode, type PlayHints, type PlaySettings } from '../play/session.ts';
 import { BotAvatar, PlayGame, count, eloTag, t2 } from '../play/PlayGame.tsx';
 import type { Mood } from '../play/faces.tsx';
 import '../tactics/tactics.css';
@@ -35,6 +35,8 @@ interface Remembered {
   color?: 'white' | 'black' | 'random';
   tc?: string;
   hints?: PlayHints;
+  blindfold?: BlindfoldMode;
+  speakMoves?: boolean;
   customElo?: number;
   customMode?: 'elo' | 'level';
   customLevel?: number;
@@ -189,6 +191,8 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const [color, setColor] = useState<'white' | 'black' | 'random'>(mem.color ?? 'white');
   const [tc, setTc] = useState(mem.tc ?? '');
   const [hints, setHints] = useState<PlayHints>(mem.hints ?? NO_HINTS);
+  const [blindfold, setBlindfold] = useState<BlindfoldMode>(mem.blindfold ?? 'off');
+  const [speakMoves, setSpeakMoves] = useState<boolean>(mem.speakMoves ?? false);
   const [customMode, setCustomMode] = useState<'elo' | 'level'>(mem.customMode ?? 'elo');
   const [customElo, setCustomElo] = useState(mem.customElo ?? 1600);
   const [customLevel, setCustomLevel] = useState(mem.customLevel ?? 8);
@@ -235,8 +239,9 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const start = (bot = chosen) => {
     if (noEngine) return;
     const finalColor = color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color;
-    setUiLater({ bots: { ...remembered(), bot: bot.id, color, tc, hints, customElo, customMode, customLevel } satisfies Remembered });
-    onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints });
+    const finalHints = blindfold !== 'off' ? NO_HINTS : hints;
+    setUiLater({ bots: { ...remembered(), bot: bot.id, color, tc, hints, blindfold, speakMoves, customElo, customMode, customLevel } satisfies Remembered });
+    onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints: finalHints, blindfold, speakMoves });
   };
 
   const rec = stats[chosen.id];
@@ -359,14 +364,33 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
             })}
           </select>
         </label>
-        <details className="play-opt" open={hints.best || hints.threat || hints.evalBar}>
-          <summary className="field-label">{L('Βοήθειες', 'Hints')}</summary>
-          <div className="play-hints">
-            <Switch checked={hints.best} onChange={(v) => setHints({ ...hints, best: v })} label={L('Βέλος καλύτερης κίνησης', 'Best-move arrow')} />
-            <Switch checked={hints.threat} onChange={(v) => setHints({ ...hints, threat: v })} label={L('Απειλή του αντιπάλου', 'Opponent’s threat')} />
-            <Switch checked={hints.evalBar} onChange={(v) => setHints({ ...hints, evalBar: v })} label={L('Μπάρα αξιολόγησης', 'Evaluation bar')} />
-          </div>
-        </details>
+        <div className="play-opt">
+          <span className="field-label">{L('Στα τυφλά (Blindfold)', 'Blindfold')}</span>
+          <Segmented<BlindfoldMode>
+            label={L('Στα τυφλά (Blindfold)', 'Blindfold')}
+            value={blindfold}
+            onChange={(v) => {
+              if (blindfold === 'off' && v !== 'off') setSpeakMoves(true);
+              setBlindfold(v);
+            }}
+            options={[
+              { value: 'off', label: L('Όχι', 'Off') },
+              { value: 'board', label: L('Άδεια σκακιέρα', 'Empty board') },
+              { value: 'full', label: L('Χωρίς σκακιέρα', 'No board') },
+            ]}
+          />
+          <Switch checked={speakMoves} onChange={setSpeakMoves} label={L('Εκφώνηση κίνησης αντιπάλου', 'Speak opponent’s move')} />
+        </div>
+        {blindfold === 'off' && (
+          <details className="play-opt" open={hints.best || hints.threat || hints.evalBar}>
+            <summary className="field-label">{L('Βοήθειες', 'Hints')}</summary>
+            <div className="play-hints">
+              <Switch checked={hints.best} onChange={(v) => setHints({ ...hints, best: v })} label={L('Βέλος καλύτερης κίνησης', 'Best-move arrow')} />
+              <Switch checked={hints.threat} onChange={(v) => setHints({ ...hints, threat: v })} label={L('Απειλή του αντιπάλου', 'Opponent’s threat')} />
+              <Switch checked={hints.evalBar} onChange={(v) => setHints({ ...hints, evalBar: v })} label={L('Μπάρα αξιολόγησης', 'Evaluation bar')} />
+            </div>
+          </details>
+        )}
 
         {noEngine ? (
           <div className="play-note">

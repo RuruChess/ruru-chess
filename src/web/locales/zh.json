@@ -1972,5 +1972,16 @@
   "You can clear this any time with \"Forget my voice\".": "你可以随时点击“忘记我的声音”将其清除。",
   "Push-to-talk: hold Space or the microphone button to speak a move": "按键说话：按住空格键或麦克风按钮说出着法",
   "Speak opponent’s move aloud (auto-mutes the microphone)": "语音播报对手着法（播报时自动静音麦克风）",
-  "Calibrate voice (15s)": "校准语音（15 秒）"
+  "Calibrate voice (15s)": "校准语音（15 秒）",
+  "Off": "关闭",
+  "No board": "无棋盘",
+  "Speak opponent’s move": "播报对手着法",
+  "Blindfold game": "盲棋对局",
+  "Blindfold (no board)": "盲棋（无棋盘）",
+  "Hear again": "再听一遍",
+  "Peek at the board": "偷看棋盘",
+  "Hide board again": "再次隐藏棋盘",
+  "Speak last move": "播报上一步着法",
+  "peek": "次偷看",
+  "peeks": "次偷看"
 }

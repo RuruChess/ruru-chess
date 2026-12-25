@@ -1972,5 +1972,16 @@
   "You can clear this any time with \"Forget my voice\".": "Bunu istediğiniz zaman \"Sesimi unut\" ile silebilirsiniz.",
   "Push-to-talk: hold Space or the microphone button to speak a move": "Bas-konuş: hamle söylemek için Boşluk tuşunu veya mikrofon düğmesini basılı tutun",
   "Speak opponent’s move aloud (auto-mutes the microphone)": "Rakibin hamlesini sesli oku (mikrofonu otomatik sessize alır)",
-  "Calibrate voice (15s)": "Sesi kalibre et (15 sn)"
+  "Calibrate voice (15s)": "Sesi kalibre et (15 sn)",
+  "Off": "Kapalı",
+  "No board": "Tahtasız",
+  "Speak opponent’s move": "Rakibin hamlesini sesli oku",
+  "Blindfold game": "Körleme oyun",
+  "Blindfold (no board)": "Körleme (tahtasız)",
+  "Hear again": "Tekrar dinle",
+  "Peek at the board": "Tahtaya göz at",
+  "Hide board again": "Tahtayı tekrar gizle",
+  "Speak last move": "Son hamleyi sesli oku",
+  "peek": "bakış",
+  "peeks": "bakış"
 }

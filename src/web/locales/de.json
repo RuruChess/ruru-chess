@@ -1972,5 +1972,16 @@
   "You can clear this any time with \"Forget my voice\".": "Du kannst dies jederzeit mit \"Meine Stimme vergessen\" löschen.",
   "Push-to-talk: hold Space or the microphone button to speak a move": "Push-to-Talk: Leertaste oder Mikrofontaste halten, um einen Zug zu sprechen",
   "Speak opponent’s move aloud (auto-mutes the microphone)": "Gegnerzug vorlesen (schaltet das Mikrofon automatisch stumm)",
-  "Calibrate voice (15s)": "Stimme kalibrieren (15 s)"
+  "Calibrate voice (15s)": "Stimme kalibrieren (15 s)",
+  "Off": "Aus",
+  "No board": "Ohne Brett",
+  "Speak opponent’s move": "Gegnerzug vorlesen",
+  "Blindfold game": "Blindpartie",
+  "Blindfold (no board)": "Blind (ohne Brett)",
+  "Hear again": "Nochmal anhören",
+  "Peek at the board": "Kurz aufs Brett schauen",
+  "Hide board again": "Brett wieder verbergen",
+  "Speak last move": "Letzten Zug vorlesen",
+  "peek": "Blick",
+  "peeks": "Blicke"
 }

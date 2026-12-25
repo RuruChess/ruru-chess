@@ -1972,5 +1972,16 @@
   "You can clear this any time with \"Forget my voice\".": "Buni istalgan vaqtda \"Ovozimni unutish\" orqali o'chirishingiz mumkin.",
   "Push-to-talk: hold Space or the microphone button to speak a move": "Bosib gapirish: yurish aytish uchun Probel yoki mikrofon tugmasini bosib turing",
   "Speak opponent’s move aloud (auto-mutes the microphone)": "Raqib yurishini ovoz chiqarib aytish (mikrofonni avtomatik o'chiradi)",
-  "Calibrate voice (15s)": "Ovozni sozlash (15 s)"
+  "Calibrate voice (15s)": "Ovozni sozlash (15 s)",
+  "Off": "O'chiq",
+  "No board": "Taxtasiz",
+  "Speak opponent’s move": "Raqib yurishini aytish",
+  "Blindfold game": "Ko'rmasdan o'yin",
+  "Blindfold (no board)": "Ko'rmasdan (taxtasiz)",
+  "Hear again": "Qayta eshitish",
+  "Peek at the board": "Taxtaga bir qarash",
+  "Hide board again": "Taxtani yana yashirish",
+  "Speak last move": "Oxirgi yurishni aytish",
+  "peek": "qarash",
+  "peeks": "qarash"
 }
