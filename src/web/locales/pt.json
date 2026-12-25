@@ -4558,5 +4558,9 @@
   "First owl on the moon!": "A primeira coruja na lua!",
   "peeks: {n}": "espiadas: {n}",
   "Blindfold": "Às cegas",
-  "No pieces": "Sem peças"
+  "No pieces": "Sem peças",
+  "Human play (Maia-2)": "Jogo humano (Maia-2)",
+  "On for bots in its rating range. Turn off for pure Stockfish.": "Ativo para bots na sua faixa de Elo. Desative para jogar apenas com Stockfish.",
+  "Off. Bots currently play with Stockfish only.": "Desativado. Os bots jogam atualmente apenas com Stockfish.",
+  "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Sem ele, os bots jogam normalmente com Stockfish. Depois de baixado, ele ativa automaticamente."
 }

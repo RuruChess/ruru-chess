@@ -72,6 +72,38 @@ describe('spoken moves on this computer', () => {
     expect(ears!.status()).toMatchObject({ ready: false, missingRuntime: false });
   });
 
+  it('detects the Scan Pack immediately when installed into LOCALAPPDATA without restart or cache', () => {
+    const prevLocal = process.env.LOCALAPPDATA;
+    const prevXdg = process.env.XDG_DATA_HOME;
+    const prevPpocr = process.env.KNIGHTBASE_PPOCR_DIR;
+    const tempLocal = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-ears-local-'));
+    try {
+      delete process.env.KNIGHTBASE_PPOCR_DIR;
+      process.env.KNIGHTBASE_SPEECH_DIR = path.join(tempLocal, 'no-speech');
+      if (process.platform === 'win32') process.env.LOCALAPPDATA = tempLocal;
+      else process.env.XDG_DATA_HOME = tempLocal;
+
+      const me = open();
+      expect(me.status().missingRuntime).toBe(true);
+
+      // Simulate installing Scan Pack into appLocalDir()/ocr/ppocr
+      const ppDir = path.join(tempLocal, 'Ruru', 'ocr', 'ppocr');
+      fs.mkdirSync(ppDir, { recursive: true });
+      for (const f of ['runtime.cjs', 'det', 'rec', 'dict']) fs.writeFileSync(path.join(ppDir, f), '');
+      fs.writeFileSync(path.join(ppDir, 'ppocr.json'), JSON.stringify({ runtime: 'runtime.cjs', det: 'det', rec: 'rec', dict: 'dict' }));
+
+      expect(me.status()).toMatchObject({ ready: false, missingModelMb: 146, missingRuntime: false });
+    } finally {
+      if (prevLocal === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = prevLocal;
+      if (prevXdg === undefined) delete process.env.XDG_DATA_HOME;
+      else process.env.XDG_DATA_HOME = prevXdg;
+      if (prevPpocr === undefined) delete process.env.KNIGHTBASE_PPOCR_DIR;
+      else process.env.KNIGHTBASE_PPOCR_DIR = prevPpocr;
+      fs.rmSync(tempLocal, { recursive: true, force: true });
+    }
+  });
+
   it('scores the sentences piece by piece and keeps the engine quiet meanwhile', async () => {
     open();
     const heard = ears!.hear(sound, { fen: START_FEN }, never);

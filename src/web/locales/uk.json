@@ -1984,5 +1984,9 @@
   "First owl on the moon!": "Перша сова на місяці!",
   "peeks: {n}": "поглядів на дошку: {n}",
   "Blindfold": "Наосліп",
-  "No pieces": "Без фігур"
+  "No pieces": "Без фігур",
+  "Human play (Maia-2)": "Людська гра (Maia-2)",
+  "On for bots in its rating range. Turn off for pure Stockfish.": "Увімкнено для ботів у цьому діапазоні Elo. Вимкніть для чистого Stockfish.",
+  "Off. Bots currently play with Stockfish only.": "Вимкнено. Зараз боти грають лише на Stockfish.",
+  "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Без нього боти грають як зазвичай на Stockfish. Після завантаження пакет вмикається автоматично."
 }

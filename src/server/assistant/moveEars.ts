@@ -32,7 +32,7 @@ interface Reply {
   ms?: [number, number];
 }
 
-const modelDir = (): string => process.env.KNIGHTBASE_SPEECH_DIR || path.join(appLocalDir(), 'speech', 'base.en');
+const modelDir = (): string => process.env.KNIGHTBASE_SPEECH_DIR?.trim() || path.join(appLocalDir(), 'speech', 'base.en');
 /** half of the threads, so that the rest of the app stays quick; more than 4 do not help */
 const threads = () => Math.max(1, Math.min(4, Math.floor(os.availableParallelism() / 2)));
 

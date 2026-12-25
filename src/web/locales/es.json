@@ -1984,5 +1984,9 @@
   "First owl on the moon!": "¡El primer búho en la luna!",
   "peeks: {n}": "vistazos: {n}",
   "Blindfold": "A la ciega",
-  "No pieces": "Sin piezas"
+  "No pieces": "Sin piezas",
+  "Human play (Maia-2)": "Juego humano (Maia-2)",
+  "On for bots in its rating range. Turn off for pure Stockfish.": "Activo para los bots de su rango Elo. Desactívalo para jugar solo con Stockfish.",
+  "Off. Bots currently play with Stockfish only.": "Desactivado. Los bots juegan actualmente solo con Stockfish.",
+  "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Sin él, los bots juegan normalmente con Stockfish. Una vez descargado, se activa automáticamente."
 }

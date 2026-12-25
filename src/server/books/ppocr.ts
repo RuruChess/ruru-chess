@@ -75,7 +75,7 @@ export function resolveFigModel(dir?: string, fromManifest?: string): string | u
 
 /** The package, if installed (all its files exist). */
 export function findPpocr(): PpPack | null {
-  const dir = process.env.KNIGHTBASE_PPOCR_DIR || path.join(appLocalDir(), 'ocr', 'ppocr');
+  const dir = process.env.KNIGHTBASE_PPOCR_DIR?.trim() || path.join(appLocalDir(), 'ocr', 'ppocr');
   try {
     const m = JSON.parse(fs.readFileSync(path.join(dir, 'ppocr.json'), 'utf8')) as Partial<PpPack>;
     if (!m.runtime || !m.det || !m.rec || !m.dict) return null;

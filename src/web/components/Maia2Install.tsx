@@ -6,17 +6,44 @@ import { Download, Trash2, X } from 'lucide-react';
 import { L, Lv, fmtNum } from '../i18n.ts';
 import { cancelMaia2, installMaia2, removeMaia2, useMaia2 } from '../play/maia2.ts';
 import { reportError } from '../store.ts';
+import { Switch } from './ui/Switch.tsx';
 
-export function Maia2Install({ variant = 'settings', compact = false }: { variant?: 'settings' | 'tx'; compact?: boolean }) {
+export function Maia2Install({
+  variant = 'settings',
+  compact = false,
+  enabled = true,
+  onToggle,
+}: {
+  variant?: 'settings' | 'tx';
+  compact?: boolean;
+  enabled?: boolean;
+  onToggle?: (on: boolean) => void;
+}) {
   const s = useMaia2();
-  if (!s || (compact && s.installed)) return null;
+  if (!s) return null;
+  if (compact && s.installed) {
+    if (!onToggle) return null;
+    return (
+      <div className={`lc0-install${variant === 'tx' ? ' is-tx' : ''}`}>
+        <Switch checked={enabled} onChange={onToggle} label={L('Ανθρώπινο παίξιμο (Maia-2)', 'Human play (Maia-2)')} />
+        <p className="muted small">
+          {enabled
+            ? L('Ενεργό στα bots του εύρους του. Κλείσε το για καθαρό Stockfish.', 'On for bots in its rating range. Turn off for pure Stockfish.')
+            : L('Απενεργοποιημένο. Τα bots παίζουν τώρα μόνο με Stockfish.', 'Off. Bots currently play with Stockfish only.')}
+        </p>
+      </div>
+    );
+  }
   const st = s.state;
   const busy = st?.status === 'downloading' || st?.status === 'installing';
   const btn = (kind: 'primary' | 'plain') => (variant === 'tx' ? `btn btn-sm ${kind === 'primary' ? 'btn-secondary' : 'btn-ghost'}` : kind === 'primary' ? 'primary' : '');
   return (
     <div className={`lc0-install${variant === 'tx' ? ' is-tx' : ''}`}>
       <div className="lc0-title">{L('Ανθρώπινο παίξιμο', 'Human play')}</div>
-      <p className="muted small">{L('Με αυτό το πακέτο οι κουκουβάγιες παίζουν, και κάνουν λάθη, όπως οι άνθρωποι του επιπέδου τους.', 'With this pack the owls play, and make mistakes, like people of their level.')}</p>
+      <p className="muted small">
+        {L('Με αυτό το πακέτο οι κουκουβάγιες παίζουν, και κάνουν λάθη, όπως οι άνθρωποι του επιπέδου τους.', 'With this pack the owls play, and make mistakes, like people of their level.')}
+        {compact && !s.installed ? ` ${L('Χωρίς αυτό τα bots παίζουν κανονικά με Stockfish. Μόλις κατέβει, ενεργοποιείται αυτόματα.', 'Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.')}` : ''}
+      </p>
       {!compact && <p className="faint small">{L('Το δίκτυο Maia-2 (github.com/CSSLab/maia2, MIT) τρέχει στον υπολογιστή σου, χωρίς σύνδεση.', 'The Maia-2 network (github.com/CSSLab/maia2, MIT) runs on your computer, offline.')}</p>}
       <div className="lc0-row">
         {busy ? (

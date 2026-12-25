@@ -152,6 +152,7 @@ interface AppState {
 }
 
 let toastId = 1;
+const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 let tabSeq = 1;
 
 export function newTabId(prefix: string): string {
@@ -235,10 +236,23 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   toast: (text, kind = 'info') => {
+    const msg = Ls(text);
+    const existing = get().toasts.find((t) => t.text === msg && t.kind === kind);
+    if (existing) {
+      const oldTimer = toastTimers.get(existing.id);
+      if (oldTimer) clearTimeout(oldTimer);
+      toastTimers.delete(existing.id);
+    }
     const id = toastId++;
     // a message from the server or the core (in Greek) shows in the current language
-    set((s) => ({ toasts: [...s.toasts, { id, text: Ls(text), kind }] }));
-    setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 8000 : 4000);
+    set((s) => ({
+      toasts: [...s.toasts.filter((t) => !(t.text === msg && t.kind === kind)), { id, text: msg, kind }],
+    }));
+    const timer = setTimeout(() => {
+      toastTimers.delete(id);
+      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+    }, kind === 'error' ? 8000 : 4000);
+    toastTimers.set(id, timer);
   },
 }));
 

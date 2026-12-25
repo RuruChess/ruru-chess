@@ -1984,5 +1984,9 @@
   "First owl on the moon!": "Oyga birinchi yetgan boyo'g'li!",
   "peeks: {n}": "taxtaga qarashlar: {n}",
   "Blindfold": "Ko'rmasdan",
-  "No pieces": "Donalarsiz"
+  "No pieces": "Donalarsiz",
+  "Human play (Maia-2)": "Insoniy o'yin (Maia-2)",
+  "On for bots in its rating range. Turn off for pure Stockfish.": "Ushbu Elo oralig'idagi botlar uchun yoqilgan. Sof Stockfish uchun o'chiring.",
+  "Off. Bots currently play with Stockfish only.": "O'chirilgan. Botlar hozir faqat Stockfish bilan o'ynaydi.",
+  "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Usiz botlar odatdagidek Stockfish bilan o'ynaydi. Yuklab olingach, avtomatik ravishda yoqiladi."
 }

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppWindow, Bot, Check, Cpu, Globe, Info, LayoutGrid, Palette, Plus, RefreshCw, Trash2, Type, Volume2 } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
 import type { MoveEarsStatus } from '../../core/assistant/types.ts';
-import { WINDOW_ID, api, pickFiles, type EngineConfig, type Settings } from '../api.ts';
+import { WINDOW_ID, api, onServerEvent, pickFiles, type EngineConfig, type Settings } from '../api.ts';
 import { APP_LANGS, intlLocale, type AppLang } from '../../core/lang.ts';
 import { L, Ls, language, loadLanguage } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
@@ -720,7 +720,10 @@ function ForgetVoice() {
       .get<MoveEarsStatus>('/api/assistant/moves')
       .then((s) => setLearned(s.learned))
       .catch(() => {});
-  useEffect(refresh, []);
+  useEffect(() => {
+    refresh();
+    return onServerEvent('scanPack', refresh);
+  }, []);
   return (
     <div className="voice-cal-actions wide">
       <button type="button" onClick={() => setCalibrating(true)}>

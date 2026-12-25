@@ -15,6 +15,7 @@ import { setUiLater } from '../tactics/store.ts';
 import { addOutcome, type BotRecord, type BotSpec } from '../../core/play/bots.ts';
 import { LEELA_BOT, OWLS, customBot, maiaBot, nextRival, owl } from '../../core/play/owls.ts';
 import { useLc0 } from '../play/lc0.ts';
+import { useMaia2 } from '../play/maia2.ts';
 import { Lc0Install } from '../components/Lc0Install.tsx';
 import { Maia2Install } from '../components/Maia2Install.tsx';
 import { NO_HINTS, type BlindfoldMode, type PlayHints, type PlaySettings } from '../play/session.ts';
@@ -37,6 +38,7 @@ interface Remembered {
   hints?: PlayHints;
   blindfold?: BlindfoldMode;
   speakMoves?: boolean;
+  humanPlay?: boolean;
   customElo?: number;
   customMode?: 'elo' | 'level';
   customLevel?: number;
@@ -89,6 +91,7 @@ export function BotsWindow({ active }: { active: boolean }) {
         engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '',
         clock,
         hints: NO_HINTS,
+        humanPlay: remembered().humanPlay !== false,
       },
       req.fen,
     );
@@ -193,6 +196,7 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const [hints, setHints] = useState<PlayHints>(mem.hints ?? NO_HINTS);
   const [blindfold, setBlindfold] = useState<BlindfoldMode>(mem.blindfold ?? 'off');
   const [speakMoves, setSpeakMoves] = useState<boolean>(mem.speakMoves ?? (settings?.ui as Record<string, unknown> | undefined)?.voiceSpeakOpponent === true);
+  const [humanPlay, setHumanPlay] = useState<boolean>(mem.humanPlay !== false);
   const [customMode, setCustomMode] = useState<'elo' | 'level'>(mem.customMode ?? 'elo');
   const [customElo, setCustomElo] = useState(mem.customElo ?? 1600);
   const [customLevel, setCustomLevel] = useState(mem.customLevel ?? 8);
@@ -221,6 +225,21 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const useElo = customMode === 'elo' && eloRange !== null;
   const custom = engineBot(useElo ? { elo: eloValue } : { skill: customLevel }, engines.find((e) => e.id === engineId)?.name);
   const lc0 = useLc0();
+  const maia2 = useMaia2();
+  const prevMaia2Installed = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (maia2 === null) return;
+    if (prevMaia2Installed.current === false && maia2.installed) {
+      setHumanPlay(true);
+      setUiLater({ bots: { ...remembered(), humanPlay: true } });
+    }
+    prevMaia2Installed.current = maia2.installed;
+  }, [maia2?.installed]);
+
+  const toggleHumanPlay = (on: boolean) => {
+    setHumanPlay(on);
+    setUiLater({ bots: { ...remembered(), humanPlay: on } });
+  };
   const maiaLevels = (lc0?.maia ?? []).map((m) => m.elo).sort((a, b) => a - b);
   const hasLeela = Boolean(lc0?.leela);
   const maiaElo = /^maia-(\d+)$/.exec(botId)?.[1];
@@ -240,8 +259,8 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
     if (noEngine) return;
     const finalColor = color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color;
     const finalHints = blindfold !== 'off' ? NO_HINTS : hints;
-    setUiLater({ bots: { ...remembered(), bot: bot.id, color, tc, hints, blindfold, speakMoves, customElo, customMode, customLevel } satisfies Remembered });
-    onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints: finalHints, blindfold, speakMoves });
+    setUiLater({ bots: { ...remembered(), bot: bot.id, color, tc, hints, blindfold, speakMoves, humanPlay, customElo, customMode, customLevel } satisfies Remembered });
+    onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints: finalHints, blindfold, speakMoves, humanPlay });
   };
 
   const rec = stats[chosen.id];
@@ -270,7 +289,7 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
           </span>
         </header>
         <OwlPath stats={stats} chosen={chosen.id} onPick={setBotId} onPlay={start} />
-        <Maia2Install variant="tx" compact />
+        <Maia2Install variant="tx" compact enabled={humanPlay} onToggle={toggleHumanPlay} />
         <h2 className="bots-sub">{L('Κι άλλοι αντίπαλοι', 'More opponents')}</h2>
         <div className="bot-grid">
           {hasLeela && other(LEELA_BOT, t2(LEELA_BOT.name), t2(LEELA_BOT.blurb))}

@@ -31,6 +31,8 @@ export interface PlaySettings {
   blindfold?: BlindfoldMode;
   /** announce opponent moves aloud (auto-mutes microphone) */
   speakMoves?: boolean;
+  /** use Human play (Maia-2) when installed (defaults to true) */
+  humanPlay?: boolean;
   /**
    * "Motivated" (Play the position): the full-strength engine picks from equal moves the one that puts
    * the most pressure on the opponent (`/api/engine/pressure`), and no bot simplifies into a dead draw.
@@ -90,7 +92,8 @@ export interface BotMoveContext extends Pick<BotMoveInput, 'fen' | 'startFen' | 
 /** The bot's move (`botMove`), at a human pace: it is played once its character would have thought enough in this position (`thinkMs`). */
 export async function requestBotMove(s: PlaySettings, ctx: BotMoveContext): Promise<BotMove> {
   const started = Date.now();
-  const r = await botMove(s.bot, { ...ctx, engineId: s.engineId, human: await hasMaia2(), pressure: s.pressure }, (url, body) => api.post(url, body));
+  const useHuman = s.humanPlay !== false && (await hasMaia2());
+  const r = await botMove(s.bot, { ...ctx, engineId: s.engineId, human: useHuman, pressure: s.pressure }, (url, body) => api.post(url, body));
   const pos = Position.fromFen(ctx.fen);
   const pieces = (f: string) => f.split(' ')[0].replace(/[^a-zA-Z]/g, '').length;
   const captured = ctx.fens.length > 1 && pieces(ctx.fens[ctx.fens.length - 2]) > pieces(ctx.fen);
