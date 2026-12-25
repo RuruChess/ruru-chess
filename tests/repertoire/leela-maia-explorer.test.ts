@@ -7,7 +7,6 @@ import { computeSharpness, normalizeWdl, parseLeelaStats } from '../../src/serve
 import { parseInfo } from '../../src/server/engine.ts';
 import { LichessExplorerClient, eloToExplorerRatings, parseExplorerPayload } from '../../src/server/explorer.ts';
 import {
-  MAIA2_MOVE_COUNT,
   blendHumanMoves,
   decodeMaia2Policy,
   eloToMaia2Bucket,
@@ -68,9 +67,8 @@ describe('Leela VerboseMoveStats, UCI_ShowWDL, and Sharpness', () => {
   });
 });
 
-describe('Maia-2 tensor encoding, vocabulary, and policy decoding', () => {
-  it('builds the standard 1880-move Maia-2 vocabulary and maps Elo buckets accurately', () => {
-    expect(MAIA2_MOVE_COUNT).toBe(1880);
+describe('Maia-2 tensor encoding and policy decoding', () => {
+  it('maps Elo buckets accurately', () => {
     expect(eloToMaia2Bucket(800)).toBe(0);
     expect(eloToMaia2Bucket(1100)).toBe(1);
     expect(eloToMaia2Bucket(1550)).toBe(5);
@@ -98,7 +96,7 @@ describe('Maia-2 tensor encoding, vocabulary, and policy decoding', () => {
     expect(tB[17 * 64 + 5 * 8 + 4]).toBe(1);
 
     // Legal move softmax masking: probabilities sum to 1 across 20 legal start moves
-    const logits = new Float32Array(MAIA2_MOVE_COUNT);
+    const logits = new Float32Array(1880);
     const decoded = decodeMaia2Policy(logits, posW);
     expect(decoded).toHaveLength(20);
     const sum = decoded.reduce((acc, m) => acc + m.p, 0);

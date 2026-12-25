@@ -16,6 +16,8 @@ import { registerApi } from './api.ts';
 import { registerTraining } from './training.ts';
 import { registerDownloads } from './downloads.ts';
 import { registerLc0 } from './lc0.ts';
+import { HumanMovePredictor } from './maia2.ts';
+import { registerMaia2 } from './maia2Pack.ts';
 import { registerBooks } from './books/import.ts';
 import { registerScanPack } from './books/scanpack.ts';
 import { VERSION, newer, registerAbout } from './about.ts';
@@ -56,8 +58,11 @@ const tournamentGames = registerApi(router, lib, analysis, { onSettingsSaved: ()
 registerTraining(router, lib);
 registerDownloads(router, lib);
 registerLc0(router, lib, analysis);
+// one Maia-2 process for the owls, the assistant and the repertoire builder
+const human = new HumanMovePredictor(() => lib.settings.engines, analysis);
+registerMaia2(router, human);
 const tournamentStore = registerTournaments(router, new TournamentStore({ games: tournamentGames }));
-const assistant = registerAssistant(router, lib, analysis, tournamentStore);
+const assistant = registerAssistant(router, lib, analysis, tournamentStore, human);
 registerBooks(router, lib, assistant.configStore);
 registerScanPack(router);
 const about = registerAbout(
@@ -72,7 +77,7 @@ registerMyGames(router, lib);
 registerPrep(router, lib);
 registerOtb(router);
 registerSounds(router);
-const repertoire = registerRepertoire(router, lib, analysis);
+const repertoire = registerRepertoire(router, lib, analysis, human);
 // new main window (when the app is launched again while already running)
 let appUrl = `http://127.0.0.1:${PORT}`;
 router.post('/api/window/main', () => {

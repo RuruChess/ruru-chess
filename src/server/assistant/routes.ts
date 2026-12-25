@@ -74,10 +74,10 @@ export function registerAssistant(
   lib: Library,
   analysis: AnalysisManager,
   tournaments?: TournamentStore,
+  human = new HumanMovePredictor(() => lib.settings.engines, analysis),
 ): { close: () => void; configStore: AssistantConfigStore; listening: (port: number) => void } {
   const configStore = new AssistantConfigStore();
   const explorer = new LichessExplorerClient({ getToken: lichessToken });
-  const human = new HumanMovePredictor(() => lib.settings.engines, analysis);
   const ears = new MoveEars(path.join(APP_DIR, 'voice-letters.json'), () => analysis.pause());
   const previews = new Map<string, RepertoireBuildResult>();
   const saveGuard = new PreviewSaveGuard();

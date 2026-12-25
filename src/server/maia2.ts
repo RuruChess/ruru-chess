@@ -1,7 +1,7 @@
 /**
  * Human move prediction engine:
- * - Tier 1: Optional Maia-2 ONNX (CSSLab/maia2, MIT License) across 600..2600+ Elo, running in an isolated worker
- *   using the Scan Pack's onnxruntime-node when present.
+ * - Tier 1: Optional Maia-2 (CSSLab/maia2, MIT License), one network for every rating from below 1100 to above 2000, from
+ *   the pack of `maia2Pack.ts` (model and ONNX runtime), in a process of its own (`maia2-worker.ts`).
  * - Tier 2: Automatic fallback to installed Maia-1 weights (1100-1900 via Lc0), with smooth interpolation
  *   between adjacent levels and Leela policy blending above 1950 Elo.
  * - Tier 3: Leela policy prior fallback if Leela is installed without Maia weights.
@@ -13,7 +13,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BISHOP, BLACK, FILES, KING, KNIGHT, PAWN, Position, QUEEN, ROOK, squareName } from '../core/chess.ts';
 import type { AnalysisManager, HumanMove } from './analysis.ts';
-import { findPpocr } from './books/ppocr.ts';
 import type { EngineConfig } from './library.ts';
 import { appLocalDir } from './rename.ts';
 
@@ -28,10 +27,8 @@ export interface HumanPrediction {
 }
 
 export interface Maia2Status {
-  /** Maia-2 ONNX model + onnxruntime-node both available */
+  /** the Maia-2 pack is installed */
   maia2Ready: boolean;
-  maia2ModelPath: string | null;
-  onnxRuntimeReady: boolean;
   /** Maia-1 (1100-1900) installed via Lc0 */
   maia1Ready: boolean;
   maia1Levels: number[];
@@ -41,75 +38,34 @@ export interface Maia2Status {
 }
 
 /**
- * Standard 1,880-move vocabulary matching CSSLab/maia2 (board mirrored vertically when Black to move):
- * 1,456 queen-ray moves + 336 knight moves + 88 rank-7-to-8 promotions (q, r, b, n).
+ * The 1,880 moves of the network, in its own order (`get_all_possible_moves` of CSSLab/maia2, as python-chess lists them):
+ * for each square from a1 to h8 the queen moves and then the knight moves, both with the target going from h8 down to a1,
+ * and last the promotions. Always from White's side: with Black to move the board and the moves are mirrored.
  */
-function buildMaia2MoveVocab(): { list: string[]; index: Map<string, number> } {
-  const list: string[] = [];
-  const seen = new Set<string>();
-  const add = (uci: string) => {
-    if (!seen.has(uci)) {
-      seen.add(uci);
-      list.push(uci);
+function maia2Moves(): string[] {
+  const out: string[] = [];
+  const name = (sq: number) => FILES[sq & 7] + String((sq >> 3) + 1);
+  for (let from = 0; from < 64; from++) {
+    const queen: string[] = [];
+    const knight: string[] = [];
+    for (let to = 63; to >= 0; to--) {
+      const df = Math.abs((to & 7) - (from & 7));
+      const dr = Math.abs((to >> 3) - (from >> 3));
+      if (from !== to && (!df || !dr || df === dr)) queen.push(name(from) + name(to));
+      else if (df && dr && df + dr === 3) knight.push(name(from) + name(to));
     }
-  };
-  const sqStr = (f: number, r: number) => FILES[f] + String(r + 1);
-  const dirs = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-    [1, 1],
-    [1, -1],
-    [-1, 1],
-    [-1, -1],
-  ];
-  const knights = [
-    [1, 2],
-    [2, 1],
-    [2, -1],
-    [1, -2],
-    [-1, -2],
-    [-2, -1],
-    [-2, 1],
-    [-1, 2],
-  ];
-
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
-      const from = sqStr(f, r);
-      for (const [df, dr] of dirs) {
-        let nf = f + df;
-        let nr = r + dr;
-        while (nf >= 0 && nf < 8 && nr >= 0 && nr < 8) {
-          add(from + sqStr(nf, nr));
-          nf += df;
-          nr += dr;
-        }
-      }
-      for (const [df, dr] of knights) {
-        const nf = f + df;
-        const nr = r + dr;
-        if (nf >= 0 && nf < 8 && nr >= 0 && nr < 8) add(from + sqStr(nf, nr));
-      }
-    }
+    out.push(...queen, ...knight);
   }
-  // Rank 7 -> Rank 8 promotions (in side-to-move frame, rank index 6 -> 7)
   for (let f = 0; f < 8; f++) {
-    for (const df of [-1, 0, 1]) {
-      const nf = f + df;
-      if (nf < 0 || nf > 7) continue;
-      const base = sqStr(f, 6) + sqStr(nf, 7);
-      for (const p of ['q', 'r', 'b', 'n']) add(base + p);
+    for (const to of [f, f - 1, f + 1]) {
+      if (FILES[to]) for (const piece of 'qrbn') out.push(`${FILES[f]}7${FILES[to]}8${piece}`);
     }
   }
-  const index = new Map<string, number>();
-  for (let i = 0; i < list.length; i++) index.set(list[i], i);
-  return { list, index };
+  return out;
 }
 
-const DEFAULT_VOCAB = buildMaia2MoveVocab();
-export const MAIA2_MOVE_COUNT = DEFAULT_VOCAB.list.length;
+export const MAIA2_MOVES = maia2Moves();
+const MOVE_INDEX = new Map(MAIA2_MOVES.map((m, i) => [m, i]));
 
 /** Mirror a UCI move vertically (ranks 1..8 <-> 8..1) when encoding Black-to-move for Maia-2. */
 export function mirrorUciVertical(uci: string): string {
@@ -192,11 +148,7 @@ export function encodeMaia2Board(pos: Position): Float32Array {
 }
 
 /** Mask raw policy logits to legal moves in `pos` and apply numerically stable softmax. */
-export function decodeMaia2Policy(
-  logits: Float32Array,
-  pos: Position,
-  moveIndex: Map<string, number> = DEFAULT_VOCAB.index,
-): HumanMove[] {
+export function decodeMaia2Policy(logits: Float32Array, pos: Position): HumanMove[] {
   const legal = pos.legalMoves();
   if (!legal.length) return [];
   const flip = pos.turn === BLACK;
@@ -206,8 +158,7 @@ export function decodeMaia2Policy(
   for (const m of legal) {
     const uci = pos.moveToUci(m);
     const key = flip ? mirrorUciVertical(uci) : uci;
-    const idx = moveIndex.get(key);
-    const logit = idx !== undefined && idx < logits.length ? logits[idx] : -20;
+    const logit = logits[MOVE_INDEX.get(key) ?? -1] ?? -20;
     if (logit > maxLogit) maxLogit = logit;
     scored.push({ uci, san: pos.san(m), logit });
   }
@@ -227,45 +178,31 @@ export function decodeMaia2Policy(
   return out.sort((a, b) => b.p - a.p);
 }
 
-/** Locate an installed optional Maia-2 ONNX file (env override or local app folder). */
-export function findMaia2Model(): string | null {
-  const env = process.env.KNIGHTBASE_MAIA2_MODEL?.trim();
-  if (env) {
-    if (env === 'off' || env === '0') return null;
-    const p = path.resolve(env);
-    return fs.existsSync(p) ? p : null;
-  }
-  const dir = path.join(appLocalDir(), 'engines', 'maia2');
-  for (const name of ['maia2_rapid.onnx', 'maia2.onnx', 'maia2_blitz.onnx']) {
-    const p = path.join(dir, name);
-    if (fs.existsSync(p)) return p;
-  }
-  return null;
+/**
+ * The first five moves of a game: Maia-2 was trained without them (`first_n_moves: 10`) and answers nonsense there, such as
+ * 2.Ke2 after 1.e4 e5. A position set up by hand also starts from move 1, but rarely with this many pieces.
+ */
+export const inOpening = (pos: Position): boolean => pos.fullmove <= 5 && pos.board.reduce((n, p) => n + (p ? 1 : 0), 0) >= 28;
+
+export interface Maia2Files {
+  dir: string;
+  model: string;
+  /** ONNX runtime (onnxruntime-web: WebAssembly, the same files on every system) */
+  runtime: string;
 }
 
-/** Optional sidecar vocabulary JSON next to the ONNX file if an export uses a custom index ordering. */
-function loadSidecarVocab(modelPath: string): Map<string, number> {
-  const sidecar = modelPath.replace(/\.onnx$/i, '_moves.json');
-  try {
-    if (fs.existsSync(sidecar)) {
-      const arr = JSON.parse(fs.readFileSync(sidecar, 'utf8'));
-      if (Array.isArray(arr) && arr.length >= 1800) {
-        const map = new Map<string, number>();
-        for (let i = 0; i < arr.length; i++) if (typeof arr[i] === 'string') map.set(arr[i], i);
-        return map;
-      }
-    }
-  } catch {
-    // Fall back to standard vocabulary
-  }
-  return DEFAULT_VOCAB.index;
+/** Where the pack goes (`KNIGHTBASE_MAIA2_DIR`: another folder, "off" = as if it were not installed). */
+export const maia2Dir = (): string => process.env.KNIGHTBASE_MAIA2_DIR?.trim() || path.join(appLocalDir(), 'engines', 'maia2');
+
+/** The installed pack, or null. */
+export function findMaia2(dir = maia2Dir()): Maia2Files | null {
+  const files: Maia2Files = { dir, model: path.join(dir, 'maia2_rapid.onnx'), runtime: path.join(dir, 'node_modules', 'onnxruntime-web', 'dist', 'ort.node.min.js') };
+  return dir !== 'off' && fs.existsSync(files.model) && fs.existsSync(files.runtime) ? files : null;
 }
 
-/** Inspect available human-move tiers (Maia-2 ONNX, Maia-1 Lc0 weights, Leela prior). */
+/** Inspect available human-move tiers (Maia-2, Maia-1 Lc0 weights, Leela prior). */
 export function maia2Status(engines: EngineConfig[]): Maia2Status {
-  const maia2ModelPath = findMaia2Model();
-  const onnxRuntimeReady = Boolean(findPpocr()?.runtime);
-  const maia2Ready = Boolean(maia2ModelPath && onnxRuntimeReady);
+  const maia2Ready = findMaia2() !== null;
   const maia1Levels = engines
     .filter((e) => e.human)
     .map((e) => e.human!.elo)
@@ -273,7 +210,7 @@ export function maia2Status(engines: EngineConfig[]): Maia2Status {
   const maia1Ready = maia1Levels.length > 0;
   const leelaReady = engines.some((e) => e.leela);
   const activeTier: HumanMoveSource = maia2Ready ? 'maia2' : maia1Ready ? 'maia1' : leelaReady ? 'leela-prior' : 'none';
-  return { maia2Ready, maia2ModelPath, onnxRuntimeReady, maia1Ready, maia1Levels, leelaReady, activeTier };
+  return { maia2Ready, maia1Ready, maia1Levels, leelaReady, activeTier };
 }
 
 /** Blend two probability distributions over moves with weight `alpha` on `a` and `(1 - alpha)` on `b`. */
@@ -301,11 +238,10 @@ export function blendHumanMoves(a: HumanMove[], b: HumanMove[], alpha: number): 
 
 type WorkerReply = { id: number; ok?: boolean; error?: string; policy?: Float32Array; value?: number | null };
 
-/** Manages an idle-auto-closing Maia-2 ONNX worker + fallback orchestration. */
+/** Manages an idle-auto-closing Maia-2 worker + fallback orchestration. */
 export class HumanMovePredictor {
   private worker: ChildProcess | null = null;
   private workerReady: Promise<void> | null = null;
-  private vocab: Map<string, number> = DEFAULT_VOCAB.index;
   private nextId = 1;
   private waiting = new Map<number, (r: WorkerReply) => void>();
   private idleTimer: NodeJS.Timeout | null = null;
@@ -338,9 +274,8 @@ export class HumanMovePredictor {
     this.waiting.clear();
   }
 
-  private async ensureWorker(runtime: string, model: string): Promise<void> {
+  private async ensureWorker(files: Maia2Files): Promise<void> {
     if (this.worker && this.workerReady) return this.workerReady;
-    this.vocab = loadSidecarVocab(model);
     const p = fork(fileURLToPath(new URL('./maia2-worker.ts', import.meta.url)), [], {
       serialization: 'advanced',
       execArgv: [],
@@ -364,7 +299,7 @@ export class HumanMovePredictor {
     p.on('error', onStop);
     p.on('exit', onStop);
 
-    this.workerReady = this.sendWorker({ init: { runtime, model, threads: 2 } }).then((r) => {
+    this.workerReady = this.sendWorker({ init: { runtime: files.runtime, model: files.model } }).then((r) => {
       if (!r.ok) {
         this.close();
         throw new Error(r.error || 'Maia-2 worker failed to initialize');
@@ -395,8 +330,24 @@ export class HumanMovePredictor {
   }
 
   /**
+   * What Maia-2 answers at `fen`: its moves and the expected result for the side to move (0 to 1); null when it is not
+   * installed, no moves in the first moves of a game (`inOpening`).
+   */
+  async maia2(fen: string, playerElo: number, opponentElo: number): Promise<{ moves: HumanMove[]; winProb: number } | null> {
+    const files = findMaia2();
+    if (!files) return null;
+    const pos = Position.fromFen(fen);
+    if (inOpening(pos)) return { moves: [], winProb: 0.5 };
+    await this.ensureWorker(files);
+    const reply = await this.sendWorker({ infer: { board: encodeMaia2Board(pos), eloSelf: eloToMaia2Bucket(playerElo), eloOppo: eloToMaia2Bucket(opponentElo) } });
+    this.bumpIdle();
+    if (!reply.ok || !reply.policy) throw new Error(reply.error || 'Maia-2 gave no answer');
+    return { moves: decodeMaia2Policy(reply.policy, pos), winProb: reply.value ?? 0.5 };
+  }
+
+  /**
    * Predict human move probabilities at `fen` for `(playerElo, opponentElo)`.
-   * Automatically picks Maia-2 ONNX -> Maia-1 (interpolated / blended) -> Leela prior -> none.
+   * Automatically picks Maia-2 -> Maia-1 (interpolated / blended) -> Leela prior -> none.
    */
   async predict(
     fen: string,
@@ -416,39 +367,17 @@ export class HumanMovePredictor {
     if (cached) return cached;
 
     const engines = this.configs();
-    const modelPath = findMaia2Model();
-    const runtime = findPpocr()?.runtime ?? null;
 
-    // Tier 1: Maia-2 ONNX
-    if (modelPath && runtime) {
-      try {
-        await this.ensureWorker(runtime, modelPath);
-        if (opts.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-        const pos = Position.fromFen(fen);
-        const board = encodeMaia2Board(pos);
-        const reply = await this.sendWorker({
-          infer: {
-            board,
-            eloSelf: eloToMaia2Bucket(clamped),
-            eloOppo: eloToMaia2Bucket(clampedOpp),
-          },
-        });
-        this.bumpIdle();
-        if (reply.ok && reply.policy) {
-          const moves = decodeMaia2Policy(reply.policy, pos, this.vocab);
-          const out: HumanPrediction = {
-            source: 'maia2',
-            elo: clamped,
-            moves,
-            ...(typeof reply.value === 'number' ? { winProb: 1 / (1 + Math.exp(-reply.value)) } : {}),
-          };
-          this.remember(cacheKey, out);
-          return out;
-        }
-      } catch (err) {
-        if ((err as Error)?.name === 'AbortError') throw err;
-        // Fall through cleanly to Maia-1 / Leela
+    // Tier 1: Maia-2
+    try {
+      const res = await this.maia2(fen, clamped, clampedOpp);
+      if (res?.moves.length) {
+        const out: HumanPrediction = { source: 'maia2', elo: clamped, ...res };
+        this.remember(cacheKey, out);
+        return out;
       }
+    } catch {
+      // Fall through cleanly to Maia-1 / Leela
     }
 
     // Tier 2: Maia-1 (1100-1900 via Lc0), with interpolation & high-Elo Leela blend

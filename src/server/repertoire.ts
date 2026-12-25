@@ -1,7 +1,7 @@
 /**
  * Server orchestration for the 6-Signal Repertoire Builder, GM Specialist Finder, and Leela strategic analysis.
  * Wires local SQLite reference databases, Lichess Explorer (cached + paced + abortable),
- * Maia-2 ONNX / Maia-1 fallback, Leela VerboseMoveStats + WDL + Sharpness, and Stockfish MultiPV Safety Gate.
+ * Maia-2 / Maia-1 fallback, Leela VerboseMoveStats + WDL + Sharpness, and Stockfish MultiPV Safety Gate.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -439,9 +439,8 @@ interface BuildJob {
 
 const VALID_STYLES = new Set<RepertoireStyle>(['solid', 'aggressive', 'simple', 'gm']);
 
-export function registerRepertoire(r: Router, lib: Library, analysis: AnalysisManager): { close: () => void } {
+export function registerRepertoire(r: Router, lib: Library, analysis: AnalysisManager, humanPredictor = new HumanMovePredictor(() => lib.settings.engines, analysis)): { close: () => void } {
   const explorer = new LichessExplorerClient({ getToken: lichessToken });
-  const humanPredictor = new HumanMovePredictor(() => lib.settings.engines, analysis);
   const jobs = new Map<string, BuildJob>();
 
   const publicJob = (j: BuildJob) => ({

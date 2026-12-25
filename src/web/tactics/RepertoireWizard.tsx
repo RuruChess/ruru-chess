@@ -602,7 +602,7 @@ export function RepertoireWizard({
                   />
                   <span>
                     {caps?.human.maia2Ready
-                      ? L('Maia-2 ONNX (600-2600+ Elo)', 'Maia-2 ONNX (600-2600+ Elo)')
+                      ? 'Maia-2'
                       : caps?.human.maia1Ready
                         ? L('Maia (ανθρώπινες απαντήσεις)', 'Maia (human replies)')
                         : L('Maia (δεν έχει εγκατασταθεί)', 'Maia (not installed)')}
