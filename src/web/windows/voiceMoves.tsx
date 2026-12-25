@@ -17,7 +17,7 @@ import { isChatField, useAssistantStore } from '../assistant/store.ts';
 import type { GameController } from '../gameModel.ts';
 import { L, Lv } from '../i18n.ts';
 import { playSayAgain, tellSounds } from '../sounds.ts';
-import { tellSpeech } from '../speech.ts';
+import { cancelSpeech, tellSpeech } from '../speech.ts';
 
 const CLOSE_AFTER_MS = 5 * 60_000;
 /** the sound leaves the speakers a little later than it is played */
@@ -72,6 +72,14 @@ interface MicHandle {
   setPushToTalk: (on: boolean) => void;
   startPush: () => void;
   stopPush: () => void;
+}
+
+/** Push-to-talk: Space writes in a text field and presses a button reached with the keys, not one left behind by a click. */
+function spaceIsTaken(el: Element | null, clicked: boolean): boolean {
+  if (document.querySelector('.modal-backdrop, .context-menu')) return true;
+  if (!(el instanceof HTMLElement) || el.matches('.voice-mic, .tx-type input')) return false; // (a typed move has no spaces)
+  if (el.isContentEditable || el.matches('textarea, input:not([type=checkbox], [type=radio], [type=range], [type=button])')) return true;
+  return !clicked && el.matches('button, a, select, summary, input, [role=button], [role=tab], [role=option]');
 }
 
 export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
@@ -152,6 +160,9 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     let real: MoveMic | null = null;
     let listener: PhraseListener<{ heard: Heard; node: GameNode; choices: SpokenOption[] | null }> | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
+    // the user can speak at once: what is said while the model starts waits for it (`letGo`: where the key came up)
+    let early: Float32Array[] | null = [];
+    let letGo: number | null = null;
     const me: MicHandle = {
       close: () => {
         stopped = true;
@@ -162,8 +173,15 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
         clearInterval(timer);
       },
       setPushToTalk: (on) => listener?.setPushToTalk(on),
-      startPush: () => listener?.startPush(),
-      stopPush: () => listener?.stopPush(),
+      startPush: () => {
+        if (!early) return listener?.startPush();
+        early = [];
+        letGo = null;
+      },
+      stopPush: () => {
+        if (early) letGo = early.length;
+        else listener?.stopPush();
+      },
     };
     mic.current = me;
     const fail = (message: string) => {
@@ -183,11 +201,9 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
         ].filter(Boolean);
         return fail(Lv('Για κινήσεις με τη φωνή λείπει: {what}', 'Missing for spoken moves: {what}', { what: missing.join(', ') }));
       }
-      let blocks: Float32Array[] | null = [];
-      // the user can speak at once: what is said while the model starts waits for it
       real = await openMoveMic(
         (block) => {
-          if (blocks) blocks.push(block);
+          if (early) early.push(block);
           else listener!.push(block);
           levelRef.current?.style.setProperty('--level', String(Math.min(1, (listener?.level ?? 0) * 9)));
         },
@@ -231,17 +247,16 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
       await api.post('/api/assistant/moves/open');
       if (stopped) return;
       const listens = listener;
-      if (now.current.pushToTalk) {
-        if (holdingRef.current) listens.startPush();
-        for (const b of blocks) listens.push(b);
-      } else {
-        for (const b of blocks) listens.push(b);
-      }
-      blocks = null;
+      const [said, cut] = [early, letGo ?? early.length];
+      early = null;
+      if (letGo !== null || holdingRef.current) listens.startPush();
+      for (const b of said.slice(0, cut)) listens.push(b);
+      if (letGo !== null) listens.stopPush();
+      for (const b of said.slice(cut)) listens.push(b);
       tellSounds((ms) => listens.ignore(ms + SOUND_TAIL_MS));
       tellSpeech((speaking) => listens.setMuted(speaking, 350));
       timer = setInterval(() => {
-        if (!now.current.handsFree && !now.current.pushToTalk && listens.silentMs > CLOSE_AFTER_MS) close();
+        if (!now.current.handsFree && listens.silentMs > CLOSE_AFTER_MS) close();
       }, 1000);
       setState(now.current.pushToTalk ? (holdingRef.current ? 'ptt' : 'standby') : 'on');
     } catch (e) {
@@ -257,12 +272,14 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   const pushDown = useCallback(() => {
     if (!now.current.pushToTalk || holdingRef.current) return;
     holdingRef.current = true;
+    // the app stops talking when the user wants to
+    cancelSpeech();
     if (!mic.current) {
       void open();
       return;
     }
     mic.current.startPush();
-    setState('ptt');
+    setState((s) => (s === 'opening' ? s : 'ptt'));
   }, [open]);
 
   const pushUp = useCallback(() => {
@@ -299,16 +316,20 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
 
   useEffect(() => {
     if (!active) return;
+    let clicked = true;
+    const onPointerDown = () => {
+      clicked = true;
+    };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') clicked = false;
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm' && !isChatField(document.activeElement)) {
         e.preventDefault();
         toggle();
         return;
       }
-      if (now.current.pushToTalk && e.code === 'Space' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const el = document.activeElement as HTMLElement | null;
-        if (el && (isChatField(el) || el.tagName === 'BUTTON' || el.tagName === 'A' || el.tagName === 'SELECT')) return;
-        if (document.querySelector('.modal-backdrop')) return;
+      if (now.current.pushToTalk && e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // (a key that is held down comes again and again)
+        if (!holdingRef.current && (e.repeat || spaceIsTaken(document.activeElement, clicked))) return;
         e.preventDefault();
         pushDown();
       }
@@ -322,10 +343,12 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     const onBlur = () => {
       if (holdingRef.current) pushUp();
     };
+    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);

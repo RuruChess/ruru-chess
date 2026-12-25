@@ -21,14 +21,14 @@ const PIECES_EL: Record<string, string> = {
 };
 
 const FILES_EL: Record<string, string> = {
-  a: 'α',
-  b: 'β',
-  c: 'γ',
-  d: 'δ',
-  e: 'ε',
-  f: 'ζ',
-  g: 'η',
-  h: 'θ',
+  a: 'άλφα',
+  b: 'βήτα',
+  c: 'γάμα',
+  d: 'δέλτα',
+  e: 'έψιλον',
+  f: 'ζήτα',
+  g: 'ήτα',
+  h: 'θήτα',
 };
 
 /** Spoken version of a SAN move in English or Greek. */
@@ -51,14 +51,10 @@ export function sanToSpeech(san: string, lang: 'el' | 'en' = 'en'): string {
 
   const [, piece, from, capture, target, promo] = m;
   const pieces = el ? PIECES_EL : PIECES_EN;
-  const sq = (s: string) => (el ? `${FILES_EL[s[0]] ?? s[0]} ${s[1]}` : `${s[0]} ${s[1]}`);
-  const fromSpoken = from
-    ? from.length === 2
-      ? sq(from)
-      : el
-        ? (FILES_EL[from] ?? from)
-        : from
-    : '';
+  // (a lonely "a" would be read as the article)
+  const word = (c: string) => (el ? (FILES_EL[c] ?? c) : c === 'a' ? 'ay' : c);
+  const sq = (s: string) => [...s].map(word).join(' ');
+  const fromSpoken = sq(from);
 
   const parts: string[] = [];
   if (piece) parts.push(pieces[piece]);

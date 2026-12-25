@@ -349,6 +349,90 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     await page.reload();
     await win().waitFor();
   });
+
+  await check('Ρύθμιση φωνής: μαθαίνει μόνο την κίνηση που ζήτησε, και στο τέλος κλείνει το μικρόφωνο', async () => {
+    learned.length = 0;
+    await page.evaluate(() => {
+      const { stop } = MediaStreamTrack.prototype;
+      window.stopped = 0;
+      MediaStreamTrack.prototype.stop = function () {
+        window.stopped++;
+        return stop.call(this);
+      };
+    });
+    await page.getByRole('button', { name: 'Ρυθμίσεις', exact: true }).click();
+    await win().getByRole('button', { name: /^Ρύθμιση φωνής/ }).click();
+    const box = page.getByRole('dialog', { name: /^Ρύθμιση φωνής/ });
+    const asks = (san) => box.locator('.voice-cal-say', { hasText: san }).waitFor();
+    await asks('a4');
+    // the letter may be heard wrong, another move is not what it asked for
+    await heard([move('g1f3', 'Nf3')]);
+    await box.getByText('Δεν ακούστηκε καθαρά').waitFor();
+    assert(!learned.length, `έμαθε από άλλη κίνηση: ${learned.join(', ')}`);
+    await heard([move('h2h4', 'h4'), move('a2a4', 'a4', -1.4)]);
+    for (const f of 'bcdefg') {
+      await asks(`${f}4`);
+      await heard([move(`${f}2${f}4`, `${f}4`)]);
+    }
+    await asks('h4');
+    await box.getByRole('button', { name: 'Παράλειψη' }).click();
+    await box.getByText('Η φωνή σου ρυθμίστηκε').waitFor();
+    assert(learned.join(' ') === 'a2a4 b2b4 c2c4 d2d4 e2e4 f2f4 g2g4', `έμαθε ${learned.join(', ')}`);
+    assert((await page.evaluate(() => window.stopped)) === 1, 'το μικρόφωνο έμεινε ανοιχτό');
+    await box.getByRole('button', { name: 'Τέλος' }).click();
+    await leave();
+  });
+
+  await check('Φωνή «Πάτα και μίλα»: ακούει μόνο όσο κρατάω το Space, και το Space μένει για τα κείμενα', async () => {
+    const { ui } = await ok('GET', '/api/settings');
+    await ok('PUT', '/api/settings', { ui: { ...ui, voicePushToTalk: true } });
+    await page.reload();
+    await win().waitFor();
+    await newBoard();
+    let asks = 0;
+    const note = (r) => r.url().endsWith('/api/assistant/moves/hear') && asks++;
+    page.on('request', note);
+    const hold = async (...said) => {
+      const sent = heard(...said);
+      await page.keyboard.down('Space');
+      await sleep(900);
+      await page.keyboard.up('Space');
+      await sent;
+    };
+    // the first press opens the microphone, and what was said meanwhile counts
+    await mic('off').waitFor();
+    await hold([e4]);
+    await waitFen(E4);
+    await mic('standby').waitFor();
+    // the room is loud all the time, the key is up
+    await sleep(1800);
+    assert(asks === 1, `στάλθηκαν ${asks} φράσεις χωρίς να κρατάω το πλήκτρο`);
+    // the button of the last click does not take the key, a text field does
+    const side = () => win().locator('svg.board text').first().textContent();
+    const was = await side();
+    await win().locator('.nav-bar button[title^="Γύρισμα"]').click();
+    const turned = await side();
+    assert(turned !== was, 'δεν γύρισε η σκακιέρα');
+    await hold([move('e7e5', 'e5')]);
+    await waitFen(E4E5);
+    assert((await side()) === turned, 'το Space πάτησε ξανά το κουμπί');
+    await page.evaluate(() => {
+      const box = document.createElement('textarea');
+      box.id = 'e2e-text';
+      document.querySelector('section.window.active').append(box);
+      box.focus();
+    });
+    await page.keyboard.type('a b');
+    assert((await page.locator('#e2e-text').inputValue()) === 'a b', 'το Space δεν έγραψε κενό');
+    await sleep(600);
+    assert(asks === 2, `στάλθηκαν ${asks} φράσεις, όχι 2`);
+    page.off('request', note);
+    await page.locator('#e2e-text').evaluate((el) => el.remove());
+    await leave();
+    await ok('PUT', '/api/settings', { ui });
+    await page.reload();
+    await win().waitFor();
+  });
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   return expected;
 }

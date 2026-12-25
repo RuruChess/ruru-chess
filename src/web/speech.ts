@@ -37,16 +37,22 @@ export function cancelSpeech(): void {
   speechObserver?.(false);
 }
 
+const canSpeak = (): boolean => typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+// the browser loads the list of voices after the first time it is asked
+if (canSpeak()) window.speechSynthesis.getVoices();
+
+/** Only voices of this computer: the others would send the move to a server to be read. */
+const voiceFor = (lang: 'el' | 'en'): SpeechSynthesisVoice | undefined =>
+  window.speechSynthesis.getVoices().find((v) => v.localService && v.lang.toLowerCase().startsWith(lang));
+
 /** Announces a SAN move aloud and temporarily mutes the voice-move microphone until playback ends. */
 export function speakMove(san: string, lang: AppLang = 'en'): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
+  if (!canSpeak()) return;
   const synth = window.speechSynthesis;
-  const wantEl = lang === 'el';
-  const voices = synth.getVoices?.() ?? [];
-  const hasElVoice = wantEl && voices.some((v) => v.lang.toLowerCase().startsWith('el'));
-  const spokenLang: 'el' | 'en' = hasElVoice ? 'el' : 'en';
-  const text = sanToSpeech(san, spokenLang);
-  if (!text) return;
+  const greek = lang === 'el' ? voiceFor('el') : undefined;
+  const voice = greek ?? voiceFor('en');
+  const text = sanToSpeech(san, greek ? 'el' : 'en');
+  if (!voice || !text) return;
 
   const seq = ++activeSeq;
   clearTimeout(fallbackTimer);
@@ -58,10 +64,9 @@ export function speakMove(san: string, lang: AppLang = 'en'): void {
   speechObserver?.(true);
 
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = spokenLang === 'el' ? 'el-GR' : 'en-US';
+  u.voice = voice;
+  u.lang = voice.lang;
   u.rate = 1.05;
-  const match = voices.find((v) => v.lang.toLowerCase().startsWith(spokenLang));
-  if (match) u.voice = match;
   u.onend = () => finish(seq);
   u.onerror = () => finish(seq);
   // guard against browsers that drop onend

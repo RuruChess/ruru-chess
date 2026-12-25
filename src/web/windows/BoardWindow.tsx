@@ -1532,7 +1532,7 @@ export function BoardWindow({
       const n = varPick.node.children.length;
       if (e.key === 'ArrowDown') setVarPick({ ...varPick, index: (varPick.index + 1) % n });
       else if (e.key === 'ArrowUp') setVarPick({ ...varPick, index: (varPick.index + n - 1) % n });
-      else if (e.key === 'Enter' || e.key === 'ArrowRight' || e.key === ' ') pickVariation(varPick.index);
+      else if (e.key === 'Enter' || e.key === 'ArrowRight' || (e.key === ' ' && ui.voicePushToTalk !== true)) pickVariation(varPick.index);
       else if (e.key === 'Escape' || e.key === 'ArrowLeft') setVarPick(null);
       else if (/^[1-9]$/.test(e.key) && Number(e.key) <= n) pickVariation(Number(e.key) - 1);
       else return;

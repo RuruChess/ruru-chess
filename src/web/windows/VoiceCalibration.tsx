@@ -13,7 +13,7 @@ import { api, isAbortError } from '../api.ts';
 import { openMoveMic, type MoveMic } from '../assistant/moveMic.ts';
 import { Dialog } from '../components/ui.tsx';
 import { L, Lv } from '../i18n.ts';
-import { playSound } from '../sounds.ts';
+import { playSound, tellSounds } from '../sounds.ts';
 
 export function VoiceCalibrationDialog({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
   const [step, setStep] = useState(0);
@@ -23,11 +23,28 @@ export function VoiceCalibrationDialog({ onDone, onClose }: { onDone: () => void
   const stepRef = useRef(0);
   stepRef.current = step;
   const levelRef = useRef<HTMLSpanElement>(null);
+  const hush = useRef(() => {});
+  const learned = useRef(0);
+
+  const next = () => {
+    setNote('');
+    if (stepRef.current + 1 < CALIBRATION_STEPS.length) return setStep(stepRef.current + 1);
+    hush.current();
+    if (!learned.current) return onClose(); // (every letter skipped)
+    setPhase('done');
+    onDone();
+  };
 
   useEffect(() => {
     let alive = true;
     let mic: MoveMic | null = null;
     let listener: PhraseListener<{ heard: Heard; at: number }> | null = null;
+    hush.current = () => {
+      tellSounds(null);
+      listener?.reset();
+      mic?.close();
+      mic = null;
+    };
 
     const start = async () => {
       try {
@@ -70,22 +87,16 @@ export function VoiceCalibrationDialog({ onDone, onClose }: { onDone: () => void
           done: ({ heard, at }) => {
             if (!alive || at !== stepRef.current) return;
             const cur = CALIBRATION_STEPS[at];
-            if (!heard.said.length) {
+            // only the letter may be heard wrong: another move is not what we asked for
+            const [best] = heard.said;
+            if (best?.kind !== 'move' || best.san.length !== cur.san.length || best.san[1] !== cur.san[1]) {
               setNote(L('Δεν ακούστηκε καθαρά. Πες το ξανά.', 'Not clear enough. Say it again.'));
               return;
             }
             void api.post('/api/assistant/moves/learn', { heard: heard.said, uci: cur.uci }).catch(() => {});
+            learned.current++;
             playSound('notify');
-            setNote('');
-            if (at + 1 >= CALIBRATION_STEPS.length) {
-              mic?.close();
-              mic = null;
-              listener?.reset();
-              setPhase('done');
-              onDone();
-            } else {
-              setStep(at + 1);
-            }
+            next();
           },
           failed: (e) => {
             if (!alive || isAbortError(e)) return;
@@ -93,6 +104,8 @@ export function VoiceCalibrationDialog({ onDone, onClose }: { onDone: () => void
             setPhase('error');
           },
         });
+        // the "well done" of one letter is not the next one
+        tellSounds((ms) => listener?.ignore(ms + 250));
         setPhase('listen');
       } catch (e) {
         if (!alive) return;
@@ -103,23 +116,12 @@ export function VoiceCalibrationDialog({ onDone, onClose }: { onDone: () => void
     void start();
     return () => {
       alive = false;
-      listener?.reset();
-      mic?.close();
+      hush.current();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const cur = CALIBRATION_STEPS[Math.min(step, CALIBRATION_STEPS.length - 1)];
-  const skip = () => {
-    setNote('');
-    if (step + 1 >= CALIBRATION_STEPS.length) {
-      setPhase('done');
-      onDone();
-    } else {
-      setStep((s) => s + 1);
-    }
-  };
-
   return (
     <Dialog
       title={L('Ρύθμιση φωνής (15″)', 'Voice calibration (15s)')}
@@ -128,7 +130,7 @@ export function VoiceCalibrationDialog({ onDone, onClose }: { onDone: () => void
       footer={
         <>
           {phase === 'listen' && (
-            <button type="button" onClick={skip}>
+            <button type="button" onClick={next}>
               <SkipForward size={14} aria-hidden /> {L('Παράλειψη', 'Skip')}
             </button>
           )}

@@ -18,6 +18,8 @@ const PLAY_AFTER = 600;
 const GIVE_UP_AFTER = 1500;
 /** sound kept before the first and after the last voice */
 const EDGE = 200;
+/** push-to-talk: people let go of the key while the last sound is still in the air */
+const TAIL = 150;
 /** nobody needs 10 s for a move: longer talk is ignored */
 export const MAX_PHRASE_MS = 9_600;
 
@@ -55,11 +57,9 @@ export class PhraseListener<R> {
   private deafUntil = 0;
   /** microphone muted while the app speaks an opponent move */
   private muted = false;
-  /** push-to-talk mode: only records while held */
+  /** push-to-talk: the phrase is what is said while the key is down (`to`: Infinity until it is let go) */
   private ptt = false;
-  private pushing = false;
-  private pushBlocks: Float32Array[] = [];
-  private pushSamples = 0;
+  private held: { from: number; to: number } | null = null;
   private request: { abort: AbortController; result?: { value: R } } | null = null;
 
   constructor(rate: number, events: PhraseEvents<R>) {
@@ -79,21 +79,6 @@ export class PhraseListener<R> {
       this.level = 0;
       return;
     }
-    if (this.ptt) {
-      let s = 0;
-      for (const v of block) s += v * v;
-      this.level = block.length ? Math.sqrt(s / block.length) : 0;
-      this.now += (block.length * 1000) / this.rate;
-      if (this.pushing) {
-        const maxSamples = Math.ceil((this.rate * MAX_PHRASE_MS) / 1000);
-        if (this.pushSamples < maxSamples) {
-          this.pushBlocks.push(block);
-          this.pushSamples += block.length;
-        }
-        this.last = this.now;
-      }
-      return;
-    }
     for (const v of block) {
       this.ring[this.written % this.ring.length] = v;
       this.written++;
@@ -111,9 +96,6 @@ export class PhraseListener<R> {
     this.muted = muted;
     if (muted) {
       this.reset();
-      this.pushing = false;
-      this.pushBlocks = [];
-      this.pushSamples = 0;
       this.level = 0;
     } else if (tailMs > 0) {
       this.ignore(tailMs);
@@ -124,52 +106,23 @@ export class PhraseListener<R> {
   setPushToTalk(on: boolean): void {
     if (this.ptt === on) return;
     this.ptt = on;
-    this.pushing = false;
-    this.pushBlocks = [];
-    this.pushSamples = 0;
     this.reset();
   }
 
-  /** Push-to-talk pressed: starts capturing audio immediately. */
+  /** The key is down. */
   startPush(): void {
-    if (!this.ptt || this.muted || this.pushing) return;
+    if (!this.ptt || this.muted) return;
     this.request?.abort.abort();
     this.request = null;
-    this.pushing = true;
-    this.pushBlocks = [];
-    this.pushSamples = 0;
+    // (down again at once: the same phrase goes on)
+    this.held = { from: this.held?.from ?? this.now - EDGE, to: Infinity };
   }
 
-  /** Push-to-talk released: recognises the captured clip immediately with zero silence wait. */
+  /** The key is up: what was said is recognised at once. */
   stopPush(): void {
-    if (!this.ptt || !this.pushing) return;
-    this.pushing = false;
-    const minSamples = Math.round((this.rate * MIN_VOICE) / 1000);
-    const total = this.pushSamples;
-    const blocks = this.pushBlocks;
-    this.pushBlocks = [];
-    this.pushSamples = 0;
-    if (this.muted || total < minSamples) return;
-    const sound = new Float32Array(total);
-    let offset = 0;
-    for (const b of blocks) {
-      sound.set(b, offset);
-      offset += b.length;
-    }
-    const request: NonNullable<typeof this.request> = { abort: new AbortController() };
-    this.request = request;
-    this.events.recognize(sound, request.abort.signal).then(
-      (value) => {
-        if (this.request !== request) return;
-        this.request = null;
-        this.events.done(value);
-      },
-      (error: unknown) => {
-        if (this.request !== request) return;
-        this.request = null;
-        this.events.failed(error);
-      },
-    );
+    if (this.held?.to !== Infinity) return;
+    if (this.now - this.held.from < EDGE + MIN_VOICE) this.held = null;
+    else this.held.to = this.now + TAIL;
   }
 
   /** The computer plays a sound (a move on the board): that alone is not a phrase. Speech that goes on after it is. */
@@ -185,11 +138,21 @@ export class PhraseListener<R> {
     this.talk = false;
     this.voiced = 0;
     this.quietest = 1;
+    this.held = null;
   }
 
   private tick(level: number): void {
     this.now += STEP;
     this.level = level;
+    if (this.ptt) {
+      if (!this.held) return;
+      this.last = this.now;
+      const { from, to } = this.held;
+      if (this.now < to) return;
+      this.held = null;
+      this.send(Math.max(from, to - MAX_PHRASE_MS), to, true);
+      return;
+    }
     if (level >= Math.max(LEVEL, Math.min(0.07, this.noise * 2.4))) {
       this.voiced += STEP;
       this.last = this.now;
@@ -212,7 +175,7 @@ export class PhraseListener<R> {
       this.noise = Math.max(this.noise, Math.min(0.03, this.quietest));
     }
     const quiet = this.now - this.last;
-    if (quiet >= SEND_AFTER && !this.request && !this.talk && this.voiced >= MIN_VOICE) this.send();
+    if (quiet >= SEND_AFTER && !this.request && !this.talk && this.voiced >= MIN_VOICE) this.send(this.from - EDGE, this.last + EDGE);
     if (quiet < PLAY_AFTER) return;
     if (!this.request) {
       this.reset();
@@ -225,16 +188,20 @@ export class PhraseListener<R> {
     this.events.done(result.value);
   }
 
-  private send(): void {
+  /** `over`: nothing more is coming, the answer is played as soon as it is there. */
+  private send(from: number, to: number, over = false): void {
     const at = (ms: number) => Math.round((ms * this.rate) / 1000);
-    const start = Math.max(0, at(this.from - EDGE));
-    const sound = new Float32Array(Math.min(this.written, at(this.last + EDGE)) - start);
+    const start = Math.max(0, at(from));
+    const sound = new Float32Array(Math.min(this.written, at(to)) - start);
     for (let i = 0; i < sound.length; i++) sound[i] = this.ring[(start + i) % this.ring.length];
     const request: NonNullable<typeof this.request> = { abort: new AbortController() };
     this.request = request;
     this.events.recognize(sound, request.abort.signal).then(
       (value) => {
         request.result = { value };
+        if (!over || this.request !== request) return;
+        this.request = null;
+        this.events.done(value);
       },
       (error: unknown) => {
         if (this.request !== request) return;
