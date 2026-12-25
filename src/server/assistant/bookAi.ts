@@ -1284,7 +1284,7 @@ export async function enhanceBookWithAi(
     if (clusteredWarnings.length > 0 && opts.games.length > 0) {
       const anchored = clusteredWarnings
         .map((cluster) => {
-          const anchor = findBestGameAndPlyAnchor(opts.games, opts.paragraphs, cluster);
+          const anchor = findBestGameAndPlyAnchor(opts.games, opts.paragraphs, cluster, opts.gamePages);
           return anchor ? { cluster, anchor } : null;
         })
         .filter((x): x is NonNullable<typeof x> => x !== null);

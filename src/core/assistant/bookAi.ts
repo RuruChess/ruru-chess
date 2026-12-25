@@ -781,6 +781,7 @@ export function verifyAndApplyVisionFen(
 const PUA_GLYPH_RE = /[\uE000-\uF8FF]/;
 const OCR_GLITCH_RE = /(?:(?:^|[\s([.])(?:[Il]\s*\.{1,3}\s*[KQRBNa-h]|[0O]-[0O](?:-[0O])?|\?x?[a-h][1-8])|[KQRBN][a-h]?[1-8]?x?[a-h][lI](?=[\s+#!?.,)]|$))/;
 const MOVE_NUM_EXTRACT_RE = /\b(\d{1,3})\s*(\.{3}|…|\.)\s*(?:O-O(?:-O)?|0-0(?:-0)?|[\uE000-\uF8FFKQRBN♔-♟?]?[a-h]?[1-8]?x?[a-h][1-8])/;
+const LEADING_MOVE_NUM_RE = /^\s*(\d{1,3})\s*(\.{3}|…|\.)\s*(?:O-O(?:-O)?|0-0(?:-0)?|[A-Za-z0-9\uE000-\uF8FF♔-♟?][a-h1-8xX:]{1,4})/;
 const MOVE_TOKEN_COUNT_RE = /(?:O-O(?:-O)?|0-0(?:-0)?|[\uE000-\uF8FFKQRBN♔-♟][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|\b\d{1,3}\s*\.{1,3}\s*[a-h][1-8])/g;
 const HARMLESS_PROSE_LEAD_RE = /^(?:(?:a|an|the|white|black|after|instead|here|however|note|also|better|worse|if|when|or|see|compare|another|similarly)\s+){2,}/i;
 
@@ -817,7 +818,7 @@ export function filterAndClusterBookWarnings(
       if (moveCount === 2 && HARMLESS_PROSE_LEAD_RE.test(text) && text.length > 90) continue;
     }
 
-    const mvMatch = MOVE_NUM_EXTRACT_RE.exec(text);
+    const mvMatch = LEADING_MOVE_NUM_RE.exec(text) ?? MOVE_NUM_EXTRACT_RE.exec(text);
     const moveNumber = mvMatch ? Number(mvMatch[1]) : undefined;
     const blackToMove = mvMatch ? mvMatch[2] === '...' || mvMatch[2] === '…' : undefined;
     const normKey = text.toLowerCase().replace(/\s+/g, ' ').slice(0, 60);
@@ -939,17 +940,28 @@ export function findBestGameAndPlyAnchor(
   games: Game[],
   paragraphs: BookParagraph[],
   cluster: ClusteredBookWarning,
+  knownGamePages?: WeakMap<Game, { startPage: number; endPage: number }>,
 ): PlyAnchorResult | null {
   if (!games.length) return null;
-  const gamePages = estimateGamePages(games, paragraphs);
+  const estPages = estimateGamePages(games, paragraphs);
 
   const candidates = games
-    .map((g, gameIdx) => ({
-      game: g,
-      gameIdx,
-      pageDist: Math.abs(gamePages[gameIdx] - cluster.page),
-      plies: g.plyCount(),
-    }))
+    .map((g, gameIdx) => {
+      const span = knownGamePages?.get(g);
+      const pageDist = span
+        ? cluster.page < span.startPage
+          ? span.startPage - cluster.page
+          : cluster.page > span.endPage
+            ? cluster.page - span.endPage
+            : 0
+        : Math.abs(estPages[gameIdx] - cluster.page);
+      return {
+        game: g,
+        gameIdx,
+        pageDist,
+        plies: g.plyCount(),
+      };
+    })
     .filter((x) => x.plies > 0 || !x.game.isStandardStart)
     .sort((a, b) => a.pageDist - b.pageDist)
     .slice(0, 8);
@@ -968,7 +980,7 @@ export function findBestGameAndPlyAnchor(
         const moveDiff = Math.abs(fullmove - cluster.moveNumber);
         if (moveDiff > 2) continue;
 
-        let score = 100 - cand.pageDist * 3 - moveDiff * 20;
+        let score = 100 - cand.pageDist * 12 - moveDiff * 20;
         if (cluster.blackToMove !== undefined) {
           score += turnIsBlack === cluster.blackToMove ? 30 : -15;
         }
@@ -1243,7 +1255,10 @@ export function extractBridgeMoveContext(
   p1EndPage?: number,
 ): string {
   if (!p2Page || !paragraphs.length) return '';
-  const loPage = p1EndPage && p1EndPage > 0 && p1EndPage <= p2Page ? Math.max(p1EndPage, p2Page - 7) : Math.max(1, p2Page - 1);
+  const loPage =
+    p1EndPage && p1EndPage > 0 && p1EndPage <= p2Page
+      ? Math.max(1, Math.min(p1EndPage, p2Page - 1), p2Page - 7)
+      : Math.max(1, p2Page - 1);
   const windowParas = paragraphs.filter((p) => !p.diagram && p.page >= loPage && p.page <= p2Page);
   if (!windowParas.length) return '';
 
