@@ -366,10 +366,41 @@
   color: var(--accent-text);
 }
 
-.race-count-input {
-  width: 64px;
+.race-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.race-step-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
   height: 30px;
-  padding: 0 8px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+
+.race-step-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.race-step-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.race-count-input {
+  width: 52px;
+  height: 30px;
+  padding: 0 6px;
   text-align: center;
 }
 

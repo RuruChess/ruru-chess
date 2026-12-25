@@ -11,6 +11,7 @@ import {
   RACE_MAX_PLAYERS,
   RACE_OWLS,
   REST_MS,
+  clampRaceCount,
   flightTime,
   raceStandings,
   raceTarget,
@@ -90,6 +91,7 @@ export function FriendsRace({
   const [flipped, setFlipped] = useState(false);
   const [nextLevel, setNextLevel] = useState<RaceLevel>('medium');
   const [nextCount, setNextCount] = useState<number>(FLIGHT);
+  const nextCountDraftRef = useRef(String(FLIGHT));
   const [busyAgain, setBusyAgain] = useState(false);
   const [local, setLocal] = useState<LocalFlight | null>(null);
   const localRef = useRef<LocalFlight | null>(null);
@@ -281,9 +283,12 @@ export function FriendsRace({
 
   const handleAgain = async () => {
     if (!onLoadNewRound || busyAgain) return;
+    const raw = nextCountDraftRef.current.trim();
+    const chosenCount = raw ? clampRaceCount(raw) : nextCount;
+    if (chosenCount !== nextCount) setNextCount(chosenCount);
     setBusyAgain(true);
     try {
-      const batch = await onLoadNewRound(nextLevel, nextCount);
+      const batch = await onLoadNewRound(nextLevel, chosenCount);
       conn.send({ t: 'again', level: nextLevel, puzzles: batch.puzzles, spare: batch.spare });
     } finally {
       setBusyAgain(false);
@@ -525,7 +530,14 @@ export function FriendsRace({
                     onChange={setNextLevel}
                     options={(Object.keys(RACE_LEVEL_LABELS) as RaceLevel[]).map((v) => ({ value: v, label: RACE_LEVEL_LABELS[v]() }))}
                   />
-                  <RaceCountPicker count={nextCount} onChange={setNextCount} disabled={busyAgain || !here} />
+                  <RaceCountPicker
+                    count={nextCount}
+                    onChange={setNextCount}
+                    onDraftChange={(raw) => {
+                      nextCountDraftRef.current = raw;
+                    }}
+                    disabled={busyAgain || !here}
+                  />
                   <div className="tx-actions tx-actions-done">
                     <button type="button" className="btn btn-primary" disabled={busyAgain || !here} onClick={() => void handleAgain()}>
                       <RotateCcw className="ic" aria-hidden />

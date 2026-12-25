@@ -8,6 +8,7 @@ import { owl } from '../../core/play/owls.ts';
 import {
   FLIGHT,
   RACE_LEVELS,
+  RACE_MAX_PUZZLES,
   RACE_MAX_SPARE,
   REST_MS,
   clampRaceCount,
@@ -119,11 +120,9 @@ function partOf(cur: OnBoard | null): number {
   return (cur.ply - first) / (cur.p.moves.length - first + 1);
 }
 
-function FlightSky({ f, level, cur, count }: { f: Flight; level: RaceLevel; cur: OnBoard | null; count: number }) {
+function FlightSky({ f, level, target, best, cur, count }: { f: Flight; level: RaceLevel; target: number; best: RunRow | null; cur: OnBoard | null; count: number }) {
   const now = useNow(f.phase === 'fly');
   const t = elapsed(f, now);
-  const target = f.target;
-  const best = finished(f.set.stats.best, target);
   const { owl: id, pace } = RACE_LEVELS[level];
   const rivalSplits = steady(pace, target);
   const rivalSolved = f.phase === 'ready' || f.phase === 'count' ? 0 : rivalSplits.filter((s) => s <= t).length;
@@ -184,6 +183,8 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
   const [creating, setCreating] = useState(false);
   const [level, setLevel] = useState(flightLevel);
   const [target, setTarget] = useState(flightCount);
+  const targetDraftRef = useRef(String(target));
+  const [records, setRecords] = useState<Record<string, RunRow>>({});
   const [f, setF] = useState<Flight | null>(null);
   const ref = useRef<Flight | null>(null);
   const [count, setCount] = useState(3);
@@ -225,33 +226,49 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
   };
 
   const seq = useRef(0);
-  const load = async (lv = level, n = target) => {
+  const load = async (lv = level) => {
     const my = ++seq.current;
     clearTimeout(timer.current);
     board.clear();
     setRecord(false);
     put(null);
     try {
-      const set = await tacticsApi.race(lv, n);
-      if (my === seq.current) put({ set, target: n, phase: 'ready', way: set.puzzles.slice(0, n), spare: set.spare, started: 0, ended: 0, splits: [], done: [], since: 0, restEnd: null });
+      const [set, recs] = await Promise.all([tacticsApi.race(lv, RACE_MAX_PUZZLES), tacticsApi.records().catch(() => ({}))]);
+      if (my === seq.current) {
+        setRecords(recs);
+        put({ set, target, phase: 'ready', way: set.puzzles, spare: set.spare, started: 0, ended: 0, splits: [], done: [], since: 0, restEnd: null });
+      }
     } catch (e) {
       reportError(e);
-      if (my === seq.current) put({ set: { puzzles: [], spare: [], stats: { best: null, recent: [], count: 0, average: null, todayBest: null } }, target: n, phase: 'ready', way: [], spare: [], started: 0, ended: 0, splits: [], done: [], since: 0, restEnd: null });
+      if (my === seq.current) put({ set: { puzzles: [], spare: [], stats: { best: null, recent: [], count: 0, average: null, todayBest: null } }, target, phase: 'ready', way: [], spare: [], started: 0, ended: 0, splits: [], done: [], since: 0, restEnd: null });
     }
   };
+  // Reload the puzzle pool ONLY when the difficulty level changes, never while editing the puzzle count
   useEffect(() => {
-    void load(level, target);
+    void load(level);
     return () => clearTimeout(timer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [level, target]);
+  }, [level]);
   useEffect(() => {
     if (active && (f?.phase === 'ready' || f?.phase === 'over')) startRef.current?.focus({ preventScroll: true });
   }, [f?.phase, active]);
 
+  const resolveDraftTarget = (): number => {
+    const raw = targetDraftRef.current.trim();
+    const n = raw ? clampRaceCount(raw) : target;
+    if (n !== target) {
+      setTarget(n);
+      setUiLater({ nightFlight: { level, count: n } });
+    }
+    return n;
+  };
+
   const start = () => {
     const r = ref.current;
-    if (r?.phase !== 'ready' || r.way.length < r.target) return;
-    put({ ...r, phase: 'count' });
+    if (r?.phase !== 'ready') return;
+    const goal = resolveDraftTarget();
+    if (r.set.puzzles.length < goal) return;
+    put({ ...r, target: goal, way: r.set.puzzles.slice(0, goal), spare: [...r.set.spare], phase: 'count' });
     const step = (n: number) => {
       if (n === 0) return ref.current && show({ ...ref.current, phase: 'fly', started: Date.now() });
       setCount(n);
@@ -279,6 +296,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
       })
       .then((x) => {
         setRecord(x.best?.id === x.id && r.splits.length === r.target);
+        void tacticsApi.records().then(setRecords).catch(() => {});
         void useTactics.getState().refresh().catch(() => {});
       })
       .catch(reportError);
@@ -321,8 +339,9 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
 
   const cur = board.cur;
   const color = cur?.p.color ?? 'white';
-  const curTarget = f?.target ?? target;
-  const best = finished(f?.set.stats.best, curTarget);
+  const curTarget = f && f.phase !== 'ready' ? f.target : target;
+  const statKey = curTarget === FLIGHT ? `race:${level}` : `race:${level}:${curTarget}`;
+  const best = finished(records[statKey], curTarget);
   const { owl: paceOwl, pace } = RACE_LEVELS[level];
   const rivals = [
     { id: 'owl', owl: paceOwl, name: t2(owl(paceOwl).name), ms: pace * curTarget },
@@ -336,13 +355,14 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
 
   const createFriendsRace = async () => {
     if (creating) return;
+    const goal = resolveDraftTarget();
     setRoomErr(null);
     setCreating(true);
     const server = playServer(ui);
     try {
-      const set = await tacticsApi.race(level, target);
-      const batch = toRaceBatch(set, target);
-      if (batch.puzzles.length < target || !batch.spare.length) {
+      const set = await tacticsApi.race(level, goal);
+      const batch = toRaceBatch(set, goal);
+      if (batch.puzzles.length < goal || !batch.spare.length) {
         setRoomErr(L('Δεν βρέθηκαν puzzles για τον αγώνα.', 'No puzzles were found for the race.'));
         return;
       }
@@ -398,7 +418,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
     );
   }
 
-  const noLocalPuzzles = Boolean(f && f.way.length < curTarget);
+  const noLocalPuzzles = Boolean(f && f.set.puzzles.length < curTarget);
 
   return (
     <div className="tx-main">
@@ -466,6 +486,9 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
               <RaceCountPicker
                 count={target}
                 disabled={f.phase !== 'ready'}
+                onDraftChange={(raw) => {
+                  targetDraftRef.current = raw;
+                }}
                 onChange={(n) => {
                   if (ref.current?.phase !== 'ready') return;
                   setUiLater({ nightFlight: { level, count: n } });
@@ -584,7 +607,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
             </>
           )}
         </div>
-        {f && <FlightSky f={f} level={level} cur={cur} count={count} />}
+        {f && <FlightSky f={f} level={level} target={curTarget} best={best} cur={cur} count={count} />}
       </aside>
     </div>
   );

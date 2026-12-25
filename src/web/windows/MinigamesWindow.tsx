@@ -6,13 +6,14 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, EyeOff, Feather, Link2, Radio, RotateCcw, Trophy, Users } from 'lucide-react';
+import { ArrowLeft, Check, EyeOff, Feather, Link2, Radio, RotateCcw, Trophy, Users } from 'lucide-react';
 import { useCommandScope, type Command } from '../commands.ts';
 import { Crumb } from '../components/ui/Crumb.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { L } from '../i18n.ts';
 import { playServer } from '../online/server.ts';
 import { BotAvatar } from '../play/PlayGame.tsx';
+import { BotFace } from '../play/faces.tsx';
 import { owl } from '../../core/play/owls.ts';
 import { flightTime, type RaceLevel } from '../../core/race.ts';
 import { LEVELS, NightFlight, finished, nightFlight } from '../race/NightFlight.tsx';
@@ -78,6 +79,96 @@ const ON_THE_WAY = [
   { id: 'e', owl: 'endgame', at: 0.74 },
 ].map((f) => ({ ...f, name: '', mood: 'happy' as const }));
 
+/** Decorative right-side scene for Wise Owl: glowing owl, 4 luminous A/B/C/D option tiles, and mini chess board. */
+function WiseOwlArt() {
+  return (
+    <span className="game-art is-quiz" aria-hidden>
+      <span className="game-art-owl">
+        <BotFace bot={owl('oracle')} mood="happy" />
+      </span>
+      <span className="quiz-art-opts">
+        <span className="quiz-art-tile">
+          <b>A</b>
+          <i>Nf3</i>
+        </span>
+        <span className="quiz-art-tile is-right">
+          <b>B</b>
+          <i>Bxf7+</i>
+          <Check size={11} strokeWidth={3} />
+        </span>
+        <span className="quiz-art-tile">
+          <b>C</b>
+          <i>d4</i>
+        </span>
+        <span className="quiz-art-tile">
+          <b>D</b>
+          <i>O-O</i>
+        </span>
+      </span>
+      <svg className="quiz-art-board" viewBox="0 0 80 80">
+        {Array.from({ length: 16 }, (_, i) => {
+          const r = Math.floor(i / 4);
+          const c = i % 4;
+          const dark = (r + c) % 2 === 1;
+          return <rect key={i} x={c * 20} y={r * 20} width="20" height="20" fill={dark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'} />;
+        })}
+        <rect x="20" y="40" width="20" height="20" fill="rgba(255,212,71,0.28)" />
+        <rect x="60" y="0" width="20" height="20" fill="rgba(74,222,128,0.34)" />
+        <line x1="30" y1="50" x2="66" y2="14" stroke="#ffd447" strokeWidth="3.2" strokeLinecap="round" />
+        <polygon points="71,9 61,11 69,19" fill="#ffd447" />
+      </svg>
+    </span>
+  );
+}
+
+/** Decorative right-side scene for Blindfold Chess: ghost board squares, voice waves, and blindfold owl. */
+function BlindfoldArt() {
+  return (
+    <span className="game-art is-blindfold" aria-hidden>
+      <span className="game-art-owl is-blind">
+        <BotFace bot={owl('master')} mood="calm" />
+      </span>
+      <svg className="blind-art-waves" viewBox="0 0 86 56">
+        <rect x="4" y="22" width="5" height="12" rx="2.5" fill="rgba(196,181,253,0.45)" />
+        <rect x="14" y="14" width="5" height="28" rx="2.5" fill="rgba(196,181,253,0.7)" />
+        <rect x="24" y="6" width="5" height="44" rx="2.5" fill="#ffd447" />
+        <rect x="34" y="16" width="5" height="24" rx="2.5" fill="rgba(196,181,253,0.85)" />
+        <rect x="44" y="10" width="5" height="36" rx="2.5" fill="#e9d5ff" />
+        <rect x="54" y="18" width="5" height="20" rx="2.5" fill="rgba(196,181,253,0.75)" />
+        <rect x="64" y="12" width="5" height="32" rx="2.5" fill="#ffd447" />
+        <rect x="74" y="21" width="5" height="14" rx="2.5" fill="rgba(196,181,253,0.5)" />
+      </svg>
+      <svg className="blind-art-board" viewBox="0 0 80 80">
+        {Array.from({ length: 16 }, (_, i) => {
+          const r = Math.floor(i / 4);
+          const c = i % 4;
+          const dark = (r + c) % 2 === 1;
+          return (
+            <rect
+              key={i}
+              x={c * 20 + 1}
+              y={r * 20 + 1}
+              width="18"
+              height="18"
+              rx="2"
+              fill={dark ? 'rgba(216,180,254,0.16)' : 'rgba(255,255,255,0.05)'}
+              stroke="rgba(255,255,255,0.12)"
+              strokeWidth="0.7"
+            />
+          );
+        })}
+        <rect x="41" y="21" width="18" height="18" rx="2" fill="rgba(255,212,71,0.22)" stroke="#ffd447" strokeWidth="1" />
+        <text x="50" y="33" textAnchor="middle" fill="#ffd447" fontSize="8.5" fontWeight="700" fontFamily="system-ui, sans-serif">
+          e4
+        </text>
+        <text x="30" y="53" textAnchor="middle" fill="rgba(233,213,255,0.72)" fontSize="8" fontWeight="600" fontFamily="system-ui, sans-serif">
+          f3
+        </text>
+      </svg>
+    </span>
+  );
+}
+
 function Lobby({ onOpen }: { onOpen: (id: GameId) => void }) {
   const [records, setRecords] = useState<Record<string, RunRow>>({});
   useEffect(() => {
@@ -92,8 +183,8 @@ function Lobby({ onOpen }: { onOpen: (id: GameId) => void }) {
       <h1 className="kb-title" data-guide="minigames">
         {L('Minigames', 'Minigames')}
       </h1>
-      <div className="games-grid">
-        <button type="button" className="game-hero" onClick={() => onOpen('race')}>
+      <div className="games-list">
+        <button type="button" className="game-hero is-race" onClick={() => onOpen('race')}>
           <span aria-hidden>
             <Sky flyers={ON_THE_WAY} flying />
           </span>
@@ -125,33 +216,41 @@ function Lobby({ onOpen }: { onOpen: (id: GameId) => void }) {
           </span>
         </button>
 
-        <button type="button" className="game-card" onClick={() => onOpen('quiz')}>
-          <BotAvatar bot={owl('oracle')} mood="happy" />
-          <span className="game-name">{wiseOwl()}</span>
-          <span className="game-about">
-            {L(
-              'Ζωντανό σκακιστικό quiz με 4 επιλογές και ιδιωτική σκακιέρα δοκιμών για φίλους ή μάθημα',
-              'Live chess quiz with 4 options and a private trial board for friends or lessons',
-            )}
-          </span>
-          <span className="owl-score">
-            <Feather className="ic ic-sm" aria-hidden />
-            {L('4 επιλογές · Ιδιωτική σκακιέρα', '4 options · Private trial board')}
+        <button type="button" className="game-hero is-quiz" onClick={() => onOpen('quiz')}>
+          <WiseOwlArt />
+          <span className="game-hero-txt">
+            <span className="game-name">{wiseOwl()}</span>
+            <span className="game-about">
+              {L(
+                'Ζωντανό σκακιστικό quiz με 4 επιλογές και ιδιωτική σκακιέρα δοκιμών για φίλους ή μάθημα',
+                'Live chess quiz with 4 options and a private trial board for friends or lessons',
+              )}
+            </span>
+            <span className="game-hero-tags">
+              <span className="owl-score">
+                <Feather className="ic ic-sm" aria-hidden />
+                {L('4 επιλογές · Ιδιωτική σκακιέρα', '4 options · Private trial board')}
+              </span>
+            </span>
           </span>
         </button>
 
-        <button type="button" className="game-card" onClick={() => onOpen('blindfold')}>
-          <BotAvatar bot={owl('master')} mood="calm" />
-          <span className="game-name">{blindfoldChess()}</span>
-          <span className="game-about">
-            {L(
-              'Παίξε χωρίς κομμάτια ή χωρίς σκακιέρα ενάντια στις 16 κουκουβάγιες, με εκφώνηση και φωνητικές κινήσεις',
-              'Play without pieces or without a board against the 16 owls, with spoken moves and voice input',
-            )}
-          </span>
-          <span className="owl-score">
-            <EyeOff className="ic ic-sm" aria-hidden />
-            {L('Άδεια σκακιέρα · Χωρίς σκακιέρα', 'No pieces · No board')}
+        <button type="button" className="game-hero is-blindfold" onClick={() => onOpen('blindfold')}>
+          <BlindfoldArt />
+          <span className="game-hero-txt">
+            <span className="game-name">{blindfoldChess()}</span>
+            <span className="game-about">
+              {L(
+                'Παίξε χωρίς κομμάτια ή χωρίς σκακιέρα ενάντια στις 16 κουκουβάγιες, με εκφώνηση και φωνητικές κινήσεις',
+                'Play without pieces or without a board against the 16 owls, with spoken moves and voice input',
+              )}
+            </span>
+            <span className="game-hero-tags">
+              <span className="owl-score">
+                <EyeOff className="ic ic-sm" aria-hidden />
+                {L('Άδεια σκακιέρα · Χωρίς σκακιέρα', 'No pieces · No board')}
+              </span>
+            </span>
           </span>
         </button>
       </div>

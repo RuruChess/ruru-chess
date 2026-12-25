@@ -104,25 +104,52 @@ export function Sky({ flyers, flying, message, total = FLIGHT }: { flyers: Flyer
   );
 }
 
-/** Quick presets (5, 10, 12, 20) plus a free number input (3 to 50) for choosing how many puzzles finish the race. */
+/**
+ * Quick presets (5, 10, 12, 20), +/- steppers, and a free numeric input (3 to 50).
+ * Keeps a separate local draft while typing/deleting so editing never jumps or triggers reloads;
+ * commits cleanly on blur, Enter, preset/+/- click, or when Start / Create race reads `draftRef`.
+ */
 export function RaceCountPicker({
   count,
   onChange,
+  onDraftChange,
   disabled = false,
 }: {
   count: number;
   onChange: (n: number) => void;
+  /** notifies parent of the live draft text so clicking Start / Create before blur still uses the typed number */
+  onDraftChange?: (raw: string) => void;
   disabled?: boolean;
 }) {
   const [draft, setDraft] = useState(String(count));
   useEffect(() => {
     setDraft(String(count));
+    onDraftChange?.(String(count));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count]);
 
+  const apply = (n: number) => {
+    const next = clampRaceCount(n);
+    const s = String(next);
+    setDraft(s);
+    onDraftChange?.(s);
+    if (next !== count) onChange(next);
+  };
+
   const commit = (raw: string) => {
-    const n = clampRaceCount(raw);
-    setDraft(String(n));
-    if (n !== count) onChange(n);
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      const s = String(count);
+      setDraft(s);
+      onDraftChange?.(s);
+      return;
+    }
+    apply(Number(trimmed));
+  };
+
+  const step = (delta: number) => {
+    const base = draft.trim() && Number.isFinite(Number(draft)) ? Number(draft) : count;
+    apply(base + delta);
   };
 
   return (
@@ -133,38 +160,62 @@ export function RaceCountPicker({
           <button
             key={n}
             type="button"
-            className={`race-preset-btn tnum${count === n ? ' on' : ''}`}
-            aria-pressed={count === n}
+            className={`race-preset-btn tnum${count === n && draft.trim() === String(n) ? ' on' : ''}`}
+            aria-pressed={count === n && draft.trim() === String(n)}
             disabled={disabled}
-            onClick={() => onChange(n)}
+            onClick={() => apply(n)}
           >
             {n}
           </button>
         ))}
       </div>
-      <input
-        type="number"
-        className="input race-count-input tnum"
-        min={RACE_MIN_PUZZLES}
-        max={RACE_MAX_PUZZLES}
-        step={1}
-        disabled={disabled}
-        value={draft}
-        aria-label={L('Αριθμός ασκήσεων', 'Number of puzzles')}
-        onChange={(e) => {
-          const val = e.target.value;
-          setDraft(val);
-          const n = Number(val);
-          if (Number.isInteger(n) && n >= RACE_MIN_PUZZLES && n <= RACE_MAX_PUZZLES && n !== count) {
-            onChange(n);
-          }
-        }}
-        onBlur={() => commit(draft)}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === 'Enter') commit(draft);
-        }}
-      />
+      <div className="race-stepper">
+        <button
+          type="button"
+          className="race-step-btn"
+          disabled={disabled || count <= RACE_MIN_PUZZLES}
+          aria-label="-1"
+          onClick={() => step(-1)}
+        >
+          -
+        </button>
+        <input
+          type="text"
+          inputMode="numeric"
+          className="input race-count-input tnum"
+          disabled={disabled}
+          value={draft}
+          aria-label={L('Αριθμός ασκήσεων', 'Number of puzzles')}
+          onChange={(e) => {
+            const cleaned = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
+            setDraft(cleaned);
+            onDraftChange?.(cleaned);
+          }}
+          onBlur={() => commit(draft)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') {
+              commit(draft);
+              e.currentTarget.blur();
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              step(1);
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              step(-1);
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="race-step-btn"
+          disabled={disabled || count >= RACE_MAX_PUZZLES}
+          aria-label="+1"
+          onClick={() => step(1)}
+        >
+          +
+        </button>
+      </div>
     </div>
   );
 }

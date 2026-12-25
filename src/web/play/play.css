@@ -764,43 +764,17 @@
 /* ---- "Minigames" ---- */
 .tx .games {
   width: 100%;
-  max-width: 1240px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: var(--sp-10) var(--sp-8) 56px;
+  padding: var(--sp-8) var(--sp-8) 44px;
   min-height: 0;
   overflow: auto;
 }
-.tx .games-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 16px;
-  margin-top: 20px;
-}
-.tx .game-card {
+.tx .games-list {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 22px 18px 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  text-align: center;
-  white-space: normal;
-  cursor: pointer;
-  transition:
-    border-color var(--dur),
-    translate var(--dur);
-}
-.tx .game-card:hover {
-  border-color: var(--accent);
-  translate: 0 -2px;
-}
-.tx .game-card .bot-av {
-  width: 96px;
-  height: 96px;
+  gap: 14px;
+  margin-top: 16px;
 }
 .tx .game-name {
   font-size: 18px;
@@ -810,22 +784,18 @@
   color: var(--text-2);
   font-size: 14px;
 }
-.tx .game-card .owl-score {
-  margin-top: 4px;
-  font-size: 13px;
-}
 @media (max-width: 860px) {
   .tx .games {
-    padding: var(--sp-6) var(--sp-4) var(--sp-10);
+    padding: var(--sp-6) var(--sp-4) var(--sp-8);
   }
 }
 .tx .game-hero {
   position: relative;
-  grid-column: 1 / -1;
-  height: 250px;
+  width: 100%;
+  height: 142px;
   padding: 0;
   overflow: hidden;
-  border: 0;
+  border: 1px solid rgb(255 255 255 / 0.1);
   border-radius: var(--r-lg);
   background: none;
   color: #fff;
@@ -833,56 +803,188 @@
   text-align: left;
   white-space: normal;
   cursor: pointer;
-  transition: box-shadow var(--dur);
+  transition:
+    box-shadow var(--dur),
+    transform var(--dur);
 }
 .tx .game-hero:hover {
   box-shadow: 0 0 0 3px var(--accent);
+  transform: translateY(-1px);
+}
+.tx .game-hero.is-quiz {
+  background:
+    radial-gradient(circle at 84% 35%, rgb(52 211 153 / 0.24), transparent 52%),
+    linear-gradient(125deg, #06252c 0%, #0b464b 54%, #11665e 100%);
+}
+.tx .game-hero.is-blindfold {
+  background:
+    radial-gradient(circle at 82% 35%, rgb(192 132 252 / 0.25), transparent 52%),
+    linear-gradient(125deg, #161231 0%, #2b1f56 54%, #402c74 100%);
 }
 .tx .game-hero .sky {
   position: absolute;
   inset: 0;
   min-height: 0;
   max-height: none;
+  border-radius: 0;
 }
 .tx .game-hero .sky > * {
-  --moon: 76px;
-  --owl: 60px;
+  --moon: 56px;
+  --owl: 40px;
 }
 .tx .game-hero .sky-moon {
-  left: 91%;
+  top: 10px;
+  left: 92%;
+}
+.tx .game-hero .sky-trees {
+  height: 30px;
 }
 .tx .game-hero .sky-lanes {
-  inset: 40px 17% 62px 44%;
+  inset: 14px 16% 32px 58%;
 }
 .tx .game-hero .sky-lane {
   background: none;
 }
 .tx .game-hero-txt {
   position: absolute;
-  inset: 0 58% 0 0;
+  inset: 0 43% 0 0;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 8px;
-  padding: 0 0 26px 32px;
+  gap: 6px;
+  padding: 14px 16px 14px 28px;
 }
 .tx .game-hero .game-name {
-  font-size: 28px;
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: var(--tracking-title);
 }
 .tx .game-hero .game-about {
-  color: rgb(255 255 255 / 0.85);
-  font-size: 15px;
+  color: rgb(255 255 255 / 0.86);
+  font-size: 13.5px;
+  line-height: 1.35;
 }
 .tx .game-hero .owl-score {
   background: rgb(255 212 71 / 0.18);
   color: #ffd447;
-  font-size: 13px;
+  font-size: 12.5px;
+  padding: 3px 10px;
 }
 .tx .game-hero-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+  margin-top: 2px;
+}
+.tx .game-art {
+  position: absolute;
+  inset: 0 24px 0 56%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  pointer-events: none;
+}
+.tx .game-art-owl {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 3px rgb(255 212 71 / 0.7),
+    0 8px 22px rgb(0 0 0 / 0.35);
+}
+.tx .game-art-owl.is-blind {
+  box-shadow:
+    0 0 0 3px rgb(216 180 254 / 0.72),
+    0 8px 22px rgb(0 0 0 / 0.4);
+}
+.tx .game-art-owl svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tx .quiz-art-opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(66px, 1fr));
+  gap: 6px;
+}
+.tx .quiz-art-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 8px;
+  background: rgb(4 24 28 / 0.55);
+  color: rgb(255 255 255 / 0.9);
+  font-size: 11.5px;
+  line-height: 1;
+}
+.tx .quiz-art-tile b {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.14);
+  font-size: 10px;
+}
+.tx .quiz-art-tile i {
+  font-style: normal;
+  font-weight: var(--fw-semibold);
+}
+.tx .quiz-art-tile.is-right {
+  border-color: rgb(74 222 128 / 0.75);
+  background: rgb(16 185 129 / 0.3);
+  color: #fff;
+  box-shadow: 0 0 14px rgb(52 211 153 / 0.25);
+}
+.tx .quiz-art-tile.is-right b {
+  background: #ffd447;
+  color: #092427;
+}
+.tx .quiz-art-board,
+.tx .blind-art-board {
+  flex: none;
+  width: 92px;
+  height: 92px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.22);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.3);
+}
+.tx .blind-art-waves {
+  flex: none;
+  width: 86px;
+  height: 56px;
+  filter: drop-shadow(0 0 8px rgb(216 180 254 / 0.35));
+}
+@media (max-width: 860px) {
+  .tx .game-hero {
+    height: auto;
+    min-height: 140px;
+  }
+  .tx .game-hero-txt {
+    position: relative;
+    inset: auto;
+    padding: 16px 20px;
+    max-width: 72%;
+  }
+  .tx .game-hero .sky-lanes {
+    left: 62%;
+    right: 6%;
+  }
+  .tx .game-art {
+    inset: 0 12px 0 68%;
+  }
+  .tx .quiz-art-opts,
+  .tx .blind-art-waves {
+    display: none;
+  }
 }
 .tx .quiz-launch {
   max-width: 680px;
@@ -917,16 +1019,6 @@
   padding: 6px 10px;
   border-radius: var(--r-md);
   background: var(--surface-2);
-}
-@media (max-width: 860px) {
-  .tx .game-hero-txt {
-    right: 45%;
-    padding-left: 18px;
-  }
-  .tx .game-hero .sky-lanes {
-    left: 56%;
-    right: 6%;
-  }
 }
 
 /* ---- Blindfold Chess on owl bots ---- */
