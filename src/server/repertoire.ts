@@ -338,12 +338,15 @@ export class StockfishPool {
   private readonly idle: UciEngine[] = [];
   private readonly queue: PoolJob[] = [];
   private starting = 0;
+  /** how many to run: fewer when the computer could not start them all */
+  private size: number;
   private closed = false;
 
   constructor(exe: string, maxWorkers = defaultRepertoireWorkers(), opts: { hashMb?: number; args?: string[] } = {}) {
     this.exe = exe;
     this.args = opts.args ?? [];
     this.maxWorkers = Math.max(1, Math.min(4, Math.round(maxWorkers)));
+    this.size = this.maxWorkers;
     this.hashMb = Math.max(16, Math.min(64, opts.hashMb ?? 32));
   }
 
@@ -356,21 +359,20 @@ export class StockfishPool {
     if (this.closed) return Promise.reject(new Error('StockfishPool closed'));
     if (signal?.aborted) return Promise.reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
 
+    let onAbort = () => {};
     return new Promise<AnalysisUpdate>((resolve, reject) => {
       const job: PoolJob = { fen, limits, multipv, signal, resolve, reject };
-      if (signal) {
-        const onAbort = () => {
-          const idx = this.queue.indexOf(job);
-          if (idx >= 0) {
-            this.queue.splice(idx, 1);
-            reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
-          }
-        };
-        signal.addEventListener('abort', onAbort, { once: true });
-      }
+      onAbort = () => {
+        const idx = this.queue.indexOf(job);
+        if (idx >= 0) {
+          this.queue.splice(idx, 1);
+          reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        }
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
       this.queue.push(job);
       this.pump();
-    });
+    }).finally(() => signal?.removeEventListener('abort', onAbort)); // (one build asks thousands of times)
   }
 
   private pump(): void {
@@ -380,7 +382,7 @@ export class StockfishPool {
       const job = this.queue.shift()!;
       void this.runJob(worker, job);
     }
-    if (this.queue.length > 0 && this.workers.length + this.starting < this.maxWorkers) {
+    if (this.queue.length > 0 && this.workers.length + this.starting < this.size) {
       this.starting++;
       void this.spawnWorker();
     }
@@ -405,6 +407,8 @@ export class StockfishPool {
       this.workers.push(eng);
       this.idle.push(eng);
     } catch (err) {
+      // (not again and again: go on with those that did start)
+      this.size = Math.max(1, this.workers.length + this.starting - 1);
       if (this.workers.length === 0 && this.starting <= 1) {
         // Every worker failed to start; reject waiting jobs so caller can fall back cleanly
         while (this.queue.length > 0) {

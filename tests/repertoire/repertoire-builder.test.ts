@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { Position } from '../../src/core/chess.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { Position, START_FEN } from '../../src/core/chess.ts';
 import { coachLeelaNote, coachMove } from '../../src/core/coach.ts';
 import { encodeGame } from '../../src/core/codec.ts';
 import { parseGames } from '../../src/core/pgn.ts';
@@ -33,7 +33,7 @@ import {
   type SpecialistGameInput,
 } from '../../src/core/repertoire/index.ts';
 import { GameDatabase } from '../../src/server/db/store.ts';
-import { defaultRepertoireWorkers, findDbSpecialists } from '../../src/server/repertoire.ts';
+import { StockfishPool, defaultRepertoireWorkers, findDbSpecialists } from '../../src/server/repertoire.ts';
 
 describe('Signal 6: Board-verified PositionFacts', () => {
   it('detects French pawn chain, legal pawn breaks, bishop state, and verified shapes', () => {
@@ -726,6 +726,17 @@ describe('Wave 4b Repertoire Builder (Tournament preset, local DB priority, para
     expect(defaultRepertoireWorkers(4)).toBe(2);
     expect(defaultRepertoireWorkers(8)).toBe(3);
     expect(defaultRepertoireWorkers(32)).toBe(3);
+  });
+
+  it('gives up at once when Stockfish does not start, and lets go of the signal after every question', async () => {
+    const pool = new StockfishPool('/none/stockfish', 3);
+    const { signal } = new AbortController();
+    const [on, off] = [vi.spyOn(signal, 'addEventListener'), vi.spyOn(signal, 'removeEventListener')];
+    const asked = await Promise.allSettled([1, 2, 3, 4].map(() => pool.evaluate(START_FEN, { depth: 5 }, 1, signal)));
+    expect(asked.map((r) => r.status)).toEqual(['rejected', 'rejected', 'rejected', 'rejected']);
+    expect(on).toHaveBeenCalledTimes(4);
+    expect(off).toHaveBeenCalledTimes(4);
+    await pool.close();
   });
 
   it('builds a full tournament repertoire cleanly without tight size caps', async () => {
