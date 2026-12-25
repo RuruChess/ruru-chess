@@ -73,7 +73,7 @@ export function useRaceRoom(
           }
         } else if (m.t === 'state') {
           setOffset(m.now - Date.now());
-          setState(m.state);
+          setState((had) => ({ puzzles: had?.puzzles ?? [], spare: had?.spare ?? [], ...m.state }));
         }
       };
       ws.onclose = (ev) => {

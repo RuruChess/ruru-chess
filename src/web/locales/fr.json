@@ -1948,7 +1948,6 @@
   "Start the race": "Lancer la course",
   "Waiting for the host to start the race…": "En attente du lancement par l'hôte…",
   "You reached the moon in {t}!": "Vous avez atteint la lune en {t} !",
-  "First to the moon!": "Premier sur la lune !",
   "New race": "Nouvelle course",
   "No puzzles were found for the race.": "Aucun problème trouvé pour la course.",
   "Invalid race link or code (8 letters and digits).": "Lien ou code de course invalide (8 lettres et chiffres).",
@@ -1983,5 +1982,6 @@
   "Speak last move": "Annoncer le dernier coup",
   "peek": "coup d'œil",
   "peeks": "coups d'œil",
-  "Tournament (Full)": "Tournoi (Complet)"
+  "Tournament (Full)": "Tournoi (Complet)",
+  "First owl on the moon!": "Première chouette sur la lune !"
 }

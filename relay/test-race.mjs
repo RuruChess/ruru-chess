@@ -48,6 +48,23 @@ async function join(id, name, token = '') {
   return c;
 }
 
+/** A race whose last guest leaves before the moon: it must end by itself (about 20 s later, while the other checks run). */
+async function leftBehind() {
+  const { id, token } = (await newRace()).body;
+  const [h, a] = [await join(id, 'Host', token), await join(id, 'Anna')];
+  h.send({ t: 'start' });
+  const { state, now } = await h.until((s) => s.phase === 'fly');
+  await sleep(state.startedAt - now + 120);
+  for (let i = 0; i < 12; i++) h.send({ t: 'solve', round: 1, idx: i });
+  await h.until((s) => s.players[0].finishedMs !== null);
+  a.close();
+  const left = Date.now();
+  const over = await h.until((s) => s.phase === 'over', 40_000);
+  const waited = Date.now() - left;
+  ok(over && waited > 15_000 && over.state.players.length === 2 && over.state.players[1].finishedMs === null, 'ο αγώνας τελειώνει χωρίς όποιον έφυγε, αφού τον περιμένει λίγο', waited);
+  h.close();
+}
+
 async function runTests() {
   // bad payload rejected
   const bad = await fetch(`${relay.base}/api/race/new`, {
@@ -60,6 +77,7 @@ async function runTests() {
   const created = await newRace('medium');
   ok(created.status === 200 && created.body.id && created.body.token, 'δημιουργία δωματίου αγώνα', created);
   const { id, token } = created.body;
+  const alone = leftBehind();
 
   const h = await join(id, 'Host', token);
   const a = await join(id, 'Anna');
@@ -78,6 +96,13 @@ async function runTests() {
   h.send({ t: 'start' });
   const started = await a.until((s) => s.phase === 'fly');
   ok(started && started.state.puzzles.length === 12 && started.state.spare.length === 4, 'ο αγώνας ξεκίνησε με 12 puzzles', started?.state.puzzles.length);
+
+  // somebody who opens the link during the race gets the puzzles; the others do not get them again with every event
+  const late = await join(id, 'Late');
+  ok(late.state().phase === 'fly' && late.state().puzzles.length === 12, 'όποιος μπει αργότερα παίρνει τα puzzles');
+  const told = await a.until((s) => s.players.length === 4);
+  ok(told && !('puzzles' in told.state) && !('spare' in told.state), 'τα puzzles δεν ξαναστέλνονται σε όλους', Object.keys(told?.state ?? {}));
+  late.close();
 
   // wait for countdown to finish (2.1s)
   const waitMs = Math.max(0, started.state.startedAt - started.now) + 120;
@@ -98,7 +123,7 @@ async function runTests() {
   a.close();
   await sleep(150);
   const a2 = await join(id, 'Anna', a.token);
-  ok(a2.pid === a.pid && a2.state().players.find((p) => p.pid === a.pid)?.solved === 1, 'επανασύνδεση guest με token');
+  ok(a2.pid === a.pid && a2.state().puzzles.length === 12 && a2.state().players.find((p) => p.pid === a.pid)?.solved === 1, 'επανασύνδεση guest με token');
 
   // Host finishes all 12 puzzles
   for (let i = 0; i < 12; i++) h.send({ t: 'solve', round: 1, idx: i });
@@ -114,13 +139,15 @@ async function runTests() {
   const round2 = await a2.until((s) => s.round === 2 && s.phase === 'lobby');
   ok(round2 && round2.state.level === 'hard' && round2.state.puzzles.length === 0, 'νέος γύρος στο ίδιο δωμάτιο', round2?.state.round);
 
+  await alone;
+
   // Relay restart keeps room state
   for (const x of [a2, b, h]) x.close();
   await sleep(200);
   await relay.stop();
   relay = await startRelay(dir);
   const h2 = await join(id, 'Host', token);
-  ok(h2.state().round === 2 && h2.state().level === 'hard' && h2.state().players.length === 3, 'το δωμάτιο μένει μετά από επανεκκίνηση του relay');
+  ok(h2.state().round === 2 && h2.state().level === 'hard' && h2.state().players.length === 4, 'το δωμάτιο μένει μετά από επανεκκίνηση του relay');
   h2.close();
 }
 

@@ -39,7 +39,8 @@
 }
 .sky-lanes {
   position: absolute;
-  inset: calc(16px + var(--moon) * 0.65) 12px calc(46px + var(--owl) / 2);
+  /* below: room for the name of an owl that has not left yet, clear of the assistant's button */
+  inset: calc(16px + var(--moon) * 0.65) 12px calc(56px + var(--owl) / 2);
   display: flex;
 }
 .sky-lane {

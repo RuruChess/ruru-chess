@@ -11,6 +11,7 @@ import {
   finishRace,
   flightTime,
   flownAt,
+  joinRace,
   parseRaceLink,
   raceLevelFor,
   raceStandings,
@@ -18,10 +19,12 @@ import {
   recordRaceMiss,
   recordRaceSolve,
   resetRaceRound,
+  settleRace,
   startRace,
   steady,
   type RaceLevel,
   type RacePuzzle,
+  type RaceRoomState,
 } from '../src/core/race.ts';
 
 const SAMPLE_FEN = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
@@ -145,5 +148,31 @@ describe('Νυχτερινή πτήση', () => {
     const started2 = startRace(next, start + 200_000)!;
     const ended2 = finishRace(started2, start + 220_000)!;
     expect(ended2.phase).toBe('over');
+  });
+
+  it('αγώνας με φίλους: ποιοι πετούν, επιστροφή με την ίδια κουκουβάγια, τέλος χωρίς όσους έφυγαν', () => {
+    const gone = (x: RaceRoomState, pid: string) => ({ ...x, players: x.players.map((p) => (p.pid === pid ? { ...p, online: false } : p)) });
+    let st = joinRace(createRaceState('abcd2345', 'Host', 'easy', makePuzzles(FLIGHT), makePuzzles(4, 's')), 'h', 'Host');
+    for (const [pid, name] of [['g1', 'Anna'], ['g2', 'Bill'], ['g3', 'Cleo']]) st = joinRace(st, pid, name);
+    expect(new Set(st.players.map((p) => p.owl)).size).toBe(4);
+
+    // Cleo left before the start: the others fly without her, and she can still come back
+    st = startRace(gone(st, 'g3'), 0)!;
+    expect(st.players.map((p) => p.pid)).toEqual(['h', 'g1', 'g2']);
+    const at = st.startedAt;
+    expect(joinRace(st, 'g3', 'Cleo').players.at(-1)).toMatchObject({ pid: 'g3', solved: 0, online: true });
+
+    // a lost connection does not end the race: Bill comes back to the same owl and the same place
+    st = recordRaceSolve(st, 'g2', 1, 0, at + 1000)!;
+    const owlOfBill = st.players[2].owl;
+    st = gone(st, 'g2');
+    expect(settleRace(st, at + 2000, true).phase).toBe('fly');
+    for (const pid of ['h', 'g1']) for (let i = 0; i < FLIGHT; i++) st = recordRaceSolve(st, pid, 1, i, at + (i + 2) * 1000)!;
+    expect(st.phase).toBe('fly');
+    expect(joinRace(st, 'g2', 'Bill').players[2]).toMatchObject({ owl: owlOfBill, solved: 1, online: true });
+
+    // but nobody waits for him for ever
+    expect(settleRace(joinRace(st, 'g2', 'Bill'), at + 60_000, true).phase).toBe('fly');
+    expect(settleRace(st, at + 60_000, true)).toMatchObject({ phase: 'over', endedAt: at + 60_000 });
   });
 });

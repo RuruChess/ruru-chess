@@ -1906,7 +1906,7 @@
   "You did not answer this time": "На этот раз вы не ответили",
   "You answered {a}. Waiting for the others.": "Вы ответили {a}. Ждём остальных.",
   "Time is up": "Время вышло",
-  "Answered": "Ответил",
+  "Answered": "Ответ дан",
   "Nobody is here yet: send the link.": "Пока никого нет: отправьте ссылку.",
   "Next question": "Следующий вопрос",
   "New question": "Новый вопрос",
@@ -1948,11 +1948,10 @@
   "Start the race": "Начать гонку",
   "Waiting for the host to start the race…": "Ждём, когда организатор начнёт гонку…",
   "You reached the moon in {t}!": "Вы долетели до луны за {t}!",
-  "First to the moon!": "Первый на луне!",
   "New race": "Новая гонка",
   "No puzzles were found for the race.": "Задачи для гонки не найдены.",
   "Invalid race link or code (8 letters and digits).": "Неверная ссылка или код гонки (8 букв и цифр).",
-  "Solo": "Один",
+  "Solo": "Соло",
   "With friends": "С друзьями",
   "Create race with a link": "Создать гонку по ссылке",
   "Race link or code (e.g. abcd efgh)": "Ссылка или код гонки (напр. abcd efgh)",
@@ -1983,5 +1982,6 @@
   "Speak last move": "Озвучить последний ход",
   "peek": "подсказка",
   "peeks": "подсказки",
-  "Tournament (Full)": "Турнир (Полный)"
+  "Tournament (Full)": "Турнир (Полный)",
+  "First owl on the moon!": "Первая сова на луне!"
 }

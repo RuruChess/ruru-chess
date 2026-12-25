@@ -1948,7 +1948,6 @@
   "Start the race": "开始比赛",
   "Waiting for the host to start the race…": "等待房主开始比赛…",
   "You reached the moon in {t}!": "你在 {t} 内到达了月球！",
-  "First to the moon!": "第一个到达月球！",
   "New race": "新一轮比赛",
   "No puzzles were found for the race.": "未找到比赛用的战术题。",
   "Invalid race link or code (8 letters and digits).": "无效的比赛链接或代码（8 位字母和数字）。",
@@ -1957,8 +1956,8 @@
   "Create race with a link": "创建带链接的比赛",
   "Race link or code (e.g. abcd efgh)": "比赛链接或代码（如 abcd efgh）",
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same 12 puzzles.": "好友无需账号即可在浏览器或 Ruru 中加入。所有人解答相同的 12 道战术题。",
-  "Night Flight - Ruru": "夜航竞赛 - Ruru",
-  "You are invited to a Night Flight race": "你受邀参加夜航竞赛",
+  "Night Flight - Ruru": "夜间飞行 - Ruru",
+  "You are invited to a Night Flight race": "你受邀参加夜间飞行比赛",
   "Join the race": "加入比赛",
   "Speak now… release to send": "请说话…松开即可发送",
   "Push-to-talk: hold this button or Space (Alt+M closes the mic)": "按键说话：按住此按钮或空格键（Alt+M 关闭麦克风）",
@@ -1983,5 +1982,6 @@
   "Speak last move": "播报上一步着法",
   "peek": "次偷看",
   "peeks": "次偷看",
-  "Tournament (Full)": "锦标赛（完整）"
+  "Tournament (Full)": "锦标赛（完整）",
+  "First owl on the moon!": "第一只登上月亮的猫头鹰！"
 }

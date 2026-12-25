@@ -1906,7 +1906,7 @@
   "You did not answer this time": "Цього разу ви не відповіли",
   "You answered {a}. Waiting for the others.": "Ви відповіли {a}. Чекаємо на інших.",
   "Time is up": "Час вичерпано",
-  "Answered": "Відповів",
+  "Answered": "Відповідь дано",
   "Nobody is here yet: send the link.": "Поки нікого немає: надішліть посилання.",
   "Next question": "Наступне питання",
   "New question": "Нове питання",
@@ -1948,11 +1948,10 @@
   "Start the race": "Почати перегони",
   "Waiting for the host to start the race…": "Чекаємо, поки організатор почне перегони…",
   "You reached the moon in {t}!": "Ви дісталися місяця за {t}!",
-  "First to the moon!": "Перший на місяці!",
   "New race": "Нові перегони",
   "No puzzles were found for the race.": "Задач для перегонів не знайдено.",
   "Invalid race link or code (8 letters and digits).": "Недійсне посилання або код перегонів (8 літер і цифр).",
-  "Solo": "Сам",
+  "Solo": "Соло",
   "With friends": "З друзями",
   "Create race with a link": "Створити перегони за посиланням",
   "Race link or code (e.g. abcd efgh)": "Посилання або код перегонів (напр. abcd efgh)",
@@ -1983,5 +1982,6 @@
   "Speak last move": "Озвучити останній хід",
   "peek": "підказка",
   "peeks": "підказки",
-  "Tournament (Full)": "Турнір (Повний)"
+  "Tournament (Full)": "Турнір (Повний)",
+  "First owl on the moon!": "Перша сова на місяці!"
 }

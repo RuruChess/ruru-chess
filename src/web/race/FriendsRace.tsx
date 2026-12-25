@@ -226,7 +226,21 @@ export function FriendsRace({
 
   const link = `${server.replace(/\/+$/, '')}/r/${id}`;
   const isHost = conn.role === 'host';
+  const here = conn.status === 'open';
   const me = state?.players.find((p) => p.pid === conn.pid) ?? null;
+
+  // solves that got lost with the connection are sent again; the server takes each of them once
+  const known = me?.solved ?? 0;
+  const mine = state?.phase === 'fly' && local?.round === state.round ? local.solved : 0;
+  useEffect(() => {
+    if (!here || !state || mine <= known) return;
+    const t = setInterval(() => {
+      for (let idx = known; idx < mine; idx++) conn.send({ t: 'solve', round: state.round, idx });
+    }, 1000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [here, mine, known, state?.round]);
+
   const cur = board.cur;
   const color = cur?.p.color ?? 'white';
   const finishedMe = (local?.solved ?? me?.solved ?? 0) >= FLIGHT;
@@ -334,6 +348,12 @@ export function FriendsRace({
             )}
           </div>
 
+          {!here && (
+            <p className="tx-type-err" role="status">
+              {L('Χάθηκε η σύνδεση· ξαναπροσπαθώ…', 'Connection lost; reconnecting…')}
+            </p>
+          )}
+
           {state.phase === 'lobby' && (
             <>
               <div className="race-link-row">
@@ -363,6 +383,7 @@ export function FriendsRace({
                     type="button"
                     className={`race-owl-btn${me?.owl === o ? ' on' : ''}`}
                     aria-pressed={me?.owl === o}
+                    disabled={!here}
                     onClick={() => conn.send({ t: 'owl', owl: o })}
                   >
                     <BotFace bot={{ id: o }} mood={me?.owl === o ? 'happy' : 'calm'} />
@@ -384,7 +405,7 @@ export function FriendsRace({
 
               {isHost ? (
                 <div className="tx-actions tx-actions-done">
-                  <button type="button" className="btn btn-primary btn-lg" disabled={conn.status !== 'open'} onClick={() => conn.send({ t: 'start' })}>
+                  <button type="button" className="btn btn-primary btn-lg" disabled={!here} onClick={() => conn.send({ t: 'start' })}>
                     <Play className="ic" aria-hidden />
                     {L('Ξεκίνα τον αγώνα', 'Start the race')}
                   </button>
@@ -434,7 +455,7 @@ export function FriendsRace({
                   <FlipVertical2 className="ic" aria-hidden />
                 </button>
                 {isHost && (
-                  <button type="button" className="btn btn-ghost" onClick={() => conn.send({ t: 'end' })}>
+                  <button type="button" className="btn btn-ghost" disabled={!here} onClick={() => conn.send({ t: 'end' })}>
                     <CircleStop className="ic" aria-hidden />
                     {L('Τέλος', 'End')}
                   </button>
@@ -448,7 +469,7 @@ export function FriendsRace({
               <div className="tx-run-over">
                 <h1>
                   {standings[0]?.pid === conn.pid && standings[0]?.finishedMs !== null
-                    ? L('Πρώτος στο φεγγάρι!', 'First to the moon!')
+                    ? L('Πρώτη κουκουβάγια στο φεγγάρι!', 'First owl on the moon!')
                     : L('Τελική κατάταξη', 'Final standings')}
                 </h1>
               </div>
@@ -475,7 +496,7 @@ export function FriendsRace({
                     options={(Object.keys(RACE_LEVEL_LABELS) as RaceLevel[]).map((v) => ({ value: v, label: RACE_LEVEL_LABELS[v]() }))}
                   />
                   <div className="tx-actions tx-actions-done">
-                    <button type="button" className="btn btn-primary" disabled={busyAgain} onClick={() => void handleAgain()}>
+                    <button type="button" className="btn btn-primary" disabled={busyAgain || !here} onClick={() => void handleAgain()}>
                       <RotateCcw className="ic" aria-hidden />
                       {L('Νέος αγώνας', 'New race')}
                     </button>

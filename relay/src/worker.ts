@@ -75,16 +75,18 @@ import { answerQuiz, askQuiz, cleanQuestion, quizView, showQuiz, type Quiz } fro
 import {
   FLIGHT,
   RACE_MAX_PLAYERS,
-  RACE_OWLS,
+  RACE_WAIT_MS,
   cleanRacePuzzles,
   createRaceState,
   finishRace,
   isRaceLevel,
   isRaceOwl,
+  joinRace,
   raceStateView,
   recordRaceMiss,
   recordRaceSolve,
   resetRaceRound,
+  settleRace,
   startRace,
   type RaceClientMsg,
   type RaceLevel,
@@ -1327,10 +1329,23 @@ export class RaceRoom extends DurableObject<Env> {
 
   private async save(): Promise<void> {
     await this.ctx.storage.put({ meta: this.meta, state: this.state });
-    await this.ctx.storage.setAlarm(Date.now() + DAY);
+    await this.setAlarm();
+  }
+
+  /** Soon, when only someone who left has not reached the moon; else when the room expires. */
+  private async setAlarm(exclude?: WebSocket): Promise<void> {
+    const waiting = this.state?.phase === 'fly' && settleRace(this.current(exclude), 0, true).phase === 'over';
+    await this.ctx.storage.setAlarm(Date.now() + (waiting ? RACE_WAIT_MS : DAY));
   }
 
   async alarm(): Promise<void> {
+    const over = this.state && settleRace(this.current(), Date.now(), true);
+    if (over && over.phase !== this.state!.phase) {
+      this.state = over;
+      await this.save();
+      this.broadcastState();
+      return;
+    }
     if (this.open().length > 0) {
       await this.ctx.storage.setAlarm(Date.now() + DAY);
       return;
@@ -1352,36 +1367,23 @@ export class RaceRoom extends DurableObject<Env> {
     }
   }
 
-  private onlinePids(exclude?: WebSocket): Set<string> {
-    const out = new Set<string>();
+  /** The race, with who is here now. */
+  private current(exclude?: WebSocket): RaceRoomState {
+    const on = new Set<string>();
     for (const w of this.open()) {
-      if (w === exclude) continue;
-      const a = w.deserializeAttachment() as RaceAttach | null;
-      if (a) out.add(a.pid);
+      const a = w === exclude ? null : (w.deserializeAttachment() as RaceAttach | null);
+      if (a) on.add(a.pid);
     }
-    return out;
+    return { ...this.state!, players: this.state!.players.map((p) => ({ ...p, online: on.has(p.pid) })) };
   }
 
-  private view(exclude?: WebSocket): RaceRoomState {
-    const st = this.state!;
-    const on = this.onlinePids(exclude);
-    return raceStateView({
-      ...st,
-      players: st.players.map((p) => ({ ...p, online: on.has(p.pid) })),
-    });
-  }
-
-  private broadcastState(exclude?: WebSocket): void {
+  /** `puzzles`: they are new to everyone; otherwise only `to` gets them. */
+  private broadcastState({ puzzles = false, to, exclude }: { puzzles?: boolean; to?: WebSocket; exclude?: WebSocket } = {}): void {
     if (!this.state) return;
-    const raw = JSON.stringify({ t: 'state', state: this.view(exclude), now: Date.now() } satisfies RaceServerMsg);
-    for (const w of this.open()) {
-      if (w === exclude) continue;
-      try {
-        w.send(raw);
-      } catch {
-        // closed
-      }
-    }
+    const all = raceStateView(this.current(exclude));
+    const { puzzles: _way, spare: _spare, ...rest } = all;
+    const now = Date.now();
+    for (const w of this.open()) if (w !== exclude) this.send(w, { t: 'state', state: puzzles || w === to || all.phase === 'lobby' ? all : rest, now });
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -1396,45 +1398,25 @@ export class RaceRoom extends DurableObject<Env> {
     }
     const url = new URL(req.url);
     const tok = url.searchParams.get('t') ?? '';
-    const givenName = url.searchParams.get('name');
-    let pid = tok && meta.tokens[tok] ? meta.tokens[tok] : null;
+    let pid = tok ? meta.tokens[tok] : undefined;
     let fresh: string | undefined;
-
     if (!pid) {
-      if (state.players.length >= RACE_MAX_PLAYERS) {
+      if (this.current().players.filter((p) => p.online).length >= RACE_MAX_PLAYERS) {
         this.ctx.acceptWebSocket(server);
         server.close(4409, 'full');
         return new Response(null, { status: 101, webSocket: client });
       }
       pid = `g${meta.nextGuest++}`;
-      fresh = TOKEN_RE.test(tok) && !meta.tokens[tok] ? tok : randomId(24);
+      fresh = TOKEN_RE.test(tok) ? tok : randomId(24);
       meta.tokens[fresh] = pid;
-      const used = new Set(state.players.map((p) => p.owl));
-      const owl = RACE_OWLS.find((o) => !used.has(o)) ?? RACE_OWLS[state.players.length % RACE_OWLS.length];
-      state.players.push({
-        pid,
-        name: cleanName(givenName, 'Friend'),
-        owl,
-        online: true,
-        solved: 0,
-        splits: [],
-        errors: 0,
-        restUntil: 0,
-        finishedMs: null,
-      });
-      await this.save();
-    } else if (givenName !== null) {
-      const p = state.players.find((x) => x.pid === pid);
-      if (p) {
-        p.name = cleanName(givenName, p.name);
-        await this.save();
-      }
     }
-
+    const known = state.players.find((p) => p.pid === pid)?.name ?? 'Friend';
+    this.state = joinRace(state, pid, cleanName(url.searchParams.get('name'), known));
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ pid } satisfies RaceAttach);
+    await this.save();
     this.send(server, { t: 'welcome', pid, role: pid === state.host ? 'host' : 'guest', ...(fresh ? { token: fresh } : {}) });
-    this.broadcastState();
+    this.broadcastState({ to: server });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -1447,72 +1429,38 @@ export class RaceRoom extends DurableObject<Env> {
     } catch {
       return;
     }
-    const at = ws.deserializeAttachment() as RaceAttach | null;
-    if (!at) return;
-    const isHost = at.pid === this.state.host;
-    const now = Date.now();
-    // sync live online status into state before rule checks (e.g. all online players finished)
-    const on = this.onlinePids();
-    const cur: RaceRoomState = { ...this.state, players: this.state.players.map((p) => ({ ...p, online: on.has(p.pid) })) };
+    const pid = (ws.deserializeAttachment() as RaceAttach | null)?.pid;
+    if (!pid) return;
+    if (m.t === 'ping') return this.send(ws, { t: 'pong' });
+    const next = this.play(this.current(), pid, m);
+    if (!next) return;
+    this.state = next;
+    await this.save();
+    this.broadcastState({ puzzles: m.t === 'start' });
+  }
 
+  /** The race after a message of `pid`; null when it changes nothing. */
+  private play(cur: RaceRoomState, pid: string, m: RaceClientMsg): RaceRoomState | null {
+    const now = Date.now();
+    const isHost = pid === cur.host;
     switch (m.t) {
-      case 'ping':
-        this.send(ws, { t: 'pong' });
-        return;
-      case 'owl': {
-        if (cur.phase !== 'lobby' || !isRaceOwl(m.owl)) return;
-        this.state = { ...cur, players: cur.players.map((p) => (p.pid === at.pid ? { ...p, owl: m.owl } : p)) };
-        await this.save();
-        this.broadcastState();
-        return;
-      }
-      case 'start': {
-        if (!isHost) return;
-        const next = startRace(cur, now);
-        if (!next) return;
-        this.state = next;
-        await this.save();
-        this.broadcastState();
-        return;
-      }
-      case 'solve': {
-        const next = recordRaceSolve(cur, at.pid, Number(m.round), Number(m.idx), now);
-        if (!next) return;
-        this.state = next;
-        await this.save();
-        this.broadcastState();
-        return;
-      }
-      case 'miss': {
-        const next = recordRaceMiss(cur, at.pid, Number(m.round), Number(m.idx), now);
-        if (!next) return;
-        this.state = next;
-        await this.save();
-        this.broadcastState();
-        return;
-      }
-      case 'end': {
-        if (!isHost) return;
-        const next = finishRace(cur, now);
-        if (!next) return;
-        this.state = next;
-        await this.save();
-        this.broadcastState();
-        return;
-      }
+      case 'owl':
+        return cur.phase === 'lobby' && isRaceOwl(m.owl) ? { ...cur, players: cur.players.map((p) => (p.pid === pid ? { ...p, owl: m.owl } : p)) } : null;
+      case 'start':
+        return isHost ? startRace(cur, now) : null;
+      case 'solve':
+        return recordRaceSolve(cur, pid, Number(m.round), Number(m.idx), now);
+      case 'miss':
+        return recordRaceMiss(cur, pid, Number(m.round), Number(m.idx), now);
+      case 'end':
+        return isHost ? finishRace(cur, now) : null;
       case 'again': {
-        if (!isHost) return;
-        const level = isRaceLevel(m.level) ? m.level : null;
         const puzzles = cleanRacePuzzles(m.puzzles, FLIGHT, FLIGHT);
         const spare = cleanRacePuzzles(m.spare, 1, 24);
-        if (!level || !puzzles || !spare) return;
-        this.state = resetRaceRound(cur, level, puzzles, spare);
-        await this.save();
-        this.broadcastState();
-        return;
+        return isHost && isRaceLevel(m.level) && puzzles && spare ? resetRaceRound(cur, m.level, puzzles, spare) : null;
       }
       default:
-        return;
+        return null;
     }
   }
 
@@ -1522,10 +1470,16 @@ export class RaceRoom extends DurableObject<Env> {
     } catch {
       // already closed
     }
-    this.broadcastState(ws);
+    await this.gone(ws);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
-    this.broadcastState(ws);
+    await this.gone(ws);
+  }
+
+  private async gone(ws: WebSocket): Promise<void> {
+    if (!this.state) return;
+    this.broadcastState({ exclude: ws });
+    await this.setAlarm(ws);
   }
 }

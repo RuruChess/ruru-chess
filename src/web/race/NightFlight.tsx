@@ -256,9 +256,9 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
   };
   const flip = () => setFlipped((x) => !x);
 
-  useScreenKeys(active, (e) => {
+  useScreenKeys(active && !room, (e) => {
     const phase = ref.current?.phase;
-    if (e.key === 'Enter' && phase === 'ready') start();
+    if (e.key === 'Enter' && phase === 'ready' && mode === 'solo') start();
     else if (e.key === 'Enter' && phase === 'over') void load();
     else if (e.key === 'Enter' && phase === 'fly') inputRef.current?.focus();
     else if (e.key.toLowerCase() === 'f') flip();
@@ -267,6 +267,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
   });
   useEffect(() => {
     const commands = (): Command[] => {
+      if (room) return [];
       const phase = ref.current?.phase;
       return [
         { id: 'race.start', title: L('Ξεκίνα', 'Start'), group: nightFlight(), icon: Play, keys: 'Enter', disabled: phase !== 'ready', run: start },
@@ -279,7 +280,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
       if (commandsRef.current === commands) commandsRef.current = () => [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [level]);
+  }, [level, room]);
 
   const cur = board.cur;
   const color = cur?.p.color ?? 'white';
@@ -398,7 +399,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
                     setRoomErr(null);
                   }}
                   options={[
-                    { value: 'solo', label: L('Μόνος', 'Solo') },
+                    { value: 'solo', label: L('Σόλο', 'Solo') },
                     { value: 'friends', label: L('Με φίλους', 'With friends') },
                   ]}
                 />

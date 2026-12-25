@@ -1948,7 +1948,6 @@
   "Start the race": "Yarışı başlat",
   "Waiting for the host to start the race…": "Ev sahibinin yarışı başlatması bekleniyor…",
   "You reached the moon in {t}!": "Aya {t} sürede ulaştınız!",
-  "First to the moon!": "Aya ilk ulaşan!",
   "New race": "Yeni yarış",
   "No puzzles were found for the race.": "Yarış için bulmaca bulunamadı.",
   "Invalid race link or code (8 letters and digits).": "Geçersiz yarış bağlantısı veya kodu (8 harf ve rakam).",
@@ -1957,8 +1956,8 @@
   "Create race with a link": "Bağlantıyla yarış oluştur",
   "Race link or code (e.g. abcd efgh)": "Yarış bağlantısı veya kodu (örn. abcd efgh)",
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same 12 puzzles.": "Arkadaşlar hesap olmadan tarayıcıdan veya Ruru üzerinden katılır. Herkes aynı 12 bulmacayı çözer.",
-  "Night Flight - Ruru": "Gece Uçuşu - Ruru",
-  "You are invited to a Night Flight race": "Bir Gece Uçuşu yarışına davet edildiniz",
+  "Night Flight - Ruru": "Gece uçuşu - Ruru",
+  "You are invited to a Night Flight race": "Bir Gece uçuşu yarışına davet edildiniz",
   "Join the race": "Yarışa katıl",
   "Speak now… release to send": "Şimdi konuşun… göndermek için bırakın",
   "Push-to-talk: hold this button or Space (Alt+M closes the mic)": "Bas-konuş: bu düğmeyi veya Boşluk tuşunu basılı tutun (Alt+M mikrofonu kapatır)",
@@ -1983,5 +1982,6 @@
   "Speak last move": "Son hamleyi sesli oku",
   "peek": "bakış",
   "peeks": "bakış",
-  "Tournament (Full)": "Turnuva (Tam)"
+  "Tournament (Full)": "Turnuva (Tam)",
+  "First owl on the moon!": "Aya ilk varan baykuş!"
 }

@@ -15,6 +15,8 @@ export const RACE_MAX_PLAYERS = 12;
 export const RACE_COUNTDOWN_MS = 2100;
 /** Tolerance for network delay at the end of a rest penalty (ms). */
 const REST_GRACE_MS = 400;
+/** Who left without arriving has this long to come back, before the race ends without them (ms). */
+export const RACE_WAIT_MS = 20_000;
 
 export type RaceLevel = 'easy' | 'medium' | 'hard';
 
@@ -124,8 +126,8 @@ export type RaceClientMsg =
 
 export type RaceServerMsg =
   | { t: 'welcome'; pid: string; role: 'host' | 'guest'; token?: string }
-  | { t: 'state'; state: RaceRoomState; now: number }
-  | { t: 'error'; msg: string }
+  /** without `puzzles` and `spare` when they are the ones already sent */
+  | { t: 'state'; state: Omit<RaceRoomState, 'puzzles' | 'spare'> & Partial<Pick<RaceRoomState, 'puzzles' | 'spare'>>; now: number }
   | { t: 'pong' };
 
 const UCI_RE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
@@ -163,31 +165,19 @@ export function parseRaceLink(input: string): string | null {
   return /^[a-z2-9]{8}$/.test(clean) ? clean : null;
 }
 
+const onTheGround = { solved: 0, splits: [], errors: 0, restUntil: 0, finishedMs: null };
+
 export function createRaceState(id: string, hostName: string, level: RaceLevel, puzzles: RacePuzzle[], spare: RacePuzzle[]): RaceRoomState {
-  return {
-    id,
-    round: 1,
-    level,
-    phase: 'lobby',
-    host: 'h',
-    startedAt: 0,
-    endedAt: 0,
-    players: [
-      {
-        pid: 'h',
-        name: hostName,
-        owl: RACE_OWLS[0],
-        online: false,
-        solved: 0,
-        splits: [],
-        errors: 0,
-        restUntil: 0,
-        finishedMs: null,
-      },
-    ],
-    puzzles,
-    spare,
-  };
+  const host: RacePlayer = { ...onTheGround, pid: 'h', name: hostName, owl: RACE_OWLS[0], online: false };
+  return { id, round: 1, level, phase: 'lobby', host: 'h', startedAt: 0, endedAt: 0, players: [host], puzzles, spare };
+}
+
+/** Someone comes in, or comes back: with the owl they had, else with one that nobody has. */
+export function joinRace(state: RaceRoomState, pid: string, name: string): RaceRoomState {
+  if (state.players.some((p) => p.pid === pid)) return { ...state, players: state.players.map((p) => (p.pid === pid ? { ...p, name, online: true } : p)) };
+  const used = new Set(state.players.map((p) => p.owl));
+  const owl = RACE_OWLS.find((o) => !used.has(o)) ?? RACE_OWLS[state.players.length % RACE_OWLS.length];
+  return { ...state, players: [...state.players, { ...onTheGround, pid, name, owl, online: true }] };
 }
 
 /** State sent to clients: hides the puzzles until the race has started. */
@@ -196,7 +186,7 @@ export function raceStateView(state: RaceRoomState): RaceRoomState {
   return state;
 }
 
-/** Starts the race from the lobby with a short synchronised countdown. */
+/** Starts the race from the lobby with a short synchronised countdown. Only those who are here fly. */
 export function startRace(state: RaceRoomState, now: number): RaceRoomState | null {
   if (state.phase !== 'lobby' || state.puzzles.length < FLIGHT) return null;
   return {
@@ -204,11 +194,18 @@ export function startRace(state: RaceRoomState, now: number): RaceRoomState | nu
     phase: 'fly',
     startedAt: now + RACE_COUNTDOWN_MS,
     endedAt: 0,
-    players: state.players.map((p) => ({ ...p, solved: 0, splits: [], errors: 0, restUntil: 0, finishedMs: null })),
+    players: state.players.filter((p) => p.online).map((p) => ({ ...p, ...onTheGround })),
   };
 }
 
-/** Records a solved puzzle for `pid`. Closes the race automatically once all online players reach the moon. */
+/** The race ends when everyone has reached the moon. `waited`: who is not here any more had their time to come back. */
+export function settleRace(state: RaceRoomState, now: number, waited = false): RaceRoomState {
+  const flying = state.players.some((p) => p.finishedMs === null && (p.online || !waited));
+  if (state.phase !== 'fly' || flying || !state.players.some((p) => p.finishedMs !== null)) return state;
+  return { ...state, phase: 'over', endedAt: now };
+}
+
+/** Records a solved puzzle for `pid`. */
 export function recordRaceSolve(state: RaceRoomState, pid: string, round: number, idx: number, now: number): RaceRoomState | null {
   if (state.phase !== 'fly' || round !== state.round || now < state.startedAt) return null;
   const p = state.players.find((x) => x.pid === pid);
@@ -219,9 +216,7 @@ export function recordRaceSolve(state: RaceRoomState, pid: string, round: number
   const splits = [...p.splits, ms];
   const finishedMs = solved === FLIGHT ? ms : null;
   const players = state.players.map((x) => (x.pid === pid ? { ...x, solved, splits, restUntil: 0, finishedMs } : x));
-  const active = players.filter((x) => x.online);
-  const allDone = active.length > 0 && active.every((x) => x.finishedMs !== null);
-  return { ...state, players, phase: allDone ? 'over' : 'fly', endedAt: allDone ? now : 0 };
+  return settleRace({ ...state, players }, now);
 }
 
 /** Records a mistake for `pid` and applies the 5-second rest penalty. */
@@ -251,7 +246,7 @@ export function resetRaceRound(state: RaceRoomState, level: RaceLevel, puzzles: 
     endedAt: 0,
     puzzles,
     spare,
-    players: state.players.map((p) => ({ ...p, solved: 0, splits: [], errors: 0, restUntil: 0, finishedMs: null })),
+    players: state.players.map((p) => ({ ...p, ...onTheGround })),
   };
 }
 
