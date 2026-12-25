@@ -946,8 +946,17 @@
 .tx .blind-controls-row,
 .tx .play-voice-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.tx .speech-voice-select {
+  width: 100%;
+  max-width: 100%;
+  font-size: 12px;
+}
+.voice-cal-cta {
+  white-space: nowrap;
 }
 

@@ -1990,5 +1990,8 @@
   "Off. Bots currently play with Stockfish only.": "Désactivé. Les bots jouent actuellement uniquement avec Stockfish.",
   "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Sans lui, les bots jouent normalement avec Stockfish. Une fois téléchargé, il s'active automatiquement.",
   "Speak moves": "Annoncer les coups",
-  "Repeat last move": "Répéter le dernier coup"
+  "Repeat last move": "Répéter le dernier coup",
+  "Quick 15s calibration for better accuracy on letters a to h": "Calibrage rapide de 15 s pour une meilleure précision sur les lettres a à h",
+  "Speech voice": "Voix de synthèse",
+  "Auto (natural voice)": "Auto (voix naturelle)"
 }

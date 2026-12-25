@@ -53,7 +53,7 @@ import { printGame, printScoresheet } from '../print.ts';
 import { OpeningReportDialog } from '../components/OpeningReport.tsx';
 import type { AssistantUiAction } from '../../core/assistant/types.ts';
 import { useAssistantStore } from '../assistant/store.ts';
-import { VoiceButton, VoiceLine, useVoiceMoves } from './voiceMoves.tsx';
+import { VoiceButton, VoiceCalibrateButton, VoiceLine, useVoiceMoves } from './voiceMoves.tsx';
 
 type GameTab = Extract<Tab, { kind: 'game' }>;
 /** the same database game */
@@ -1496,11 +1496,15 @@ export function BoardWindow({
     handsFree: ui.voiceHandsFree === true,
     pushToTalk: ui.voicePushToTalk === true,
     careful: Boolean(practice || training || play),
+    spokenFeedback: ui.voiceSpeakOpponent === true,
     choices: varPick ? varPick.node.children.slice(0, 8).map((c) => ({ uci: Position.fromFen(varPick.node.fen).moveToUci(c.move), san: c.san })) : null,
     pick: (i) => (i === null ? setVarPick(null) : pickVariation(i)),
     play: playUci,
     // in practice the position stays, like with the keys
     undo: () => !practice && ctrl.undo(),
+    repeat: () => {
+      if (!ctrl.node.isRoot) speakMove(ctrl.node.san, language());
+    },
     back: () => !practice && ctrl.back(),
     forward: () => !practice && goForward(),
     flip: () => setOrientation((o) => (o === 'white' ? 'black' : 'white')),
@@ -2121,6 +2125,7 @@ export function BoardWindow({
           <FlipVertical2 size={17} />
         </button>
         <VoiceButton voice={voice} />
+        <VoiceCalibrateButton voice={voice} />
         {source?.viewKey && (
           <>
             <span className="sep" />

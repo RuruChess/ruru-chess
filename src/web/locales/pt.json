@@ -4564,5 +4564,8 @@
   "Off. Bots currently play with Stockfish only.": "Desativado. Os bots jogam atualmente apenas com Stockfish.",
   "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Sem ele, os bots jogam normalmente com Stockfish. Depois de baixado, ele ativa automaticamente.",
   "Speak moves": "Falar lances",
-  "Repeat last move": "Repetir último lance"
+  "Repeat last move": "Repetir último lance",
+  "Quick 15s calibration for better accuracy on letters a to h": "Calibração rápida de 15 s para maior precisão nas letras de a até h",
+  "Speech voice": "Voz de leitura",
+  "Auto (natural voice)": "Automática (voz natural)"
 }

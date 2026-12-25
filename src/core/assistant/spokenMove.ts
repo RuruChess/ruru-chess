@@ -11,7 +11,7 @@ export interface SpokenOption {
   uci: string;
   san: string;
 }
-export type SpokenCommand = 'no' | 'yes' | 'undo' | 'back' | 'forward' | 'flip' | 'stop' | 'sleep' | 'wake' | 'cancel';
+export type SpokenCommand = 'no' | 'yes' | 'undo' | 'back' | 'forward' | 'flip' | 'repeat' | 'stop' | 'sleep' | 'wake' | 'cancel';
 
 /** One thing the user may mean, with all the sentences for it. */
 export type Meaning =
@@ -32,10 +32,11 @@ const TAKES = ['takes', 'captures', 'take', 'capture', 'takes on'];
 const COMMANDS: Record<SpokenCommand, string[]> = {
   no: ['no'],
   yes: ['yes'],
-  undo: ['undo', 'undo move', 'undo that'],
+  undo: ['undo', 'undo move', 'undo that', 'take back', 'takeback'],
   back: ['back', 'go back'],
   forward: ['forward', 'go forward'],
   flip: ['flip board', 'flip the board'],
+  repeat: ['repeat', 'repeat move', 'repeat last move', 'say again', 'say that again'],
   stop: ['stop listening'],
   sleep: ['sleep', 'go to sleep'],
   wake: ['wake up'],
@@ -130,7 +131,7 @@ export function sayable({ fen, before, question, asleep }: Situation): Sayable[]
         return { kind: 'answer', index, say: [...say, ...(all.find((m) => m.uci === o.uci)?.say ?? [])] };
       }),
       { kind: 'command', command: 'cancel', say: [...COMMANDS.cancel, ...COMMANDS.no] },
-      ...(['stop', 'sleep'] as const).map(command),
+      ...(['repeat', 'stop', 'sleep'] as const).map(command),
       nothing([]),
     ];
   }
@@ -138,7 +139,7 @@ export function sayable({ fen, before, question, asleep }: Situation): Sayable[]
     ...sayableMoves(fen),
     // "no, golf five"
     ...(before ? sayableMoves(before).map((m): Sayable => ({ ...m, kind: 'fix', say: m.say.flatMap((s) => [`no ${s}`, `no, ${s}`]) })) : []),
-    ...(['no', 'yes', 'undo', 'back', 'forward', 'flip', 'stop', 'sleep', 'wake'] as const).map(command),
+    ...(['no', 'yes', 'undo', 'back', 'forward', 'flip', 'repeat', 'stop', 'sleep', 'wake'] as const).map(command),
     { kind: 'half', say: HALF },
     nothing(),
   ];

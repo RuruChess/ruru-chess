@@ -20,7 +20,7 @@ import { api, type PvLine } from '../api.ts';
 import { GameController, useController } from '../gameModel.ts';
 import { L, Lv, language } from '../i18n.ts';
 import { playMoveSound, playSound } from '../sounds.ts';
-import { cancelSpeech, speakMove, unlockSpeech } from '../speech.ts';
+import { cancelSpeech, speakMove, speakPrompt, unlockSpeech } from '../speech.ts';
 import { useApp } from '../store.ts';
 import { MoveInput, useBoardSettings, useScreenKeys } from '../tactics/common.tsx';
 import { setUiLater } from '../tactics/store.ts';
@@ -30,7 +30,7 @@ import { acceptsDraw, outcomeFor, practiceSuccess, repetitions, type BotSpec } f
 import { NO_HINTS, clockMovetime, reasonText, requestBotMove, type BlindfoldMode, type EndReason, type PlayHints, type PlayResult, type PlaySettings } from './session.ts';
 import { usePlayHints } from './useHints.ts';
 import { BotFace, feeling, type Mood } from './faces.tsx';
-import { VoiceButton, VoiceLine, useVoiceMoves } from '../windows/voiceMoves.tsx';
+import { SpeechVoiceSelect, VoiceButton, VoiceCalibrateButton, VoiceLine, useVoiceMoves } from '../windows/voiceMoves.tsx';
 
 export const t2 = (p: [string, string]) => L(p[0], p[1]);
 
@@ -163,6 +163,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const [over, setOver] = useState<PlayResult | null>(null);
   const overRef = useRef<PlayResult | null>(null);
   const [thinking, setThinking] = useState(false);
+  const thinkingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [orientation, setOrientation] = useState<'white' | 'black'>(s.color);
   const [hints, setHints] = useState<PlayHints>(s.hints);
@@ -173,6 +174,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const [speakOn, setSpeakOn] = useState<boolean>(!friend && (s.speakMoves ?? (initialBlind !== 'off' || ui.voiceSpeakOpponent === true)));
   const speakOnRef = useRef(speakOn);
   speakOnRef.current = speakOn;
+  const speechVoice = typeof ui.voiceSpeechVoice === 'string' ? ui.voiceSpeechVoice : '';
   const blindActive = blindMode !== 'off' && !over && !peeking;
 
   const changeBlindMode = (next: BlindfoldMode) => {
@@ -199,6 +201,23 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const repeatLastMove = () => {
     if (tip.isRoot) return;
     speakMove(tip.san, language());
+  };
+
+  const repeatLastBotMove = () => {
+    const botSide: Side = userWhite ? 'b' : 'w';
+    let target: GameNode | null = null;
+    for (let i = main.length - 1; i >= 0; i--) {
+      if (turnOfFen(main[i].parent!.fen) === botSide) {
+        target = main[i];
+        break;
+      }
+    }
+    const chosen = target ?? (tip.isRoot ? null : tip);
+    if (!chosen) {
+      speakPrompt('No moves yet.', 'Δεν υπάρχουν κινήσεις ακόμα.', language());
+      return;
+    }
+    speakMove(chosen.san, language());
   };
   const moveInputRef = useRef<HTMLInputElement>(null);
   const [say, setSay] = useState(speech && !friend ? t2(bot.says.hi) : '');
@@ -232,6 +251,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const finish = (result: string, reason: EndReason) => {
     if (overRef.current) return;
     reqId.current++;
+    thinkingRef.current = false;
     setThinking(false);
     const outcome = outcomeFor(result, s.color) ?? 'draw';
     ctrl.setHeaders({ ...ctrl.game.headers, Result: result });
@@ -306,6 +326,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     const moves = main.map((n) => Position.fromFen(n.parent!.fen).moveToUci(n.move));
     const c = clockRef.current;
     const movetime = c ? clockMovetime(left(c, c.side), c.inc, bot.movetime ?? 5000) : bot.movetime;
+    thinkingRef.current = true;
     setThinking(true);
     requestBotMove(s, {
       fen,
@@ -333,10 +354,15 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
         if (ctrl.node === cur) ctrl.play(m);
         else ctrl.addLine(cur, [m]);
         sound(san);
-        if (speakOnRef.current) speakMove(san, language());
+        if (speakOnRef.current) speakMove(san, language(), { queue: true });
       })
       .catch((e) => id === reqId.current && setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => id === reqId.current && setThinking(false));
+      .finally(() => {
+        if (id === reqId.current) {
+          thinkingRef.current = false;
+          setThinking(false);
+        }
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tip, userTurn, over, error, thinking]);
 
@@ -387,9 +413,14 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   };
 
   const playUciMove = (uci: string): boolean => {
-    if (over || !atTip || !userTurn || thinking) return false;
+    if (overRef.current || thinkingRef.current) return false;
+    let cur = ctrl.game.root;
+    while (cur.children[0]) cur = cur.children[0];
+    if (ctrl.node !== cur) return false;
+    const pos = Position.fromFen(cur.fen);
+    const curTurn: 'white' | 'black' = pos.turn === 0 ? 'white' : 'black';
+    if (!friend && curTurn !== s.color) return false;
     unlockSpeech();
-    const pos = Position.fromFen(tip.fen);
     const m = pos.parseUci(uci);
     if (!m) return false;
     const san = pos.san(m);
@@ -408,16 +439,47 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
 
   useEffect(() => () => cancelSpeech(), []);
 
+  const startSide: Side = turnOfFen(ctrl.game.root.fen);
+  const userFirst = startSide === (userWhite ? 'w' : 'b');
+  const userMoves = friend ? main.length : userFirst ? Math.ceil(main.length / 2) : Math.floor(main.length / 2);
+  const canTakeback = !over && userMoves > 0 && !drawPending;
+  const takeback = (): boolean => {
+    if (!canTakeback) return false;
+    reqId.current++;
+    thinkingRef.current = false;
+    setThinking(false);
+    setError(null);
+    setNote(null);
+    setPremove(null);
+    // back to the position before the user's last move (vs. friend: one ply)
+    const target = friend || !userTurn ? tip.parent! : tip.parent!.parent!;
+    ctrl.goTo(target);
+    ctrl.deleteRemaining(target);
+    takebacks.current++;
+    coachBefore.current = null;
+    if (goal && coach) {
+      evalFor(target.fen)
+        .then((v) => (coachBefore.current = v))
+        .catch(() => {});
+    }
+    return true;
+  };
+
   const voice = useVoiceMoves({
     ctrl,
     active: active && !friend && !over,
     handsFree: ui.voiceHandsFree === true,
     pushToTalk: ui.voicePushToTalk === true,
     careful: true,
+    strict: blindMode !== 'off',
+    spokenFeedback: blindMode !== 'off' || speakOn,
+    confirmMove: blindMode !== 'off' && speakOn,
     choices: null,
     pick: () => {},
     play: playUciMove,
-    undo: () => {},
+    undo: takeback,
+    takeBack: takeback,
+    repeat: repeatLastBotMove,
     back: () => ctrl.back(),
     forward: () => ctrl.forward(),
     flip: () => setOrientation((o) => (o === 'white' ? 'black' : 'white')),
@@ -437,30 +499,6 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     onMove(premove.from, premove.to, 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [premove, tip, userTurn, thinking, atTip, over]);
-
-  const startSide: Side = turnOfFen(ctrl.game.root.fen);
-  const userFirst = startSide === (userWhite ? 'w' : 'b');
-  const userMoves = friend ? main.length : userFirst ? Math.ceil(main.length / 2) : Math.floor(main.length / 2);
-  const canTakeback = !over && userMoves > 0 && !drawPending;
-  const takeback = () => {
-    if (!canTakeback) return;
-    reqId.current++;
-    setThinking(false);
-    setError(null);
-    setNote(null);
-    setPremove(null);
-    // back to the position before the user's last move (vs. friend: one ply)
-    const target = friend || !userTurn ? tip.parent! : tip.parent!.parent!;
-    ctrl.goTo(target);
-    ctrl.deleteRemaining(target);
-    takebacks.current++;
-    coachBefore.current = null;
-    if (goal && coach) {
-      evalFor(target.fen)
-        .then((v) => (coachBefore.current = v))
-        .catch(() => {});
-    }
-  };
 
   const played = main.length;
   const canOfferDraw = !over && userTurn && !thinking && !drawPending && (friend || (played >= 2 && played >= drawOfferPly + 4));
@@ -613,6 +651,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
                 </div>
                 <div className="blind-stage-tools">
                   <VoiceButton voice={voice} />
+                  <VoiceCalibrateButton voice={voice} />
                   <VoiceLine voice={voice} sanOf={(san) => displaySan(san, style)} />
                   <button type="button" className="btn btn-secondary btn-sm" onClick={togglePeek}>
                     <Eye className="ic ic-sm" aria-hidden />
@@ -719,6 +758,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
                 {L('Επανάληψη τελευταίας κίνησης', 'Repeat last move')}
               </button>
             </div>
+            {speakOn && <SpeechVoiceSelect compact value={speechVoice} onChange={(v) => setUiLater({ voiceSpeechVoice: v })} />}
             <Segmented<BlindfoldMode>
               label={L('Στα τυφλά (Blindfold)', 'Blindfold')}
               value={blindMode}
@@ -747,6 +787,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
         {!over && !friend && (blindMode !== 'full' || peeking) && (
           <div className="play-voice-row">
             <VoiceButton voice={voice} />
+            <VoiceCalibrateButton voice={voice} />
             <VoiceLine voice={voice} sanOf={(san) => displaySan(san, style)} />
           </div>
         )}

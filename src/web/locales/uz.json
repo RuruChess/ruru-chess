@@ -1990,5 +1990,8 @@
   "Off. Bots currently play with Stockfish only.": "O'chirilgan. Botlar hozir faqat Stockfish bilan o'ynaydi.",
   "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Usiz botlar odatdagidek Stockfish bilan o'ynaydi. Yuklab olingach, avtomatik ravishda yoqiladi.",
   "Speak moves": "Yurishlarni aytish",
-  "Repeat last move": "Oxirgi yurishni takrorlash"
+  "Repeat last move": "Oxirgi yurishni takrorlash",
+  "Quick 15s calibration for better accuracy on letters a to h": "a dan h gacha harflarda yuqori aniqlik uchun 15 soniyalik tez sozlash",
+  "Speech voice": "Ovoz turi",
+  "Auto (natural voice)": "Avto (tabiiy ovoz)"
 }

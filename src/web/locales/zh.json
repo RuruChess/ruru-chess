@@ -1990,5 +1990,8 @@
   "Off. Bots currently play with Stockfish only.": "已关闭。机器人当前仅使用 Stockfish 对弈。",
   "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "不安装时，机器人正常使用 Stockfish 对弈。下载完成后会自动启用。",
   "Speak moves": "播报着法",
-  "Repeat last move": "重复上一步"
+  "Repeat last move": "重复上一步",
+  "Quick 15s calibration for better accuracy on letters a to h": "15秒快速校准，提高字母 a 到 h 的识别准确度",
+  "Speech voice": "播报语音",
+  "Auto (natural voice)": "自动（自然语音）"
 }

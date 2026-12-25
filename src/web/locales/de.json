@@ -1990,5 +1990,8 @@
   "Off. Bots currently play with Stockfish only.": "Aus. Die Bots spielen derzeit nur mit Stockfish.",
   "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Ohne das Paket spielen die Bots normal mit Stockfish. Nach dem Download wird es automatisch aktiviert.",
   "Speak moves": "Züge ansagen",
-  "Repeat last move": "Letzten Zug wiederholen"
+  "Repeat last move": "Letzten Zug wiederholen",
+  "Quick 15s calibration for better accuracy on letters a to h": "Kurze 15-s-Kalibrierung für bessere Genauigkeit bei den Buchstaben a bis h",
+  "Speech voice": "Sprechstimme",
+  "Auto (natural voice)": "Auto (natürliche Stimme)"
 }

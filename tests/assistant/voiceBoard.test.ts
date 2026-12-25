@@ -6,8 +6,9 @@ import { answer, moved, newVoiceBoard, played, questionSquares, react, type Rule
 
 const FREE: Rules = { careful: false, handsFree: false, canTakeBack: true };
 const CAREFUL: Rules = { ...FREE, careful: true };
+const STRICT: Rules = { ...CAREFUL, strict: true };
 const move = (san: string, score: number, kind: 'move' | 'fix' = 'move'): Scored => ({ kind, uci: san, san, score });
-const command = (c: 'no' | 'yes' | 'undo' | 'stop' | 'sleep' | 'wake' | 'back' | 'cancel', score = -1): Scored => ({ kind: 'command', command: c, score });
+const command = (c: 'no' | 'yes' | 'undo' | 'stop' | 'sleep' | 'wake' | 'back' | 'cancel' | 'repeat', score = -1): Scored => ({ kind: 'command', command: c, score });
 const BG4 = [move('Bb4', -2.5), move('Bg4', -4), move('b6', -8), move('a5', -8.5)];
 /** position names stand for FENs here */
 function say(s: VoiceBoardState, fen: string, said: Scored[], after: string, rules = FREE) {
@@ -83,11 +84,24 @@ describe('free board', () => {
 });
 
 describe('where a wrong move costs something', () => {
-  it('asks only when the first two are closer than 1.5', () => {
+  it('asks only when the first two are closer than 1.5, and uses wider 2.4 margin in Blindfold strict mode', () => {
     expect(react(newVoiceBoard(), 'A', [move('Nf3', -1), move('Nh3', -2.6)], CAREFUL).act.do).toBe('play');
+    // Borderline b/d file gap (2.0): plays in normal careful mode, asks aloud in Blindfold strict mode
+    expect(react(newVoiceBoard(), 'A', [move('Bb4', -1), move('Bd4', -3.0)], CAREFUL).act.do).toBe('play');
+    const strictAsk = react(newVoiceBoard(), 'A', [move('Bb4', -1), move('Bd4', -3.0)], STRICT);
+    expect(strictAsk.act).toMatchObject({ do: 'ask', options: [{ san: 'Bb4' }, { san: 'Bd4' }] });
+    // Clear move (gap 3.0 >= 2.4) still plays directly in Blindfold strict mode
+    expect(react(newVoiceBoard(), 'A', [move('e4', -1), move('d4', -4.0)], STRICT).act.do).toBe('play');
     const { act, state } = react(newVoiceBoard(), 'A', [move('b4', -1), move('d4', -2), move('g4', -2.4), move('e4', -2.45), move('a4', -9)], CAREFUL);
     expect(act).toMatchObject({ do: 'ask', options: [{ san: 'b4' }, { san: 'd4' }, { san: 'g4' }] });
     expect(state.question?.fen).toBe('A');
+  });
+
+  it('repeat command preserves an open question and last move', () => {
+    const { state } = react(newVoiceBoard(), 'A', [move('Bb4', -1), move('Bd4', -2)], STRICT);
+    const rep = react(state, 'A', [command('repeat')], STRICT);
+    expect(rep.act).toEqual({ do: 'command', command: 'repeat' });
+    expect(rep.state.question).toEqual(state.question);
   });
 
   it('answered by voice, by key, or closed with cancel', () => {
@@ -134,11 +148,19 @@ describe('learning', () => {
     expect(say(moved(a.state, ['A', 'B', 'reply']), 'reply', [move('e4', -1)], 'C').learn).toMatchObject({ uci: 'Bb4', heard: BG4 });
   });
 
-  it('after "no" it learns the move that was meant, from the first phrase', () => {
+  it('after "no" or "no, <move>" it learns immediately from the correction without double-learning later', () => {
     let r = say(newVoiceBoard(), 'A', BG4, 'B');
     r = say(r.state, 'B', [command('no')], 'C');
-    expect(r.learn).toBeUndefined();
-    expect(say(r.state, 'C', [move('e4', -1)], 'D').learn).toMatchObject({ uci: 'Bg4', heard: BG4 });
+    expect(r.learn).toMatchObject({ uci: 'Bg4', heard: BG4 });
+    expect(say(r.state, 'C', [move('e4', -1)], 'D').learn).toBeUndefined();
+  });
+
+  it('after undo in Blindfold followed by speaking the intended move, it learns immediately from the original misheard phrase', () => {
+    const a = say(newVoiceBoard(), 'A', BG4, 'B');
+    const undone = react(a.state, 'B', [command('undo')], CAREFUL).state;
+    const backAtA = moved(undone, ['A']);
+    const corrected = react(backAtA, 'A', [move('Bg4', -1)], CAREFUL);
+    expect(corrected.learn).toMatchObject({ uci: 'Bg4', heard: BG4 });
   });
 
   it('a move that was undone, or is no longer there, teaches nothing', () => {

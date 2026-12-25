@@ -1990,5 +1990,8 @@
   "Off. Bots currently play with Stockfish only.": "Kapalı. Botlar şu anda yalnızca Stockfish ile oynuyor.",
   "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Bu paket olmadan botlar normal şekilde Stockfish ile oynar. İndirildiğinde otomatik olarak açılır.",
   "Speak moves": "Hamleleri seslendir",
-  "Repeat last move": "Son hamleyi tekrarla"
+  "Repeat last move": "Son hamleyi tekrarla",
+  "Quick 15s calibration for better accuracy on letters a to h": "a ile h arası harflerde daha yüksek doğruluk için hızlı 15 sn kalibrasyon",
+  "Speech voice": "Okuma sesi",
+  "Auto (natural voice)": "Otomatik (doğal ses)"
 }

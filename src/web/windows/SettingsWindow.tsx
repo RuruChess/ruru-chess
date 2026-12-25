@@ -20,6 +20,7 @@ import { Maia2Install } from '../components/Maia2Install.tsx';
 import { AssistantSettings } from '../assistant/AssistantSettings.tsx';
 import { McpSettings } from '../assistant/Mcp.tsx';
 import { VoiceCalibrationDialog } from './VoiceCalibration.tsx';
+import { SpeechVoiceSelect } from './voiceMoves.tsx';
 import { AboutSection, useAppInfo } from '../components/About.tsx';
 import { MyGamesSetting } from '../components/MyGamesSetting.tsx';
 import { previewSound, soundThemeName, soundThemeNote } from '../components/SoundControl.tsx';
@@ -449,6 +450,9 @@ export function SettingsWindow() {
                 <input type="checkbox" checked={ui.voiceSpeakOpponent === true} onChange={(e) => setUi('voiceSpeakOpponent', e.target.checked)} />
                 <span>{L('Εκφώνηση κίνησης αντιπάλου (με αυτόματη σίγαση μικροφώνου)', 'Speak opponent’s move aloud (auto-mutes the microphone)')}</span>
               </label>
+              <div className="wide">
+                <SpeechVoiceSelect value={typeof ui.voiceSpeechVoice === 'string' ? ui.voiceSpeechVoice : ''} onChange={(v) => setUi('voiceSpeechVoice', v)} />
+              </div>
               <ForgetVoice />
               <Field label={L(`Κίνηση κομματιών: ${draft.animationMs ? `${draft.animationMs} ms` : 'χωρίς'}`, `Piece movement: ${draft.animationMs ? `${draft.animationMs} ms` : 'off'}`)}>
                 <input type="range" min={0} max={600} step={25} value={draft.animationMs} onChange={(e) => set({ animationMs: Number(e.target.value) })} />

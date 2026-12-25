@@ -1,9 +1,20 @@
 /** Tests: spoken move phrasing (EN/EL), SpeechSynthesis reliability, and PhraseListener push-to-talk + auto-mute. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PhraseListener } from '../../src/core/assistant/phraseListener.ts';
-import { CALIBRATION_STEPS, sanToSpeech } from '../../src/core/assistant/speechMove.ts';
+import { CALIBRATION_STEPS, askPromptSpeech, sanToSpeech } from '../../src/core/assistant/speechMove.ts';
 import { Position } from '../../src/core/chess.ts';
-import { cancelSpeech, pickVoice, resetSpeechForTests, speakMove, tellSpeech, unlockSpeech } from '../../src/web/speech.ts';
+import {
+  cancelSpeech,
+  pickVoice,
+  rankEnglishVoices,
+  resetSpeechForTests,
+  setPreferredVoice,
+  speakAskOptions,
+  speakMove,
+  speakPrompt,
+  tellSpeech,
+  unlockSpeech,
+} from '../../src/web/speech.ts';
 
 describe('sanToSpeech', () => {
   it('speaks standard moves, captures, castling, disambiguation and promotions in English', () => {
@@ -34,6 +45,12 @@ describe('sanToSpeech', () => {
       const pos = Position.fromFen(step.fen);
       expect(pos.parseUci(step.uci)).not.toBe(0);
     }
+  });
+
+  it('askPromptSpeech formats 2 and 3 candidate moves clearly in English and Greek', () => {
+    expect(askPromptSpeech(['Bb4', 'Bd4'], 'en')).toBe('Did you mean Bishop b 4 or Bishop d 4? Say one or two.');
+    expect(askPromptSpeech(['b4', 'd4', 'g4'], 'en')).toBe('Did you mean b 4, d 4, or g 4? Say one, two, or three.');
+    expect(askPromptSpeech(['Bb4', 'Bd4'], 'el')).toBe('Εννοούσες Αξιωματικός βήτα 4 ή Αξιωματικός δέλτα 4; Πες ένα ή δύο.');
   });
 });
 
@@ -212,17 +229,74 @@ describe('speech synthesis reliability (Windows Chromium)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('pickVoice prefers local English, then remote English, then Greek on el UI, then system default', () => {
+  it('pickVoice prefers natural/Google English voices, respects explicit selection, and falls back safely', () => {
     const greekLocal = voice('Microsoft Stefanos', 'el-GR', true, true);
-    const enRemote = voice('Google US English', 'en-US', false, false);
+    const enAna = voice('Microsoft Ana Online (Natural) - English (United States)', 'en-US', false, false);
+    const enNatural = voice('Microsoft Aria Online (Natural) - English (United States)', 'en-US', false, false);
+    const enGoogle = voice('Google US English', 'en-US', false, false);
     const enLocalGb = voice('Microsoft George', 'en-GB', true, false);
     const deLocal = voice('Microsoft Hedda', 'de-DE', true, true);
 
-    expect(pickVoice([greekLocal, enRemote, enLocalGb], 'el')?.name).toBe('Microsoft George');
-    expect(pickVoice([greekLocal, enRemote], 'el')?.name).toBe('Google US English');
+    expect(pickVoice([greekLocal, enLocalGb, enAna, enNatural], 'el')?.name).toBe(enNatural.name);
+    expect(pickVoice([greekLocal, enLocalGb, enGoogle], 'el')?.name).toBe('Google US English');
+    expect(pickVoice([greekLocal, enLocalGb, enNatural], 'el', 'Microsoft George')?.name).toBe('Microsoft George');
     expect(pickVoice([greekLocal], 'el')?.name).toBe('Microsoft Stefanos');
     expect(pickVoice([deLocal], 'en')?.name).toBe('Microsoft Hedda');
     expect(pickVoice([], 'el')).toBeUndefined();
+
+    const ranked = rankEnglishVoices([greekLocal, enLocalGb, enAna, enNatural, enGoogle]);
+    expect(ranked.map((v) => v.name)).toEqual([enGoogle.name, enNatural.name, enAna.name, enLocalGb.name]);
+  });
+
+  it('queues bot reply after Blindfold user confirmation without cutting it off, keeping mic muted across both', () => {
+    vi.useFakeTimers();
+    const { synth, spoken } = mockBrowserSpeech([voice('Microsoft Aria Online (Natural)', 'en-US', false)]);
+    const muteEvents: boolean[] = [];
+    tellSpeech((m) => muteEvents.push(m));
+
+    speakMove('e4', 'el');
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0].text).toBe('e 4');
+    expect(muteEvents).toEqual([true]);
+
+    // Bot responds while user's move confirmation is still playing
+    speakMove('c5', 'el', { queue: true });
+    expect(synth.cancel).not.toHaveBeenCalled();
+    expect(spoken).toHaveLength(1);
+
+    // First utterance ends -> waits 160ms -> plays queued bot move, mic stays muted until second finishes
+    spoken[0].onend?.();
+    expect(muteEvents).toEqual([true]);
+    vi.advanceTimersByTime(160);
+    expect(spoken).toHaveLength(2);
+    expect(spoken[1].text).toBe('c 5');
+    expect(muteEvents).toEqual([true]);
+
+    spoken[1].onend?.();
+    expect(muteEvents).toEqual([true, false]);
+  });
+
+  it('speakAskOptions and speakPrompt announce Blindfold dialogue and respect setPreferredVoice', () => {
+    const enLocal = voice('Microsoft George', 'en-GB', true);
+    const enNatural = voice('Microsoft Aria Online (Natural)', 'en-US', false);
+    const { spoken } = mockBrowserSpeech([enLocal, enNatural]);
+    const muteEvents: boolean[] = [];
+    tellSpeech((m) => muteEvents.push(m));
+
+    setPreferredVoice('Microsoft George');
+    speakAskOptions(['Bb4', 'Bd4'], 'el');
+    expect(spoken).toHaveLength(1);
+    expect(spoken[0].voice?.name).toBe('Microsoft George');
+    expect(spoken[0].text).toBe('Did you mean Bishop b 4 or Bishop d 4? Say one or two.');
+    expect(muteEvents).toEqual([true]);
+    spoken[0].onend?.();
+    expect(muteEvents).toEqual([true, false]);
+
+    speakPrompt("Didn't catch that, say again.", 'Δεν το κατάλαβα, πες το ξανά.', 'el');
+    expect(spoken).toHaveLength(2);
+    expect(spoken[1].text).toBe("Didn't catch that, say again.");
+    spoken[1].onend?.();
+    expect(muteEvents).toEqual([true, false, true, false]);
   });
 
   it('speaks natural English even when getVoices() is initially empty and skips cancel() when idle', () => {

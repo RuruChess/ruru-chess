@@ -1990,5 +1990,8 @@
   "Off. Bots currently play with Stockfish only.": "Вимкнено. Зараз боти грають лише на Stockfish.",
   "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Без нього боти грають як зазвичай на Stockfish. Після завантаження пакет вмикається автоматично.",
   "Speak moves": "Озвучувати ходи",
-  "Repeat last move": "Повторити останній хід"
+  "Repeat last move": "Повторити останній хід",
+  "Quick 15s calibration for better accuracy on letters a to h": "Швидке калібрування за 15 с для точнішого розпізнавання літер від a до h",
+  "Speech voice": "Голос озвучення",
+  "Auto (natural voice)": "Авто (природний голос)"
 }

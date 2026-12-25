@@ -1,9 +1,10 @@
 /**
  * Spoken moves at the board: the microphone in the row under it, the one line of text there, and the numbers of a
  * question. Supports continuous listening, hands-free ("sleep"/"wake up"), push-to-talk (hold Space or mic),
- * and automatic microphone muting while spoken opponent moves play.
+ * Blindfold spoken dialogue (aloud disambiguation, "Didn't catch that", move confirmation, "repeat" / "undo"),
+ * calibration prompt when not yet calibrated, and automatic microphone muting while speech plays.
  */
-import { Mic, Moon } from 'lucide-react';
+import { Mic, Moon, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameNode } from '../../core/game.ts';
 import { PhraseListener } from '../../core/assistant/phraseListener.ts';
@@ -11,13 +12,24 @@ import type { Heard, SpokenOption } from '../../core/assistant/spokenMove.ts';
 import type { MoveEarsStatus } from '../../core/assistant/types.ts';
 import { answer as answerWith, moved, newVoiceBoard, played, questionSquares, react, type Reaction } from '../../core/assistant/voiceBoard.ts';
 import { bytesToBase64, encodePcm16kWav } from '../../core/assistant/wav.ts';
-import { api, isAbortError } from '../api.ts';
+import { api, isAbortError, onServerEvent } from '../api.ts';
 import { openMoveMic, type MoveMic } from '../assistant/moveMic.ts';
 import { isChatField, useAssistantStore } from '../assistant/store.ts';
 import type { GameController } from '../gameModel.ts';
-import { L, Lv } from '../i18n.ts';
+import { L, Lv, language } from '../i18n.ts';
 import { playSayAgain, tellSounds } from '../sounds.ts';
-import { cancelSpeech, tellSpeech, unlockSpeech } from '../speech.ts';
+import {
+  cancelSpeech,
+  listEnglishVoices,
+  setPreferredVoice,
+  speakAskOptions,
+  speakMove,
+  speakPrompt,
+  subscribeVoices,
+  tellSpeech,
+  unlockSpeech,
+} from '../speech.ts';
+import { VoiceCalibrationDialog } from './VoiceCalibration.tsx';
 
 const CLOSE_AFTER_MS = 5 * 60_000;
 /** the sound leaves the speakers a little later than it is played */
@@ -34,12 +46,23 @@ export interface VoiceBoard {
   pushToTalk?: boolean;
   /** a wrong move costs something: practice, training, a game against the engine */
   careful: boolean;
+  /** wider disambiguation margin (Blindfold mode) so borderline b/d/e/p files ask aloud instead of guessing */
+  strict?: boolean;
+  /** speak disambiguation questions, "Didn't catch that", and undo/cancel confirmations aloud */
+  spokenFeedback?: boolean;
+  /** briefly confirm the user's own spoken move aloud in Blindfold before the bot responds */
+  confirmMove?: boolean;
   /** the list of variations is open */
   choices: SpokenOption[] | null;
   pick: (index: number | null) => void;
   /** false when a move is not allowed now */
   play: (uci: string) => boolean;
-  undo: () => void;
+  /** returns false if nothing could be undone */
+  undo: () => boolean | void;
+  /** optional custom takeback hook when reverting a misheard move (e.g. cancels bot thinking) */
+  takeBack?: () => void;
+  /** repeats the opponent's last move aloud on "repeat" / "say again" */
+  repeat?: () => void;
   back: () => void;
   forward: () => void;
   flip: () => void;
@@ -58,6 +81,12 @@ export interface VoiceMoves {
   line: Line | null;
   /** squares of the numbers on the board */
   numbers: number[] | undefined;
+  /** true when local speech model + runtime are installed, and no voice calibration/learning is stored yet */
+  needsCalibration: boolean;
+  calibrating: boolean;
+  openCalibration: () => void;
+  closeCalibration: () => void;
+  onCalibrated: () => void;
   toggle: () => void;
   pushDown: () => void;
   pushUp: () => void;
@@ -88,6 +117,8 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   now.current = board;
   const [state, setState] = useState<VoiceMoves['state']>('off');
   const [line, setLine] = useState<Line | null>(null);
+  const [earsStatus, setEarsStatus] = useState<MoveEarsStatus | null>(null);
+  const [calibrating, setCalibrating] = useState(false);
   const voice = useRef(newVoiceBoard());
   const mic = useRef<MicHandle | null>(null);
   const holdingRef = useRef(false);
@@ -97,6 +128,19 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   /** phrases in a row that were not understood */
   const misses = useRef(0);
   const lineTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const refreshStatus = useCallback(() => {
+    void api
+      .get<MoveEarsStatus>('/api/assistant/moves')
+      .then(setEarsStatus)
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    refreshStatus();
+    return onServerEvent('scanPack', refreshStatus);
+  }, [active, refreshStatus]);
 
   const show = useCallback((l: Line | null, ms = 6000) => {
     clearTimeout(lineTimer.current);
@@ -113,40 +157,79 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     setState('off');
   }, [show]);
 
+  const openCalibration = useCallback(() => {
+    close();
+    setCalibrating(true);
+  }, [close]);
+
+  const closeCalibration = useCallback(() => {
+    setCalibrating(false);
+  }, []);
+
+  const onCalibrated = useCallback(() => {
+    refreshStatus();
+  }, [refreshStatus]);
+
   const canTakeBack = useCallback(() => mine.current?.node === ctrl.node && mine.current.edits === ctrl.edits, [ctrl]);
 
   const carryOut = useCallback(
     ({ act, state: next, learn }: Reaction) => {
       const b = now.current;
       voice.current = next;
-      if (learn) void api.post('/api/assistant/moves/learn', learn).catch(() => {});
-      const takeBack = () => {
-        if (mine.current?.added) ctrl.undo();
+      if (learn) {
+        void api
+          .post('/api/assistant/moves/learn', learn)
+          .then(() => setEarsStatus((prev) => (prev ? { ...prev, learned: true } : prev)))
+          .catch(() => {});
+      }
+      const doTakeBack = () => {
+        if (b.takeBack) b.takeBack();
+        else if (mine.current?.added) ctrl.undo();
         else if (ctrl.node.parent) ctrl.goTo(ctrl.node.parent);
       };
       if (act.do === 'play') {
-        if (act.takeBack) takeBack();
+        if (act.takeBack) doTakeBack();
         const { node, edits } = ctrl;
         const allowed = b.play(act.move.uci);
         const changed = ctrl.node !== node;
         mine.current = changed ? { node: ctrl.node, edits: ctrl.edits, added: ctrl.edits !== edits } : null;
         voice.current = played(voice.current, changed ? ctrl.node.fen : null);
-        if (allowed) show({ kind: 'played', san: act.move.san, next: changed && !b.careful ? act.next?.san : undefined });
-        else show({ kind: 'text', text: L('Δεν παίζεις εσύ τώρα', 'It is not your move now') }, 2500);
+        if (allowed) {
+          show({ kind: 'played', san: act.move.san, next: changed && !b.careful ? act.next?.san : undefined });
+          if (b.confirmMove) speakMove(act.move.san, language());
+        } else {
+          show({ kind: 'text', text: L('Δεν παίζεις εσύ τώρα', 'It is not your move now') }, 2500);
+          if (b.spokenFeedback) speakPrompt('It is not your move now.', 'Δεν παίζεις εσύ τώρα.', language());
+        }
       } else if (act.do === 'takeBack') {
-        takeBack();
-        playSayAgain();
+        doTakeBack();
+        if (b.spokenFeedback) speakPrompt('Taken back. Say it again.', 'Πήγε πίσω. Πες το ξανά.', language());
+        else playSayAgain();
         show({ kind: 'again', text: L('Πίσω. Πες την ξανά', 'Taken back. Say it again') }, 4000);
-      } else if (act.do === 'ask') show({ kind: 'ask', options: act.options });
-      else if (act.do === 'pick') b.pick(act.index);
+      } else if (act.do === 'ask') {
+        show({ kind: 'ask', options: act.options });
+        if (b.spokenFeedback) speakAskOptions(act.options.map((o) => o.san), language());
+      } else if (act.do === 'pick') b.pick(act.index);
       else if (act.do === 'command') {
         const { command } = act;
         if (command === 'stop') return close();
-        if (command === 'undo') b.undo();
-        else if (command === 'back') b.back();
+        if (command === 'repeat') {
+          if (voice.current.question && b.spokenFeedback) {
+            speakAskOptions(voice.current.question.options.map((o) => o.san), language());
+          } else {
+            b.repeat?.();
+          }
+          return;
+        }
+        if (command === 'undo') {
+          if (b.undo() !== false && b.spokenFeedback) speakPrompt('Taken back.', 'Πήγε πίσω.', language());
+        } else if (command === 'back') b.back();
         else if (command === 'forward') b.forward();
         else if (command === 'flip') b.flip();
-        else if (command === 'cancel' && b.choices) b.pick(null);
+        else if (command === 'cancel') {
+          if (b.choices) b.pick(null);
+          if (b.spokenFeedback) speakPrompt('Cancelled.', 'Ακυρώθηκε.', language());
+        }
         setState(b.pushToTalk ? (holdingRef.current ? 'ptt' : 'standby') : voice.current.asleep ? 'asleep' : 'on');
         show(command === 'sleep' ? { kind: 'text', text: L('Κοιμάμαι. Πες «wake up»', 'Asleep. Say "wake up"') } : command === 'wake' ? { kind: 'text', text: L('Σε ακούω', 'Listening') } : null, 4000);
       }
@@ -194,6 +277,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     useAssistantStore.getState().stopVoiceFn?.();
     try {
       const status = await api.get<MoveEarsStatus>('/api/assistant/moves');
+      setEarsStatus(status);
       if (stopped) return;
       if (!status.ready) {
         const missing = [
@@ -226,14 +310,22 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
         done: ({ heard, node, choices }) => {
           // the board changed while it was thinking: the answer was for another position
           if (stopped || node !== ctrl.node || Boolean(choices) !== Boolean(now.current.choices)) return;
-          const { careful, handsFree: free } = now.current;
-          const reaction = react(voice.current, ctrl.node.fen, heard.said, { careful, handsFree: free, canTakeBack: canTakeBack() });
+          const { careful, strict, handsFree: free, spokenFeedback } = now.current;
+          const reaction = react(voice.current, ctrl.node.fen, heard.said, {
+            careful,
+            strict: Boolean(strict),
+            handsFree: free,
+            canTakeBack: canTakeBack(),
+          });
           if (reaction.act.do !== 'again') {
             misses.current = 0;
             return carryOut(reaction);
           }
           const loud = !heard.noise && ++misses.current <= ASK_AGAIN_IN_A_ROW;
-          if (loud) playSayAgain();
+          if (loud) {
+            if (spokenFeedback) speakPrompt("Didn't catch that, say again.", 'Δεν το κατάλαβα, πες το ξανά.', language());
+            else playSayAgain();
+          }
           // (an open question stays where it is)
           if (!voice.current.question) show({ kind: loud ? 'again' : 'text', text: L('Δεν το κατάλαβα. Πες το ξανά', 'I did not catch that. Say it again') }, loud ? 4000 : 1500);
         },
@@ -308,6 +400,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
 
   const { node } = ctrl;
   useEffect(() => {
+    misses.current = 0;
     const path: string[] = [];
     for (let n: typeof node | null = node; n; n = n.parent) path.unshift(n.fen);
     const next = moved(voice.current, path);
@@ -370,7 +463,23 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   );
 
   const numbers = line?.kind === 'ask' && voice.current.question ? questionSquares(voice.current.question.fen, line.options) : undefined;
-  return { state, pushToTalk, line, numbers, toggle, pushDown, pushUp, answer, levelRef };
+  const needsCalibration = Boolean(earsStatus?.ready && !earsStatus.learned);
+  return {
+    state,
+    pushToTalk,
+    line,
+    numbers,
+    needsCalibration,
+    calibrating,
+    openCalibration,
+    closeCalibration,
+    onCalibrated,
+    toggle,
+    pushDown,
+    pushUp,
+    answer,
+    levelRef,
+  };
 }
 
 export function VoiceButton({ voice: { state, pushToTalk, line, toggle, pushDown, pushUp, levelRef } }: { voice: VoiceMoves }) {
@@ -399,6 +508,98 @@ export function VoiceButton({ voice: { state, pushToTalk, line, toggle, pushDown
       {state === 'asleep' ? <Moon size={16} /> : <Mic size={16} />}
       {(state === 'on' || state === 'ptt') && <span ref={levelRef} className="level" />}
     </button>
+  );
+}
+
+/** Visible 15-second voice calibration button shown next to the microphone when no voice offsets are learned yet. */
+export function VoiceCalibrateButton({ voice }: { voice: VoiceMoves }) {
+  if (!voice.needsCalibration && !voice.calibrating) return null;
+  return (
+    <>
+      {voice.needsCalibration && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm voice-cal-cta"
+          onClick={voice.openCalibration}
+          title={L('Σύντομη ρύθμιση 15″ για μεγαλύτερη ακρίβεια στα γράμματα a έως h', 'Quick 15s calibration for better accuracy on letters a to h')}
+        >
+          <SlidersHorizontal className="ic ic-sm" aria-hidden />
+          {L('Ρύθμιση φωνής (15″)', 'Calibrate voice (15s)')}
+        </button>
+      )}
+      {voice.calibrating && <VoiceCalibrationDialog onDone={voice.onCalibrated} onClose={voice.closeCalibration} />}
+    </>
+  );
+}
+
+/** Formats a SpeechSynthesis voice name cleanly for compact dropdowns. */
+function formatVoiceLabel(v: SpeechSynthesisVoice): string {
+  const clean = v.name
+    .replace(/\s*-\s*English\s*\([^)]*\)/i, '')
+    .replace(/\s+Online\s+/i, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${clean || v.name} (${v.lang})`;
+}
+
+/**
+ * Simple English speech-voice selector shown only when the browser exposes more than 1 English voice.
+ * Selecting a voice updates `speech.ts`, persists the preference, and plays a quick move sample.
+ */
+export function SpeechVoiceSelect({
+  value,
+  onChange,
+  compact = false,
+}: {
+  value: string;
+  onChange: (name: string) => void;
+  compact?: boolean;
+}) {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => listEnglishVoices());
+  useEffect(() => {
+    setVoices(listEnglishVoices());
+    return subscribeVoices(() => setVoices(listEnglishVoices()));
+  }, []);
+
+  if (voices.length <= 1) return null;
+  const selected = voices.some((v) => v.name === value || v.voiceURI === value) ? value : '';
+  const handleChange = (next: string) => {
+    setPreferredVoice(next);
+    onChange(next);
+    speakMove('Nf3', language());
+  };
+
+  if (compact) {
+    return (
+      <select
+        className="select select-sm speech-voice-select"
+        aria-label={L('Φωνή εκφώνησης', 'Speech voice')}
+        title={L('Φωνή εκφώνησης', 'Speech voice')}
+        value={selected}
+        onChange={(e) => handleChange(e.target.value)}
+      >
+        <option value="">{L('Αυτόματη (φυσική φωνή)', 'Auto (natural voice)')}</option>
+        {voices.map((v) => (
+          <option key={v.voiceURI || v.name} value={v.name}>
+            {formatVoiceLabel(v)}
+          </option>
+        ))}
+      </select>
+    );
+  }
+
+  return (
+    <label className="field speech-voice-field">
+      <span className="field-label">{L('Φωνή εκφώνησης', 'Speech voice')}</span>
+      <select className="select" value={selected} onChange={(e) => handleChange(e.target.value)}>
+        <option value="">{L('Αυτόματη (φυσική φωνή)', 'Auto (natural voice)')}</option>
+        {voices.map((v) => (
+          <option key={v.voiceURI || v.name} value={v.name}>
+            {formatVoiceLabel(v)}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

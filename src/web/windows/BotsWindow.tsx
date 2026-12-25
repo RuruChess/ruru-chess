@@ -20,6 +20,7 @@ import { Lc0Install } from '../components/Lc0Install.tsx';
 import { Maia2Install } from '../components/Maia2Install.tsx';
 import { NO_HINTS, type BlindfoldMode, type PlayHints, type PlaySettings } from '../play/session.ts';
 import { unlockSpeech } from '../speech.ts';
+import { SpeechVoiceSelect } from './voiceMoves.tsx';
 import { BotAvatar, PlayGame, count, eloTag, t2 } from '../play/PlayGame.tsx';
 import type { Mood } from '../play/faces.tsx';
 import '../tactics/tactics.css';
@@ -187,6 +188,9 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const settings = useApp((s) => s.settings);
   const openTab = useApp((s) => s.openTab);
   const mem = ((settings?.ui as Record<string, unknown> | undefined)?.bots ?? {}) as Remembered;
+  const speechVoice = typeof (settings?.ui as Record<string, unknown> | undefined)?.voiceSpeechVoice === 'string'
+    ? ((settings?.ui as Record<string, unknown>).voiceSpeechVoice as string)
+    : '';
   const stats = mem.stats ?? {};
   const engines = (settings?.engines ?? []).filter((e) => !e.human);
   // the last opponent again, but once an owl is beaten the next one
@@ -414,6 +418,7 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
             }}
             label={L('Εκφώνηση κίνησης αντιπάλου', 'Speak opponent’s move')}
           />
+          {speakMoves && <SpeechVoiceSelect compact value={speechVoice} onChange={(v) => setUiLater({ voiceSpeechVoice: v })} />}
         </div>
         {blindfold === 'off' && (
           <details className="play-opt" open={hints.best || hints.threat || hints.evalBar}>

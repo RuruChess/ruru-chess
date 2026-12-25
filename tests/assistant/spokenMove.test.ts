@@ -50,10 +50,11 @@ describe('ways to say a move', () => {
 describe('what can be said in a situation', () => {
   it('cancel only in an open question, "no, move" only after a said move', () => {
     const commands = (s: Situation) => sayable(s).flatMap((t) => (t.kind === 'command' ? [t.command] : []));
-    expect(commands({ fen: START_FEN })).toEqual(['no', 'yes', 'undo', 'back', 'forward', 'flip', 'stop', 'sleep', 'wake']);
-    expect(commands({ fen: START_FEN, question: [{ uci: 'g1f3', san: 'Nf3' }] })).toEqual(['cancel', 'stop', 'sleep']);
+    expect(commands({ fen: START_FEN })).toEqual(['no', 'yes', 'undo', 'back', 'forward', 'flip', 'repeat', 'stop', 'sleep', 'wake']);
+    expect(commands({ fen: START_FEN, question: [{ uci: 'g1f3', san: 'Nf3' }] })).toEqual(['cancel', 'repeat', 'stop', 'sleep']);
     expect(sentencesOf(sayable({ fen: START_FEN })).some((s) => s.startsWith('no '))).toBe(false);
     expect(sentencesOf(sayable({ fen: START_FEN, before: START_FEN }))).toEqual(expect.arrayContaining(['no golf 4', 'no, golf four']));
+    expect(sentencesOf(sayable({ fen: START_FEN }))).toEqual(expect.arrayContaining(['repeat', 'say again', 'take back']));
   });
 
   it('a question: by number, by the letter only one option has, or by saying it again', () => {
