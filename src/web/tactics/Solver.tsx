@@ -37,6 +37,18 @@ export interface Feed {
   once?: boolean;
 }
 
+/** Given puzzles, one after the other. */
+export function idsFeed(key: string, ids: string[]): Feed {
+  const queue = [...ids];
+  return {
+    key,
+    next: async () => {
+      const id = queue.shift();
+      return id ? { puzzle: (await tacticsApi.puzzle(id)).puzzle } : null;
+    },
+  };
+}
+
 export interface SolverProps {
   feed: Feed;
   /** attempt mode sent to the server */

@@ -646,33 +646,6 @@ button.tour-row:hover:not(:disabled) {
   border-color: #8a94a3;
 }
 
-/* breadcrumb in the category bar */
-.tour-crumb {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: var(--fs-md);
-  color: var(--text-2);
-  white-space: nowrap;
-}
-.tour-crumb > .kb-link {
-  font-size: var(--fs-md);
-}
-.tour-crumb > b {
-  overflow: hidden;
-  color: var(--text);
-  font-weight: var(--fw-semibold);
-  text-overflow: ellipsis;
-}
-.tour-vr {
-  flex: none;
-  width: 1px;
-  height: 28px;
-  margin-right: 10px;
-  background: var(--border);
-}
-
 @media (max-width: 1100px) {
   .tour-grid2,
   .tour-grid2.even,

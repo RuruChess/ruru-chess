@@ -760,3 +760,62 @@
   border: 0;
   background: none;
 }
+
+/* ---- "Minigames" ---- */
+.tx .games {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: var(--sp-10) var(--sp-8) 56px;
+  min-height: 0;
+  overflow: auto;
+}
+.tx .games-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+.tx .game-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 22px 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+  transition:
+    border-color var(--dur),
+    translate var(--dur);
+}
+.tx .game-card:hover {
+  border-color: var(--accent);
+  translate: 0 -2px;
+}
+.tx .game-card .bot-av {
+  width: 96px;
+  height: 96px;
+}
+.tx .game-name {
+  font-size: 18px;
+  font-weight: var(--fw-semibold);
+}
+.tx .game-about {
+  color: var(--text-2);
+  font-size: 14px;
+}
+.tx .game-card .owl-score {
+  margin-top: 4px;
+  font-size: 13px;
+}
+@media (max-width: 860px) {
+  .tx .games {
+    padding: var(--sp-6) var(--sp-4) var(--sp-10);
+  }
+}

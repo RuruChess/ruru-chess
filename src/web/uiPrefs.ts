@@ -40,12 +40,13 @@ export function hiddenTabsList(hidden: ReadonlySet<string>): string[] {
   return list;
 }
 
-/** Categories of the "Play" tab. */
-export type PlayCat = 'match' | 'tournaments' | 'bots';
+/** Categories of the "Play" tab, in order (`match`: with a friend). */
+export const PLAY_CATS = ['match', 'bots', 'tournaments', 'minigames'] as const;
+export type PlayCat = (typeof PLAY_CATS)[number];
 
 /** Category the "Play" tab shows: the last one used; before any, Bots for whoever had hidden only "Play a friend". */
 export function playCatOf(ui: Record<string, unknown> | undefined): PlayCat {
-  if (ui?.playCat === 'match' || ui?.playCat === 'tournaments' || ui?.playCat === 'bots') return ui.playCat;
+  if (PLAY_CATS.includes(ui?.playCat as PlayCat)) return ui!.playCat as PlayCat;
   const raw = ui?.hiddenTabs;
   return Array.isArray(raw) && raw.includes('friend') ? 'bots' : 'match';
 }

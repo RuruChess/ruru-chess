@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 
-// "Play" holds Match and Bots. A match that starts while Bots was shown last must open Match,
+// "Play" holds Friend, Bots, Tournaments and Minigames. A match that starts while Bots was shown last must open Friend,
 // otherwise it would run hidden with its clock ticking.
-it('ματς που ξεκινά ανοίγει το «Παίξε» στο Ματς, ακόμα κι αν τελευταία ήταν τα Bots', async () => {
+it('ματς που ξεκινά ανοίγει το «Παίξε» στην κατηγορία Φίλος, ακόμα κι αν τελευταία ήταν τα Bots', async () => {
   class FakeWebSocket {
     static OPEN = 1;
     readyState = 0;

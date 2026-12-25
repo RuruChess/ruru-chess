@@ -745,6 +745,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     });
   });
   r.get('/api/tactics/runs', (req) => svc.runStats(req.query.get('mode') ?? 'storm'));
+  r.get('/api/tactics/records', () => svc.records());
 
   r.get('/api/tactics/daily', (req) => {
     const day = req.query.get('day') ?? localDay(Date.now());

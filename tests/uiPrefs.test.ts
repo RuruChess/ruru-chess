@@ -47,6 +47,7 @@ describe('uiPrefs', () => {
   it('playCatOf: the last category, else Bots for whoever had hidden only "Play a friend"', () => {
     expect(playCatOf(undefined)).toBe('match');
     expect(playCatOf({ playCat: 'bots' })).toBe('bots');
+    expect(playCatOf({ playCat: 'minigames' })).toBe('minigames');
     expect(playCatOf({ playCat: 'match', hiddenTabs: ['friend'] })).toBe('match');
     expect(playCatOf({ playCat: 'nope', hiddenTabs: ['friend'] })).toBe('bots');
     expect(playCatOf({ hiddenTabs: ['bots'] })).toBe('match');

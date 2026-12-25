@@ -159,6 +159,8 @@ describe('υπηρεσίες', () => {
     const r2 = svc.saveRun({ mode: 'storm', score: 31 }) as { best: { score: number }; count: number };
     expect(r2.best.score).toBe(31);
     expect(r2.count).toBe(2);
+    svc.saveRun({ mode: 'rush', variant: '3', score: 7 });
+    expect(svc.records()).toMatchObject({ storm: { score: 31 }, 'rush:3': { score: 7 } });
     expect(() => svc.saveRun({ mode: 'blitz', score: 1 })).toThrow();
   });
 

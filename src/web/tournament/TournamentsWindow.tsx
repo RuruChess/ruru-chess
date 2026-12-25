@@ -3,7 +3,7 @@
  * classes), "New tournament" and one tournament. The breadcrumb sits in the category bar (TournamentCrumb).
  */
 import { useEffect } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { Crumb } from '../components/ui/Crumb.tsx';
 import { L } from '../i18n.ts';
 import { Home } from './Home.tsx';
 import { NewTournament } from './NewTournament.tsx';
@@ -30,14 +30,5 @@ export function TournamentCrumb() {
   if (page.page === 'home') return null;
   const item = page.page === 'open' ? list?.find((t) => t.id === page.id) : undefined;
   const here = page.page === 'new' ? L('Νέο τουρνουά', 'New tournament') : item && !item.broken ? item.name : '';
-  return (
-    <nav className="tour-crumb" aria-label={L('Διαδρομή', 'Breadcrumb')}>
-      <span className="tour-vr" aria-hidden />
-      <button type="button" className="kb-link" onClick={() => goTo({ page: 'home' })}>
-        {L('Τουρνουά', 'Tournaments')}
-      </button>
-      <ChevronRight size={14} aria-hidden />
-      <b>{here}</b>
-    </nav>
-  );
+  return <Crumb home={L('Τουρνουά', 'Tournaments')} here={here} onHome={() => goTo({ page: 'home' })} />;
 }

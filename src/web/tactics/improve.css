@@ -108,6 +108,33 @@
   background: var(--accent-soft);
   color: var(--accent-text);
 }
+/* breadcrumb after the categories of "Play" */
+.play-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-md);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.play-crumb > .kb-link {
+  font-size: var(--fs-md);
+}
+.play-crumb > b {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+  text-overflow: ellipsis;
+}
+.play-vr {
+  flex: none;
+  width: 1px;
+  height: 28px;
+  margin-right: 10px;
+  background: var(--border);
+}
+
 /* inside the page (Endgames -> exercises): without the page switcher */
 .tx .imp-nav.imp-sub {
   height: var(--txbar);

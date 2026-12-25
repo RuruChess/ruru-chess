@@ -181,6 +181,7 @@ export type AssistantAppTab =
   | 'tactics'
   | 'bots'
   | 'tournaments'
+  | 'minigames'
   | 'books'
   | 'friend'
   | 'share'

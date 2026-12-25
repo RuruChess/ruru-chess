@@ -14,7 +14,7 @@ import { tacticsApi, type AttemptResult, type PickFilters } from '../tactics/api
 import { setTacticsPrefs, useTactics } from '../tactics/store.ts';
 import { DIFFICULTY_LEVELS, activeFilters, effectiveFilters, prefsKey, readTacticsPrefs, type TacticsMode, type TacticsPrefs } from '../tactics/prefs.ts';
 import { sectionModes, type Section } from '../tactics/sections.ts';
-import { SolverView, type Feed, type FeedItem } from '../tactics/Solver.tsx';
+import { SolverView, idsFeed, type Feed, type FeedItem } from '../tactics/Solver.tsx';
 import { RunView, type RunMode, type RushVariant } from '../tactics/Runs.tsx';
 
 const RUN_MODES: RunMode[] = ['storm', 'streak', 'rush'];
@@ -193,17 +193,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
     [nonce],
   );
   const retryFeed = useMemo<Feed | null>(() => {
-    if (retry?.kind === 'ids') {
-      const queue = [...retry.ids];
-      return {
-        key: `retry-${retry.seq}`,
-        next: async () => {
-          const id = queue.shift();
-          if (!id) return null;
-          return { puzzle: (await tacticsApi.puzzle(id)).puzzle };
-        },
-      };
-    }
+    if (retry?.kind === 'ids') return idsFeed(`retry-${retry.seq}`, retry.ids);
     if (retry?.kind === 'theme') {
       const done: string[] = [];
       const theme = retry.theme;

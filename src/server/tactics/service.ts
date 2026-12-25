@@ -530,8 +530,18 @@ export class TacticsService {
     return { id, mode, ...this.runStats(mode), failed };
   }
 
+  private bestRun(mode: string): Record<string, unknown> | null {
+    return this.t.user.prep('SELECT * FROM run WHERE mode = ? ORDER BY score DESC, ts LIMIT 1').get(mode) ?? null;
+  }
+
+  /** The best run of every mode played so far (`storm`, `rush:3`, …). */
+  records(): Record<string, unknown> {
+    const modes = this.t.user.prep('SELECT DISTINCT mode FROM run').all() as Array<{ mode: string }>;
+    return Object.fromEntries(modes.map((m) => [m.mode, this.bestRun(m.mode)]));
+  }
+
   runStats(mode: string): Record<string, unknown> {
-    const best = this.t.user.prep('SELECT * FROM run WHERE mode = ? ORDER BY score DESC, ts LIMIT 1').get(mode) ?? null;
+    const best = this.bestRun(mode);
     const recent = this.t.user.prep('SELECT * FROM run WHERE mode = ? ORDER BY ts DESC LIMIT 30').all(mode);
     const n = (this.t.user.prep('SELECT count(*) AS n, avg(score) AS avg FROM run WHERE mode = ?').get(mode) as { n: number; avg: number | null }) ?? { n: 0, avg: null };
     const today = this.t.user.prep('SELECT max(score) AS s FROM run WHERE mode = ? AND ts >= ?').get(mode, startOfDay(Date.now())) as { s: number | null };

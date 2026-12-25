@@ -440,5 +440,7 @@ export const tacticsApi = {
   run: (mode: 'storm' | 'streak' | 'rush', variant?: string) => api.get<RunSet>(`/api/tactics/run/${mode}${qs({ variant })}`),
   saveRun: (o: { mode: string; variant?: string; score: number; bestCombo?: number; errors?: number; topRating?: number; ms?: number; puzzles: Array<{ id: string; win: boolean; ms?: number }> }) =>
     api.post<RunStats & { id: number; failed: string[] }>('/api/tactics/run', o),
+  /** the best run of every mode played so far (`storm`, `streak`, `rush:3`, …) */
+  records: () => api.get<Record<string, RunRow>>('/api/tactics/records'),
   themeNames: () => api.get<ThemeName[]>('/api/tactics/theme-names'),
 };
