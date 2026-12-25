@@ -6,13 +6,18 @@ import { Position } from '../../src/core/chess.ts';
 import { coachLeelaNote, coachMove } from '../../src/core/coach.ts';
 import { encodeGame } from '../../src/core/codec.ts';
 import { parseGames } from '../../src/core/pgn.ts';
+import { buildAnnotationPromptNodes } from '../../src/core/assistant/verify.ts';
 import {
   allocateChapterBudgets,
   auditCoachMove,
   auditGameComments,
+  buildAlternativeRefutationComment,
+  buildPunishmentLeafComment,
   buildRepertoire,
+  buildTrapRefutationComment,
   combineOpponentDistribution,
   computeSpecialists,
+  describeConcreteThreats,
   explainMoveOnBoard,
   extractPositionFacts,
   extractPvPlan,
@@ -28,7 +33,7 @@ import {
   type SpecialistGameInput,
 } from '../../src/core/repertoire/index.ts';
 import { GameDatabase } from '../../src/server/db/store.ts';
-import { findDbSpecialists } from '../../src/server/repertoire.ts';
+import { defaultRepertoireWorkers, findDbSpecialists } from '../../src/server/repertoire.ts';
 
 describe('Signal 6: Board-verified PositionFacts', () => {
   it('detects French pawn chain, legal pawn breaks, bishop state, and verified shapes', () => {
@@ -700,6 +705,307 @@ describe('Dynamic chess-aware chapter splitting, sidelines grouping, and proport
       expect(p.length).toBe(1);
       expect(p[0].error).toBeNull();
       expect(auditGameComments(p[0].game, 'black').issues).toEqual([]);
+    }
+  });
+});
+
+describe('Wave 4b Repertoire Builder (Tournament preset, local DB priority, parallel chapters, refutation comments)', () => {
+  it('lifts tight caps in the tournament preset and keeps Stockfish worker pool bounded for 8 GB laptops', () => {
+    const deep = presetForElo(2000, 'deep');
+    const tour = presetForElo(2000, 'tournament');
+    expect(tour.extraFullMoves).toBeGreaterThan(deep.extraFullMoves);
+    expect(tour.extraFullMoves).toBeGreaterThanOrEqual(20);
+    expect(tour.positionsPerChapter).toBeGreaterThan(95);
+    expect(tour.maxChapters).toBeGreaterThanOrEqual(10);
+    expect(tour.maxPositions).toBeGreaterThan(deep.maxPositions * 3);
+    expect(tour.opponentCoverage).toBeGreaterThanOrEqual(0.95);
+    expect(tour.minReplyProb).toBeLessThan(deep.minReplyProb);
+
+    // Worker pool stays light on low-RAM machines (1..3 workers)
+    expect(defaultRepertoireWorkers(2)).toBe(1);
+    expect(defaultRepertoireWorkers(4)).toBe(2);
+    expect(defaultRepertoireWorkers(8)).toBe(3);
+    expect(defaultRepertoireWorkers(32)).toBe(3);
+  });
+
+  it('builds a full tournament repertoire cleanly without tight size caps', async () => {
+    const cozio = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7');
+    const rankMoves = (p: Position) =>
+      p
+        .legalMoves()
+        .map((m) => ({ m, s: openingHeuristicScore(p, m) }))
+        .sort((a, b) => b.s - a.s)
+        .map((x) => x.m);
+
+    const fastSignals: RepertoireSignals = {
+      refTree: async (fen) => {
+        const p = Position.fromFen(fen);
+        const legals = rankMoves(p).slice(0, 6);
+        const counts = [260, 190, 140, 110, 80, 60];
+        return {
+          total: counts.slice(0, legals.length).reduce((a, b) => a + b, 0),
+          moves: legals.map((m, i) => ({ uci: p.moveToUci(m), san: p.san(m), count: counts[i] ?? 20, score: 0.51 })),
+        };
+      },
+      stockfish: async (fen, multipv) => {
+        const p = Position.fromFen(fen);
+        const legals = rankMoves(p).slice(0, multipv);
+        return {
+          lines: legals.map((m, i) => ({
+            uci: p.moveToUci(m),
+            san: p.san(m),
+            cp: 15 - i * 8,
+            mate: null,
+            pvSan: [p.san(m)],
+            pvUci: [p.moveToUci(m)],
+          })),
+        };
+      },
+    };
+
+    const deepRes = await buildRepertoire({
+      openingName: 'Ruy Lopez: Cozio Defense',
+      eco: 'C60',
+      rootMovesSan: cozio.movesSan,
+      side: 'black',
+      elo: 2000,
+      style: 'solid',
+      depthMode: 'deep',
+      signals: fastSignals,
+    });
+
+    const tourRes = await buildRepertoire({
+      openingName: 'Ruy Lopez: Cozio Defense',
+      eco: 'C60',
+      rootMovesSan: cozio.movesSan,
+      side: 'black',
+      elo: 2000,
+      style: 'solid',
+      depthMode: 'tournament',
+      concurrency: 3,
+      signals: fastSignals,
+    });
+
+    expect(tourRes.stats.positions).toBeGreaterThan(deepRes.stats.positions * 2);
+    expect(tourRes.stats.maxFullMove).toBeGreaterThan(deepRes.stats.maxFullMove);
+    expect(tourRes.stats.auditStripped).toBe(0);
+    expect(Buffer.byteLength(tourRes.combinedPgn, 'utf8')).toBeGreaterThan(Buffer.byteLength(deepRes.combinedPgn, 'utf8') * 2);
+  });
+
+  it('prioritizes rich local reference DB over online Lichess Explorer and deduplicates parallel chapter expansion', async () => {
+    const cozio = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7');
+    let explorerCalls = 0;
+    let dbCalls = 0;
+    let sfCallsSeq = 0;
+    let sfCallsPar = 0;
+
+    const makeSignals = (onSf: () => void): RepertoireSignals => ({
+      explorer: async () => {
+        explorerCalls++;
+        return null;
+      },
+      refTree: async (fen) => {
+        dbCalls++;
+        const p = Position.fromFen(fen);
+        const legals = p
+          .legalMoves()
+          .map((m) => ({ m, s: openingHeuristicScore(p, m) }))
+          .sort((a, b) => b.s - a.s)
+          .slice(0, 4);
+        const counts = [220, 140, 80, 40];
+        return {
+          total: counts.slice(0, legals.length).reduce((a, b) => a + b, 0),
+          moves: legals.map((x, i) => ({
+            uci: p.moveToUci(x.m),
+            san: p.san(x.m),
+            count: counts[i] ?? 20,
+            score: 0.52,
+          })),
+        };
+      },
+      stockfish: async (fen, multipv) => {
+        onSf();
+        // Yield briefly to exercise real concurrent interleaving across chapters
+        await new Promise((r) => setTimeout(r, 1));
+        const p = Position.fromFen(fen);
+        const legals = p
+          .legalMoves()
+          .map((m) => ({ m, s: openingHeuristicScore(p, m) }))
+          .sort((a, b) => b.s - a.s)
+          .slice(0, multipv);
+        return {
+          lines: legals.map((x, i) => ({
+            uci: p.moveToUci(x.m),
+            san: p.san(x.m),
+            cp: 20 - i * 10,
+            mate: null,
+            pvSan: [p.san(x.m)],
+            pvUci: [p.moveToUci(x.m)],
+          })),
+        };
+      },
+    });
+
+    const seq = await buildRepertoire({
+      openingName: 'Ruy Lopez: Cozio Defense',
+      eco: 'C60',
+      rootMovesSan: cozio.movesSan,
+      side: 'black',
+      elo: 1800,
+      style: 'solid',
+      depthMode: 'quick',
+      maxPositions: 32,
+      concurrency: 1,
+      signals: makeSignals(() => sfCallsSeq++),
+    });
+
+    expect(dbCalls).toBeGreaterThan(0);
+    // Rich local DB (>= 120 games) skips online Lichess Explorer completely!
+    expect(explorerCalls).toBe(0);
+
+    const par = await buildRepertoire({
+      openingName: 'Ruy Lopez: Cozio Defense',
+      eco: 'C60',
+      rootMovesSan: cozio.movesSan,
+      side: 'black',
+      elo: 1800,
+      style: 'solid',
+      depthMode: 'quick',
+      maxPositions: 32,
+      concurrency: 3,
+      signals: makeSignals(() => sfCallsPar++),
+    });
+
+    expect(par.chapters.length).toBe(seq.chapters.length);
+    expect(par.combinedPgn).toBe(seq.combinedPgn);
+    expect(sfCallsPar).toBeLessThanOrEqual(sfCallsSeq + 2);
+  });
+
+  it('emits board-verified alternative refutations, trap lines, punishment conclusions, and concrete threat context with 0 audit issues', async () => {
+    // 1. Concrete alternative refutation comment (strictly verified on `before`)
+    const beforeFen = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O').fen;
+    const altNoteEn = buildAlternativeRefutationComment(
+      beforeFen,
+      'g6',
+      { altSan: 'Ng6', altUci: 'e7g6', pvUci: ['e7g6', 'd2d4', 'e5d4'], lossCp: 185 },
+      'en',
+    );
+    const altNoteEl = buildAlternativeRefutationComment(
+      beforeFen,
+      'g6',
+      { altSan: 'Ng6', altUci: 'e7g6', pvUci: ['e7g6', 'd2d4', 'e5d4'], lossCp: 185 },
+      'el',
+    );
+    expect(altNoteEn).toContain('4... Ng6 5. d4 exd4');
+    expect(altNoteEl).toContain('4... Ng6 5. d4 exd4');
+    expect(altNoteEn).not.toMatch(/[\u2013\u2014!%]/);
+    expect(altNoteEl).not.toMatch(/[\u2013\u2014!%]/);
+
+    // 2. Concrete practical trap comment (strictly verified on `after`)
+    const afterG6Fen = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6').fen;
+    const trapNote = buildTrapRefutationComment(
+      afterG6Fen,
+      'black',
+      { replyUci: 'f3e5', punishPvUci: ['c6e5', 'd2d4', 'e5c6'] },
+      'en',
+    );
+    expect(trapNote).toContain('5. Nxe5 Nxe5');
+    expect(trapNote).toContain('wins material');
+
+    // 3. Punishment leaf conclusion verifies material gain on the board
+    const leafAfterCapture = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6 5. Nxe5 Nxe5 6. d4 Bg7').fen;
+    const leafNote = buildPunishmentLeafComment(afterG6Fen, leafAfterCapture, 'black', 'en');
+    expect(leafNote).toContain('material');
+
+    // 4. Concrete tactical threat extraction (knight fork + undefended piece attack)
+    const forkBefore = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
+    const pFork = Position.fromFen(forkBefore);
+    const ng5 = pFork.parseSan('Ng5')!;
+    pFork.makeMove(ng5);
+    const threats = describeConcreteThreats(forkBefore, 'f3g5', pFork.fen());
+    expect(threats).toEqual([]); // f7 is defended by the king, not undefended
+    // Direct fork on c7 (hits king + rook on a8)
+    const forkFen = 'r1bqkb1r/pppp1ppp/2n2n2/1N2p3/4P3/8/PPPP1PPP/R1BQKBNR w KQkq - 0 4';
+    const pf = Position.fromFen(forkFen);
+    const nxc7 = pf.parseSan('Nxc7+')!;
+    pf.makeMove(nxc7);
+    const forkThreats = describeConcreteThreats(forkFen, 'b5c7', pf.fen());
+    expect(forkThreats.some((t) => t.includes('gives check'))).toBe(true);
+    expect(forkThreats.some((t) => t.includes('undefended rook on a8'))).toBe(true);
+
+    // 5. End-to-end build with both a sharp alternative refutation AND a popular opponent trap passes auditGameComments with 0 issues
+    const root = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O');
+    const afterG6Key = afterG6Fen.split(' ').slice(0, 4).join(' ');
+    const afterNxe5Key = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O g6 5. Nxe5').fen
+      .split(' ')
+      .slice(0, 4)
+      .join(' ');
+    const rootKey = root.fen.split(' ').slice(0, 4).join(' ');
+
+    const res = await buildRepertoire({
+      openingName: 'Cozio Refutation Check',
+      rootMovesSan: root.movesSan,
+      side: 'black',
+      elo: 1500,
+      style: 'solid',
+      lang: 'en',
+      maxPositions: 16,
+      maxExtraFullMoves: 4,
+      signals: {
+        explorer: async (fen) => {
+          const p = Position.fromFen(fen);
+          const k = fen.split(' ').slice(0, 4).join(' ');
+          if (k === afterG6Key) {
+            return {
+              total: 1000,
+              moves: [
+                { uci: 'c2c3', san: 'c3', total: 650, freq: 0.65, score: 0.5 },
+                { uci: 'f3e5', san: 'Nxe5', total: 350, freq: 0.35, score: 0.25 },
+              ],
+            };
+          }
+          const m = p.legalMoves().sort((a, b) => openingHeuristicScore(p, b) - openingHeuristicScore(p, a))[0];
+          return { total: 400, moves: [{ uci: p.moveToUci(m), san: p.san(m), total: 400, freq: 1, score: 0.5 }] };
+        },
+        human: async (fen) => {
+          const p = Position.fromFen(fen);
+          const m = p.parseSan('g6') || p.legalMoves()[0];
+          return { source: 'maia2', moves: [{ uci: p.moveToUci(m), san: p.san(m), p: 0.18 }] };
+        },
+        stockfish: async (fen) => {
+          const p = Position.fromFen(fen);
+          const k = fen.split(' ').slice(0, 4).join(' ');
+          if (k === rootKey) {
+            return {
+              lines: [
+                { uci: 'g7g6', san: 'g6', cp: 10, mate: null, pvSan: ['g6', 'c3'], pvUci: ['g7g6', 'c2c3'] },
+                { uci: 'e7g6', san: 'Ng6', cp: -180, mate: null, pvSan: ['Ng6', 'd4', 'exd4'], pvUci: ['e7g6', 'd2d4', 'e5d4'] },
+              ],
+            };
+          }
+          if (k === afterNxe5Key) {
+            return {
+              lines: [
+                { uci: 'c6e5', san: 'Nxe5', cp: 320, mate: null, pvSan: ['Nxe5', 'd4', 'Nc6'], pvUci: ['c6e5', 'd2d4', 'e5c6'] },
+              ],
+            };
+          }
+          const m = p.legalMoves().sort((a, b) => openingHeuristicScore(p, b) - openingHeuristicScore(p, a))[0];
+          return { lines: [{ uci: p.moveToUci(m), san: p.san(m), cp: 10, mate: null, pvSan: [p.san(m)], pvUci: [p.moveToUci(m)] }] };
+        },
+      },
+    });
+
+    expect(res.stats.auditStripped).toBe(0);
+    // Must contain real verified refutation prose (either alternative refutation or practical trap / punishment conclusion)
+    expect(res.combinedPgn).toMatch(/Avoids 4\.\.\. Ng6 5\. d4|Practical trap: 5\. Nxe5 Nxe5|Completes the refutation/);
+
+    const parsed = parseGames(res.combinedPgn);
+    expect(parsed.length).toBeGreaterThanOrEqual(1);
+    for (const g of parsed) {
+      expect(auditGameComments(g.game, 'black').issues).toEqual([]);
+      const prompt = buildAnnotationPromptNodes(g.game, 'black', 12);
+      expect(prompt.nodes.some((n) => n.factsSummary.includes('verifiedRefutation='))).toBe(true);
     }
   });
 });

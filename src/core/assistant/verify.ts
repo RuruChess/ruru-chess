@@ -6,7 +6,7 @@
 import { BLACK, Position, WHITE, moveFrom, moveTo } from '../chess.ts';
 import type { Game, GameNode } from '../game.ts';
 import { verifyAnnotationAtNode, type AuditIssue } from '../repertoire/audit.ts';
-import { explainMoveOnBoard, extractPositionFacts } from '../repertoire/facts.ts';
+import { describeConcreteThreats, explainMoveOnBoard, extractPositionFacts } from '../repertoire/facts.ts';
 import type { RepertoireSide } from '../repertoire/types.ts';
 import type { AiChapterAnnotationResult, RepertoireAnnotationPromptNode } from './types.ts';
 
@@ -390,11 +390,15 @@ export function buildAnnotationPromptNodes(
       // Select only meaningful turning points to send to LLM (keeps prompt small, fast, and sparse!)
       const hasInterestingNag = child.nags.some((n) => n === 1 || n === 2 || n === 6 || n === 7);
       const hasTrapArrow = child.shapes.some((s) => s.color === 'R');
+      const hasExistingRefutation = Boolean(child.comment.trim());
+      const threats = describeConcreteThreats(parent.fen, uci, child.fen);
       const idea = isOurs ? explainMoveOnBoard(parent.fen, uci, prevUci) : null;
       const isKeyNode =
         nodes.length < maxNodes &&
         (hasInterestingNag ||
           hasTrapArrow ||
+          hasExistingRefutation ||
+          threats.length > 0 ||
           (isMainline && isLeaf) ||
           (isOurs && idea?.tier === 'high') ||
           (isMainline && isOurs && child.ply <= 12 && child.ply % 4 === 0));
@@ -402,6 +406,18 @@ export function buildAnnotationPromptNodes(
       if (isKeyNode) {
         const moveNum = `${Math.ceil(child.ply / 2)}${child.ply % 2 === 1 ? '.' : '...'}`;
         const factParts: string[] = [];
+        if (threats.length) factParts.push(`threats=${threats.join(', ')}`);
+        if (hasExistingRefutation) factParts.push(`verifiedRefutation=${child.comment.trim()}`);
+        // Surface concrete sibling mistake refutations right on the main move so the coach explains WHY it works
+        if (i === 0 && parent.children.length > 1) {
+          const sibRefs: string[] = [];
+          for (const sib of parent.children.slice(1)) {
+            if (sib.nags.some((n) => n === 2 || n === 6) && sib.children[0]) {
+              sibRefs.push(`${sib.san} refuted by ${sib.children[0].san}`);
+            }
+          }
+          if (sibRefs.length) factParts.push(`refutations=${sibRefs.slice(0, 2).join('; ')}`);
+        }
         if (idea) factParts.push(idea.en);
         if (isLeaf) {
           const pf = extractPositionFacts(child.fen, side);
@@ -529,7 +545,9 @@ export function applyVerifiedAiAnnotations(
 
     const noStatLeaks = !/->|\d+%|Leela:|Stockfish:|GM Specialists:/i.test(clean);
     if (sanCheck.ok && auditIssues.length === 0 && noStatLeaks) {
-      node.comment = node.comment ? `${node.comment} ${clean}` : clean;
+      const existing = node.comment.trim();
+      if (!existing) node.comment = clean;
+      else if (!existing.toLowerCase().includes(clean.toLowerCase())) node.comment = `${existing} ${clean}`;
       applied++;
     } else {
       rejected++;

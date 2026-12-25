@@ -1519,7 +1519,6 @@
   "Copy Brief": "Copiar Brief",
   "Custom OpenAI-compatible": "Personalizado compatible con OpenAI",
   "Custom Opening": "Apertura personalizada",
-  "Deep Tournament": "Torneo profundo",
   "Depth:": "Profundidad:",
   "Detect models": "Detectar modelos",
   "Disabled in Settings": "Desactivado en Ajustes",
@@ -1983,5 +1982,6 @@
   "Hide board again": "Ocultar el tablero",
   "Speak last move": "Anunciar la última jugada",
   "peek": "vistazo",
-  "peeks": "vistazos"
+  "peeks": "vistazos",
+  "Tournament (Full)": "Torneo (Completo)"
 }

@@ -1519,7 +1519,6 @@
   "Copy Brief": "复制简报",
   "Custom OpenAI-compatible": "自定义 OpenAI 兼容接口",
   "Custom Opening": "自定义开局",
-  "Deep Tournament": "深度锦标赛",
   "Depth:": "深度：",
   "Detect models": "检测模型",
   "Disabled in Settings": "已在设置中禁用",
@@ -1983,5 +1982,6 @@
   "Hide board again": "再次隐藏棋盘",
   "Speak last move": "播报上一步着法",
   "peek": "次偷看",
-  "peeks": "次偷看"
+  "peeks": "次偷看",
+  "Tournament (Full)": "锦标赛（完整）"
 }

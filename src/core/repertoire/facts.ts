@@ -775,3 +775,201 @@ export function explainMoveOnBoard(
 
   return null;
 }
+
+const MAT_PAWNS = [0, 1, 3, 3, 5, 9, 0];
+
+function materialBalance(pos: Position, color: number): number {
+  let own = 0;
+  let opp = 0;
+  for (let sq = 0; sq < 128; sq++) {
+    if (sq & 0x88) {
+      sq += 7;
+      continue;
+    }
+    const p = pos.board[sq];
+    if (!p) continue;
+    const v = MAT_PAWNS[p & 7] ?? 0;
+    if (p >> 3 === color) own += v;
+    else opp += v;
+  }
+  return own - opp;
+}
+
+function replayVerifiedLine(
+  fen: string,
+  uciMoves: string[],
+  perspectiveColor: number,
+  maxPlies: number,
+): { text: string; plies: number; matDelta: number; endsInCheckmate: boolean; firstSan: string } | null {
+  if (!uciMoves.length) return null;
+  const pos = Position.fromFen(fen);
+  const startMat = materialBalance(pos, perspectiveColor);
+  const parts: string[] = [];
+  let plies = 0;
+  let firstSan = '';
+
+  for (let i = 0; i < Math.min(maxPlies, uciMoves.length); i++) {
+    const m = pos.parseUci(uciMoves[i]);
+    if (!m) break;
+    const san = pos.san(m);
+    if (i === 0) firstSan = san;
+    if (pos.turn === WHITE) parts.push(`${pos.fullmove}. ${san}`);
+    else if (i === 0) parts.push(`${pos.fullmove}... ${san}`);
+    else parts.push(san);
+    pos.makeMove(m);
+    plies++;
+  }
+
+  if (plies < 2) return null;
+  const endMat = materialBalance(pos, perspectiveColor);
+  return {
+    text: parts.join(' '),
+    plies,
+    matDelta: endMat - startMat,
+    endsInCheckmate: pos.isCheckmate(),
+    firstSan,
+  };
+}
+
+/**
+ * Build a concise, 100% board-verified refutation comment explaining why the tempted alternative fails
+ * (e.g. "Avoids 5... Ng6 6. d4, which gives the opponent a clear advantage.").
+ */
+export function buildAlternativeRefutationComment(
+  fenBefore: string,
+  chosenSan: string,
+  refutation: { altSan: string; altUci: string; pvUci: string[]; lossCp: number; allowsMate?: boolean },
+  lang: 'el' | 'en',
+): string | null {
+  const before = Position.fromFen(fenBefore);
+  const moverColor = before.turn;
+  const oppColor = moverColor ^ 1;
+  const line = replayVerifiedLine(fenBefore, refutation.pvUci, oppColor, 3);
+  if (!line || line.firstSan === chosenSan) return null;
+
+  if (refutation.allowsMate || line.endsInCheckmate) {
+    return lang === 'el'
+      ? `Αποφεύγει την ${line.text}, που επιτρέπει επίθεση ματ.`
+      : `Avoids ${line.text}, which allows a mating attack.`;
+  }
+  if (line.matDelta >= 2) {
+    return lang === 'el'
+      ? `Αποφεύγει την ${line.text}, όπου χάνεται υλικό.`
+      : `Avoids ${line.text}, which drops material.`;
+  }
+  return lang === 'el'
+    ? `Αποφεύγει την ${line.text}, που δίνει καθαρό πλεονέκτημα στον αντίπαλο.`
+    : `Avoids ${line.text}, which gives the opponent a clear advantage.`;
+}
+
+/**
+ * Build a concise, 100% board-verified practical trap comment starting from `fenAfter`
+ * (e.g. "Practical trap: 5. Nxe5 Nxe5 wins material.").
+ */
+export function buildTrapRefutationComment(
+  fenAfter: string,
+  side: RepertoireSide,
+  trap: { replyUci: string; punishPvUci?: string[]; punishMate?: number | null },
+  lang: 'el' | 'en',
+): string | null {
+  const ourColor = side === 'white' ? WHITE : BLACK;
+  const tail = trap.punishPvUci?.length
+    ? trap.punishPvUci[0] === trap.replyUci
+      ? trap.punishPvUci
+      : [trap.replyUci, ...trap.punishPvUci]
+    : [];
+  const line = replayVerifiedLine(fenAfter, tail, ourColor, 4);
+  if (!line) return null;
+
+  if ((trap.punishMate !== undefined && trap.punishMate !== null && trap.punishMate > 0) || line.endsInCheckmate) {
+    return lang === 'el'
+      ? `Πρακτική παγίδα: μετά από ${line.text} ακολουθεί επίθεση ματ.`
+      : `Practical trap: ${line.text} leads to a winning mating attack.`;
+  }
+  if (line.matDelta >= 2) {
+    return lang === 'el'
+      ? `Πρακτική παγίδα: μετά από ${line.text} κερδίζουμε υλικό.`
+      : `Practical trap: ${line.text} wins material.`;
+  }
+  return lang === 'el'
+    ? `Πρακτική παγίδα: μετά από ${line.text} αποκτούμε καθαρό πλεονέκτημα.`
+    : `Practical trap: ${line.text} gives a clear advantage.`;
+}
+
+/**
+ * Build a board-verified conclusion comment for the settled leaf of an opponent-mistake punishment line.
+ */
+export function buildPunishmentLeafComment(
+  fenBeforeMistake: string,
+  leafFen: string,
+  side: RepertoireSide,
+  lang: 'el' | 'en',
+): string {
+  const ourColor = side === 'white' ? WHITE : BLACK;
+  const beforePos = Position.fromFen(fenBeforeMistake);
+  const leafPos = Position.fromFen(leafFen);
+  if (leafPos.isCheckmate() && leafPos.turn !== ourColor) {
+    return lang === 'el' ? 'Ολοκληρώνει την αναίρεση με ματ.' : 'Completes the refutation with checkmate.';
+  }
+  const delta = materialBalance(leafPos, ourColor) - materialBalance(beforePos, ourColor);
+  if (delta >= 3) {
+    return lang === 'el'
+      ? 'Ολοκληρώνει την αναίρεση με καθαρό κέρδος υλικού.'
+      : 'Completes the refutation with a decisive material gain.';
+  }
+  if (delta >= 1) {
+    return lang === 'el'
+      ? 'Ολοκληρώνει την αναίρεση με κέρδος υλικού και πρωτοβουλία.'
+      : 'Completes the refutation winning material with the initiative.';
+  }
+  return lang === 'el'
+    ? 'Ολοκληρώνει την αναίρεση με καθαρό πλεονέκτημα.'
+    : 'Completes the refutation with a clear advantage.';
+}
+
+/**
+ * Extract concrete board-verified tactical threats created by `moveUci` (used to ground AI Coach notes
+ * in real threats and refutations instead of generic opening prose).
+ */
+export function describeConcreteThreats(fenBefore: string, moveUci: string, fenAfter: string): string[] {
+  const before = Position.fromFen(fenBefore);
+  const mv = before.parseUci(moveUci);
+  if (!mv) return [];
+  const after = Position.fromFen(fenAfter);
+  const mover = before.turn;
+  const enemy = mover ^ 1;
+  const to = moveTo(mv);
+  const out: string[] = [];
+
+  if (after.isCheckmate()) {
+    out.push('delivers checkmate');
+    return out;
+  }
+  if (after.inCheck()) out.push('gives check');
+
+  const pieceNames = ['', 'pawn', 'knight', 'bishop', 'rook', 'queen', 'king'];
+  const attackedValuable: string[] = [];
+  const attackedUndefended: string[] = [];
+  for (let sq = 0; sq < 128; sq++) {
+    if (sq & 0x88) {
+      sq += 7;
+      continue;
+    }
+    const p = after.board[sq];
+    if (!p || p >> 3 !== enemy) continue;
+    const pt = p & 7;
+    if (pt === KING) continue;
+    if (!after.pieceAttacks(to, sq)) continue;
+    const label = `${pieceNames[pt]} on ${squareName(sq)}`;
+    if (pt >= KNIGHT) attackedValuable.push(label);
+    if (!after.isAttacked(sq, enemy)) attackedUndefended.push(label);
+  }
+
+  if (attackedValuable.length >= 2) {
+    out.push(`forks ${attackedValuable[0]} and ${attackedValuable[1]}`);
+  } else if (attackedUndefended.length >= 1) {
+    out.push(`attacks undefended ${attackedUndefended[0]}`);
+  }
+
+  return out;
+}

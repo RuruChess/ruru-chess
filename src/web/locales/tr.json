@@ -1519,7 +1519,6 @@
   "Copy Brief": "Brief Kopyala",
   "Custom OpenAI-compatible": "Özel OpenAI uyumlu",
   "Custom Opening": "Özel açılış",
-  "Deep Tournament": "Derin turnuva",
   "Depth:": "Derinlik:",
   "Detect models": "Modelleri algıla",
   "Disabled in Settings": "Ayarlarda devre dışı",
@@ -1983,5 +1982,6 @@
   "Hide board again": "Tahtayı tekrar gizle",
   "Speak last move": "Son hamleyi sesli oku",
   "peek": "bakış",
-  "peeks": "bakış"
+  "peeks": "bakış",
+  "Tournament (Full)": "Turnuva (Tam)"
 }

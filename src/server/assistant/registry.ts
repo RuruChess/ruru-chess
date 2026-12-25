@@ -44,7 +44,14 @@ import { PositionIndex } from '../db/posindex.ts';
 import { LichessExplorerClient } from '../explorer.ts';
 import type { Library } from '../library.ts';
 import { HumanMovePredictor } from '../maia2.ts';
-import { createServerSignals, findDbSpecialists, findLeelaEngine, findStockfishEngine } from '../repertoire.ts';
+import {
+  StockfishPool,
+  createServerSignals,
+  defaultRepertoireWorkers,
+  findDbSpecialists,
+  findLeelaEngine,
+  findStockfishEngine,
+} from '../repertoire.ts';
 import { RESULT_TEXT } from '../text.ts';
 import type { LlmToolSchema } from './providers.ts';
 
@@ -493,7 +500,11 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
             side: { type: 'string', enum: ['white', 'black'], description: 'Side we are building the repertoire for' },
             elo: { type: 'number', description: 'Target Elo (600-2600, default 1600)' },
             style: { type: 'string', enum: ['solid', 'aggressive', 'simple', 'gm'], description: 'Repertoire style (default solid)' },
-            depthMode: { type: 'string', enum: ['quick', 'standard', 'deep'], description: 'Depth preset (default standard for full Elo-scaled depth)' },
+            depthMode: {
+              type: 'string',
+              enum: ['quick', 'standard', 'deep', 'tournament'],
+              description: 'Depth preset (default standard for full Elo-scaled depth; tournament for full tournament preparation)',
+            },
           },
           required: ['openingQuery', 'side'],
         },
@@ -505,7 +516,9 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         const style: RepertoireStyle =
           args.style === 'aggressive' || args.style === 'simple' || args.style === 'gm' ? args.style : 'solid';
         const depthMode: RepertoireDepthMode =
-          args.depthMode === 'quick' || args.depthMode === 'deep' ? args.depthMode : 'standard';
+          args.depthMode === 'quick' || args.depthMode === 'deep' || args.depthMode === 'tournament'
+            ? args.depthMode
+            : 'standard';
 
         const hits = searchOpeningsTsv(getOpeningsTsv(), q, 1);
         const parsedDirect = parseOpeningMoves(q);
@@ -520,29 +533,39 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         const specialists = refDbId
           ? findDbSpecialists(lib.handle(refDbId).db, lib.handle(refDbId).index, chosen.fen, side).specialists
           : [];
+        const sfCfg = findStockfishEngine(lib.settings.engines, lib.settings.defaultEngine);
+        const workers = sfCfg && fs.existsSync(sfCfg.path) ? defaultRepertoireWorkers() : 1;
+        const sfPool = workers > 1 && sfCfg ? new StockfishPool(sfCfg.path, workers, { args: sfCfg.args }) : undefined;
         const signals = createServerSignals(lib, analysis, explorer, human, {
           useExplorer: true,
           useHuman: true,
           useLeela: true,
           useStockfish: true,
           refDbId,
+          ...(sfPool ? { stockfishPool: sfPool } : {}),
         });
 
-        const built = await buildRepertoire({
-          openingName: chosen.name,
-          eco: chosen.eco,
-          rootMovesSan: chosen.movesSan.length ? chosen.movesSan : undefined,
-          rootFen: chosen.movesSan.length ? undefined : chosen.fen,
-          side,
-          elo,
-          style,
-          depthMode,
-          lang: ctx.lang,
-          specialists,
-          selectedSpecialists: specialists.slice(0, 3).map((s) => s.name),
-          signals,
-          signal: ctx.signal,
-        });
+        let built: RepertoireBuildResult;
+        try {
+          built = await buildRepertoire({
+            openingName: chosen.name,
+            eco: chosen.eco,
+            rootMovesSan: chosen.movesSan.length ? chosen.movesSan : undefined,
+            rootFen: chosen.movesSan.length ? undefined : chosen.fen,
+            side,
+            elo,
+            style,
+            depthMode,
+            lang: ctx.lang,
+            concurrency: sfPool ? workers : 1,
+            specialists,
+            selectedSpecialists: specialists.slice(0, 3).map((s) => s.name),
+            signals,
+            signal: ctx.signal,
+          });
+        } finally {
+          await sfPool?.close();
+        }
 
         const previewId = crypto.randomUUID().slice(0, 10);
         previews.set(previewId, built);

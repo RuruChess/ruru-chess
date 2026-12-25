@@ -1519,7 +1519,6 @@
   "Copy Brief": "Copier le Brief",
   "Custom OpenAI-compatible": "Serveur personnalisé compatible OpenAI",
   "Custom Opening": "Ouverture personnalisée",
-  "Deep Tournament": "Tournoi profond",
   "Depth:": "Profondeur :",
   "Detect models": "Détecter les modèles",
   "Disabled in Settings": "Désactivé dans les Paramètres",
@@ -1983,5 +1982,6 @@
   "Hide board again": "Cacher l'échiquier",
   "Speak last move": "Annoncer le dernier coup",
   "peek": "coup d'œil",
-  "peeks": "coups d'œil"
+  "peeks": "coups d'œil",
+  "Tournament (Full)": "Tournoi (Complet)"
 }

@@ -460,7 +460,9 @@ export async function annotateRepertoireWithAi(
       '- NEVER output PGN, markdown fences, or prose outside the JSON object.',
       isSidelinesChapter
         ? '- This chapter groups multiple rare opponent sidelines as sibling variations. Give 1 brief overview idea and at most 1 concise note per key sideline.'
-        : '- Annotate ONLY 2 to 5 truly critical nodes (especially tactical sequences, traps, key pawn breaks, or mistakes). Leave routine moves UNANNOTATED.',
+        : '- Annotate ONLY 2 to 5 truly critical nodes (real tactical threats, concrete refutations, traps, key pawn breaks, or mistakes). Leave routine developing moves UNANNOTATED.',
+      '- Ground every comment in REAL threats, concrete refutations, or exact strategic targets from verifiedFacts (for example why a mistake or rival move fails, what piece/square is threatened, or what break must be stopped). Avoid generic opening cliches.',
+      '- If verifiedFacts already has verifiedRefutation, do not repeat it word-for-word; add only the deeper strategic point or skip that node.',
       '- Explain multi-move tactics as ONE coherent human idea on the starting move instead of repeating notes on every half-move.',
       '- NEVER invent moves or variations not present in the given move list. If you mention a move, it MUST be legal in that position.',
       '- ZERO em-dashes, ZERO en-dashes, ZERO exclamation marks, ZERO percentages, ZERO raw engine numbers, ZERO AI clichés.',

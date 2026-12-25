@@ -54,8 +54,8 @@ export function combineOpponentDistribution(
   const dbRel = dbTotal > 0 ? Math.min(1, Math.log10(dbTotal + 1) / 3.0) : 0;
 
   let wExp = expRel * 0.65;
-  let wHuman = hasHuman ? (expTotal < 40 ? 0.72 : 0.32) : 0;
-  let wDb = dbRel * (expTotal < 25 ? 0.45 : 0.18);
+  let wHuman = hasHuman ? (expTotal < 40 && dbTotal < 40 ? 0.72 : 0.32) : 0;
+  let wDb = dbRel * (expTotal < 25 ? 0.65 : 0.18);
 
   const wSum = wExp + wHuman + wDb;
   if (wSum <= 0) {
@@ -213,17 +213,29 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
   const sfMap = new Map<string, { cp: number | null; mate: number | null; wdl?: [number, number, number]; pvUci: string[] }>();
   let bestSfCp = -Infinity;
   let secondSfCp = -Infinity;
+  let bestSfUci = '';
+  let secondSfLine: { uci: string; san: string; cp: number | null; mate: number | null; pvUci: string[] } | null = null;
   if (ctx.stockfish?.lines.length) {
     const sorted = [...ctx.stockfish.lines].sort((a, b) => evalToCp(b.cp, b.mate) - evalToCp(a.cp, a.mate));
     for (const line of sorted) {
-      if (!legalByUci.has(line.uci) || sfMap.has(line.uci)) continue;
+      const legalInfo = legalByUci.get(line.uci);
+      if (!legalInfo || sfMap.has(line.uci)) continue;
       sfMap.set(line.uci, { cp: line.cp, mate: line.mate, wdl: line.wdl, pvUci: line.pvUci });
       const val = evalToCp(line.cp, line.mate);
       if (val > bestSfCp) {
-        secondSfCp = bestSfCp;
+        if (bestSfUci) {
+          const prevBest = sfMap.get(bestSfUci);
+          const prevLegal = legalByUci.get(bestSfUci);
+          if (prevBest && prevLegal) {
+            secondSfCp = bestSfCp;
+            secondSfLine = { uci: bestSfUci, san: prevLegal.san, cp: prevBest.cp, mate: prevBest.mate, pvUci: prevBest.pvUci };
+          }
+        }
         bestSfCp = val;
+        bestSfUci = line.uci;
       } else if (val > secondSfCp) {
         secondSfCp = val;
+        secondSfLine = { uci: line.uci, san: legalInfo.san, cp: line.cp, mate: line.mate, pvUci: line.pvUci };
       }
     }
   }
@@ -438,6 +450,25 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
       bestSfCp - secondSfCp >= 120 &&
       (hasHumanPrior ? maxHumanPrior < 0.35 : !isCapture && bestSfCp - secondSfCp >= 180);
     const pvUci = leelaPvMap.get(uci) ?? sf?.pvUci;
+    const sfGap = secondSfCp > -Infinity ? bestSfCp - secondSfCp : 0;
+    const refutation =
+      !isObviousCapture &&
+      hasSf &&
+      sf !== undefined &&
+      safetyCpLoss === 0 &&
+      secondSfLine &&
+      secondSfLine.uci !== uci &&
+      sfGap >= 110 &&
+      secondSfLine.pvUci.length >= 2 &&
+      secondSfLine.pvUci[0] === secondSfLine.uci
+        ? {
+            altSan: secondSfLine.san,
+            altUci: secondSfLine.uci,
+            pvUci: secondSfLine.pvUci.slice(0, 4),
+            lossCp: Math.round(sfGap),
+            ...(secondSfLine.mate !== null && secondSfLine.mate < 0 ? { allowsMate: true } : {}),
+          }
+        : undefined;
 
     out.push({
       uci,
@@ -461,6 +492,7 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
       isOnlyMove,
       ...(isRecapture ? { isRecapture: true } : {}),
       ...(pvUci?.length ? { pvUci } : {}),
+      ...(refutation ? { refutation } : {}),
     });
   }
 

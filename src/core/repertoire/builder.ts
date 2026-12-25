@@ -12,7 +12,12 @@ import { BLACK, F_CAPTURE, Position, START_FEN, WHITE, moveFrom, moveTo } from '
 import { Game, type GameNode, type Shape } from '../game.ts';
 import { writeGame } from '../pgn.ts';
 import { verifyAnnotationAtNode } from './audit.ts';
-import { isPositionUnsettled } from './facts.ts';
+import {
+  buildAlternativeRefutationComment,
+  buildPunishmentLeafComment,
+  buildTrapRefutationComment,
+  isPositionUnsettled,
+} from './facts.ts';
 import { combineOpponentDistribution, evalNagFromWhiteCp, evalToCp, scoreCandidateMoves, type OpponentReply } from './scoring.ts';
 import { specialistMoveBonus } from './specialists.ts';
 import {
@@ -142,19 +147,25 @@ function styleLabel(style: RepertoireStyle, lang: 'el' | 'en'): string {
 }
 
 /**
- * Clean Phase 1 annotation for our move: accurate NAGs only (zero template prose!) + optional verified red trap arrow.
+ * Clean Phase 1 annotation for our move: accurate NAGs, optional verified red trap arrow,
+ * and sharp board-verified refutation/trap/threat comments ONLY on real tactical turning points
+ * (zero robotic template prose on routine moves!).
  */
 function annotateOurMoveClean(
   node: TreeNode,
+  fenBefore: string,
   side: RepertoireSide,
+  lang: 'el' | 'en',
   isLeaf: boolean,
   parentWasMistake: boolean,
+  mistakeOriginFen: string | undefined,
   ply: number,
   lastOnlyMovePly: number,
-): { nags: number[]; shapes: Shape[]; emittedOnlyMove: boolean } {
+): { nags: number[]; shapes: Shape[]; comment: string; emittedOnlyMove: boolean } {
   const c = node.chosen;
   const nags: number[] = [];
   const shapes: Shape[] = [];
+  let comment = '';
   let emittedOnlyMove = false;
 
   if (c) {
@@ -166,13 +177,32 @@ function annotateOurMoveClean(
       nags.push(1); // !
     }
 
-    // Subtle verified red trap arrow when a popular opponent reply is a confirmed tactical blunder
+    // Subtle verified red trap arrow + concrete trap refutation comment when a popular opponent reply is a confirmed blunder
     if (c.trap) {
       const posAfter = Position.fromFen(node.fen);
       const trapMove = posAfter.parseUci(c.trap.replyUci);
       if (trapMove && posAfter.parseSan(c.trap.replySan)) {
         shapes.push({ color: 'R', from: moveFrom(trapMove), to: moveTo(trapMove) });
+        const trapNote = buildTrapRefutationComment(node.fen, side, c.trap, lang);
+        if (trapNote) comment = trapNote;
       }
+    }
+
+    // Concrete alternative refutation comment on critical non-obvious moves (real >= 110cp/160cp or mate refutation)
+    if (
+      !comment &&
+      !parentWasMistake &&
+      c.refutation &&
+      !c.isRecapture &&
+      (emittedOnlyMove || c.refutation.lossCp >= 160 || c.refutation.allowsMate)
+    ) {
+      const refNote = buildAlternativeRefutationComment(fenBefore, c.san, c.refutation, lang);
+      if (refNote) comment = refNote;
+    }
+
+    // Settled punishment conclusion comment on the leaf of a refuted opponent mistake
+    if (!comment && isLeaf && mistakeOriginFen && !parentWasMistake) {
+      comment = buildPunishmentLeafComment(mistakeOriginFen, node.fen, side, lang);
     }
 
     // Clean leaf evaluation NAG (=, ⩲, ⩱, ±, ∓, ∞)
@@ -183,11 +213,11 @@ function annotateOurMoveClean(
     }
   }
 
-  return { nags, shapes, emittedOnlyMove };
+  return { nags, shapes, comment, emittedOnlyMove };
 }
 
 /**
- * Runtime Board-Verification Safety Gate: verifies NAGs and shapes against `verifyAnnotationAtNode`.
+ * Runtime Board-Verification Safety Gate: verifies comments, NAGs, and shapes against `verifyAnnotationAtNode`.
  */
 function applyVerifiedAnnotation(
   node: GameNode,
@@ -196,6 +226,7 @@ function applyVerifiedAnnotation(
   prevMoveUci: string | undefined,
   nags: number[],
   shapes: Shape[],
+  comment: string,
   stats: { auditStripped: number },
 ): void {
   const cleanNags = [...nags];
@@ -216,6 +247,25 @@ function applyVerifiedAnnotation(
     else stats.auditStripped++;
   }
 
+  let cleanComment = comment.trim();
+  if (cleanComment) {
+    const ci = verifyAnnotationAtNode({
+      fenBefore,
+      moveUci,
+      fenAfter: node.fen,
+      ply: node.ply,
+      san: node.san,
+      prevMoveUci,
+      comment: cleanComment,
+      nags: [],
+      shapes: [],
+    });
+    if (ci.length > 0) {
+      cleanComment = '';
+      stats.auditStripped++;
+    }
+  }
+
   const check = verifyAnnotationAtNode({
     fenBefore,
     moveUci,
@@ -223,7 +273,7 @@ function applyVerifiedAnnotation(
     ply: node.ply,
     san: node.san,
     prevMoveUci,
-    comment: '',
+    comment: cleanComment,
     nags: cleanNags,
     shapes: cleanShapes,
   });
@@ -240,6 +290,7 @@ function applyVerifiedAnnotation(
 
   if (cleanNags.length) node.nags.push(...cleanNags);
   if (cleanShapes.length) node.shapes.push(...cleanShapes);
+  if (cleanComment) node.comment = cleanComment;
 }
 
 /** Remove unanswered opponent-turn leaf nodes so every repertoire line ends cleanly on our move. */
@@ -250,13 +301,15 @@ function pruneUnansweredOpponentLeaves(node: TreeNode, isChapterRoot: boolean): 
   }
 }
 
-/** Copy a TreeNode subtree into a Game starting at `parent` with clean, verified NAGs & optional trap arrows. */
+/** Copy a TreeNode subtree into a Game starting at `parent` with clean, verified NAGs, refutation comments & trap arrows. */
 function populateGameTree(
   game: Game,
   parent: GameNode,
   tree: TreeNode,
   side: RepertoireSide,
+  lang: 'el' | 'en',
   lastOnlyMovePly: number,
+  mistakeOriginFen: string | undefined,
   stats: { lines: number; positions: number; maxFullMove: number; auditStripped: number },
 ): void {
   if (!tree.children.length) {
@@ -276,19 +329,30 @@ function populateGameTree(
     stats.positions++;
     const isLeaf = child.children.length === 0;
     let nextOnlyMovePly = lastOnlyMovePly;
+    const nextMistakeOrigin = child.oppMistake === 'mistake' ? parent.fen : mistakeOriginFen;
 
     if (child.isOurs) {
-      const ann = annotateOurMoveClean(child, side, isLeaf, tree.oppMistake === 'mistake', node.ply, lastOnlyMovePly);
+      const ann = annotateOurMoveClean(
+        child,
+        parent.fen,
+        side,
+        lang,
+        isLeaf,
+        tree.oppMistake === 'mistake',
+        mistakeOriginFen,
+        node.ply,
+        lastOnlyMovePly,
+      );
       if (ann.emittedOnlyMove) nextOnlyMovePly = node.ply;
-      applyVerifiedAnnotation(node, parent.fen, child.uci, tree.uci, ann.nags, ann.shapes, stats);
+      applyVerifiedAnnotation(node, parent.fen, child.uci, tree.uci, ann.nags, ann.shapes, ann.comment, stats);
     } else {
       const oppNags: number[] = [];
       if (child.oppMistake === 'mistake') oppNags.push(2);
       else if (child.oppMistake === 'dubious') oppNags.push(6);
-      applyVerifiedAnnotation(node, parent.fen, child.uci, tree.uci, oppNags, [], stats);
+      applyVerifiedAnnotation(node, parent.fen, child.uci, tree.uci, oppNags, [], '', stats);
     }
 
-    populateGameTree(game, node, child, side, nextOnlyMovePly, stats);
+    populateGameTree(game, node, child, side, lang, nextOnlyMovePly, nextMistakeOrigin, stats);
   }
 }
 
@@ -343,8 +407,9 @@ export function allocateChapterBudgets(
 export async function buildRepertoire(req: RepertoireBuildRequest): Promise<RepertoireBuildResult> {
   throwIfAborted(req.signal);
   const lang = req.lang ?? 'el';
+  const isTournament = req.depthMode === 'tournament';
   const preset = presetForElo(req.elo, req.depthMode ?? 'standard');
-  const extraFullMoves = Math.max(2, Math.min(20, req.maxExtraFullMoves ?? preset.extraFullMoves));
+  const extraFullMoves = Math.max(2, Math.min(28, req.maxExtraFullMoves ?? preset.extraFullMoves));
   const maxPlyFromRoot = extraFullMoves * 2;
   const ourColor = req.side === 'white' ? WHITE : BLACK;
 
@@ -372,9 +437,11 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
   const signalsUsedSet = new Set<string>(['board-facts']);
   const rootNode: TreeNode = { fen: rootFen, plyFromRoot: 0, reachProb: 1, children: [] };
 
-  // Transposition-consistent caches: strictly keyed by `fen4(node.fen)` so transpositions ALWAYS pick the exact same move!
+  // Transposition-consistent caches + in-flight deduplication so parallel chapters share evaluations cleanly
   const ourDecisionCache = new Map<string, ScoredCandidate>();
+  const ourDecisionPending = new Map<string, Promise<ScoredCandidate | null>>();
   const oppReplyCache = new Map<string, OpponentReply[]>();
+  const oppReplyPending = new Map<string, Promise<OpponentReply[]>>();
 
   /** Evaluate one position on our turn with targeted Stockfish searchmoves & full human-prior check for strict □. */
   const chooseOurMove = async (node: TreeNode, isRootLevel: boolean, lastOppUci?: string): Promise<TreeNode | null> => {
@@ -423,119 +490,144 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     }
 
     const key = fen4(node.fen);
-    let best = ourDecisionCache.get(key);
+    let best: ScoredCandidate | null | undefined = ourDecisionCache.get(key);
 
     if (!best) {
-      const specsForNode = node.plyFromRoot <= 4 ? selectedNames : [];
-      const useExpHere = Boolean(req.signals.explorer) && node.plyFromRoot <= 14;
-      // Wider MultiPV at opening crossroads so valid theoretical moves are evaluated directly
-      const sfMultiPv = node.plyFromRoot <= 6 ? 5 : 4;
-
-      // Stage 1: Stockfish MultiPV + Explorer (in-book) + Reference DB in parallel
-      const [explorer, rawStockfish, dbTree] = await Promise.all([
-        useExpHere ? req.signals.explorer!(node.fen, req.elo, req.signal).catch(() => null) : Promise.resolve(null),
-        req.signals.stockfish ? req.signals.stockfish(node.fen, sfMultiPv, req.signal).catch(() => null) : Promise.resolve(null),
-        req.signals.refTree ? req.signals.refTree(node.fen, specsForNode, req.signal).catch(() => null) : Promise.resolve(null),
-      ]);
-      throwIfAborted(req.signal);
-
-      if (explorer && explorer.total > 0) signalsUsedSet.add('lichess-explorer');
-      if (rawStockfish && rawStockfish.lines.length > 0) signalsUsedSet.add('stockfish');
-      if (dbTree && dbTree.total > 0) signalsUsedSet.add('reference-db');
-
-      let sfGap = 0;
-      let topSfUci: string | undefined;
-      if (rawStockfish && rawStockfish.lines.length >= 2) {
-        const sortedSf = [...rawStockfish.lines].sort((a, b) => evalToCp(b.cp, b.mate) - evalToCp(a.cp, a.mate));
-        sfGap = evalToCp(sortedSf[0].cp, sortedSf[0].mate) - evalToCp(sortedSf[1].cp, sortedSf[1].mate);
-        topSfUci = sortedSf[0].uci;
-      } else if (rawStockfish?.lines.length === 1) {
-        topSfUci = rawStockfish.lines[0].uci;
-      }
-
-      const isGenuineChoicePoint = !rawStockfish || rawStockfish.lines.length < 2 || sfGap < 50 || isRootLevel;
-
-      // NEVER skip human-prior check when sfGap >= 120 on a non-obvious move so strict □ (<35% prior) is accurate!
-      const topSfMove = topSfUci ? pos.parseUci(topSfUci) : 0;
-      const topExpFreq = topSfUci ? (explorer?.moves.find((m) => m.uci === topSfUci)?.freq ?? 0) : 0;
-      const needOnlyMoveHumanCheck =
-        sfGap >= 120 &&
-        topSfMove !== 0 &&
-        !isObviousCaptureMove(pos, topSfMove, lastOppUci) &&
-        !((explorer?.total ?? 0) >= 20 && topExpFreq >= 0.35);
-
-      // Stage 2: Leela at genuine choice points (or as fallback intuition check when Maia unavailable) + Maia
-      const needLeela = Boolean(req.signals.leela) && (isGenuineChoicePoint || (needOnlyMoveHumanCheck && !req.signals.human));
-      const needHuman =
-        Boolean(req.signals.human) &&
-        (needOnlyMoveHumanCheck || (isGenuineChoicePoint && (req.elo <= 1850 || !req.signals.leela) && (explorer?.total ?? 0) < 120));
-
-      const [leela, human] = await Promise.all([
-        needLeela ? req.signals.leela!(node.fen, req.signal).catch(() => null) : Promise.resolve(null),
-        needHuman ? req.signals.human!(node.fen, req.elo, req.elo, req.signal).catch(() => null) : Promise.resolve(null),
-      ]);
-      throwIfAborted(req.signal);
-
-      if (leela && leela.moves.length > 0) signalsUsedSet.add('leela');
-      if (human && human.source !== 'none' && human.moves.length > 0) signalsUsedSet.add(human.source);
-
-      // Stage 2b: Targeted Stockfish `searchmoves` Safety Gate for popular Explorer/DB/Leela/Specialist moves
-      // that happened to fall just outside MultiPV (so solid 0.10-pawn theory moves are never blindly dropped!)
-      let stockfish: SignalStockfish | null = rawStockfish;
-      if (stockfish && stockfish.lines.length > 0 && req.signals.stockfish) {
-        const covered = new Set(stockfish.lines.map((l) => l.uci));
-        const legalSet = new Set(legal.map((m) => pos.moveToUci(m)));
-        const missing = new Set<string>();
-        const consider = (uci: string) => {
-          if (missing.size < 4 && legalSet.has(uci) && !covered.has(uci)) missing.add(uci);
-        };
-        if (explorer && explorer.total >= 15) {
-          for (const m of explorer.moves.slice(0, 4)) if (m.freq >= 0.08 && m.total >= 10) consider(m.uci);
-        }
-        if (dbTree && dbTree.total >= 10) {
-          for (const m of dbTree.moves.slice(0, 4)) {
-            if ((m.count >= 5 && m.count / dbTree.total >= 0.08) || (m.specialistCount ?? 0) >= 2) consider(m.uci);
-          }
-        }
-        if (leela) {
-          for (const m of leela.moves.slice(0, 4)) if (m.p >= 0.12) consider(m.uci);
-        }
-        if (isRootLevel) {
-          for (const [uci, sp] of rootSpecBonus) if (sp.weight >= 0.25) consider(uci);
-        }
-        if (missing.size > 0) {
-          const targets = [...missing];
-          const extra = await req.signals.stockfish(node.fen, targets.length, req.signal, targets).catch(() => null);
+      let pending = ourDecisionPending.get(key);
+      if (!pending) {
+        pending = (async (): Promise<ScoredCandidate | null> => {
+          const specsForNode = node.plyFromRoot <= 4 ? selectedNames : [];
+          // Local reference DB first (sub-ms SQLite): when rich, skip slow online Lichess Explorer HTTP calls!
+          const dbTree = req.signals.refTree
+            ? await req.signals.refTree(node.fen, specsForNode, req.signal).catch(() => null)
+            : null;
           throwIfAborted(req.signal);
-          if (extra?.lines.length) {
-            const mergedLines = [...stockfish.lines];
-            for (const l of extra.lines) {
-              if (missing.has(l.uci) && !covered.has(l.uci)) {
-                covered.add(l.uci);
-                mergedLines.push(l);
+          const dbRichEnough = Boolean(dbTree && dbTree.total >= (isRootLevel ? 100 : 35));
+          const useExpHere = Boolean(req.signals.explorer) && node.plyFromRoot <= 14 && !dbRichEnough;
+          // Wider MultiPV at opening crossroads so valid theoretical moves are evaluated directly
+          const sfMultiPv = node.plyFromRoot <= 6 ? 5 : 4;
+
+          // Stage 1: Stockfish MultiPV + Explorer (only if local DB did not already cover this position)
+          const [explorer, rawStockfish] = await Promise.all([
+            useExpHere ? req.signals.explorer!(node.fen, req.elo, req.signal).catch(() => null) : Promise.resolve(null),
+            req.signals.stockfish ? req.signals.stockfish(node.fen, sfMultiPv, req.signal).catch(() => null) : Promise.resolve(null),
+          ]);
+          throwIfAborted(req.signal);
+
+          if (explorer && explorer.total > 0) signalsUsedSet.add('lichess-explorer');
+          if (rawStockfish && rawStockfish.lines.length > 0) signalsUsedSet.add('stockfish');
+          if (dbTree && dbTree.total > 0) signalsUsedSet.add('reference-db');
+
+          let sfGap = 0;
+          let topSfUci: string | undefined;
+          if (rawStockfish && rawStockfish.lines.length >= 2) {
+            const sortedSf = [...rawStockfish.lines].sort((a, b) => evalToCp(b.cp, b.mate) - evalToCp(a.cp, a.mate));
+            sfGap = evalToCp(sortedSf[0].cp, sortedSf[0].mate) - evalToCp(sortedSf[1].cp, sortedSf[1].mate);
+            topSfUci = sortedSf[0].uci;
+          } else if (rawStockfish?.lines.length === 1) {
+            topSfUci = rawStockfish.lines[0].uci;
+          }
+
+          const isGenuineChoicePoint = !rawStockfish || rawStockfish.lines.length < 2 || sfGap < 50 || isRootLevel;
+
+          // NEVER skip human-prior check when sfGap >= 120 on a non-obvious move so strict □ (<35% prior) is accurate!
+          const topSfMove = topSfUci ? pos.parseUci(topSfUci) : 0;
+          const topExpFreq = topSfUci ? (explorer?.moves.find((m) => m.uci === topSfUci)?.freq ?? 0) : 0;
+          const topDbFreq =
+            topSfUci && dbTree && dbTree.total > 0
+              ? (dbTree.moves.find((m) => m.uci === topSfUci)?.count ?? 0) / dbTree.total
+              : 0;
+          const needOnlyMoveHumanCheck =
+            sfGap >= 120 &&
+            topSfMove !== 0 &&
+            !isObviousCaptureMove(pos, topSfMove, lastOppUci) &&
+            !((explorer?.total ?? 0) >= 20 && topExpFreq >= 0.35) &&
+            !((dbTree?.total ?? 0) >= 20 && topDbFreq >= 0.35);
+
+          // Stage 2: Leela at genuine choice points (or as fallback intuition check when Maia unavailable) + Maia
+          const needLeela = Boolean(req.signals.leela) && (isGenuineChoicePoint || (needOnlyMoveHumanCheck && !req.signals.human));
+          const needHuman =
+            Boolean(req.signals.human) &&
+            (needOnlyMoveHumanCheck ||
+              (isGenuineChoicePoint && (req.elo <= 1850 || !req.signals.leela) && (explorer?.total ?? 0) < 120 && (dbTree?.total ?? 0) < 120));
+
+          const [leela, human] = await Promise.all([
+            needLeela ? req.signals.leela!(node.fen, req.signal).catch(() => null) : Promise.resolve(null),
+            needHuman ? req.signals.human!(node.fen, req.elo, req.elo, req.signal).catch(() => null) : Promise.resolve(null),
+          ]);
+          throwIfAborted(req.signal);
+
+          if (leela && leela.moves.length > 0) signalsUsedSet.add('leela');
+          if (human && human.source !== 'none' && human.moves.length > 0) signalsUsedSet.add(human.source);
+
+          // Stage 2b: Targeted Stockfish `searchmoves` Safety Gate for popular Explorer/DB/Leela/Specialist moves
+          // that happened to fall just outside MultiPV (so solid 0.10-pawn theory moves are never blindly dropped!)
+          let stockfish: SignalStockfish | null = rawStockfish;
+          if (stockfish && stockfish.lines.length > 0 && req.signals.stockfish) {
+            const covered = new Set(stockfish.lines.map((l) => l.uci));
+            const legalSet = new Set(legal.map((m) => pos.moveToUci(m)));
+            const missing = new Set<string>();
+            const consider = (uci: string) => {
+              if (missing.size < 4 && legalSet.has(uci) && !covered.has(uci)) missing.add(uci);
+            };
+            if (explorer && explorer.total >= 15) {
+              for (const m of explorer.moves.slice(0, 4)) if (m.freq >= 0.08 && m.total >= 10) consider(m.uci);
+            }
+            if (dbTree && dbTree.total >= 10) {
+              for (const m of dbTree.moves.slice(0, 4)) {
+                if ((m.count >= 5 && m.count / dbTree.total >= 0.08) || (m.specialistCount ?? 0) >= 2) consider(m.uci);
               }
             }
-            stockfish = { lines: mergedLines };
+            if (leela) {
+              for (const m of leela.moves.slice(0, 4)) if (m.p >= 0.12) consider(m.uci);
+            }
+            if (isRootLevel) {
+              for (const [uci, sp] of rootSpecBonus) if (sp.weight >= 0.25) consider(uci);
+            }
+            if (missing.size > 0) {
+              const targets = [...missing];
+              const extra = await req.signals.stockfish(node.fen, targets.length, req.signal, targets).catch(() => null);
+              throwIfAborted(req.signal);
+              if (extra?.lines.length) {
+                const mergedLines = [...stockfish.lines];
+                for (const l of extra.lines) {
+                  if (missing.has(l.uci) && !covered.has(l.uci)) {
+                    covered.add(l.uci);
+                    mergedLines.push(l);
+                  }
+                }
+                stockfish = { lines: mergedLines };
+              }
+            }
           }
-        }
-      }
 
-      const ranked = scoreCandidateMoves({
-        fen: node.fen,
-        elo: req.elo,
-        style: req.style,
-        preset,
-        explorer,
-        human,
-        leela,
-        stockfish,
-        dbTree,
-        specialistBonus: isRootLevel ? rootSpecBonus : undefined,
-        lastOppUci,
-      });
-      best = ranked[0];
+          const ranked = scoreCandidateMoves({
+            fen: node.fen,
+            elo: req.elo,
+            style: req.style,
+            preset,
+            explorer,
+            human,
+            leela,
+            stockfish,
+            dbTree,
+            specialistBonus: isRootLevel ? rootSpecBonus : undefined,
+            lastOppUci,
+          });
+          const picked = ranked[0] ?? null;
+          if (picked) ourDecisionCache.set(key, picked);
+          return picked;
+        })();
+        ourDecisionPending.set(key, pending);
+        try {
+          best = await pending;
+        } finally {
+          ourDecisionPending.delete(key);
+        }
+      } else {
+        best = await pending;
+      }
       if (!best) return null;
-      ourDecisionCache.set(key, best);
     }
 
     const m = pos.parseUci(best.uci);
@@ -576,27 +668,42 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     const hit = oppReplyCache.get(cacheKey);
     if (hit) return hit;
 
-    const useExpHere = Boolean(req.signals.explorer) && node.plyFromRoot <= 14;
-    const [explorer, dbTree] = await Promise.all([
-      useExpHere ? req.signals.explorer!(node.fen, req.elo, req.signal).catch(() => null) : Promise.resolve(null),
-      req.signals.refTree ? req.signals.refTree(node.fen, [], req.signal).catch(() => null) : Promise.resolve(null),
-    ]);
-    throwIfAborted(req.signal);
+    const inflight = oppReplyPending.get(cacheKey);
+    if (inflight) return inflight;
 
-    const expN = explorer?.total ?? 0;
-    const dbN = dbTree?.total ?? 0;
-    const needMaia = Boolean(req.signals.human) && (isChapterSplit || (expN < 150 && dbN < 150));
-    const human = needMaia ? await req.signals.human!(node.fen, req.elo, req.elo, req.signal).catch(() => null) : null;
-    throwIfAborted(req.signal);
+    const job = (async (): Promise<OpponentReply[]> => {
+      // Local reference DB first: skip online Explorer HTTP round-trip when local DB already has rich coverage
+      const dbTree = req.signals.refTree ? await req.signals.refTree(node.fen, [], req.signal).catch(() => null) : null;
+      throwIfAborted(req.signal);
+      const dbRichThreshold = isChapterSplit ? 120 : node.plyFromRoot >= 8 ? 20 : 40;
+      const dbRichEnough = Boolean(dbTree && dbTree.total >= dbRichThreshold);
+      const useExpHere = Boolean(req.signals.explorer) && node.plyFromRoot <= 14 && !dbRichEnough;
 
-    if (explorer && explorer.total > 0) signalsUsedSet.add('lichess-explorer');
-    if (human && human.source !== 'none' && human.moves.length > 0) signalsUsedSet.add(human.source);
-    if (dbTree && dbTree.total > 0) signalsUsedSet.add('reference-db');
+      const explorer = useExpHere ? await req.signals.explorer!(node.fen, req.elo, req.signal).catch(() => null) : null;
+      throwIfAborted(req.signal);
 
-    const maxReplies = maxRepliesOverride ?? (isChapterSplit ? preset.maxChapters : preset.maxRepliesPerNode);
-    const replies = combineOpponentDistribution(node.fen, explorer, human, dbTree, preset, { isRoot: isChapterSplit, maxReplies });
-    oppReplyCache.set(cacheKey, replies);
-    return replies;
+      const expN = explorer?.total ?? 0;
+      const dbN = dbTree?.total ?? 0;
+      const needMaia = Boolean(req.signals.human) && (isChapterSplit || (expN < 150 && dbN < 150));
+      const human = needMaia ? await req.signals.human!(node.fen, req.elo, req.elo, req.signal).catch(() => null) : null;
+      throwIfAborted(req.signal);
+
+      if (explorer && explorer.total > 0) signalsUsedSet.add('lichess-explorer');
+      if (human && human.source !== 'none' && human.moves.length > 0) signalsUsedSet.add(human.source);
+      if (dbTree && dbTree.total > 0) signalsUsedSet.add('reference-db');
+
+      const maxReplies = maxRepliesOverride ?? (isChapterSplit ? preset.maxChapters : preset.maxRepliesPerNode);
+      const replies = combineOpponentDistribution(node.fen, explorer, human, dbTree, preset, { isRoot: isChapterSplit, maxReplies });
+      oppReplyCache.set(cacheKey, replies);
+      return replies;
+    })();
+
+    oppReplyPending.set(cacheKey, job);
+    try {
+      return await job;
+    } finally {
+      oppReplyPending.delete(cacheKey);
+    }
   };
 
   /** Create a detached opponent reply node (used when planning independent split chapters without tree aliasing). */
@@ -688,22 +795,29 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       oppNode.san &&
       nowOurCp !== null
     ) {
+      const punishPvUci = ourChild.chosen?.pvUci?.length
+        ? ourChild.chosen.pvUci
+        : ourChild.uci
+          ? [ourChild.uci]
+          : undefined;
       parentOur.chosen.trap = {
         replySan: oppNode.san,
         replyUci: oppNode.uci,
         replyProb: oppNode.replyMeta.prob,
         punishCp: nowOurCp,
+        ...(punishPvUci ? { punishPvUci } : {}),
+        ...(ourChild.chosen?.evalMate !== undefined ? { punishMate: ourChild.chosen.evalMate } : {}),
       };
     }
   };
 
-  // Dynamic root scan: wider at higher Elo so rich openings don't drop real systems, while narrow openings stay compact
-  const MAX_DYNAMIC_CHAPTERS = req.elo <= 1100 ? 5 : 10;
+  // Dynamic root scan: wider at higher Elo and uncapped-tournament mode so rich openings keep all major systems
+  const MAX_DYNAMIC_CHAPTERS = isTournament ? 16 : req.elo <= 1100 ? 5 : 10;
   const DOMINANT_SPLIT_PROB = 0.36;
   const FORCED_REPLY_PROB = 0.7;
-  const SUBSYSTEM_MIN_COND_PROB = 0.12;
-  const SIDELINE_REACH_THRESHOLD = 0.08;
-  const maxRootScan = req.elo >= 1600 ? 10 : req.elo >= 1200 ? 8 : 6;
+  const SUBSYSTEM_MIN_COND_PROB = isTournament ? 0.09 : 0.12;
+  const SIDELINE_REACH_THRESHOLD = isTournament ? 0.05 : 0.08;
+  const maxRootScan = isTournament ? 14 : req.elo >= 1600 ? 10 : req.elo >= 1200 ? 8 : 6;
 
   const rootReplySpecs = await getOpponentReplies(chapterParent, true, maxRootScan);
   const plans: ChapterPlan[] = [];
@@ -968,9 +1082,10 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
 
   // Allocate proportional budgets (reachProb^0.55) and depths (full for main systems, ~65% for rare/sidelines)
   const chapterCount = Math.max(1, plans.length);
+  const maxDynScale = isTournament ? 1.85 : 1.38;
   const dynamicScale =
     chapterCount > preset.maxChapters
-      ? Math.min(1.38, 1 + 0.08 * (chapterCount - preset.maxChapters))
+      ? Math.min(maxDynScale, 1 + 0.08 * (chapterCount - preset.maxChapters))
       : Math.max(0.78, chapterCount / Math.max(1, preset.maxChapters));
   const totalBudgetPool = req.maxPositions
     ? Math.max(chapterCount * 4, req.maxPositions - totalExpandedOur)
@@ -1167,8 +1282,8 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     return lastOur;
   };
 
-  // Expand each dynamically planned chapter with its proportional budget & target depth
-  for (const plan of plans) {
+  // Expand each dynamically planned chapter (in parallel across chapters when backed by a parallel Stockfish pool)
+  const expandChapterPlan = async (plan: ChapterPlan): Promise<void> => {
     throwIfAborted(req.signal);
 
     if (plan.kind === 'sidelines' && plan.oppNodes.length > 1) {
@@ -1201,11 +1316,11 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
           }
         }
       }
-      continue;
+      return;
     }
 
     const repNode = plan.oppNodes[0];
-    if (!repNode) continue;
+    if (!repNode) return;
     const budgetState = { used: 0, limit: plan.budget };
     const sidelines: SidelineSeed[] = [];
 
@@ -1232,18 +1347,37 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       const sideOpp = attachReply(seed.parentOur, seed.reply);
       if (!sideOpp) continue;
 
-      const nestedSeeds: SidelineSeed[] | null = req.elo >= 1800 && remaining >= minNeededForSideline * 3 ? [] : null;
+      const nestedSeeds: SidelineSeed[] | null =
+        (isTournament || req.elo >= 1800) && remaining >= minNeededForSideline * 3 ? [] : null;
       await expandSpine(sideOpp, seed.parentOur, sideTargetPly, budgetState, nestedSeeds, seed.preview);
-      if (nestedSeeds?.length && budgetState.limit - budgetState.used >= minNeededForSideline) {
+      if (nestedSeeds?.length) {
         nestedSeeds.sort((a, b) => b.priority - a.priority);
-        const topNested = nestedSeeds[0];
-        const nestedOpp = attachReply(topNested.parentOur, topNested.reply);
-        if (nestedOpp) {
+        const maxNested = isTournament ? 2 : 1;
+        for (const topNested of nestedSeeds.slice(0, maxNested)) {
+          if (budgetState.limit - budgetState.used < minNeededForSideline) break;
+          const nestedOpp = attachReply(topNested.parentOur, topNested.reply);
+          if (!nestedOpp) continue;
           const nestedTarget = Math.min(plan.targetMaxPly, topNested.parentOur.plyFromRoot + Math.max(4, preset.minSidelinePlies - 2));
           await expandSpine(nestedOpp, topNested.parentOur, nestedTarget, budgetState, null, topNested.preview);
         }
       }
     }
+  };
+
+  const workerCount = Math.max(1, Math.min(4, Math.round(req.concurrency ?? 1), plans.length));
+  if (workerCount <= 1) {
+    for (const plan of plans) await expandChapterPlan(plan);
+  } else {
+    let nextIdx = 0;
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (true) {
+        throwIfAborted(req.signal);
+        const idx = nextIdx++;
+        if (idx >= plans.length) break;
+        await expandChapterPlan(plans[idx]);
+      }
+    });
+    await Promise.all(workers);
   }
 
   emitProgress('formatting');
@@ -1348,15 +1482,16 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       if (m) {
         cursor = game.addMove(cursor, m, p);
         if (chapterParent.chosen) {
-          const ann = annotateOurMoveClean(chapterParent, req.side, false, false, cursor.ply, lastOnlyMovePly);
+          const ann = annotateOurMoveClean(chapterParent, parentFen, req.side, lang, false, false, undefined, cursor.ply, lastOnlyMovePly);
           if (ann.emittedOnlyMove) lastOnlyMovePly = cursor.ply;
-          applyVerifiedAnnotation(cursor, parentFen, chapterParent.uci, undefined, ann.nags, ann.shapes, chStats);
+          applyVerifiedAnnotation(cursor, parentFen, chapterParent.uci, undefined, ann.nags, ann.shapes, ann.comment, chStats);
         }
         lastUci = chapterParent.uci;
       }
     }
 
     // Walk any shared dominant-branch prefix steps (e.g. 3. e3 c5) cleanly before the chapter's branching point
+    let prefixMistakeOrigin: string | undefined;
     for (const step of plan.prefixSteps) {
       if (!step.node.uci) continue;
       const p = cursor.position();
@@ -1366,14 +1501,16 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       cursor = game.addMove(cursor, m, p);
       chStats.positions++;
       if (step.isOurs) {
-        const ann = annotateOurMoveClean(step.node, req.side, false, false, cursor.ply, lastOnlyMovePly);
+        const ann = annotateOurMoveClean(step.node, parentFen, req.side, lang, false, false, prefixMistakeOrigin, cursor.ply, lastOnlyMovePly);
         if (ann.emittedOnlyMove) lastOnlyMovePly = cursor.ply;
-        applyVerifiedAnnotation(cursor, parentFen, step.node.uci, lastUci, ann.nags, ann.shapes, chStats);
+        applyVerifiedAnnotation(cursor, parentFen, step.node.uci, lastUci, ann.nags, ann.shapes, ann.comment, chStats);
       } else {
         const oppNags: number[] = [];
-        if (step.node.oppMistake === 'mistake') oppNags.push(2);
-        else if (step.node.oppMistake === 'dubious') oppNags.push(6);
-        applyVerifiedAnnotation(cursor, parentFen, step.node.uci, lastUci, oppNags, [], chStats);
+        if (step.node.oppMistake === 'mistake') {
+          oppNags.push(2);
+          prefixMistakeOrigin = parentFen;
+        } else if (step.node.oppMistake === 'dubious') oppNags.push(6);
+        applyVerifiedAnnotation(cursor, parentFen, step.node.uci, lastUci, oppNags, [], '', chStats);
       }
       lastUci = step.node.uci;
     }
@@ -1388,9 +1525,10 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
         children: plan.oppNodes,
       };
       chStats.maxFullMove = Math.max(chStats.maxFullMove, Math.ceil(cursor.ply / 2));
-      populateGameTree(game, cursor, wrapper, req.side, lastOnlyMovePly, chStats);
+      populateGameTree(game, cursor, wrapper, req.side, lang, lastOnlyMovePly, prefixMistakeOrigin, chStats);
     } else {
       const repNode = plan.oppNodes[0];
+      let repMistakeOrigin = prefixMistakeOrigin;
       if (repNode && repNode.uci) {
         const p = cursor.position();
         const parentFen = cursor.fen;
@@ -1398,13 +1536,15 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
         if (m) {
           cursor = game.addMove(cursor, m, p);
           const oppNags: number[] = [];
-          if (repNode.oppMistake === 'mistake') oppNags.push(2);
-          else if (repNode.oppMistake === 'dubious') oppNags.push(6);
-          applyVerifiedAnnotation(cursor, parentFen, repNode.uci, lastUci, oppNags, [], chStats);
+          if (repNode.oppMistake === 'mistake') {
+            oppNags.push(2);
+            repMistakeOrigin = parentFen;
+          } else if (repNode.oppMistake === 'dubious') oppNags.push(6);
+          applyVerifiedAnnotation(cursor, parentFen, repNode.uci, lastUci, oppNags, [], '', chStats);
         }
       }
       chStats.maxFullMove = Math.max(chStats.maxFullMove, Math.ceil(cursor.ply / 2));
-      populateGameTree(game, cursor, repNode, req.side, lastOnlyMovePly, chStats);
+      populateGameTree(game, cursor, repNode, req.side, lang, lastOnlyMovePly, repMistakeOrigin, chStats);
     }
 
     totalAuditStripped += chStats.auditStripped;

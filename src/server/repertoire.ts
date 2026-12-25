@@ -5,6 +5,7 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import { BLACK, Position, START_FEN, WHITE } from '../core/chess.ts';
 import { replayMainline, tokenToMove } from '../core/codec.ts';
 import {
@@ -25,6 +26,7 @@ import {
 import type { AnalysisManager } from './analysis.ts';
 import { GF_DELETED, type GameDatabase } from './db/store.ts';
 import { PositionIndex } from './db/posindex.ts';
+import { UciEngine, type AnalysisUpdate } from './engine.ts';
 import { LichessExplorerClient } from './explorer.ts';
 import type { Router } from './http.ts';
 import { HttpError, type EngineConfig, type Library } from './library.ts';
@@ -308,6 +310,158 @@ function queryDbTree(
   return { total: Math.max(total, moves.reduce((s, m) => s + m.count, 0)), moves };
 }
 
+/** Default parallel Stockfish worker count for repertoire builds (capped at 3 to stay light on 8 GB RAM). */
+export function defaultRepertoireWorkers(cpuCount = os.cpus().length): number {
+  return Math.max(1, Math.min(3, Math.floor(cpuCount / 2)));
+}
+
+interface PoolJob {
+  fen: string;
+  limits: { depth?: number; movetime?: number; searchmoves?: string[] };
+  multipv: number;
+  signal?: AbortSignal;
+  resolve: (u: AnalysisUpdate) => void;
+  reject: (err: Error) => void;
+}
+
+/**
+ * Lightweight parallel UCI worker pool for Repertoire Builder Stockfish queries.
+ * Spawns up to `maxWorkers` single-thread (`Threads=1, Hash=32`) instances lazily on demand
+ * and tears down every worker cleanly in `close()`.
+ */
+export class StockfishPool {
+  readonly exe: string;
+  readonly args: string[];
+  readonly maxWorkers: number;
+  private readonly hashMb: number;
+  private readonly workers: UciEngine[] = [];
+  private readonly idle: UciEngine[] = [];
+  private readonly queue: PoolJob[] = [];
+  private starting = 0;
+  private closed = false;
+
+  constructor(exe: string, maxWorkers = defaultRepertoireWorkers(), opts: { hashMb?: number; args?: string[] } = {}) {
+    this.exe = exe;
+    this.args = opts.args ?? [];
+    this.maxWorkers = Math.max(1, Math.min(4, Math.round(maxWorkers)));
+    this.hashMb = Math.max(16, Math.min(64, opts.hashMb ?? 32));
+  }
+
+  evaluate(
+    fen: string,
+    limits: { depth?: number; movetime?: number; searchmoves?: string[] },
+    multipv: number,
+    signal?: AbortSignal,
+  ): Promise<AnalysisUpdate> {
+    if (this.closed) return Promise.reject(new Error('StockfishPool closed'));
+    if (signal?.aborted) return Promise.reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+
+    return new Promise<AnalysisUpdate>((resolve, reject) => {
+      const job: PoolJob = { fen, limits, multipv, signal, resolve, reject };
+      if (signal) {
+        const onAbort = () => {
+          const idx = this.queue.indexOf(job);
+          if (idx >= 0) {
+            this.queue.splice(idx, 1);
+            reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+          }
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      this.queue.push(job);
+      this.pump();
+    });
+  }
+
+  private pump(): void {
+    if (this.closed) return;
+    while (this.queue.length > 0 && this.idle.length > 0) {
+      const worker = this.idle.pop()!;
+      const job = this.queue.shift()!;
+      void this.runJob(worker, job);
+    }
+    if (this.queue.length > 0 && this.workers.length + this.starting < this.maxWorkers) {
+      this.starting++;
+      void this.spawnWorker();
+    }
+  }
+
+  private async spawnWorker(): Promise<void> {
+    const eng = new UciEngine(this.exe, this.args);
+    try {
+      await eng.start();
+      if (this.closed) {
+        await eng.quit();
+        return;
+      }
+      eng.setOption('Threads', 1);
+      eng.setOption('Hash', this.hashMb);
+      eng.setOption('UCI_ShowWDL', true);
+      await eng.ready();
+      if (this.closed) {
+        await eng.quit();
+        return;
+      }
+      this.workers.push(eng);
+      this.idle.push(eng);
+    } catch (err) {
+      if (this.workers.length === 0 && this.starting <= 1) {
+        // Every worker failed to start; reject waiting jobs so caller can fall back cleanly
+        while (this.queue.length > 0) {
+          this.queue.shift()!.reject(err as Error);
+        }
+      }
+    } finally {
+      this.starting--;
+      this.pump();
+    }
+  }
+
+  private async runJob(worker: UciEngine, job: PoolJob): Promise<void> {
+    if (job.signal?.aborted) {
+      job.reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      if (!this.closed && !worker.exited) {
+        this.idle.push(worker);
+        this.pump();
+      }
+      return;
+    }
+    const onAbort = () => {
+      void worker.stop();
+    };
+    job.signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const res = await worker.analyse(job.fen, job.limits, job.multipv, () => {}, 250);
+      if (job.signal?.aborted) job.reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      else job.resolve(res);
+    } catch (err) {
+      job.reject(err as Error);
+    } finally {
+      job.signal?.removeEventListener('abort', onAbort);
+      if (!this.closed && !worker.exited) {
+        this.idle.push(worker);
+        this.pump();
+      } else {
+        const idx = this.workers.indexOf(worker);
+        if (idx >= 0) this.workers.splice(idx, 1);
+        this.pump();
+      }
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    while (this.queue.length > 0) {
+      this.queue.shift()!.reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    }
+    const closing = [...this.workers];
+    this.workers.length = 0;
+    this.idle.length = 0;
+    await Promise.all(closing.map((w) => w.quit().catch(() => {})));
+  }
+}
+
 export interface ServerSignalOptions {
   useExplorer?: boolean;
   useHuman?: boolean;
@@ -316,6 +470,8 @@ export interface ServerSignalOptions {
   refDbId?: string | null;
   stockfishDepth?: number;
   leelaNodes?: number;
+  /** Optional parallel Stockfish pool owned by the caller (caller closes it in `finally`) */
+  stockfishPool?: StockfishPool;
 }
 
 /** Build a live 6-Signal provider object wired to local engines, Maia-2/Maia-1, Explorer, and SQLite DB. */
@@ -334,6 +490,7 @@ export function createServerSignals(
 
   const sfCache = new Map<string, SignalStockfish>();
   const leelaCache = new Map<string, Awaited<ReturnType<NonNullable<RepertoireSignals['leela']>>>>();
+  const dbTreeCache = new Map<string, SignalDbTree | null>();
 
   const refHandle = (() => {
     if (!opts.refDbId) return null;
@@ -399,7 +556,17 @@ export function createServerSignals(
             movetime: cleanMoves ? 160 : 220,
             ...(cleanMoves ? { searchmoves: cleanMoves } : {}),
           };
-          const u = await analysis.evaluate(sfCfg.id, fen, limits, { UCI_ShowWDL: true }, false, effMultiPv);
+          let u: AnalysisUpdate;
+          if (opts.stockfishPool) {
+            try {
+              u = await opts.stockfishPool.evaluate(fen, limits, effMultiPv, signal);
+            } catch (err) {
+              if (signal?.aborted || (err as Error)?.name === 'AbortError') throw err;
+              u = await analysis.evaluate(sfCfg.id, fen, limits, { UCI_ShowWDL: true }, false, effMultiPv);
+            }
+          } else {
+            u = await analysis.evaluate(sfCfg.id, fen, limits, { UCI_ShowWDL: true }, false, effMultiPv);
+          }
           const lines: SignalStockfish['lines'] = [];
           for (const line of u.lines) {
             if (!line.uci[0] || !line.san[0]) continue;
@@ -422,7 +589,12 @@ export function createServerSignals(
     refTree: refHandle
       ? async (fen, specialistNames, signal) => {
           if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-          return queryDbTree(refHandle.db, refHandle.index, fen, specialistNames);
+          const specKey = specialistNames.length ? [...specialistNames].map((n) => n.toLowerCase()).sort().join(',') : '';
+          const key = `${fen.split(/\s+/).slice(0, 4).join(' ')}|${specKey}`;
+          if (dbTreeCache.has(key)) return dbTreeCache.get(key) ?? null;
+          const res = queryDbTree(refHandle.db, refHandle.index, fen, specialistNames);
+          dbTreeCache.set(key, res);
+          return res;
         }
       : undefined,
   };
@@ -511,7 +683,8 @@ export function registerRepertoire(r: Router, lib: Library, analysis: AnalysisMa
     const rawStyle = String(req.body?.style ?? 'solid') as RepertoireStyle;
     const style: RepertoireStyle = VALID_STYLES.has(rawStyle) ? rawStyle : 'solid';
     const rawDepth = String(req.body?.depthMode ?? 'standard') as RepertoireDepthMode;
-    const depthMode: RepertoireDepthMode = rawDepth === 'quick' || rawDepth === 'deep' ? rawDepth : 'standard';
+    const depthMode: RepertoireDepthMode =
+      rawDepth === 'quick' || rawDepth === 'deep' || rawDepth === 'tournament' ? rawDepth : 'standard';
     const lang: 'el' | 'en' = req.body?.lang === 'en' ? 'en' : 'el';
     const rootMovesSan: string[] | undefined = Array.isArray(req.body?.rootMovesSan)
       ? req.body.rootMovesSan.filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
@@ -537,12 +710,17 @@ export function registerRepertoire(r: Router, lib: Library, analysis: AnalysisMa
       if (j.status !== 'running') jobs.delete(jid);
     }
 
+    const sfCfg = req.body?.useStockfish !== false ? findStockfishEngine(lib.settings.engines, lib.settings.defaultEngine) : null;
+    const workers = sfCfg && fs.existsSync(sfCfg.path) ? defaultRepertoireWorkers() : 1;
+    const sfPool = workers > 1 && sfCfg ? new StockfishPool(sfCfg.path, workers, { args: sfCfg.args }) : undefined;
+
     const signals = createServerSignals(lib, analysis, explorer, humanPredictor, {
       useExplorer: req.body?.useExplorer !== false,
       useHuman: req.body?.useHuman !== false,
       useLeela: req.body?.useLeela !== false,
       useStockfish: req.body?.useStockfish !== false,
       refDbId,
+      ...(sfPool ? { stockfishPool: sfPool } : {}),
     });
 
     void (async () => {
@@ -579,6 +757,7 @@ export function registerRepertoire(r: Router, lib: Library, analysis: AnalysisMa
           style,
           depthMode,
           lang,
+          concurrency: sfPool ? workers : 1,
           selectedSpecialists,
           specialists,
           signals,
@@ -598,6 +777,8 @@ export function registerRepertoire(r: Router, lib: Library, analysis: AnalysisMa
           job.status = 'error';
           job.error = (err as Error).message;
         }
+      } finally {
+        await sfPool?.close();
       }
       emitJob(job);
     })();

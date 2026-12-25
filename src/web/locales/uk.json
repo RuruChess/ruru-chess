@@ -1519,7 +1519,6 @@
   "Copy Brief": "Скопіювати Brief",
   "Custom OpenAI-compatible": "Власний OpenAI-сумісний сервер",
   "Custom Opening": "Власний дебют",
-  "Deep Tournament": "Глибокий турнір",
   "Depth:": "Глибина:",
   "Detect models": "Виявити моделі",
   "Disabled in Settings": "Вимкнено в Налаштуваннях",
@@ -1983,5 +1982,6 @@
   "Hide board again": "Знову сховати дошку",
   "Speak last move": "Озвучити останній хід",
   "peek": "підказка",
-  "peeks": "підказки"
+  "peeks": "підказки",
+  "Tournament (Full)": "Турнір (Повний)"
 }

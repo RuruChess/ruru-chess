@@ -739,7 +739,6 @@
   "Deck": "Baralho",
   "Decline": "Recusar",
   "Deep": "Profunda",
-  "Deep Tournament": "Torneio Profundo",
   "Deep audit across 314 games reducing false material, fork, and mate comments, new tactical detectors, only-move symbol □ (NAG 7), 1-click Clear analysis with Undo, annotation symbols toggle, improved See details with a close button, and layout fixes so the Coach card is never clipped.": "Auditoria profunda em 314 partidas, reduzindo comentários falsos sobre material, garfo e mate, novos detectores táticos, símbolo de único lance □ (NAG 7), Limpar análise com 1 clique e opção de Desfazer, opção para mostrar ou ocultar os símbolos de anotação, Ver detalhes aprimorado com botão de fechar e correções de layout para que o cartão do Treinador nunca fique cortado.",
   "Deep calculation": "Cálculo profundo",
   "Deeper check of key moments": "Verificação mais profunda dos momentos-chave",
@@ -4557,5 +4556,6 @@
   "Hide board again": "Ocultar o tabuleiro novamente",
   "Speak last move": "Falar o último lance",
   "peek": "espiada",
-  "peeks": "espiadas"
+  "peeks": "espiadas",
+  "Tournament (Full)": "Torneio (Completo)"
 }

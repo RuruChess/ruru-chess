@@ -1519,7 +1519,6 @@
   "Copy Brief": "Brief nusxalash",
   "Custom OpenAI-compatible": "Maxsus OpenAI mos",
   "Custom Opening": "Maxsus debyut",
-  "Deep Tournament": "Chuqur turnir",
   "Depth:": "Chuqurlik:",
   "Detect models": "Modellarni aniqlash",
   "Disabled in Settings": "Sozlamalarda o'chirilgan",
@@ -1983,5 +1982,6 @@
   "Hide board again": "Taxtani yana yashirish",
   "Speak last move": "Oxirgi yurishni aytish",
   "peek": "qarash",
-  "peeks": "qarash"
+  "peeks": "qarash",
+  "Tournament (Full)": "Turnir (To'liq)"
 }

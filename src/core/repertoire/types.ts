@@ -8,7 +8,7 @@ export type RepertoireSide = 'white' | 'black';
 
 export type RepertoireStyle = 'solid' | 'aggressive' | 'simple' | 'gm';
 
-export type RepertoireDepthMode = 'quick' | 'standard' | 'deep';
+export type RepertoireDepthMode = 'quick' | 'standard' | 'deep' | 'tournament';
 
 export interface EloPreset {
   id: 'club_beginner' | 'developing' | 'intermediate' | 'advanced' | 'master';
@@ -129,6 +129,23 @@ export function presetForElo(elo: number, depthMode: RepertoireDepthMode = 'stan
     }
   }
   if (depthMode === 'standard') return base;
+  if (depthMode === 'tournament') {
+    const extraFullMoves = Math.max(16, Math.min(26, Math.round(base.extraFullMoves * 1.55)));
+    const maxChapters = Math.max(10, Math.min(16, base.maxChapters + 6));
+    const positionsPerChapter = Math.max(90, Math.round(base.positionsPerChapter * 2.8));
+    const minSidelinePlies = Math.max(8, Math.round(base.minSidelinePlies * 1.35));
+    return {
+      ...base,
+      extraFullMoves,
+      opponentCoverage: Math.min(0.96, Math.round((base.opponentCoverage + 0.05) * 100) / 100),
+      maxRepliesPerNode: Math.min(5, base.maxRepliesPerNode + 1),
+      maxChapters,
+      minReplyProb: Math.max(0.025, Math.round(base.minReplyProb * 0.65 * 1000) / 1000),
+      minSidelinePlies,
+      positionsPerChapter,
+      maxPositions: positionsPerChapter * maxChapters,
+    };
+  }
   const depthScale = depthMode === 'quick' ? 0.72 : 1.25;
   const budgetScale = depthMode === 'quick' ? 0.65 : 1.45;
   const extraFullMoves = Math.max(4, Math.min(20, Math.round(base.extraFullMoves * depthScale)));
@@ -325,12 +342,22 @@ export interface ScoredCandidate {
   isRecapture?: boolean;
   /** verified engine continuation starting with this move (Leela PV preferred, Stockfish PV fallback) */
   pvUci?: string[];
+  /** concrete verified refutation of the best alternative when the gap is sharp (>= 110cp) */
+  refutation?: {
+    altSan: string;
+    altUci: string;
+    pvUci: string[];
+    lossCp: number;
+    allowsMate?: boolean;
+  };
   /** detected practical trap against opponent at target Elo */
   trap?: {
     replySan: string;
     replyUci: string;
     replyProb: number;
     punishCp: number;
+    punishPvUci?: string[];
+    punishMate?: number | null;
   };
 }
 
@@ -369,6 +396,8 @@ export interface RepertoireBuildRequest {
   lang?: 'el' | 'en';
   maxExtraFullMoves?: number;
   maxPositions?: number;
+  /** Maximum chapters expanded concurrently when backed by a parallel Stockfish pool (default 1) */
+  concurrency?: number;
   selectedSpecialists?: string[];
   specialists?: GmSpecialist[];
   signals: RepertoireSignals;

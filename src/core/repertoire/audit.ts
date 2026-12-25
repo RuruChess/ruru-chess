@@ -279,16 +279,23 @@ export function verifyAnnotationAtNode(ctx: NodeAuditContext): AuditIssue[] {
     push('glued_plan', 'Comment contains glued single-side arrow chain ("->")');
   }
 
-  // 4. Numbered SAN continuations ("12. Bxc6 Nxc6 13. exf6 Qxf6")
+  // 4. Numbered SAN continuations ("12. Bxc6 Nxc6 13. exf6 Qxf6" or alternative refutation from `before`)
   for (const seq of extractNumberedContinuations(text)) {
-    if (seq.startNum !== after.fullmove || seq.startsBlack !== (after.turn === BLACK)) {
+    const matchesAfter = seq.startNum === after.fullmove && seq.startsBlack === (after.turn === BLACK);
+    const matchesBeforeAlt =
+      !matchesAfter &&
+      seq.startNum === before.fullmove &&
+      seq.startsBlack === (before.turn === BLACK) &&
+      seq.moves[0] !== ctx.san;
+
+    if (!matchesAfter && !matchesBeforeAlt) {
       push(
         'continuation_turn_mismatch',
         `Continuation starts at ${seq.startNum}${seq.startsBlack ? '...' : '.'} but position is ${after.fullmove}${after.turn === BLACK ? '...' : '.'}`,
       );
       continue;
     }
-    const sim = after.clone();
+    const sim = matchesAfter ? after.clone() : before.clone();
     for (const tok of seq.moves) {
       const sm = sim.parseSan(tok);
       if (!sm) {

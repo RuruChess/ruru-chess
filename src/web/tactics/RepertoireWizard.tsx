@@ -559,7 +559,8 @@ export function RepertoireWizard({
                   [
                     ['quick', L('Γρήγορο', 'Quick')],
                     ['standard', L('Κανονικό', 'Standard')],
-                    ['deep', L('Βαθύ Τουρνουά', 'Deep Tournament')],
+                    ['deep', L('Βαθύ', 'Deep')],
+                    ['tournament', L('Τουρνουά (Πλήρες)', 'Tournament (Full)')],
                   ] as Array<[RepertoireDepthMode, string]>
                 ).map(([k, label]) => (
                   <button
