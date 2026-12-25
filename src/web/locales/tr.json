@@ -1960,5 +1960,17 @@
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same 12 puzzles.": "Arkadaşlar hesap olmadan tarayıcıdan veya Ruru üzerinden katılır. Herkes aynı 12 bulmacayı çözer.",
   "Night Flight - Ruru": "Gece Uçuşu - Ruru",
   "You are invited to a Night Flight race": "Bir Gece Uçuşu yarışına davet edildiniz",
-  "Join the race": "Yarışa katıl"
+  "Join the race": "Yarışa katıl",
+  "Speak now… release to send": "Şimdi konuşun… göndermek için bırakın",
+  "Push-to-talk: hold this button or Space (Alt+M closes the mic)": "Bas-konuş: bu düğmeyi veya Boşluk tuşunu basılı tutun (Alt+M mikrofonu kapatır)",
+  "Not clear enough. Say it again.": "Yeterince net değil. Tekrar söyleyin.",
+  "Voice calibration (15s)": "Ses kalibrasyonu (15 sn)",
+  "Opening the local speech model…": "Yerel konuşma modeli açılıyor…",
+  "Say each move shown below in English. No audio is saved: only eight numbers for the letters a to h are kept.": "Aşağıda gösterilen her hamleyi İngilizce söyleyin. Ses kaydedilmez: yalnızca a ile h harfleri için sekiz sayı saklanır.",
+  "or \"{nato}\"": "veya \"{nato}\"",
+  "Your voice is calibrated.": "Sesiniz kalibre edildi.",
+  "You can clear this any time with \"Forget my voice\".": "Bunu istediğiniz zaman \"Sesimi unut\" ile silebilirsiniz.",
+  "Push-to-talk: hold Space or the microphone button to speak a move": "Bas-konuş: hamle söylemek için Boşluk tuşunu veya mikrofon düğmesini basılı tutun",
+  "Speak opponent’s move aloud (auto-mutes the microphone)": "Rakibin hamlesini sesli oku (mikrofonu otomatik sessize alır)",
+  "Calibrate voice (15s)": "Sesi kalibre et (15 sn)"
 }

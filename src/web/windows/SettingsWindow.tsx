@@ -19,6 +19,7 @@ import { Lc0Install } from '../components/Lc0Install.tsx';
 import { Maia2Install } from '../components/Maia2Install.tsx';
 import { AssistantSettings } from '../assistant/AssistantSettings.tsx';
 import { McpSettings } from '../assistant/Mcp.tsx';
+import { VoiceCalibrationDialog } from './VoiceCalibration.tsx';
 import { AboutSection, useAppInfo } from '../components/About.tsx';
 import { MyGamesSetting } from '../components/MyGamesSetting.tsx';
 import { previewSound, soundThemeName, soundThemeNote } from '../components/SoundControl.tsx';
@@ -423,8 +424,30 @@ export function SettingsWindow() {
                 <span>{L('Κίνηση με ένα κλικ στον προορισμό (όταν πάει εκεί ένα μόνο κομμάτι)', 'One-click move on the target square (when only one piece can go there)')}</span>
               </label>
               <label className="check wide">
-                <input type="checkbox" checked={ui.voiceHandsFree === true} onChange={(e) => setUi('voiceHandsFree', e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={ui.voiceHandsFree === true}
+                  onChange={(e) => {
+                    setUi('voiceHandsFree', e.target.checked);
+                    if (e.target.checked) setUi('voicePushToTalk', false);
+                  }}
+                />
                 <span>{L('Χωρίς χέρια: το μικρόφωνο ανοίγει μαζί με τη σκακιέρα («sleep» και «wake up» με τη φωνή)', 'Hands-free: the microphone opens with the board ("sleep" and "wake up" by voice)')}</span>
+              </label>
+              <label className="check wide">
+                <input
+                  type="checkbox"
+                  checked={ui.voicePushToTalk === true}
+                  onChange={(e) => {
+                    setUi('voicePushToTalk', e.target.checked);
+                    if (e.target.checked) setUi('voiceHandsFree', false);
+                  }}
+                />
+                <span>{L('Πάτα και μίλα (Push-to-talk): κράτα πατημένο το Space ή το μικρόφωνο για να πεις κίνηση', 'Push-to-talk: hold Space or the microphone button to speak a move')}</span>
+              </label>
+              <label className="check wide">
+                <input type="checkbox" checked={ui.voiceSpeakOpponent === true} onChange={(e) => setUi('voiceSpeakOpponent', e.target.checked)} />
+                <span>{L('Εκφώνηση κίνησης αντιπάλου (με αυτόματη σίγαση μικροφώνου)', 'Speak opponent’s move aloud (auto-mutes the microphone)')}</span>
               </label>
               <ForgetVoice />
               <Field label={L(`Κίνηση κομματιών: ${draft.animationMs ? `${draft.animationMs} ms` : 'χωρίς'}`, `Piece movement: ${draft.animationMs ? `${draft.animationMs} ms` : 'off'}`)}>
@@ -688,20 +711,28 @@ export function SettingsWindow() {
   );
 }
 
-/** Eight numbers are all that is kept about a voice; this removes them. Shown only when there are any. */
+/** Calibration (~15s) and clearing of the eight numbers kept about a voice. */
 function ForgetVoice() {
   const [learned, setLearned] = useState(false);
-  useEffect(() => {
+  const [calibrating, setCalibrating] = useState(false);
+  const refresh = () =>
     void api
       .get<MoveEarsStatus>('/api/assistant/moves')
       .then((s) => setLearned(s.learned))
       .catch(() => {});
-  }, []);
-  if (!learned) return null;
+  useEffect(refresh, []);
   return (
-    <button className="wide" onClick={() => void api.del('/api/assistant/moves/voice').then(() => setLearned(false), reportError)}>
-      {L('Ξέχνα τη φωνή μου', 'Forget my voice')}
-    </button>
+    <div className="voice-cal-actions wide">
+      <button type="button" onClick={() => setCalibrating(true)}>
+        {L('Ρύθμιση φωνής (15″)', 'Calibrate voice (15s)')}
+      </button>
+      {learned && (
+        <button type="button" onClick={() => void api.del('/api/assistant/moves/voice').then(() => setLearned(false), reportError)}>
+          {L('Ξέχνα τη φωνή μου', 'Forget my voice')}
+        </button>
+      )}
+      {calibrating && <VoiceCalibrationDialog onDone={refresh} onClose={() => setCalibrating(false)} />}
+    </div>
   );
 }
 

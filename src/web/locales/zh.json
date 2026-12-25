@@ -1960,5 +1960,17 @@
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same 12 puzzles.": "好友无需账号即可在浏览器或 Ruru 中加入。所有人解答相同的 12 道战术题。",
   "Night Flight - Ruru": "夜航竞赛 - Ruru",
   "You are invited to a Night Flight race": "你受邀参加夜航竞赛",
-  "Join the race": "加入比赛"
+  "Join the race": "加入比赛",
+  "Speak now… release to send": "请说话…松开即可发送",
+  "Push-to-talk: hold this button or Space (Alt+M closes the mic)": "按键说话：按住此按钮或空格键（Alt+M 关闭麦克风）",
+  "Not clear enough. Say it again.": "不够清晰，请再说一遍。",
+  "Voice calibration (15s)": "语音校准（15 秒）",
+  "Opening the local speech model…": "正在打开本地语音模型…",
+  "Say each move shown below in English. No audio is saved: only eight numbers for the letters a to h are kept.": "请用英语读出下方显示的每个着法。不会保存任何音频：仅保留对应 a 到 h 八个字母的八个数字。",
+  "or \"{nato}\"": "或 \"{nato}\"",
+  "Your voice is calibrated.": "语音校准已完成。",
+  "You can clear this any time with \"Forget my voice\".": "你可以随时点击“忘记我的声音”将其清除。",
+  "Push-to-talk: hold Space or the microphone button to speak a move": "按键说话：按住空格键或麦克风按钮说出着法",
+  "Speak opponent’s move aloud (auto-mutes the microphone)": "语音播报对手着法（播报时自动静音麦克风）",
+  "Calibrate voice (15s)": "校准语音（15 秒）"
 }

@@ -1960,5 +1960,17 @@
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same 12 puzzles.": "Друзья заходят из браузера без аккаунта или из Ruru. Все решают одни и те же 12 задач.",
   "Night Flight - Ruru": "Ночной полёт - Ruru",
   "You are invited to a Night Flight race": "Вас пригласили в гонку «Ночной полёт»",
-  "Join the race": "Войти в гонку"
+  "Join the race": "Войти в гонку",
+  "Speak now… release to send": "Говорите сейчас… отпустите для отправки",
+  "Push-to-talk: hold this button or Space (Alt+M closes the mic)": "Нажать и говорить: удерживайте эту кнопку или Пробел (Alt+M закрывает микрофон)",
+  "Not clear enough. Say it again.": "Недостаточно чётко. Повторите.",
+  "Voice calibration (15s)": "Калибровка голоса (15 с)",
+  "Opening the local speech model…": "Открытие локальной речевой модели…",
+  "Say each move shown below in English. No audio is saved: only eight numbers for the letters a to h are kept.": "Произнесите по-английски каждый ход ниже. Аудио не сохраняется: хранятся только восемь чисел для букв от a до h.",
+  "or \"{nato}\"": "или \"{nato}\"",
+  "Your voice is calibrated.": "Ваш голос откалиброван.",
+  "You can clear this any time with \"Forget my voice\".": "Вы можете сбросить это в любой момент кнопкой «Забыть мой голос».",
+  "Push-to-talk: hold Space or the microphone button to speak a move": "Нажать и говорить: удерживайте Пробел или кнопку микрофона, чтобы назвать ход",
+  "Speak opponent’s move aloud (auto-mutes the microphone)": "Озвучивать ход соперника (автоматически отключает микрофон)",
+  "Calibrate voice (15s)": "Калибровка голоса (15 с)"
 }

@@ -1,7 +1,7 @@
 /**
  * Spoken moves at the board: the microphone in the row under it, the one line of text there, and the numbers of a
- * question. What was said is decided in core/assistant (spokenMove, voiceBoard); here it only reaches the board, through
- * the same functions as the mouse and the keys.
+ * question. Supports continuous listening, hands-free ("sleep"/"wake up"), push-to-talk (hold Space or mic),
+ * and automatic microphone muting while spoken opponent moves play.
  */
 import { Mic, Moon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -17,6 +17,7 @@ import { isChatField, useAssistantStore } from '../assistant/store.ts';
 import type { GameController } from '../gameModel.ts';
 import { L, Lv } from '../i18n.ts';
 import { playSayAgain, tellSounds } from '../sounds.ts';
+import { tellSpeech } from '../speech.ts';
 
 const CLOSE_AFTER_MS = 5 * 60_000;
 /** the sound leaves the speakers a little later than it is played */
@@ -29,6 +30,8 @@ export interface VoiceBoard {
   ctrl: GameController;
   active: boolean;
   handsFree: boolean;
+  /** hold Space or the microphone button to speak a move */
+  pushToTalk?: boolean;
   /** a wrong move costs something: practice, training, a game against the engine */
   careful: boolean;
   /** the list of variations is open */
@@ -50,25 +53,36 @@ type Line =
   | { kind: 'ask'; options: SpokenOption[] };
 
 export interface VoiceMoves {
-  state: 'off' | 'opening' | 'on' | 'asleep';
+  state: 'off' | 'opening' | 'on' | 'asleep' | 'standby' | 'ptt';
+  pushToTalk: boolean;
   line: Line | null;
   /** squares of the numbers on the board */
   numbers: number[] | undefined;
   toggle: () => void;
+  pushDown: () => void;
+  pushUp: () => void;
   /** by key or mouse; null closes the question. False when there is none */
   answer: (index: number | null) => boolean;
   /** shows the voice level */
   levelRef: React.RefObject<HTMLSpanElement | null>;
 }
 
+interface MicHandle {
+  close: () => void;
+  setPushToTalk: (on: boolean) => void;
+  startPush: () => void;
+  stopPush: () => void;
+}
+
 export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
-  const { ctrl, active, handsFree } = board;
+  const { ctrl, active, handsFree, pushToTalk = false } = board;
   const now = useRef(board);
   now.current = board;
   const [state, setState] = useState<VoiceMoves['state']>('off');
   const [line, setLine] = useState<Line | null>(null);
   const voice = useRef(newVoiceBoard());
-  const mic = useRef<{ close: () => void } | null>(null);
+  const mic = useRef<MicHandle | null>(null);
+  const holdingRef = useRef(false);
   const levelRef = useRef<HTMLSpanElement | null>(null);
   /** what the last said move changed, to know that nothing else happened since */
   const mine = useRef<{ node: unknown; edits: number; added: boolean } | null>(null);
@@ -83,6 +97,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   }, []);
 
   const close = useCallback(() => {
+    holdingRef.current = false;
     mic.current?.close();
     mic.current = null;
     voice.current = newVoiceBoard();
@@ -124,7 +139,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
         else if (command === 'forward') b.forward();
         else if (command === 'flip') b.flip();
         else if (command === 'cancel' && b.choices) b.pick(null);
-        setState(voice.current.asleep ? 'asleep' : 'on');
+        setState(b.pushToTalk ? (holdingRef.current ? 'ptt' : 'standby') : voice.current.asleep ? 'asleep' : 'on');
         show(command === 'sleep' ? { kind: 'text', text: L('Κοιμάμαι. Πες «wake up»', 'Asleep. Say "wake up"') } : command === 'wake' ? { kind: 'text', text: L('Σε ακούω', 'Listening') } : null, 4000);
       }
     },
@@ -135,17 +150,21 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     if (mic.current) return;
     let stopped = false;
     let real: MoveMic | null = null;
-    const me = {
+    let listener: PhraseListener<{ heard: Heard; node: GameNode; choices: SpokenOption[] | null }> | null = null;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const me: MicHandle = {
       close: () => {
         stopped = true;
         real?.close();
         listener?.reset();
         tellSounds(null);
+        tellSpeech(null);
         clearInterval(timer);
       },
+      setPushToTalk: (on) => listener?.setPushToTalk(on),
+      startPush: () => listener?.startPush(),
+      stopPush: () => listener?.stopPush(),
     };
-    let listener: PhraseListener<{ heard: Heard; node: GameNode; choices: SpokenOption[] | null }> | null = null;
-    let timer: ReturnType<typeof setInterval> | undefined;
     mic.current = me;
     const fail = (message: string) => {
       if (mic.current !== me) return;
@@ -208,16 +227,23 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
           else fail((e as Error).message);
         },
       });
+      if (now.current.pushToTalk) listener.setPushToTalk(true);
       await api.post('/api/assistant/moves/open');
       if (stopped) return;
       const listens = listener;
-      for (const b of blocks) listens.push(b);
+      if (now.current.pushToTalk) {
+        if (holdingRef.current) listens.startPush();
+        for (const b of blocks) listens.push(b);
+      } else {
+        for (const b of blocks) listens.push(b);
+      }
       blocks = null;
       tellSounds((ms) => listens.ignore(ms + SOUND_TAIL_MS));
+      tellSpeech((speaking) => listens.setMuted(speaking, 350));
       timer = setInterval(() => {
-        if (!now.current.handsFree && listens.silentMs > CLOSE_AFTER_MS) close();
+        if (!now.current.handsFree && !now.current.pushToTalk && listens.silentMs > CLOSE_AFTER_MS) close();
       }, 1000);
-      setState('on');
+      setState(now.current.pushToTalk ? (holdingRef.current ? 'ptt' : 'standby') : 'on');
     } catch (e) {
       fail((e as Error).message);
     }
@@ -228,13 +254,39 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     else void open();
   }, [open, close]);
 
+  const pushDown = useCallback(() => {
+    if (!now.current.pushToTalk || holdingRef.current) return;
+    holdingRef.current = true;
+    if (!mic.current) {
+      void open();
+      return;
+    }
+    mic.current.startPush();
+    setState('ptt');
+  }, [open]);
+
+  const pushUp = useCallback(() => {
+    if (!holdingRef.current) return;
+    holdingRef.current = false;
+    if (!mic.current) return;
+    mic.current.stopPush();
+    setState((s) => (s === 'ptt' ? 'standby' : s));
+  }, []);
+
+  // live update when push-to-talk setting changes while the microphone is open
+  useEffect(() => {
+    if (!mic.current) return;
+    mic.current.setPushToTalk(pushToTalk);
+    setState((s) => (s === 'off' || s === 'opening' ? s : pushToTalk ? (holdingRef.current ? 'ptt' : 'standby') : voice.current.asleep ? 'asleep' : 'on'));
+  }, [pushToTalk]);
+
   // the board of another tab, or a closed one, hears nothing; the two microphones are never open together
   const chatListening = useAssistantStore((s) => s.chatListening);
   useEffect(() => {
     if (!active || chatListening) return;
-    if (now.current.handsFree) void open();
+    if (now.current.handsFree && !now.current.pushToTalk) void open();
     return close;
-  }, [active, chatListening, handsFree, open, close]);
+  }, [active, chatListening, handsFree, pushToTalk, open, close]);
 
   const { node } = ctrl;
   useEffect(() => {
@@ -247,14 +299,38 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
 
   useEffect(() => {
     if (!active) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.altKey || e.ctrlKey || e.metaKey || e.key.toLowerCase() !== 'm' || isChatField(document.activeElement)) return;
-      e.preventDefault();
-      toggle();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm' && !isChatField(document.activeElement)) {
+        e.preventDefault();
+        toggle();
+        return;
+      }
+      if (now.current.pushToTalk && e.code === 'Space' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const el = document.activeElement as HTMLElement | null;
+        if (el && (isChatField(el) || el.tagName === 'BUTTON' || el.tagName === 'A' || el.tagName === 'SELECT')) return;
+        if (document.querySelector('.modal-backdrop')) return;
+        e.preventDefault();
+        pushDown();
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active, toggle]);
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && holdingRef.current) {
+        e.preventDefault();
+        pushUp();
+      }
+    };
+    const onBlur = () => {
+      if (holdingRef.current) pushUp();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [active, toggle, pushDown, pushUp]);
 
   const answer = useCallback(
     (index: number | null) => {
@@ -270,20 +346,34 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   );
 
   const numbers = line?.kind === 'ask' && voice.current.question ? questionSquares(voice.current.question.fen, line.options) : undefined;
-  return { state, line, numbers, toggle, answer, levelRef };
+  return { state, pushToTalk, line, numbers, toggle, pushDown, pushUp, answer, levelRef };
 }
 
-export function VoiceButton({ voice: { state, line, toggle, levelRef } }: { voice: VoiceMoves }) {
-  const title =
-    state === 'off'
+export function VoiceButton({ voice: { state, pushToTalk, line, toggle, pushDown, pushUp, levelRef } }: { voice: VoiceMoves }) {
+  const title = pushToTalk
+    ? state === 'ptt'
+      ? L('Μίλα τώρα… άφησε για αποστολή', 'Speak now… release to send')
+      : L('Πάτα και μίλα: κράτα πατημένο το κουμπί ή το Space (Alt+M κλείνει το μικρόφωνο)', 'Push-to-talk: hold this button or Space (Alt+M closes the mic)')
+    : state === 'off'
       ? L('Κινήσεις με τη φωνή, στα αγγλικά (Alt+M). Ο ήχος μένει στον υπολογιστή σου', 'Spoken moves, in English (Alt+M). The sound stays on your computer')
       : state === 'asleep'
         ? L('Κοιμάμαι. Πες «wake up»', 'Asleep. Say "wake up"')
         : L('Σε ακούω. Κλείσιμο με Alt+M', 'Listening. Alt+M closes it');
   return (
-    <button className={`icon-btn voice-mic ${state}${line?.kind === 'again' ? ' again' : ''}`} title={title} aria-label={title} aria-pressed={state !== 'off'} onClick={toggle}>
+    <button
+      type="button"
+      className={`icon-btn voice-mic ${state}${line?.kind === 'again' ? ' again' : ''}`}
+      title={title}
+      aria-label={title}
+      aria-pressed={state !== 'off' && state !== 'standby'}
+      onClick={pushToTalk ? undefined : toggle}
+      onPointerDown={pushToTalk ? (e) => { e.preventDefault(); pushDown(); } : undefined}
+      onPointerUp={pushToTalk ? () => pushUp() : undefined}
+      onPointerLeave={pushToTalk ? () => pushUp() : undefined}
+      onPointerCancel={pushToTalk ? () => pushUp() : undefined}
+    >
       {state === 'asleep' ? <Moon size={16} /> : <Mic size={16} />}
-      {state === 'on' && <span ref={levelRef} className="level" />}
+      {(state === 'on' || state === 'ptt') && <span ref={levelRef} className="level" />}
     </button>
   );
 }

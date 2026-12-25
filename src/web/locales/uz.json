@@ -1960,5 +1960,17 @@
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same 12 puzzles.": "Do'stlar hisobsiz brauzerdan yoki Ruru orqali qo'shiladi. Hamma bir xil 12 ta masalani yechadi.",
   "Night Flight - Ruru": "Tungi parvoz - Ruru",
   "You are invited to a Night Flight race": "Siz Tungi parvoz poygasiga taklif qilindingiz",
-  "Join the race": "Poygaga qo'shilish"
+  "Join the race": "Poygaga qo'shilish",
+  "Speak now… release to send": "Hozir gapiring… yuborish uchun qo'yib yuboring",
+  "Push-to-talk: hold this button or Space (Alt+M closes the mic)": "Bosib gapirish: bu tugmani yoki Probelni bosib turing (Alt+M mikrofonni yopadi)",
+  "Not clear enough. Say it again.": "Yetarlicha aniq emas. Qayta ayting.",
+  "Voice calibration (15s)": "Ovozni sozlash (15 s)",
+  "Opening the local speech model…": "Mahalliy nutq modeli ochilmoqda…",
+  "Say each move shown below in English. No audio is saved: only eight numbers for the letters a to h are kept.": "Quyida ko'rsatilgan har bir yurishni inglizcha ayting. Ovoz saqlanmaydi: faqat a dan h gacha harflar uchun sakkizta son saqlanadi.",
+  "or \"{nato}\"": "yoki \"{nato}\"",
+  "Your voice is calibrated.": "Ovozingiz sozlandi.",
+  "You can clear this any time with \"Forget my voice\".": "Buni istalgan vaqtda \"Ovozimni unutish\" orqali o'chirishingiz mumkin.",
+  "Push-to-talk: hold Space or the microphone button to speak a move": "Bosib gapirish: yurish aytish uchun Probel yoki mikrofon tugmasini bosib turing",
+  "Speak opponent’s move aloud (auto-mutes the microphone)": "Raqib yurishini ovoz chiqarib aytish (mikrofonni avtomatik o'chiradi)",
+  "Calibrate voice (15s)": "Ovozni sozlash (15 s)"
 }

@@ -1960,5 +1960,17 @@
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same 12 puzzles.": "Tus amigos entran desde su navegador sin cuenta o desde Ruru. Todos resuelven los mismos 12 problemas.",
   "Night Flight - Ruru": "Vuelo nocturno - Ruru",
   "You are invited to a Night Flight race": "Te han invitado a una carrera de Vuelo nocturno",
-  "Join the race": "Unirse a la carrera"
+  "Join the race": "Unirse a la carrera",
+  "Speak now… release to send": "Habla ahora… suelta para enviar",
+  "Push-to-talk: hold this button or Space (Alt+M closes the mic)": "Pulsar para hablar: mantén este botón o Espacio (Alt+M cierra el micro)",
+  "Not clear enough. Say it again.": "No se escuchó claro. Repítelo.",
+  "Voice calibration (15s)": "Calibración de voz (15 s)",
+  "Opening the local speech model…": "Abriendo el modelo de voz local…",
+  "Say each move shown below in English. No audio is saved: only eight numbers for the letters a to h are kept.": "Di en inglés cada jugada que aparece abajo. No se guarda audio: solo se guardan ocho números para las letras de la a a la h.",
+  "or \"{nato}\"": "o \"{nato}\"",
+  "Your voice is calibrated.": "Tu voz está calibrada.",
+  "You can clear this any time with \"Forget my voice\".": "Puedes borrar esto en cualquier momento con \"Olvidar mi voz\".",
+  "Push-to-talk: hold Space or the microphone button to speak a move": "Pulsar para hablar: mantén Espacio o el botón de micrófono para decir una jugada",
+  "Speak opponent’s move aloud (auto-mutes the microphone)": "Anunciar en voz alta la jugada del rival (silencia el micrófono automáticamente)",
+  "Calibrate voice (15s)": "Calibrar voz (15 s)"
 }

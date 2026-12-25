@@ -1561,6 +1561,113 @@ button:focus-visible,
   background: rgba(239, 68, 68, 0.1);
 }
 
+.icon-btn.voice-mic.standby {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.icon-btn.voice-mic.ptt {
+  color: #fff;
+  border-color: #d92d2d;
+  background: #d92d2d;
+}
+
+.voice-cal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.voice-cal {
+  display: grid;
+  gap: 14px;
+}
+
+.voice-cal-step {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 18px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.voice-cal-say {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+}
+
+.voice-cal-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.voice-cal-bar {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+
+.voice-cal-bar > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 70ms linear;
+}
+
+.voice-cal-dots {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+
+.voice-cal-dot {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.voice-cal-dot.is-now {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.voice-cal-dot.is-done {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 15%, transparent);
+  color: var(--ok);
+}
+
+.voice-cal-done {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px 10px;
+  text-align: center;
+  color: var(--ok);
+}
+
+.voice-cal-err {
+  margin: 0;
+  color: var(--danger);
+}
+
 .icon-btn.voice-mic.asleep {
   color: #fff;
   border-color: #4b6478;

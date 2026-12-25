@@ -31,7 +31,8 @@ import { writeGame } from '../../core/pgn.ts';
 import { rememberStudy, type StudyRecord } from '../study.ts';
 import { MENU_NAGS, NAG_GROUPS, NAG_NAMES, isNagTextPrefix, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../../core/nag.ts';
 import { api, type PvLine } from '../api.ts';
-import { L, Lo, Lt } from '../i18n.ts';
+import { L, Lo, Lt, language } from '../i18n.ts';
+import { speakMove } from '../speech.ts';
 import { controllerFor, dropController, GameController, useController, useMoveSounds } from '../gameModel.ts';
 import { newTabId, reportError, useApp, type Tab } from '../store.ts';
 import { Board } from '../components/Board.tsx';
@@ -984,9 +985,14 @@ export function BoardWindow({
     api
       .post<{ bestmove?: string }>('/api/engine/move', { fen, movetime, skill: play.level })
       .then((r) => {
-        const m = r.bestmove ? Position.fromFen(fen).parseUci(r.bestmove) : 0;
+        const p = Position.fromFen(fen);
+        const m = r.bestmove ? p.parseUci(r.bestmove) : 0;
         // not if the game ended in the meantime (e.g. flagged)
-        if (m && ctrl.node.fen === fen && playRef.current) ctrl.play(m, { replaceMainline: true });
+        if (m && ctrl.node.fen === fen && playRef.current) {
+          const san = p.san(m);
+          ctrl.play(m, { replaceMainline: true });
+          if (ui.voiceSpeakOpponent === true) speakMove(san, language());
+        }
       })
       .catch(reportError)
       .finally(() => setPlay((p) => p && { ...p, thinking: false }));
@@ -1488,6 +1494,7 @@ export function BoardWindow({
     ctrl,
     active,
     handsFree: ui.voiceHandsFree === true,
+    pushToTalk: ui.voicePushToTalk === true,
     careful: Boolean(practice || training || play),
     choices: varPick ? varPick.node.children.slice(0, 8).map((c) => ({ uci: Position.fromFen(varPick.node.fen).moveToUci(c.move), san: c.san })) : null,
     pick: (i) => (i === null ? setVarPick(null) : pickVariation(i)),

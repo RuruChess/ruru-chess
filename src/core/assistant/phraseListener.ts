@@ -53,6 +53,13 @@ export class PhraseListener<R> {
   private quietest = 1;
   /** until then a new phrase does not begin: the computer itself makes a sound */
   private deafUntil = 0;
+  /** microphone muted while the app speaks an opponent move */
+  private muted = false;
+  /** push-to-talk mode: only records while held */
+  private ptt = false;
+  private pushing = false;
+  private pushBlocks: Float32Array[] = [];
+  private pushSamples = 0;
   private request: { abort: AbortController; result?: { value: R } } | null = null;
 
   constructor(rate: number, events: PhraseEvents<R>) {
@@ -68,6 +75,25 @@ export class PhraseListener<R> {
   }
 
   push(block: Float32Array): void {
+    if (this.muted) {
+      this.level = 0;
+      return;
+    }
+    if (this.ptt) {
+      let s = 0;
+      for (const v of block) s += v * v;
+      this.level = block.length ? Math.sqrt(s / block.length) : 0;
+      this.now += (block.length * 1000) / this.rate;
+      if (this.pushing) {
+        const maxSamples = Math.ceil((this.rate * MAX_PHRASE_MS) / 1000);
+        if (this.pushSamples < maxSamples) {
+          this.pushBlocks.push(block);
+          this.pushSamples += block.length;
+        }
+        this.last = this.now;
+      }
+      return;
+    }
     for (const v of block) {
       this.ring[this.written % this.ring.length] = v;
       this.written++;
@@ -78,6 +104,72 @@ export class PhraseListener<R> {
         this.tick(level);
       }
     }
+  }
+
+  /** Mutes listening while the app speaks aloud; unmuting adds a short tail ignore for speaker echo. */
+  setMuted(muted: boolean, tailMs = 350): void {
+    this.muted = muted;
+    if (muted) {
+      this.reset();
+      this.pushing = false;
+      this.pushBlocks = [];
+      this.pushSamples = 0;
+      this.level = 0;
+    } else if (tailMs > 0) {
+      this.ignore(tailMs);
+    }
+  }
+
+  /** Switches between continuous voice detection and manual push-to-talk. */
+  setPushToTalk(on: boolean): void {
+    if (this.ptt === on) return;
+    this.ptt = on;
+    this.pushing = false;
+    this.pushBlocks = [];
+    this.pushSamples = 0;
+    this.reset();
+  }
+
+  /** Push-to-talk pressed: starts capturing audio immediately. */
+  startPush(): void {
+    if (!this.ptt || this.muted || this.pushing) return;
+    this.request?.abort.abort();
+    this.request = null;
+    this.pushing = true;
+    this.pushBlocks = [];
+    this.pushSamples = 0;
+  }
+
+  /** Push-to-talk released: recognises the captured clip immediately with zero silence wait. */
+  stopPush(): void {
+    if (!this.ptt || !this.pushing) return;
+    this.pushing = false;
+    const minSamples = Math.round((this.rate * MIN_VOICE) / 1000);
+    const total = this.pushSamples;
+    const blocks = this.pushBlocks;
+    this.pushBlocks = [];
+    this.pushSamples = 0;
+    if (this.muted || total < minSamples) return;
+    const sound = new Float32Array(total);
+    let offset = 0;
+    for (const b of blocks) {
+      sound.set(b, offset);
+      offset += b.length;
+    }
+    const request: NonNullable<typeof this.request> = { abort: new AbortController() };
+    this.request = request;
+    this.events.recognize(sound, request.abort.signal).then(
+      (value) => {
+        if (this.request !== request) return;
+        this.request = null;
+        this.events.done(value);
+      },
+      (error: unknown) => {
+        if (this.request !== request) return;
+        this.request = null;
+        this.events.failed(error);
+      },
+    );
   }
 
   /** The computer plays a sound (a move on the board): that alone is not a phrase. Speech that goes on after it is. */

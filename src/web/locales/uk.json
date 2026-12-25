@@ -1960,5 +1960,17 @@
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same 12 puzzles.": "Друзі приєднуються з браузера без акаунта або з Ruru. Усі розв'язують ті самі 12 задач.",
   "Night Flight - Ruru": "Нічний політ - Ruru",
   "You are invited to a Night Flight race": "Вас запросили на перегони «Нічний політ»",
-  "Join the race": "Приєднатися до перегонів"
+  "Join the race": "Приєднатися до перегонів",
+  "Speak now… release to send": "Говоріть зараз… відпустіть для надсилання",
+  "Push-to-talk: hold this button or Space (Alt+M closes the mic)": "Натисни і говори: утримуйте цю кнопку або Пробіл (Alt+M закриває мікрофон)",
+  "Not clear enough. Say it again.": "Недостатньо чітко. Повторіть.",
+  "Voice calibration (15s)": "Калібрування голосу (15 с)",
+  "Opening the local speech model…": "Відкриття локальної мовної моделі…",
+  "Say each move shown below in English. No audio is saved: only eight numbers for the letters a to h are kept.": "Вимовте англійською кожен хід нижче. Аудіо не зберігається: залишаються лише вісім чисел для літер від a до h.",
+  "or \"{nato}\"": "або \"{nato}\"",
+  "Your voice is calibrated.": "Ваш голос відкалібровано.",
+  "You can clear this any time with \"Forget my voice\".": "Ви можете очистити це будь-коли кнопкою «Забути мій голос».",
+  "Push-to-talk: hold Space or the microphone button to speak a move": "Натисни і говори: утримуйте Пробіл або кнопку мікрофона, щоб назвати хід",
+  "Speak opponent’s move aloud (auto-mutes the microphone)": "Озвучувати хід суперника (автоматично вимикає мікрофон)",
+  "Calibrate voice (15s)": "Калібрувати голос (15 с)"
 }
