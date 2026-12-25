@@ -781,7 +781,8 @@ export function verifyAndApplyVisionFen(
 const PUA_GLYPH_RE = /[\uE000-\uF8FF]/;
 const OCR_GLITCH_RE = /(?:(?:^|[\s([.])(?:[Il]\s*\.{1,3}\s*[KQRBNa-h]|[0O]-[0O](?:-[0O])?|\?x?[a-h][1-8])|[KQRBN][a-h]?[1-8]?x?[a-h][lI](?=[\s+#!?.,)]|$))/;
 const MOVE_NUM_EXTRACT_RE = /\b(\d{1,3})\s*(\.{3}|…|\.)\s*(?:O-O(?:-O)?|0-0(?:-0)?|[\uE000-\uF8FFKQRBN♔-♟?]?[a-h]?[1-8]?x?[a-h][1-8])/;
-const LEADING_MOVE_NUM_RE = /^\s*(\d{1,3})\s*(\.{3}|…|\.)\s*(?:O-O(?:-O)?|0-0(?:-0)?|[A-Za-z0-9\uE000-\uF8FF♔-♟?][a-h1-8xX:]{1,4})/;
+// the piece may be any letter (OCR), but a move ends in a rank: "1. The move" is prose
+const LEADING_MOVE_NUM_RE = /^\s*(\d{1,3})\s*(\.{3}|…|\.)\s*(?:O-O(?:-O)?|0-0(?:-0)?|[A-Za-z0-9\uE000-\uF8FF♔-♟?][a-h1-8xX:]{0,3}[1-8])/;
 const MOVE_TOKEN_COUNT_RE = /(?:O-O(?:-O)?|0-0(?:-0)?|[\uE000-\uF8FFKQRBN♔-♟][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|\b\d{1,3}\s*\.{1,3}\s*[a-h][1-8])/g;
 const HARMLESS_PROSE_LEAD_RE = /^(?:(?:a|an|the|white|black|after|instead|here|however|note|also|better|worse|if|when|or|see|compare|another|similarly)\s+){2,}/i;
 

@@ -940,6 +940,12 @@ describe('Phase 4.5: Multimodal Vision, Vision Diagram Recovery, Smart Warning C
     expect(puaCluster.moveNumber).toBe(3);
     expect(puaCluster.blackToMove).toBe(false);
 
+    // A number before a word is not a move number, a move with a broken piece letter is
+    const [prose] = filterAndClusterBookWarnings([{ page: 3, text: '1. The exchange 14.Nf3 Bg7 15.Bc4 wins a pawn' }]);
+    expect(prose.moveNumber).toBe(14);
+    const [broken] = filterAndClusterBookWarnings([{ page: 3, text: '7.Eb5 a6 8.Ba4 Nf6 9.Nc3' }]);
+    expect(broken.moveNumber).toBe(7);
+
     // Exact ply anchoring on a 5-move game: move 3 warning MUST anchor after 2... Nc6 (NOT at move 5!)
     const fullGame = parseFirstGame('[BookOrder "1"]\n[BookChapter "Italian Study"]\n[BookKind "game"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O *');
     const paras: BookParagraph[] = [heading('Italian Study', 8)];
