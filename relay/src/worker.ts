@@ -71,6 +71,7 @@ import {
   type VoiceState,
 } from '../../src/core/share.ts';
 import { PGN_MIME, readCapped } from '../../src/core/pgnFile.ts';
+import { answerQuiz, askQuiz, cleanQuestion, quizView, showQuiz, type Quiz } from '../../src/core/quiz.ts';
 import { FILE_DAYS, FILE_MAX, FILE_RE, TEAM_RE, cleanFileName, hashKey, parseNameTag, parseRecovery, USER_RE } from '../../src/core/social.ts';
 import { Conversation, Directory, Team, UserHub, type SocialEnv } from './social.ts';
 import { FEEDBACK_MAX, cleanFeedback } from '../../src/core/feedback.ts';
@@ -696,16 +697,18 @@ export class AnalysisRoom extends DurableObject<Env> {
   private liveAt = 0;
   private video: string | null = null;
   private videoSync: VideoSyncState | null = null;
+  private quiz: Quiz | null = null;
   private emoteAt = new Map<Pid, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
     void ctx.blockConcurrencyWhile(async () => {
-      const got = await ctx.storage.get<unknown>(['meta', 'pgn', 'chat']);
+      const got = await ctx.storage.get<unknown>(['meta', 'pgn', 'chat', 'quiz']);
       this.meta = (got.get('meta') as ShareMeta | undefined) ?? null;
       this.pgn = (got.get('pgn') as string | undefined) ?? '';
       this.chat = (got.get('chat') as ChatMsg[] | undefined) ?? [];
+      this.quiz = (got.get('quiz') as Quiz | null | undefined) ?? null;
     });
   }
 
@@ -725,11 +728,12 @@ export class AnalysisRoom extends DurableObject<Env> {
     return Boolean(this.meta && token && this.meta.tokens[token]);
   }
 
-  private async save(parts: { meta?: boolean; pgn?: boolean; chat?: boolean }): Promise<void> {
+  private async save(parts: { meta?: boolean; pgn?: boolean; chat?: boolean; quiz?: boolean }): Promise<void> {
     const out: Record<string, unknown> = {};
     if (parts.meta) out.meta = this.meta;
     if (parts.pgn) out.pgn = this.pgn;
     if (parts.chat) out.chat = this.chat;
+    if (parts.quiz) out.quiz = this.quiz;
     await this.ctx.storage.put(out);
     await this.ctx.storage.setAlarm(Date.now() + DAY);
   }
@@ -744,6 +748,7 @@ export class AnalysisRoom extends DurableObject<Env> {
     this.pgn = '';
     this.chat = [];
     this.engine = null;
+    this.quiz = null;
   }
 
   private open(): WebSocket[] {
@@ -858,6 +863,7 @@ export class AnalysisRoom extends DurableObject<Env> {
     this.liveAt = 0;
     this.video = null;
     this.videoSync = null;
+    this.quiz = null;
     await this.ctx.storage.deleteAll();
     for (const w of sockets) {
       try {
@@ -896,6 +902,17 @@ export class AnalysisRoom extends DurableObject<Env> {
       } catch {
         // already closing
       }
+    }
+  }
+
+  /** Everyone gets the question as they may see it. */
+  private async setQuiz(quiz: Quiz | null): Promise<void> {
+    this.quiz = quiz;
+    await this.save({ quiz: true });
+    const now = Date.now();
+    for (const w of this.open()) {
+      const a = w.deserializeAttachment() as ShareAttach | null;
+      if (a) this.send(w, { t: 'quiz', quiz: quiz && quizView(quiz, a.pid, this.hostPid(), now) });
     }
   }
 
@@ -951,10 +968,10 @@ export class AnalysisRoom extends DurableObject<Env> {
       // view-only participants cannot pull others to their position
       if (a?.cursor && canEdit(meta.rules, a.pid, host)) cursors[a.pid] = a.cursor;
     }
-    this.send(server, { t: 'welcome', pid, role, v: 3, ...(fresh ? { token: fresh } : {}) });
+    this.send(server, { t: 'welcome', pid, role, v: 4, ...(fresh ? { token: fresh } : {}) });
     const liveInit = this.currentLive();
     const syncInit = this.currentVideoSync();
-    this.send(server, { t: 'init', pgn: this.pgn, seq: meta.seq, chat: this.chat, presence: this.presence(), cursors, engine: this.engine, voice: this.voices(), hands: this.hands(), host, ...(liveInit ? { live: liveInit } : {}), ...(this.video ? { video: this.video } : {}), ...(syncInit ? { videoSync: syncInit } : {}), ...(meta.rules ? { rules: meta.rules } : {}) });
+    this.send(server, { t: 'init', pgn: this.pgn, seq: meta.seq, chat: this.chat, presence: this.presence(), cursors, engine: this.engine, voice: this.voices(), hands: this.hands(), host, ...(liveInit ? { live: liveInit } : {}), ...(this.video ? { video: this.video } : {}), ...(syncInit ? { videoSync: syncInit } : {}), ...(meta.rules ? { rules: meta.rules } : {}), ...(this.quiz ? { quiz: quizView(this.quiz, pid, host, Date.now()) } : {}) });
     this.broadcast({ t: 'presence', presence: this.presence() }, server);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -1038,7 +1055,8 @@ export class AnalysisRoom extends DurableObject<Env> {
         return;
       }
       case 'engine': {
-        if (!isHost) return;
+        // (while a question waits for its answer, the host's engine would give it away)
+        if (!isHost || this.quiz?.phase === 'open' || this.quiz?.phase === 'closed') return;
         const info = m.info;
         this.engine = info && typeof info.fen === 'string' && Array.isArray(info.lines) ? { fen: info.fen, depth: Number(info.depth) || 0, lines: info.lines.slice(0, 5) } : null;
         this.broadcast({ t: 'engine', info: this.engine }, ws);
@@ -1121,6 +1139,26 @@ export class AnalysisRoom extends DurableObject<Env> {
       case 'end': {
         if (!isHost) return;
         await this.endRoom();
+        return;
+      }
+      case 'ask': {
+        const q = isHost ? cleanQuestion(m.q) : null;
+        if (!q) return;
+        this.engine = null;
+        this.broadcast({ t: 'engine', info: null }, ws);
+        await this.setQuiz(askQuiz(this.quiz, q, Date.now()));
+        return;
+      }
+      case 'answer': {
+        if (isHost || !this.quiz || m.n !== this.quiz.n) return;
+        const players = this.presence().online.filter((p) => p !== host);
+        const next = answerQuiz(this.quiz, at.pid, m.a, players, Date.now());
+        if (next) await this.setQuiz(next);
+        return;
+      }
+      case 'quiz': {
+        if (!isHost || !this.quiz) return;
+        await this.setQuiz(m.to === 'shown' ? showQuiz(this.quiz) : m.to === 'over' ? { ...this.quiz, phase: 'over' } : null);
         return;
       }
       case 'perm':

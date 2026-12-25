@@ -11,9 +11,12 @@ import { OwlEmoteBubble, OwlEmoteDock } from '../../src/web/components/OwlEmotes
 import { GameController, useController, useMoveSounds } from '../../src/web/gameModel.ts';
 import { L } from '../../src/web/i18n.ts';
 import { ShareChat, ShareEngine, ShareHead, figSan } from '../../src/web/share/SharePanel.tsx';
+import { QuizStage } from '../../src/web/share/Quiz.tsx';
+import { QuizAskDialog } from '../../src/web/share/QuizAsk.tsx';
 import { useShare } from '../../src/web/share/useShare.ts';
 import type { GameNode } from '../../src/core/game.ts';
 import { nagGroup, nagSymbol } from '../../src/core/nag.ts';
+import { standardUci } from '../../src/core/puzzle.ts';
 import { SHARE_CHAT } from '../../src/core/features.ts';
 
 function fmtClock(ms: number, hours = false): string {
@@ -36,6 +39,7 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
   useMoveSounds(ctrl);
   const conn = useShare(ctrl, location.origin, id, token, { name, onToken });
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
+  const [askOpen, setAskOpen] = useState(false);
   /** subvariation selection (local only: others only see the move we pick) */
   const [pick, setPick] = useState<{ node: GameNode; index: number } | null>(null);
   const node = ctrl.node;
@@ -148,9 +152,20 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
 
   let mainEnd = ctrl.game.root;
   while (mainEnd.children.length) mainEnd = mainEnd.children[0];
+  const nextNode = node.children[0];
 
   return (
     <div className="sa-main">
+      <QuizStage conn={conn} onNext={() => setAskOpen(true)} more={false} />
+      {askOpen && (
+        <QuizAskDialog
+          fen={node.fen}
+          nextUci={nextNode ? standardUci(nextNode.move) : undefined}
+          nextSan={nextNode?.san}
+          onSend={(q) => conn.send({ t: 'ask', q })}
+          onClose={() => setAskOpen(false)}
+        />
+      )}
       <section className="sa-boardcol" aria-label={L('Σκακιέρα', 'Board')}>
         {live && liveBar(orientation === 'white' ? 'black' : 'white')}
         <div className="sa-board">
@@ -209,7 +224,7 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
 
       <aside className="sa-side">
         <div className="sa-panel sa-card">
-          <ShareHead conn={conn} link={location.origin + location.pathname} />
+          <ShareHead conn={conn} link={location.origin + location.pathname} onAskQuiz={() => setAskOpen(true)} />
         </div>
         <ShareEngine info={conn.engine} fen={node.fen} />
         <div className="sa-card sa-notes">

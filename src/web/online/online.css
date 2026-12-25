@@ -298,6 +298,7 @@
 }
 .sa-host-bar {
   padding-top: 2px;
+  flex-wrap: wrap;
 }
 .sa-hide-btn {
   display: inline-flex;

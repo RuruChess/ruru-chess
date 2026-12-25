@@ -1,0 +1,136 @@
+// Test the shared analysis on local wrangler with isolated temporary storage: a host and guests over real WebSockets.
+//
+//   npm run build:web && node test-share.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { sleep, startRelay, until } from './local.mjs';
+
+let failed = 0;
+let passed = 0;
+const ok = (cond, text, extra) => {
+  if (cond) return void passed++;
+  failed++;
+  console.error('✗', text, JSON.stringify(extra) ?? '');
+};
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-share-test-'));
+let relay = null;
+
+async function newRoom() {
+  const r = await fetch(`${relay.base}/api/analysis/new`, { method: 'POST', body: JSON.stringify({ name: 'Teacher', pgn: '1. e4 e5 *', rules: true }) });
+  return await r.json();
+}
+
+/** Someone in the room; `get(type)` gives the last message of a type. */
+async function join(room, name, token = '') {
+  const ws = new WebSocket(`${relay.base.replace('http', 'ws')}/wa/${room.id}?t=${token}&name=${name}`);
+  const c = { msgs: [], code: 0 };
+  ws.onmessage = (e) => c.msgs.push(JSON.parse(String(e.data)));
+  ws.onclose = (e) => (c.code = e.code || -1);
+  await new Promise((resolve, reject) => ((ws.onopen = resolve), (ws.onerror = reject)));
+  c.send = (m) => ws.send(JSON.stringify(m));
+  c.close = () => ws.close(1000);
+  c.get = (t) => c.msgs.findLast((m) => m.t === t);
+  c.until = (t, fn, ms) => until(() => c.msgs.findLast((m) => m.t === t && fn(m)), ms);
+  const init = await c.until('init', () => true);
+  c.init = init;
+  c.pid = c.get('welcome').pid;
+  c.token = c.get('welcome').token ?? token;
+  return c;
+}
+
+async function quiz() {
+  const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
+  const room = await newRoom();
+  const h = await join(room, 'Teacher', room.token);
+  const a = await join(room, 'Anna');
+  const b = await join(room, 'Bill');
+  ok(h.get('welcome').v >= 4, 'έκδοση του relay', h.get('welcome'));
+  h.send({ t: 'engine', info: { fen: FEN, depth: 20, lines: [{ cp: null, mate: 1, san: ['Qxf7#'] }] } });
+  await a.until('engine', (m) => m.info);
+
+  // only the host asks
+  a.send({ t: 'ask', q: { fen: FEN, text: 'x', options: ['a', 'b'], right: ['0'], seconds: 30 } });
+  h.send({ t: 'ask', q: { fen: FEN, text: 'Best move?', options: ['Qxf7#', 'd3', 'Nf3', 'Nc3'], right: ['0'], seconds: 30 } });
+  const asked = await a.until('quiz', (m) => m.quiz);
+  ok(asked?.quiz.text === 'Best move?' && asked.quiz.n === 1 && asked.quiz.phase === 'open' && asked.quiz.left > 29_000, 'η ερώτηση έφτασε', asked);
+  ok((await a.until('engine', (m) => m.info === null)) !== null, 'η μηχανή του οικοδεσπότη κρύβεται');
+  h.send({ t: 'engine', info: { fen: FEN, depth: 22, lines: [{ cp: null, mate: 1, san: ['Qxf7#'] }] } });
+
+  // answers: the first one counts, nobody else learns it, the host cannot answer
+  h.send({ t: 'answer', n: 1, a: '0' });
+  a.send({ t: 'answer', n: 1, a: '0' });
+  a.send({ t: 'answer', n: 1, a: '1' });
+  await b.until('quiz', (m) => m.quiz.answered.length === 1);
+  ok(b.get('quiz').quiz.answered.join() === a.pid && a.get('quiz').quiz.mine === '0', 'φαίνεται μόνο ποιος απάντησε', b.get('quiz'));
+  // a guest who comes later gets the question too, and so does one who comes back
+  const c = await join(room, 'Late');
+  ok(c.init.quiz?.phase === 'open' && c.init.quiz.answered.join() === a.pid, 'η ερώτηση σε όποιον έρχεται αργότερα', c.init.quiz);
+  const a2 = await join(room, 'Anna', a.token);
+  ok(a2.pid === a.pid && a2.init.quiz.mine === '0', 'όποιος ξαναμπαίνει βρίσκει την απάντησή του', a2.init.quiz);
+  b.send({ t: 'answer', n: 1, a: '2' });
+  c.send({ t: 'answer', n: 1, a: '2' });
+  ok(await h.until('quiz', (m) => m.quiz.phase === 'closed'), 'κλείνει όταν απαντήσουν όλοι', h.get('quiz'));
+  const leaks = [a, b, c, h].flatMap((x) => x.msgs).filter((m) => (m.t === 'quiz' || m.t === 'init') && m.quiz && (m.quiz.right || m.quiz.counts || m.quiz.who || m.quiz.won));
+  ok(!leaks.length && ![a, b, c].some((x) => x.msgs.some((m) => m.t === 'engine' && m.info?.depth === 22)), 'τίποτα δεν διέρρευσε πριν από την απάντηση', leaks);
+
+  a.send({ t: 'quiz', to: 'shown' });
+  await sleep(150);
+  ok(b.get('quiz').quiz.phase === 'closed', 'μόνο ο οικοδεσπότης δείχνει την απάντηση');
+  h.send({ t: 'quiz', to: 'shown' });
+  const shown = (await b.until('quiz', (m) => m.quiz.phase === 'shown'))?.quiz;
+  ok(shown?.right.join() === '0' && shown.counts[2] === 2 && shown.counts[0] === 1 && !shown.who && shown.scores[a.pid] >= 9 && shown.scores[b.pid] === 0, 'απάντηση και φτερά', shown);
+  ok(h.get('quiz').quiz.who?.[b.pid] === '2', 'ο οικοδεσπότης βλέπει ποιος απάντησε τι', h.get('quiz'));
+
+  // a move to find, with no time limit; the scores go on
+  h.send({ t: 'ask', q: { fen: FEN, text: '', options: [], right: ['h5f7'], seconds: 0 } });
+  await b.until('quiz', (m) => m.quiz.n === 2);
+  b.send({ t: 'answer', n: 1, a: '0' });
+  b.send({ t: 'answer', n: 2, a: 'e1e8' });
+  b.send({ t: 'answer', n: 2, a: 'h5f7' });
+  await h.until('quiz', (m) => m.quiz.n === 2 && m.quiz.answered.includes(b.pid));
+  h.send({ t: 'quiz', to: 'shown' });
+  ok((await b.until('quiz', (m) => m.quiz.n === 2 && m.quiz.phase === 'shown'))?.quiz.scores[b.pid] === 10, 'η δεύτερη ερώτηση', b.get('quiz'));
+
+  // time is over: a late answer does not count
+  h.send({ t: 'ask', q: { fen: FEN, text: '', options: ['a', 'b'], right: ['1'], seconds: 1 } });
+  await b.until('quiz', (m) => m.quiz.n === 3);
+  await sleep(1600);
+  b.send({ t: 'answer', n: 3, a: '1' });
+  await sleep(200);
+  h.send({ t: 'quiz', to: 'shown' });
+  ok((await b.until('quiz', (m) => m.quiz.n === 3 && m.quiz.phase === 'shown'))?.quiz.scores[b.pid] === 10 && !b.get('quiz').quiz.answered.length, 'απάντηση μετά τον χρόνο', b.get('quiz'));
+
+  // the relay restarts (as when it sleeps): the quiz is still there
+  const old = room;
+  for (const x of [a, b, c, a2]) x.close();
+  await sleep(300); // (the host last: otherwise somebody else becomes the host)
+  h.close();
+  await relay.stop();
+  relay = await startRelay(dir);
+  const h2 = await join(old, 'Teacher', old.token);
+  ok(h2.init.quiz?.n === 3 && h2.init.quiz.scores[b.pid] === 10, 'το quiz μένει μετά από επανεκκίνηση του relay', h2.init.quiz);
+  const b2 = await join(old, 'Bill', b.token);
+  h2.send({ t: 'quiz', to: 'over' });
+  const over = (await b2.until('quiz', (m) => m.quiz?.phase === 'over'))?.quiz;
+  ok(over?.scores[b.pid] === 10 && !over.right, 'τελική κατάταξη', over);
+  h2.send({ t: 'quiz', to: null });
+  ok(await b2.until('quiz', (m) => m.quiz === null), 'το quiz έκλεισε');
+  const d = await join(old, 'New');
+  ok(!d.init.quiz, 'κλειστό quiz: τίποτα σε όποιον έρχεται');
+  for (const x of [h2, b2, d]) x.close();
+}
+
+try {
+  relay = await startRelay(dir);
+  await quiz();
+} catch (e) {
+  failed++;
+  console.error('✗', e, '\n', relay?.log().slice(-3000));
+} finally {
+  await relay?.stop();
+  await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+}
+console.log(`${passed} έλεγχοι εντάξει, ${failed} απέτυχαν`);
+process.exitCode = failed ? 1 : 0;

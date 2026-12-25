@@ -5,18 +5,16 @@
 //
 //   npm run build:web && node test-social.mjs
 //   node test-social.mjs --old <old relay wrangler.jsonc>   also tests account migration
-import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync, gzipSync } from 'node:zlib';
+import { CONFIG, sleep, startRelay, until } from './local.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const CONFIG = path.join(here, 'wrangler.jsonc');
 const OLD = process.argv.includes('--old') ? path.resolve(process.argv[process.argv.indexOf('--old') + 1]) : null;
 const ADMIN = randomBytes(24).toString('hex');
 const ACCEPT = { terms: /TERMS_VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(here, '../src/core/social.ts'), 'utf8'))[1], age16: true };
@@ -24,7 +22,6 @@ const ACCEPT = { terms: /TERMS_VERSION = '([^']+)'/.exec(fs.readFileSync(path.jo
 const PGN = 'application/x-chess-pgn';
 const MB = 1024 * 1024;
 const DAY_MS = 24 * 3600 * 1000;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let passed = 0;
 let failed = 0;
 function ok(cond, text, extra) {
@@ -35,52 +32,19 @@ function ok(cond, text, extra) {
   }
 }
 
-async function until(fn, ms = 10_000) {
-  const end = Date.now() + ms;
-  for (;;) {
-    const v = await fn();
-    if (v) return v;
-    if (Date.now() > end) return null;
-    await sleep(60);
-  }
-}
-
-const freePort = () =>
-  new Promise((resolve) => {
-    const s = net.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = s.address();
-      s.close(() => resolve(port));
-    });
-  });
-
+let relay = null;
 let base = '';
-let proc = null;
 let log = '';
 async function start(config, dir) {
-  const port = await freePort();
-  const inspector = await freePort();
-  base = `http://127.0.0.1:${port}`;
-  log = '';
-  proc = spawn(
-    process.execPath,
-    [path.join(here, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--config', config, '--local', '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector), '--persist-to', dir, '--var', `ADMIN_KEY:${ADMIN}`],
-    { cwd: path.dirname(config), env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CLOUDFLARE_CF_FETCH_ENABLED: 'false', CI: '1' } },
-  );
-  for (const s of [proc.stdout, proc.stderr]) s.on('data', (d) => (log += d));
-  const up = await until(() => fetch(`${base}/api/new`).then((r) => r.status === 405, () => false), 60_000);
-  if (!up) throw new Error(`δεν ξεκίνησε το wrangler\n${log}`);
+  relay = await startRelay(dir, { config, vars: [`ADMIN_KEY:${ADMIN}`] });
+  base = relay.base;
 }
 async function stop() {
-  if (!proc) return;
-  const p = proc;
-  proc = null;
-  if (p.exitCode === null) {
-    const done = new Promise((r) => p.once('exit', r));
-    if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
-    else p.kill();
-    await done;
-  }
-  await sleep(800);
+  if (!relay) return;
+  const r = relay;
+  relay = null;
+  await r.stop();
+  log = r.log();
 }
 
 async function post(url, { body, key, raw, type, headers = {} } = {}) {
@@ -601,7 +565,7 @@ const run = async (name, fn) => {
     await fn(dir);
   } catch (e) {
     failed++;
-    console.error(`✗ ${name}:`, e, '\n', log.slice(-3000));
+    console.error(`✗ ${name}:`, e, '\n', (relay?.log() ?? log).slice(-3000));
   } finally {
     await stop();
     await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });

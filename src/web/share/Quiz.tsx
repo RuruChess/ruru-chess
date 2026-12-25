@@ -1,0 +1,399 @@
+/**
+ * Wise Owl («Σοφή κουκουβάγια»): the question of the host on everyone's screen. Each player has a board of their own to try
+ * moves on, which nobody else sees and no engine watches. Rules in `core/quiz.ts`; the relay holds the answers and the clock.
+ */
+import { useEffect, useState } from 'react';
+import { Check, ChevronLeft, Eye, Feather, FlipVertical2, Minus, RotateCcw, SkipForward, Trophy, X } from 'lucide-react';
+import { Position, moveFrom, moveTo } from '../../core/chess.ts';
+import type { Shape } from '../../core/game.ts';
+import { legalUci } from '../../core/puzzle.ts';
+import { FEATHERS, standings } from '../../core/quiz.ts';
+import type { Pid } from '../../core/share.ts';
+import { Board } from '../components/Board.tsx';
+import { OwlEmoteBubble, OwlEmoteDock } from '../components/OwlEmotes.tsx';
+import { L, Lv } from '../i18n.ts';
+import type { Mood } from '../play/faces.tsx';
+import { playMoveSound, playSound } from '../sounds.ts';
+import { figSan } from './SharePanel.tsx';
+import { Owl, Stage, StageFloating } from './Stage.tsx';
+import type { LiveQuiz, ShareConn } from './useShare.ts';
+
+export const wiseOwl = () => L('Σοφή κουκουβάγια', 'Wise Owl');
+export const bestMoveQuestion = () => L('Ποια είναι η καλύτερη κίνηση;', 'What is the best move?');
+const LETTERS = 'ABCD';
+
+/** The move an answer stands for, if any: the answers may be moves (SAN) or plain text. */
+function moveOf(q: LiveQuiz, answer: string): { san: string; move: number } | null {
+  const pos = Position.fromFen(q.fen);
+  const text = q.options[Number(answer)];
+  let m = 0;
+  try {
+    m = q.options.length ? pos.parseSan(text) : legalUci(pos, answer);
+  } catch {
+    // plain text
+  }
+  return m ? { san: pos.san(m), move: m } : null;
+}
+
+const arrow = (color: string, m: { move: number } | null): Shape[] => (m ? [{ color, from: moveFrom(m.move), to: moveTo(m.move) }] : []);
+
+/** Seconds left, as a ring that empties. */
+function Clock({ quiz }: { quiz: LiveQuiz }) {
+  const [now, setNow] = useState(Date.now());
+  const running = quiz.phase === 'open' && quiz.seconds > 0;
+  useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(id);
+  }, [running, quiz.n]);
+  if (!running) return null;
+  const left = Math.max(0, quiz.until - now);
+  const s = Math.ceil(left / 1000);
+  return (
+    <div className={`quiz-clock tnum${s <= 5 ? ' is-low' : ''}`} role="timer" aria-label={L('Χρόνος', 'Time')}>
+      <svg viewBox="0 0 40 40" aria-hidden>
+        <circle cx="20" cy="20" r="17" />
+        <circle cx="20" cy="20" r="17" pathLength="100" strokeDasharray={`${(left / (quiz.seconds * 1000)) * 100} 100`} />
+      </svg>
+      {s}
+    </div>
+  );
+}
+
+/** Moves tried on one's own board, for both sides. */
+function useTrial(quiz: LiveQuiz) {
+  const [line, setLine] = useState<Array<{ move: number; san: string; uci: string; fen: string }>>([]);
+  useEffect(() => setLine([]), [quiz.n, quiz.phase]);
+  const fen = line.at(-1)?.fen ?? quiz.fen;
+  const play = (from: number, to: number, promo: number) => {
+    const pos = Position.fromFen(fen);
+    const move = pos.findMove(from, to, promo);
+    if (!move) return;
+    const step = { move, san: pos.san(move), uci: pos.moveToUci(move) };
+    pos.makeMove(move);
+    playMoveSound(step.san);
+    setLine([...line, { ...step, fen: pos.fen() }]);
+  };
+  return { line, fen, play, back: () => setLine(line.slice(0, -1)), reset: () => setLine([]) };
+}
+
+/** "24… Nf5 25. Qh7" */
+function lineText(fen: string, sans: string[]): string {
+  const { fullmove, turn } = Position.fromFen(fen);
+  return sans.map((san, i) => ((i + turn) % 2 === 0 ? `${fullmove + (i + turn) / 2}. ` : i === 0 ? `${fullmove}… ` : '') + figSan(san)).join(' ');
+}
+
+export function QuizStage({ conn, onNext, more }: { conn: ShareConn; onNext: () => void; more: boolean }) {
+  const quiz = conn.quiz;
+  /** the question the player put aside for a while */
+  const [aside, setAside] = useState(0);
+  if (!quiz) return null;
+  if (!conn.isHost && aside === quiz.n && quiz.phase !== 'over') {
+    return (
+      <StageFloating>
+        <button type="button" className="quiz-aside" onClick={() => setAside(0)}>
+          <Feather className="ic ic-sm" aria-hidden />
+          {wiseOwl()} · {Lv('Ερώτηση {n}', 'Question {n}', { n: quiz.n })}
+        </button>
+      </StageFloating>
+    );
+  }
+  return <Question conn={conn} quiz={quiz} onNext={onNext} more={more} onAside={() => (quiz.phase === 'over' ? conn.closeQuiz() : setAside(quiz.n))} />;
+}
+
+function Question({ conn, quiz, onNext, more, onAside }: { conn: ShareConn; quiz: LiveQuiz; onNext: () => void; more: boolean; onAside: () => void }) {
+  const { isHost, host, pid } = conn;
+  const trial = useTrial(quiz);
+  const [flipped, setFlipped] = useState(false);
+  const { phase, options, mine } = quiz;
+  // the time also ends here, without waiting for the relay
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    setLate(false);
+    if (phase !== 'open' || !quiz.seconds) return;
+    const t = setTimeout(() => setLate(true), Math.max(0, quiz.until - Date.now()));
+    return () => clearTimeout(t);
+  }, [quiz.n, phase, quiz.until, quiz.seconds]);
+  const open = phase === 'open' && !late;
+  const shown = phase === 'shown';
+  const canAnswer = open && !isHost && mine === undefined;
+  const send = (a: string) => canAnswer && conn.send({ t: 'answer', n: quiz.n, a });
+  const won = pid ? quiz.won?.[pid] : undefined;
+
+  useEffect(() => {
+    if (phase === 'open') playSound('notify');
+    else if (shown && !isHost && mine !== undefined) playSound(won ? 'success' : 'error');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quiz.n, phase]);
+
+  const right = shown ? (quiz.right ?? []) : [];
+  const isRight = (a: string) => right.includes(a);
+  const shapes = trial.line.length ? [] : [...right.flatMap((a) => arrow('G', moveOf(quiz, a))), ...(shown && mine !== undefined && !won ? arrow('R', moveOf(quiz, mine)) : [])];
+  const turn = Position.fromFen(quiz.fen).turn === 1 ? 'black' : 'white';
+  const orientation = flipped === (turn === 'white') ? 'black' : 'white';
+  const players = conn.presence.online.filter((p) => p !== host);
+  const name = (p: Pid) => conn.presence.names[p] ?? p;
+  const first = trial.line[0];
+  const mood: Mood = phase === 'over' ? 'proud' : shown ? (isHost || won ? 'happy' : 'surprised') : 'calm';
+
+  const onKey = (e: KeyboardEvent) => {
+    const i = '1234'.indexOf(e.key) >= 0 ? Number(e.key) - 1 : LETTERS.indexOf(e.key.toUpperCase());
+    if (e.key === 'ArrowLeft') trial.back();
+    else if (e.key.toLowerCase() === 'f') setFlipped((x) => !x);
+    else if (options.length && e.key.length === 1 && i >= 0 && i < options.length) send(String(i));
+    else return;
+    e.preventDefault();
+  };
+
+  const top = (
+    <header className="quiz-top">
+      <Owl pid={host} host={host} mood={mood} className="quiz-master" />
+      <div className="quiz-title">
+        <span className="quiz-n">
+          {wiseOwl()}
+          {phase !== 'over' && ` · ${Lv('Ερώτηση {n}', 'Question {n}', { n: quiz.n })}`}
+        </span>
+        <h1>{phase === 'over' ? L('Τελική κατάταξη', 'Final standings') : quiz.text || bestMoveQuestion()}</h1>
+      </div>
+      <Clock quiz={quiz} />
+      {isHost ? (
+        <button type="button" className="btn btn-ghost btn-icon" title={L('Κλείσιμο του quiz', 'Close the quiz')} aria-label={L('Κλείσιμο του quiz', 'Close the quiz')} onClick={() => conn.send({ t: 'quiz', to: null })}>
+          <X className="ic" aria-hidden />
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon"
+          title={phase === 'over' ? L('Κλείσιμο', 'Close') : L('Ελαχιστοποίηση', 'Minimise')}
+          aria-label={phase === 'over' ? L('Κλείσιμο', 'Close') : L('Ελαχιστοποίηση', 'Minimise')}
+          onClick={onAside}
+        >
+          {phase === 'over' ? <X className="ic" aria-hidden /> : <Minus className="ic" aria-hidden />}
+        </button>
+      )}
+    </header>
+  );
+
+  if (phase === 'over') {
+    return (
+      <Stage label={wiseOwl()} className="quiz is-over">
+        {top}
+        <Podium conn={conn} quiz={quiz} />
+      </Stage>
+    );
+  }
+
+  return (
+    <Stage label={wiseOwl()} className="quiz" onKey={onKey}>
+      {top}
+      <div className="quiz-main">
+        <section className="quiz-board" aria-label={L('Σκακιέρα', 'Board')}>
+          <div className="quiz-b">
+            <Board fen={trial.fen} orientation={orientation} movable="both" lastMove={trial.line.at(-1)?.move} shapes={shapes} onMove={trial.play} animationMs={160} oneClick />
+            <OwlEmoteBubble emote={conn.lastEmote} side="corner" showName sound />
+          </div>
+          <div className="quiz-nav">
+            <button type="button" className="btn btn-ghost btn-icon" disabled={!trial.line.length} title={L('Πίσω (←)', 'Back (←)')} aria-label={L('Πίσω (←)', 'Back (←)')} onClick={trial.back}>
+              <ChevronLeft className="ic" aria-hidden />
+            </button>
+            <button type="button" className="btn btn-ghost btn-icon" disabled={!trial.line.length} title={L('Αρχική θέση', 'Starting position')} aria-label={L('Αρχική θέση', 'Starting position')} onClick={trial.reset}>
+              <RotateCcw className="ic" aria-hidden />
+            </button>
+            <button type="button" className="btn btn-ghost btn-icon" title={L('Γύρισμα σκακιέρας (F)', 'Flip board (F)')} aria-label={L('Γύρισμα σκακιέρας (F)', 'Flip board (F)')} onClick={() => setFlipped((x) => !x)}>
+              <FlipVertical2 className="ic" aria-hidden />
+            </button>
+            <span className={`quiz-line${trial.line.length ? '' : ' faint'}`}>
+              {trial.line.length ? lineText(quiz.fen, trial.line.map((x) => x.san)) : L('Δοκίμασε κινήσεις: αυτή τη σκακιέρα τη βλέπεις μόνο εσύ', 'Try moves: only you see this board')}
+            </span>
+          </div>
+        </section>
+
+        <aside className="quiz-side">
+          {options.length > 0 ? (
+            <div className="quiz-options">
+              {options.map((text, i) => {
+                const a = String(i);
+                const n = quiz.counts?.[a] ?? 0;
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    className={`quiz-option is-${LETTERS[i]}${mine === a ? ' is-mine' : ''}${shown ? (isRight(a) ? ' is-right' : ' is-wrong') : mine !== undefined && mine !== a ? ' is-off' : ''}`}
+                    aria-pressed={mine === a}
+                    disabled={!canAnswer}
+                    onClick={() => send(a)}
+                  >
+                    <span className="quiz-letter">{shown && isRight(a) ? <Check aria-label={L('Σωστό', 'Correct')} /> : LETTERS[i]}</span>
+                    <span className="quiz-text">{moveOf(quiz, a) ? figSan(text) : text}</span>
+                    {shown && <span className="quiz-count tnum">{n}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ) : shown ? (
+            <ul className="quiz-moves">
+              {[...new Set([...right, ...Object.keys(quiz.counts ?? {}).sort((a, b) => quiz.counts![b] - quiz.counts![a])])].map((a) => (
+                <li key={a} className={isRight(a) ? 'is-right' : undefined}>
+                  {isRight(a) ? <Check className="ic" aria-label={L('Σωστό', 'Correct')} /> : <span />}
+                  <b>{figSan(moveOf(quiz, a)?.san ?? a)}</b>
+                  <span className="quiz-bar" aria-hidden>
+                    <i style={{ width: `${((quiz.counts?.[a] ?? 0) / Math.max(1, quiz.answered.length)) * 100}%` }} />
+                  </span>
+                  <span className="tnum">{quiz.counts?.[a] ?? 0}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            !isHost &&
+            mine === undefined && (
+              <button type="button" className="btn btn-primary btn-lg quiz-send" disabled={!canAnswer || !first} onClick={() => first && send(first.uci)}>
+                {first ? Lv('Απαντώ {san}', 'Answer {san}', { san: figSan(first.san) }) : L('Παίξε την κίνησή σου στη σκακιέρα', 'Play your move on the board')}
+              </button>
+            )
+          )}
+
+          {!isHost && (
+            <p className={`quiz-say${shown ? (won ? ' is-ok' : ' is-bad') : ''}`} role="status">
+              {shown ? (
+                mine === undefined ? (
+                  L('Δεν απάντησες αυτή τη φορά', 'You did not answer this time')
+                ) : won ? (
+                  <>
+                    {L('Σωστά!', 'Correct!')} <Feather className="ic" aria-hidden /> +{won}
+                  </>
+                ) : (
+                  L('Όχι αυτή τη φορά', 'Not this time')
+                )
+              ) : mine !== undefined ? (
+                Lv('Απάντησες {a}. Περιμένουμε τους άλλους.', 'You answered {a}. Waiting for the others.', { a: options.length ? LETTERS[Number(mine)] : figSan(moveOf(quiz, mine)?.san ?? mine) })
+              ) : !open ? (
+                L('Τέλος χρόνου', 'Time is up')
+              ) : null}
+            </p>
+          )}
+
+          {shown ? (
+            <Standings conn={conn} quiz={quiz} />
+          ) : (
+            <div className="quiz-players">
+              {players.map((p) => {
+                const done = quiz.answered.includes(p);
+                return (
+                  <span key={p} className={`quiz-player${done ? ' is-done' : ''}`} title={name(p)}>
+                    <Owl pid={p} host={host} mood={done ? 'happy' : 'calm'} />
+                    <span className="ellipsis">{p === pid ? L('Εσύ', 'You') : name(p)}</span>
+                    {done && <Check className="quiz-done" aria-label={L('Απάντησε', 'Answered')} />}
+                  </span>
+                );
+              })}
+              {!players.length && <p className="muted">{L('Κανείς δεν μπήκε ακόμη: στείλε το link.', 'Nobody is here yet: send the link.')}</p>}
+            </div>
+          )}
+
+          <div className="quiz-foot">
+            {isHost ? (
+              shown ? (
+                <>
+                  <button type="button" className="btn btn-primary" onClick={onNext}>
+                    <SkipForward className="ic" aria-hidden />
+                    {more ? L('Επόμενη ερώτηση', 'Next question') : L('Νέα ερώτηση', 'New question')}
+                  </button>
+                  <button type="button" className="btn btn-secondary" onClick={() => conn.send({ t: 'quiz', to: 'over' })}>
+                    <Trophy className="ic" aria-hidden />
+                    {L('Τελική κατάταξη', 'Final standings')}
+                  </button>
+                </>
+              ) : (
+                <button type="button" className={`btn ${open ? 'btn-secondary' : 'btn-primary'}`} onClick={() => conn.send({ t: 'quiz', to: 'shown' })}>
+                  <Eye className="ic" aria-hidden />
+                  {L('Δείξε την απάντηση', 'Show the answer')}
+                </button>
+              )
+            ) : null}
+            <span className="quiz-spacer" />
+            <OwlEmoteDock onSend={(id) => conn.send({ t: 'emote', id })} disabled={conn.status !== 'open'} align="right" />
+          </div>
+        </aside>
+      </div>
+    </Stage>
+  );
+}
+
+/** Feathers so far; the host also sees what each one answered. */
+function Standings({ conn, quiz }: { conn: ShareConn; quiz: LiveQuiz }) {
+  const rows = standings(quiz.scores, conn.presence.online.filter((p) => p !== conn.host));
+  const said = (p: Pid) => {
+    const a = quiz.who?.[p];
+    return a === undefined ? '' : quiz.options.length ? LETTERS[Number(a)] : figSan(moveOf(quiz, a)?.san ?? a);
+  };
+  // the first ones, and always the user
+  const list = rows.filter((r, i) => conn.isHost || i < 6 || r.pid === conn.pid);
+  return (
+    <ol className="quiz-table">
+      {list.map((r) => (
+        <li key={r.pid} className={r.pid === conn.pid ? 'is-you' : undefined}>
+          <span className="tnum">{r.place}</span>
+          <Owl pid={r.pid} host={conn.host} mood={quiz.won?.[r.pid] ? 'happy' : 'calm'} />
+          <span className="ellipsis">{r.pid === conn.pid ? L('Εσύ', 'You') : (conn.presence.names[r.pid] ?? r.pid)}</span>
+          <span className="faint">{said(r.pid)}</span>
+          <span className="quiz-won tnum">{quiz.won?.[r.pid] ? `+${quiz.won[r.pid]}` : ''}</span>
+          <b className="tnum">
+            {r.score}
+            <Feather className="ic ic-sm" aria-hidden />
+          </b>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Podium({ conn, quiz }: { conn: ShareConn; quiz: LiveQuiz }) {
+  const rows = standings(quiz.scores, conn.presence.online.filter((p) => p !== conn.host));
+  const name = (p: Pid) => (p === conn.pid ? L('Εσύ', 'You') : (conn.presence.names[p] ?? p));
+  useEffect(() => playSound('success'), []);
+  return (
+    <div className="podium">
+      <div className="podium-fall" aria-hidden>
+        {Array.from({ length: 14 }, (_, i) => (
+          <Feather key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i * 0.43) % 4}s`, animationDuration: `${4 + (i % 4)}s` }} />
+        ))}
+      </div>
+      <div className="podium-top">
+        {[rows[1], rows[0], rows[2]].map(
+          (r, i) =>
+            r && (
+              <div key={r.pid} className={`podium-step is-${[2, 1, 3][i]}`}>
+                <Owl pid={r.pid} host={conn.host} mood={i === 1 ? 'proud' : 'happy'} />
+                <b className="ellipsis">{name(r.pid)}</b>
+                <span className="podium-box">
+                  <span className="podium-n">{r.place}</span>
+                  <span className="tnum">
+                    {r.score} <Feather className="ic ic-sm" aria-hidden />
+                  </span>
+                </span>
+              </div>
+            ),
+        )}
+      </div>
+      {rows.length > 3 && (
+        <ol className="quiz-table">
+          {rows.slice(3).map((r) => (
+            <li key={r.pid} className={r.pid === conn.pid ? 'is-you' : undefined}>
+              <span className="tnum">{r.place}</span>
+              <Owl pid={r.pid} host={conn.host} />
+              <span className="ellipsis">{name(r.pid)}</span>
+              <span />
+              <span />
+              <b className="tnum">
+                {r.score}
+                <Feather className="ic ic-sm" aria-hidden />
+              </b>
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="faint small">{Lv('Κάθε σωστή απάντηση δίνει έως {n} φτερά: όσο πιο γρήγορα, τόσο περισσότερα.', 'Every right answer gives up to {n} feathers: the faster, the more.', { n: FEATHERS })}</p>
+    </div>
+  );
+}

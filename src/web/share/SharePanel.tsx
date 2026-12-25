@@ -3,7 +3,7 @@
  * engine lines. Same components are used by the game window in Ruru and the /a/<id> page.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Crosshair, EyeOff, Send, Users, X } from 'lucide-react';
+import { Check, Copy, Crosshair, EyeOff, Feather, Send, Users, X } from 'lucide-react';
 import { Position } from '../../core/chess.ts';
 import { L } from '../i18n.ts';
 import { CONTACT_EMAIL } from '../../core/features.ts';
@@ -36,7 +36,7 @@ function statusText(c: ShareConn): string | null {
 }
 
 /** Header: link, participant list, "sync position". */
-export function ShareHead({ conn, link, video, onStop }: { conn: ShareConn; link?: string; video?: ShareVideoControl; onStop?: () => void }) {
+export function ShareHead({ conn, link, video, onStop, onAskQuiz }: { conn: ShareConn; link?: string; video?: ShareVideoControl; onStop?: () => void; onAskQuiz?: () => void }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -96,6 +96,17 @@ export function ShareHead({ conn, link, video, onStop }: { conn: ShareConn; link
             <EyeOff size={14} aria-hidden />
             {L('Απόκρυψη παρτιτούρας από θεατές', 'Hide notation from viewers')}
           </button>
+          {onAskQuiz && conn.v >= 4 && (
+            <button
+              type="button"
+              className={`sa-btn sa-hide-btn${conn.quiz ? ' on' : ''}`}
+              title={L('Σοφή κουκουβάγια: ερώτηση ή άσκηση για όλους', 'Wise Owl: a question or exercise for everyone')}
+              onClick={onAskQuiz}
+            >
+              <Feather size={14} aria-hidden />
+              {L('Σοφή κουκουβάγια', 'Wise Owl')}
+            </button>
+          )}
         </div>
       )}
     </div>

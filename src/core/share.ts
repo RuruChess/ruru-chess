@@ -7,6 +7,7 @@
 import { Position } from './chess.ts';
 import type { OwlEmoteId } from './emotes.ts';
 import type { Game, GameNode } from './game.ts';
+import type { QuizQuestion, QuizView } from './quiz.ts';
 
 /** Participant ID inside the room: "h" for the host, "g1", "g2"… for guests. */
 export type Pid = string;
@@ -110,12 +111,17 @@ export type ShareClientMsg =
   | { t: 'leave' }
   /** host ends the session for everyone */
   | { t: 'end' }
+  /** host asks everyone a question (quiz.ts) */
+  | { t: 'ask'; q: QuizQuestion }
+  | { t: 'answer'; n: number; a: string }
+  /** host shows the right answer or the final standings, or closes the quiz */
+  | { t: 'quiz'; to: 'shown' | 'over' | null }
   | { t: 'ping' };
 
 export type ShareServerMsg =
-  /** `v` 2: the relay supports voice, permissions, and kicks; 3: also camera */
+  /** `v` 2: the relay supports voice, permissions, and kicks; 3: also camera; 4: also the quiz */
   | { t: 'welcome'; pid: Pid; role: 'host' | 'guest'; token?: string; v?: number }
-  | { t: 'init'; pgn: string; seq: number; chat: ChatMsg[]; presence: Presence; cursors: Record<Pid, string[]>; engine: EngineInfo | null; live?: ShareLiveInfo | null; video?: string | null; videoSync?: VideoSyncState | null; host?: Pid; rules?: ShareRules; voice?: Record<Pid, VoiceState>; hands?: Pid[] }
+  | { t: 'init'; pgn: string; seq: number; chat: ChatMsg[]; presence: Presence; cursors: Record<Pid, string[]>; engine: EngineInfo | null; live?: ShareLiveInfo | null; video?: string | null; videoSync?: VideoSyncState | null; host?: Pid; rules?: ShareRules; voice?: Record<Pid, VoiceState>; hands?: Pid[]; quiz?: QuizView }
   | { t: 'pgn'; pgn: string; seq: number; by: Pid }
   | { t: 'cursor'; by: Pid; path: string[] }
   | { t: 'chat'; msg: ChatMsg }
@@ -130,6 +136,7 @@ export type ShareServerMsg =
   | { t: 'rules'; rules: ShareRules }
   | { t: 'voice'; by: Pid; state: VoiceState | null }
   | { t: 'rtc'; by: Pid; data: RtcSignal }
+  | { t: 'quiz'; quiz: QuizView | null }
   | { t: 'pong' };
 
 /** WebSocket close code when the host kicks someone. */

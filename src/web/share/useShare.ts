@@ -9,6 +9,7 @@ import type { OwlEmoteId } from '../../core/emotes.ts';
 import type { Game } from '../../core/game.ts';
 import { retryDelay } from '../../core/online.ts';
 import { parseGames, writeGame } from '../../core/pgn.ts';
+import type { QuizView } from '../../core/quiz.ts';
 import { canEdit, cleanRules, nodeAt, pathOf, samePath, SHARE_ENDED, SHARE_KICKED, SHARE_LOCKED, type ChatMsg, type EngineInfo, type Pid, type Presence, type RtcSignal, type ShareClientMsg, type ShareLiveInfo, type ShareRules, type ShareServerMsg, type VideoSyncState, type VoiceState } from '../../core/share.ts';
 import type { GameController } from '../gameModel.ts';
 import { socketUrl } from '../online/useRoom.ts';
@@ -21,6 +22,9 @@ export interface ShareEmote {
   id: OwlEmoteId;
   at: number;
 }
+
+/** `until`: when the time ends, on this computer's clock. */
+export type LiveQuiz = QuizView & { until: number };
 
 export interface ShareConn {
   status: 'connecting' | 'open' | 'retrying' | 'gone' | 'full' | 'kicked' | 'locked' | 'ended';
@@ -57,6 +61,10 @@ export interface ShareConn {
   lowerHand: (pid: Pid | '*') => void;
   /** latest ephemeral Owl Emote received from the relay */
   lastEmote: ShareEmote | null;
+  /** the question everyone is asked now */
+  quiz: LiveQuiz | null;
+  /** hides the final standings on this screen (only the host closes it for everyone) */
+  closeQuiz: () => void;
 }
 
 /** PGN as serialized by us (single line): consistent format everywhere for comparison. */
@@ -83,6 +91,8 @@ export function useShare(ctrl: GameController, server: string, id: string, token
   const [hands, setHands] = useState<Pid[]>([]);
   const [blockedAt, setBlockedAt] = useState(0);
   const [lastEmote, setLastEmote] = useState<ShareEmote | null>(null);
+  const [quiz, setQuizState] = useState<LiveQuiz | null>(null);
+  const setQuiz = (q: QuizView | null | undefined) => setQuizState(q ? { ...q, until: Date.now() + q.left } : null);
   const emoteSeq = useRef(0);
   /** WebRTC signals go directly to voice (bypassing React) */
   const rtcRef = useRef<((by: Pid, data: RtcSignal) => void) | null>(null);
@@ -192,6 +202,7 @@ export function useShare(ctrl: GameController, server: string, id: string, token
             setRules(cleanRules(m.rules));
             setVoices(m.voice ?? {});
             setHands(m.hands ?? []);
+            setQuiz(m.quiz);
             // jump to the peer's current position
             const other = leader(m.cursors);
             if (other && followRef.current) goPath(other);
@@ -247,6 +258,9 @@ export function useShare(ctrl: GameController, server: string, id: string, token
             break;
           case 'rtc':
             rtcRef.current?.(m.by, m.data);
+            break;
+          case 'quiz':
+            setQuiz(m.quiz);
             break;
         }
       };
@@ -381,6 +395,7 @@ export function useShare(ctrl: GameController, server: string, id: string, token
     if (status === 'open') send({ t: 'lowerHand', pid: target });
   };
   const setHideMoves = (on: boolean) => send({ t: 'hideMoves', on });
+  const closeQuiz = () => setQuizState(null);
 
-  return { status, pid, host, role, isHost: role === 'host', presence, chat, engine, live, video, videoSync, cursors, follow, setFollow, setHideMoves, send, v, rules, canEdit: editable, blockedAt, voices, voice, hands, handUp, toggleHand, lowerHand, lastEmote };
+  return { status, pid, host, role, isHost: role === 'host', presence, chat, engine, live, video, videoSync, cursors, follow, setFollow, setHideMoves, send, v, rules, canEdit: editable, blockedAt, voices, voice, hands, handUp, toggleHand, lowerHand, lastEmote, quiz, closeQuiz };
 }

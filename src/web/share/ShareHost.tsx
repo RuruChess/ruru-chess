@@ -13,13 +13,19 @@ import { autoSaveOn } from '../autosave.ts';
 import { Dialog } from '../components/ui.tsx';
 import { playServer, serverBusy, serverDown } from '../online/server.ts';
 import { ShareChat, ShareHead } from './SharePanel.tsx';
+import { QuizStage } from './Quiz.tsx';
+import { QuizAskDialog, type QuizPuzzleLevel } from './QuizAsk.tsx';
 import { sharePgn, useShare, type ShareEmote } from './useShare.ts';
 import { accountOf, setActivity } from '../social/social.ts';
 import { ShareInvite } from '../social/FriendPick.tsx';
 import { SHARE_CHAT } from '../../core/features.ts';
+import { standardUci } from '../../core/puzzle.ts';
+import type { QuizQuestion } from '../../core/quiz.ts';
 import type { Pid, ShareLiveInfo } from '../../core/share.ts';
 import type { OwlEmoteId } from '../../core/emotes.ts';
 import { liveRemaining, type LiveState } from '../watch/useLive.ts';
+import { tacticsApi } from '../tactics/api.ts';
+import { fenAt, firstSolverPly, fromCompact } from '../tactics/logic.ts';
 import type { ShareVideoControl } from './ShareMembers.tsx';
 
 export interface ShareRoom {
@@ -226,6 +232,8 @@ function ShareLive({
   const conn = useShare(ctrl, room.server, room.id, room.token || null, { name: room.name });
   const [chatOpen, setChatOpen] = useState(true);
   const [leaveDialog, setLeaveDialog] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
+  const [quizQueue, setQuizQueue] = useState<QuizQuestion[]>([]);
   const toast = useApp((s) => s.toast);
   const autoOn = autoSaveOn(useApp((s) => s.settings?.ui as Record<string, unknown> | undefined));
 
@@ -279,8 +287,13 @@ function ShareLive({
   // broadcast our engine output to others (throttled to avoid saturating the connection)
   const sent = useRef('');
   const open = conn.status === 'open';
+  const quizLocked = conn.quiz?.phase === 'open' || conn.quiz?.phase === 'closed';
   useEffect(() => {
     if (!open || conn.role !== 'host') return;
+    if (quizLocked) {
+      sent.current = '';
+      return;
+    }
     const t = setTimeout(() => {
       const info = lines?.length ? { fen, depth: lines[0].depth, lines: lines.slice(0, 3).map((l) => ({ cp: l.cp, mate: l.mate, san: l.san.slice(0, 10) })) } : null;
       const key = JSON.stringify(info);
@@ -290,7 +303,7 @@ function ShareLive({
     }, 600);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lines, fen, open, conn.role]);
+  }, [lines, fen, open, conn.role, quizLocked]);
 
   // Watch Live state: host sends it to the room, guests receive it for live clocks
   const sentLive = useRef('');
@@ -366,9 +379,47 @@ function ShareLive({
 
   const othersOnline = conn.presence.online.filter((p) => p !== conn.pid).length;
 
+  const loadPuzzles = async (level: QuizPuzzleLevel): Promise<QuizQuestion[]> => {
+    const set = await tacticsApi.race(level);
+    return set.puzzles.slice(0, 5).flatMap((p) => {
+      const lp = fromCompact(p);
+      const ply = firstSolverPly(lp);
+      const uci = lp.moves[ply];
+      if (!uci) return [];
+      return [{ fen: fenAt(lp, ply), text: '', options: [], right: [uci], seconds: 30 }];
+    });
+  };
+
+  const askNext = () => {
+    if (quizQueue.length) {
+      const [next, ...rest] = quizQueue;
+      setQuizQueue(rest);
+      conn.send({ t: 'ask', q: next });
+    } else {
+      setAskOpen(true);
+    }
+  };
+
+  const nextNode = ctrl.node.children[0];
+  const nextUci = nextNode ? standardUci(nextNode.move) : undefined;
+  const nextSan = nextNode?.san;
+
   return (
     <div className="sa-panel">
-      <ShareHead conn={conn} link={shareLink(room)} video={video} onStop={stop} />
+      <ShareHead conn={conn} link={shareLink(room)} video={video} onStop={stop} onAskQuiz={() => setAskOpen(true)} />
+      <QuizStage conn={conn} onNext={askNext} more={quizQueue.length > 0} />
+      {askOpen && (
+        <QuizAskDialog
+          fen={fen}
+          nextUci={nextUci}
+          nextSan={nextSan}
+          lines={lines}
+          loadPuzzles={loadPuzzles}
+          onSend={(q) => conn.send({ t: 'ask', q })}
+          onQueue={setQuizQueue}
+          onClose={() => setAskOpen(false)}
+        />
+      )}
       <ShareInvite server={room.server} room={room.id} info={title && title !== 'Κοινή ανάλυση' && title !== 'Shared analysis' ? { title } : undefined} />
       {SHARE_CHAT && <button type="button" className="sa-toggle faint small" onClick={() => setChatOpen((o) => !o)}>
         {chatOpen ? '▾' : '▸'} {L('Συνομιλία', 'Chat')}{conn.chat.length ? ` (${conn.chat.length})` : ''}

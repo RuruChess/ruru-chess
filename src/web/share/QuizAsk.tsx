@@ -1,0 +1,417 @@
+/**
+ * Host composer for Wise Owl («Σοφή κουκουβάγια»): lets the host create a multiple-choice (2 to 4 options)
+ * or find-the-move question from the current position, engine lines, or a batch of tactics puzzles.
+ */
+import { useMemo, useState } from 'react';
+import { Check, Cpu, Feather, FlipVertical2, Sparkles, X } from 'lucide-react';
+import { Position, moveFrom, moveTo } from '../../core/chess.ts';
+import type { Shape } from '../../core/game.ts';
+import { legalUci, standardUci } from '../../core/puzzle.ts';
+import { QUIZ_OPTION_MAX, QUIZ_OPTIONS, QUIZ_TEXT_MAX, QUIZ_TIMES, cleanQuestion, type QuizQuestion } from '../../core/quiz.ts';
+import type { PvLine } from '../api.ts';
+import { Board } from '../components/Board.tsx';
+import { Dialog } from '../components/ui.tsx';
+import { L, Lv } from '../i18n.ts';
+import { figSan } from './SharePanel.tsx';
+import { bestMoveQuestion, wiseOwl } from './Quiz.tsx';
+
+const LETTERS = 'ABCD';
+export type QuizPuzzleLevel = 'easy' | 'medium' | 'hard';
+
+function timeLabel(s: number): string {
+  if (s === 0) return L('Χωρίς όριο', 'No limit');
+  if (s < 60) return `${s}″`;
+  return `${s / 60}′`;
+}
+
+/** Formats a UCI move in `fen` as figurine SAN. */
+function sanOf(fen: string, uci: string): string {
+  try {
+    const pos = Position.fromFen(fen);
+    const m = legalUci(pos, uci);
+    return m ? figSan(pos.san(m)) : uci;
+  } catch {
+    return uci;
+  }
+}
+
+export function QuizAskDialog({
+  fen: initialFen,
+  nextUci,
+  nextSan,
+  lines,
+  loadPuzzles,
+  onSend,
+  onQueue,
+  onClose,
+}: {
+  fen: string;
+  /** next mainline move in the game, if any (pre-filled as suggested right move) */
+  nextUci?: string;
+  nextSan?: string;
+  /** host engine lines for the current position, if running */
+  lines?: PvLine[];
+  /** optional loader for a batch of tactics puzzles (available in the desktop app) */
+  loadPuzzles?: (level: QuizPuzzleLevel) => Promise<QuizQuestion[]>;
+  onSend: (q: QuizQuestion) => void;
+  onQueue?: (rest: QuizQuestion[]) => void;
+  onClose: () => void;
+}) {
+  const [fen, setFen] = useState(initialFen);
+  const [mode, setMode] = useState<'choice' | 'move'>('choice');
+  const [text, setText] = useState('');
+  const [options, setOptions] = useState<string[]>(() => [nextSan ?? '', '', '', '']);
+  const [rightOpts, setRightOpts] = useState<number[]>(() => (nextSan ? [0] : []));
+  const [rightMoves, setRightMoves] = useState<string[]>(() => (nextUci ? [nextUci] : []));
+  const [seconds, setSeconds] = useState<number>(30);
+  const [flipped, setFlipped] = useState(false);
+  const [busy, setBusy] = useState<QuizPuzzleLevel | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const turn = useMemo(() => {
+    try {
+      return Position.fromFen(fen).turn === 1 ? 'black' : 'white';
+    } catch {
+      return 'white';
+    }
+  }, [fen]);
+  const orientation = flipped === (turn === 'white') ? 'black' : 'white';
+
+  const sameBoard = useMemo(() => {
+    if (!lines?.length) return false;
+    return initialFen.split(' ').slice(0, 4).join(' ') === fen.split(' ').slice(0, 4).join(' ');
+  }, [lines, initialFen, fen]);
+
+  // preview arrows for the selected right moves
+  const shapes = useMemo<Shape[]>(() => {
+    let pos: Position;
+    try {
+      pos = Position.fromFen(fen);
+    } catch {
+      return [];
+    }
+    const moves: number[] = [];
+    if (mode === 'move') {
+      for (const uci of rightMoves) {
+        const m = legalUci(pos, uci);
+        if (m) moves.push(m);
+      }
+    } else {
+      for (const idx of rightOpts) {
+        const raw = options[idx]?.trim();
+        if (!raw) continue;
+        try {
+          const m = pos.parseSan(raw);
+          if (m) moves.push(m);
+        } catch {
+          // plain text option
+        }
+      }
+    }
+    return moves.map((m) => ({ color: 'G', from: moveFrom(m), to: moveTo(m) }));
+  }, [fen, mode, rightMoves, rightOpts, options]);
+
+  const onBoardMove = (from: number, to: number, promo: number) => {
+    setErr(null);
+    let pos: Position;
+    try {
+      pos = Position.fromFen(fen);
+    } catch {
+      return;
+    }
+    const m = pos.findMove(from, to, promo);
+    if (!m) return;
+    if (mode === 'move') {
+      const uci = standardUci(m);
+      setRightMoves((prev) => (prev.includes(uci) ? prev : [...prev, uci]));
+      return;
+    }
+    const san = pos.san(m);
+    const existing = options.findIndex((o) => o.trim() === san);
+    if (existing >= 0) {
+      setRightOpts((prev) => (prev.includes(existing) ? prev : [...prev, existing]));
+      return;
+    }
+    const empty = options.findIndex((o) => !o.trim());
+    const slot = empty >= 0 ? empty : QUIZ_OPTIONS - 1;
+    const next = [...options];
+    next[slot] = san;
+    setOptions(next);
+    if (!rightOpts.length) setRightOpts([slot]);
+  };
+
+  const fillFromEngine = () => {
+    if (!lines?.length) return;
+    setErr(null);
+    const sans: string[] = [];
+    for (const l of lines) {
+      const s = l.san[0];
+      if (s && !sans.includes(s)) sans.push(s);
+      if (sans.length >= QUIZ_OPTIONS) break;
+    }
+    if (!sans.length) return;
+    if (mode === 'move') {
+      try {
+        const pos = Position.fromFen(fen);
+        const m = pos.parseSan(sans[0]);
+        if (m) setRightMoves([standardUci(m)]);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    // add extra legal moves if the engine returned fewer than 4 lines
+    try {
+      const pos = Position.fromFen(fen);
+      for (const m of pos.legalMoves()) {
+        if (sans.length >= QUIZ_OPTIONS) break;
+        const s = pos.san(m);
+        if (!sans.includes(s)) sans.push(s);
+      }
+    } catch {
+      // ignore
+    }
+    const best = sans[0];
+    // shuffle so the best move is not always A
+    for (let i = sans.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [sans[i], sans[j]] = [sans[j], sans[i]];
+    }
+    while (sans.length < QUIZ_OPTIONS) sans.push('');
+    setOptions(sans.slice(0, QUIZ_OPTIONS));
+    const bestIdx = sans.indexOf(best);
+    setRightOpts(bestIdx >= 0 ? [bestIdx] : []);
+  };
+
+  const pickPuzzles = async (level: QuizPuzzleLevel) => {
+    if (!loadPuzzles || busy) return;
+    setErr(null);
+    setBusy(level);
+    try {
+      const batch = await loadPuzzles(level);
+      if (!batch.length) {
+        setErr(L('Δεν βρέθηκαν puzzles. Κατέβασε πρώτα μια συλλογή τακτικών.', 'No puzzles were found. Download a tactics collection first.'));
+        return;
+      }
+      const [first, ...rest] = batch;
+      const withTime = (q: QuizQuestion): QuizQuestion => ({ ...q, seconds });
+      onQueue?.(rest.map(withTime));
+      onSend(withTime(first));
+      onClose();
+    } catch {
+      setErr(L('Δεν φορτώθηκαν τα puzzles.', 'Could not load puzzles.'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleRightOpt = (i: number) => {
+    setErr(null);
+    setRightOpts((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]));
+  };
+
+  const submit = () => {
+    setErr(null);
+    let raw: QuizQuestion;
+    if (mode === 'choice') {
+      const kept: Array<{ text: string; oldIdx: number }> = [];
+      options.forEach((o, i) => {
+        const t = o.trim();
+        if (t) kept.push({ text: t, oldIdx: i });
+      });
+      if (kept.length < 2) {
+        setErr(L('Γράψε τουλάχιστον 2 επιλογές.', 'Enter at least 2 options.'));
+        return;
+      }
+      const right = kept.map((k, newIdx) => (rightOpts.includes(k.oldIdx) ? String(newIdx) : '')).filter(Boolean);
+      if (!right.length) {
+        setErr(L('Διάλεξε τουλάχιστον μία σωστή απάντηση.', 'Mark at least one correct answer.'));
+        return;
+      }
+      raw = { fen, text, options: kept.map((k) => k.text), right, seconds };
+    } else {
+      if (!rightMoves.length) {
+        setErr(L('Παίξε τη σωστή κίνηση στη σκακιέρα.', 'Play the correct move on the board.'));
+        return;
+      }
+      raw = { fen, text, options: [], right: rightMoves, seconds };
+    }
+    const clean = cleanQuestion(raw);
+    if (!clean) {
+      setErr(L('Έλεγξε τη θέση και τις απαντήσεις.', 'Check the position and the answers.'));
+      return;
+    }
+    onQueue?.([]);
+    onSend(clean);
+    onClose();
+  };
+
+  const levels: Array<{ id: QuizPuzzleLevel; label: string }> = [
+    { id: 'easy', label: L('Εύκολο', 'Easy') },
+    { id: 'medium', label: L('Μεσαίο', 'Medium') },
+    { id: 'hard', label: L('Δύσκολο', 'Hard') },
+  ];
+
+  return (
+    <Dialog
+      title={wiseOwl()}
+      onClose={onClose}
+      width={660}
+      footer={
+        <>
+          <button type="button" onClick={onClose}>
+            {L('Άκυρο', 'Cancel')}
+          </button>
+          <button type="button" className="primary" onClick={submit}>
+            <Feather size={14} aria-hidden /> {L('Ξεκίνα την ερώτηση', 'Ask the room')}
+          </button>
+        </>
+      }
+    >
+      <div className="quiz-ask">
+        <div className="quiz-ask-grid">
+          <div className="quiz-ask-board">
+            <div className="quiz-ask-b">
+              <Board fen={fen} orientation={orientation} movable="both" shapes={shapes} onMove={onBoardMove} animationMs={140} oneClick />
+            </div>
+            <div className="quiz-ask-row">
+              <button type="button" className="sa-btn" title={L('Γύρισμα σκακιέρας', 'Flip board')} onClick={() => setFlipped((x) => !x)}>
+                <FlipVertical2 size={14} aria-hidden />
+              </button>
+              {sameBoard && lines && lines.length > 0 && (
+                <button type="button" className="sa-btn" onClick={fillFromEngine}>
+                  <Cpu size={14} aria-hidden />
+                  {L('Από τη μηχανή', 'From engine')}
+                </button>
+              )}
+              {fen !== initialFen && (
+                <button
+                  type="button"
+                  className="sa-btn"
+                  onClick={() => {
+                    setFen(initialFen);
+                    setRightMoves(nextUci ? [nextUci] : []);
+                  }}
+                >
+                  {L('Τρέχουσα θέση', 'Current position')}
+                </button>
+              )}
+            </div>
+            <p className="quiz-ask-hint">
+              {mode === 'choice'
+                ? L('Παίξε κινήσεις στη σκακιέρα για να μπουν στις επιλογές ή γράψε κείμενο.', 'Play moves on the board to fill the options, or type text.')
+                : L('Παίξε στη σκακιέρα τη σωστή κίνηση (μπορείς να βάλεις και περισσότερες από μία).', 'Play the right move on the board (you can add more than one).')}
+            </p>
+          </div>
+
+          <div className="quiz-ask-fields">
+            <div className="quiz-ask-times" role="group" aria-label={L('Είδος ερώτησης', 'Question type')}>
+              <button type="button" className={mode === 'choice' ? 'on' : ''} onClick={() => (setMode('choice'), setErr(null))}>
+                {L('4 επιλογές', '4 options')}
+              </button>
+              <button type="button" className={mode === 'move' ? 'on' : ''} onClick={() => (setMode('move'), setErr(null))}>
+                {L('Εύρεση κίνησης', 'Find the move')}
+              </button>
+            </div>
+
+            <label className="kb-field">
+              <span>{L('Ερώτηση (προαιρετικό)', 'Question (optional)')}</span>
+              <input
+                className="kb-input"
+                value={text}
+                maxLength={QUIZ_TEXT_MAX}
+                placeholder={bestMoveQuestion()}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+              />
+            </label>
+
+            {mode === 'choice' ? (
+              <div className="quiz-ask-opts">
+                {options.map((val, i) => {
+                  const ok = rightOpts.includes(i);
+                  return (
+                    <div key={i} className="quiz-ask-opt">
+                      <button
+                        type="button"
+                        className={`quiz-ask-check${ok ? ' on' : ''}`}
+                        aria-pressed={ok}
+                        title={ok ? L('Σωστή απάντηση', 'Correct answer') : L('Ορισμός ως σωστή απάντηση', 'Mark as correct answer')}
+                        onClick={() => toggleRightOpt(i)}
+                      >
+                        <Check size={15} aria-hidden />
+                      </button>
+                      <input
+                        className="kb-input"
+                        value={val}
+                        maxLength={QUIZ_OPTION_MAX}
+                        placeholder={Lv('Επιλογή {letter}', 'Option {letter}', { letter: LETTERS[i] })}
+                        onChange={(e) => {
+                          const next = [...options];
+                          next[i] = e.target.value;
+                          setOptions(next);
+                          setErr(null);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="quiz-ask-chips" aria-label={L('Σωστές κινήσεις', 'Correct moves')}>
+                {rightMoves.length ? (
+                  rightMoves.map((uci) => (
+                    <span key={uci} className="quiz-ask-chip">
+                      {sanOf(fen, uci)}
+                      <button
+                        type="button"
+                        aria-label={L('Αφαίρεση', 'Remove')}
+                        onClick={() => setRightMoves((prev) => prev.filter((x) => x !== uci))}
+                      >
+                        <X size={12} aria-hidden />
+                      </button>
+                    </span>
+                  ))
+                ) : (
+                  <span className="faint small">{L('Καμία κίνηση ακόμα: παίξε στη σκακιέρα.', 'No move yet: play on the board.')}</span>
+                )}
+              </div>
+            )}
+
+            <div>
+              <div className="faint small" style={{ marginBottom: 4 }}>
+                {L('Χρόνος απάντησης', 'Time to answer')}
+              </div>
+              <div className="quiz-ask-times">
+                {QUIZ_TIMES.map((s) => (
+                  <button key={s} type="button" className={seconds === s ? 'on' : ''} onClick={() => setSeconds(s)}>
+                    {timeLabel(s)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {err && (
+              <p className="quiz-ask-err" role="alert">
+                {err}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {loadPuzzles && (
+          <div className="quiz-ask-puzzles">
+            <Sparkles size={14} className="sa-ic" aria-hidden />
+            <span className="faint small">{L('Ή ξεκίνα σετ 5 ασκήσεων από τα Τακτικά:', 'Or start a set of 5 puzzles from Tactics:')}</span>
+            {levels.map((lv) => (
+              <button key={lv.id} type="button" className="sa-btn" disabled={busy !== null} onClick={() => void pickPuzzles(lv.id)}>
+                {lv.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </Dialog>
+  );
+}
