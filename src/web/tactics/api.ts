@@ -202,7 +202,7 @@ export interface Dashboard {
   firstTryPercent: number;
   solveTime: { buckets: Array<{ from: number; to: number | null; n: number }>; median: number | null; count: number };
   calendar: Array<{ day: string; attempts: number; wins: number }>;
-  runs: Record<string, { best: number; runs: number }>;
+  runs: Record<string, { best: number; runs: number; ms: number | null }>;
   totals: { attempts: number; wins: number; puzzles: number };
 }
 
@@ -354,6 +354,8 @@ export interface RunRow {
   best_combo: number | null;
   errors: number | null;
   ms: number | null;
+  /** JSON: how many puzzles (`n`) and, in a race, when each was solved (`splits`) */
+  info: string | null;
 }
 
 export interface RunStats {
@@ -370,6 +372,13 @@ export interface RunSet {
   variant?: string;
   config: { timeSeconds: number | null; penaltySeconds?: number; combo?: Array<[number, number]>; firstMoveDelayMs?: number; strikes?: number; skips?: number };
   puzzles: CompactPuzzle[];
+  stats: RunStats;
+}
+
+export interface RaceSet {
+  puzzles: CompactPuzzle[];
+  /** in place of the missed ones */
+  spare: CompactPuzzle[];
   stats: RunStats;
 }
 
@@ -438,7 +447,8 @@ export const tacticsApi = {
   createWoodpecker: (o: { name?: string; size: number; min: number; max: number; themes: string[]; targetDays: number }) => api.post<WoodpeckerSet>('/api/tactics/woodpecker', o),
   newCycle: (id: number, targetDays?: number) => api.post<WoodpeckerSet>(`/api/tactics/woodpecker/${id}/cycle`, { targetDays }),
   run: (mode: 'storm' | 'streak' | 'rush', variant?: string) => api.get<RunSet>(`/api/tactics/run/${mode}${qs({ variant })}`),
-  saveRun: (o: { mode: string; variant?: string; score: number; bestCombo?: number; errors?: number; topRating?: number; ms?: number; puzzles: Array<{ id: string; win: boolean; ms?: number }> }) =>
+  race: (level: string) => api.get<RaceSet>(`/api/tactics/run/race${qs({ variant: level })}`),
+  saveRun: (o: { mode: string; variant?: string; score: number; bestCombo?: number; errors?: number; topRating?: number; ms?: number; puzzles: Array<{ id: string; win: boolean; ms?: number }>; splits?: number[] }) =>
     api.post<RunStats & { id: number; failed: string[] }>('/api/tactics/run', o),
   /** the best run of every mode played so far (`storm`, `streak`, `rush:3`, …) */
   records: () => api.get<Record<string, RunRow>>('/api/tactics/records'),

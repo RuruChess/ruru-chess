@@ -819,3 +819,73 @@
     padding: var(--sp-6) var(--sp-4) var(--sp-10);
   }
 }
+.tx .game-hero {
+  position: relative;
+  grid-column: 1 / -1;
+  height: 250px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: none;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+  transition: box-shadow var(--dur);
+}
+.tx .game-hero:hover {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.tx .game-hero .sky {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  max-height: none;
+}
+.tx .game-hero .sky > * {
+  --moon: 76px;
+  --owl: 60px;
+}
+.tx .game-hero .sky-moon {
+  left: 91%;
+}
+.tx .game-hero .sky-lanes {
+  inset: 40px 17% 62px 44%;
+}
+.tx .game-hero .sky-lane {
+  background: none;
+}
+.tx .game-hero-txt {
+  position: absolute;
+  inset: 0 58% 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 0 26px 32px;
+}
+.tx .game-hero .game-name {
+  font-size: 28px;
+}
+.tx .game-hero .game-about {
+  color: rgb(255 255 255 / 0.85);
+  font-size: 15px;
+}
+.tx .game-hero .owl-score {
+  background: rgb(255 212 71 / 0.18);
+  color: #ffd447;
+  font-size: 13px;
+}
+@media (max-width: 860px) {
+  .tx .game-hero-txt {
+    right: 45%;
+    padding-left: 18px;
+  }
+  .tx .game-hero .sky-lanes {
+    left: 56%;
+    right: 6%;
+  }
+}

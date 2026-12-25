@@ -15,7 +15,7 @@ export type RatingMode = 'standard' | 'blitz';
 
 /** Modes that count as "puzzle solves" in stats (excludes timed runs). */
 export const SOLVE_MODES = ['rated', 'casual', 'themes', 'review', 'woodpecker', 'daily', 'replay'];
-export const RUN_MODES = ['storm', 'rush', 'streak'];
+export const RUN_MODES = ['storm', 'rush', 'streak', 'race'];
 export const ALL_MODES = [...SOLVE_MODES, ...RUN_MODES, 'practice', 'test'];
 
 export interface RatingState extends Glicko {
@@ -506,7 +506,7 @@ export class TacticsService {
   // -------------------------------------------------------------------------
   // Speed rounds (Storm, Rush, Streak)
 
-  saveRun(o: { mode: string; score: number; bestCombo?: number; errors?: number; topRating?: number; ms?: number; variant?: string; puzzles?: Array<{ id: string; win: boolean; ms?: number }> }): Record<string, unknown> {
+  saveRun(o: { mode: string; score: number; bestCombo?: number; errors?: number; topRating?: number; ms?: number; variant?: string; puzzles?: Array<{ id: string; win: boolean; ms?: number }>; splits?: number[] }): Record<string, unknown> {
     if (!RUN_MODES.includes(o.mode)) throw new HttpError(400, `Άγνωστος γρήγορος τρόπος «${o.mode}»`);
     const now = Date.now();
     const mode = o.variant ? `${o.mode}:${o.variant}` : o.mode;
@@ -516,7 +516,7 @@ export class TacticsService {
       id = Number(
         this.t.user
           .prep('INSERT INTO run(mode, ts, score, best_combo, errors, top_rating, ms, info) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-          .run(mode, now, Math.round(o.score || 0), o.bestCombo ?? null, o.errors ?? null, o.topRating ?? null, o.ms ?? null, o.puzzles ? JSON.stringify({ n: o.puzzles.length }) : null).lastInsertRowid,
+          .run(mode, now, Math.round(o.score || 0), o.bestCombo ?? null, o.errors ?? null, o.topRating ?? null, o.ms ?? null, o.puzzles ? JSON.stringify({ n: o.puzzles.length, splits: o.splits }) : null).lastInsertRowid,
       );
     });
     for (const p of o.puzzles ?? []) {
@@ -530,11 +530,12 @@ export class TacticsService {
     return { id, mode, ...this.runStats(mode), failed };
   }
 
+  /** Most puzzles solved; in a race, where a finished one always has the same number, the fastest. */
   private bestRun(mode: string): Record<string, unknown> | null {
-    return this.t.user.prep('SELECT * FROM run WHERE mode = ? ORDER BY score DESC, ts LIMIT 1').get(mode) ?? null;
+    return this.t.user.prep("SELECT * FROM run WHERE mode = ? ORDER BY score DESC, CASE WHEN mode LIKE 'race:%' THEN ms END, ts LIMIT 1").get(mode) ?? null;
   }
 
-  /** The best run of every mode played so far (`storm`, `rush:3`, …). */
+  /** The best run of every mode played so far (`storm`, `rush:3`, `race:easy`, …). */
   records(): Record<string, unknown> {
     const modes = this.t.user.prep('SELECT DISTINCT mode FROM run').all() as Array<{ mode: string }>;
     return Object.fromEntries(modes.map((m) => [m.mode, this.bestRun(m.mode)]));

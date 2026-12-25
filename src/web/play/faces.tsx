@@ -276,6 +276,9 @@ function Eyes({ look, mood }: { look: Look; mood: Mood }) {
   );
 }
 
+/** The colour of an owl's feathers. */
+export const feathersOf = (id: string): string => (LOOKS[id] ?? LOOKS.custom).feathers;
+
 /** Opponent portrait (fills its container; the container cuts it round). */
 export function BotFace({ bot, mood = 'calm' }: { bot: Pick<BotSpec, 'id' | 'kind'>; mood?: Mood }) {
   const f = LOOKS[bot.kind === 'maia' ? 'maia' : bot.id] ?? LOOKS.custom;

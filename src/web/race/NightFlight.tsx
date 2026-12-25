@@ -1,0 +1,397 @@
+/**
+ * Night Flight: a race of puzzles to the moon. Beside the user fly their best flight so far, as it happened, and the owl of
+ * the level with its steady pace. Rules in `core/race.ts`; the flights are kept with the runs of the other fast modes.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { CircleStop, FlipVertical2, Moon, Play, RotateCcw, Trophy } from 'lucide-react';
+import { owl } from '../../core/play/owls.ts';
+import { FLIGHT, RACE_LEVELS, REST_MS, flightTime, flownAt, raceLevelFor, steady, type RaceLevel } from '../../core/race.ts';
+import type { Command } from '../commands.ts';
+import { Board } from '../components/Board.tsx';
+import { Spinner } from '../components/ui/Progress.tsx';
+import { Keys } from '../components/ui/Kbd.tsx';
+import { Segmented } from '../components/ui/Segmented.tsx';
+import { L, Lv, fmtNum } from '../i18n.ts';
+import { BotFace } from '../play/faces.tsx';
+import { t2 } from '../play/PlayGame.tsx';
+import { reportError, useApp } from '../store.ts';
+import { tacticsApi, type CompactPuzzle, type RaceSet, type RunRow } from '../tactics/api.ts';
+import { MoveInput, fmtRating, useBoardSettings, useScreenKeys, type CommandsRef } from '../tactics/common.tsx';
+import { boardUci, firstSolverPly, fromCompact } from '../tactics/logic.ts';
+import { setUiLater, useTactics } from '../tactics/store.ts';
+import { usePuzzleBoard, type OnBoard } from '../tactics/usePuzzleBoard.ts';
+import { Sky, type Flyer } from './Sky.tsx';
+
+export const nightFlight = () => L('Νυχτερινή πτήση', 'Night Flight');
+export const LEVELS: Record<RaceLevel, () => string> = {
+  easy: () => L('Εύκολο', 'Easy'),
+  medium: () => L('Μεσαίο', 'Medium'),
+  hard: () => L('Δύσκολο', 'Hard'),
+};
+
+interface Flight {
+  set: RaceSet;
+  phase: 'ready' | 'count' | 'fly' | 'over';
+  /** still to solve; the first one is on the board */
+  way: CompactPuzzle[];
+  spare: CompactPuzzle[];
+  started: number;
+  ended: number;
+  /** when each puzzle was solved (ms from the start) */
+  splits: number[];
+  done: Array<{ id: string; win: boolean; ms: number; rating: number }>;
+  /** when the current puzzle appeared */
+  since: number;
+  /** after a mistake: when the flight goes on */
+  restEnd: number | null;
+}
+
+/** The level the user chose, or the one that suits their puzzle rating. */
+export function flightLevel(): RaceLevel {
+  const saved = ((useApp.getState().settings?.ui as Record<string, unknown> | undefined)?.nightFlight as { level?: string } | undefined)?.level;
+  return saved && Object.hasOwn(RACE_LEVELS, saved) ? (saved as RaceLevel) : raceLevelFor(useTactics.getState().ratings?.standard.rating ?? 1500);
+}
+
+/** A flight that reached the moon (`null` for anything else). */
+export const finished = (r: RunRow | null | undefined): RunRow | null => (r && r.score >= FLIGHT && r.ms ? r : null);
+
+/** The moments of a kept flight; without them, an even pace. */
+function splitsOf(r: RunRow): number[] {
+  try {
+    const s = (JSON.parse(r.info ?? '{}') as { splits?: number[] }).splits;
+    if (s?.length === FLIGHT) return s;
+  } catch {
+    // unreadable: even pace
+  }
+  return steady(r.ms! / FLIGHT);
+}
+
+/** The time now, renewed while `on`. */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 150);
+    return () => clearInterval(id);
+  }, [on]);
+  return now;
+}
+
+const elapsed = (f: Flight, now: number) => (f.phase === 'fly' ? Math.max(0, now - f.started) : f.phase === 'over' ? f.ended - f.started : 0);
+
+function Clock({ f }: { f: Flight }) {
+  const now = useNow(f.phase === 'fly');
+  return (
+    <div className="tx-clock tnum" role="timer" aria-label={L('Χρόνος', 'Time')}>
+      {flightTime(elapsed(f, now)).slice(0, -2)}
+    </div>
+  );
+}
+
+/** How much of the current puzzle is solved (0 to 1). */
+function partOf(cur: OnBoard | null): number {
+  if (!cur || cur.right || cur.flash) return 0;
+  const first = firstSolverPly(cur.p);
+  return (cur.ply - first) / (cur.p.moves.length - first + 1);
+}
+
+function FlightSky({ f, level, cur, count }: { f: Flight; level: RaceLevel; cur: OnBoard | null; count: number }) {
+  const now = useNow(f.phase === 'fly');
+  const t = elapsed(f, now);
+  const best = finished(f.set.stats.best);
+  const { owl: id, pace } = RACE_LEVELS[level];
+  const me = Math.min(1, (f.splits.length + (f.phase === 'fly' ? partOf(cur) : 0)) / FLIGHT);
+  const rival = flownAt(steady(pace), t);
+  const flyers: Flyer[] = [
+    { id: 'owl', name: t2(owl(id).name), owl: id, at: rival, mood: f.phase !== 'fly' ? 'calm' : rival > me + 0.04 ? 'happy' : rival < me - 0.04 ? 'worried' : 'calm' },
+    { id: 'you', name: L('Εσύ', 'You'), owl: 'full', at: me, you: true, resting: f.restEnd !== null },
+    ...(best ? [{ id: 'best', name: L('Το ρεκόρ σου', 'Your best'), owl: 'full', at: flownAt(splitsOf(best), t), ghost: true }] : []),
+  ];
+  return <Sky flyers={flyers} flying={f.phase === 'fly'} message={f.phase === 'count' ? String(count) : undefined} />;
+}
+
+/** Times to the moon, the fastest first. */
+function Times({ rows }: { rows: Array<{ id: string; owl: string; name: string; ms: number; you?: boolean }> }) {
+  return (
+    <ol className="flight-times">
+      {[...rows]
+        .sort((a, b) => a.ms - b.ms)
+        .map((r, i) => (
+          <li key={r.id} className={r.you ? 'is-you' : undefined}>
+            <span className="tnum">{i + 1}</span>
+            <span className="flight-face" aria-hidden>
+              <BotFace bot={{ id: r.owl }} mood={r.you ? 'proud' : 'calm'} />
+            </span>
+            <span className="ellipsis">{r.name}</span>
+            <b className="tnum">{flightTime(r.ms)}</b>
+          </li>
+        ))}
+    </ol>
+  );
+}
+
+export function NightFlight({ active, commandsRef, onRetry }: { active: boolean; commandsRef: CommandsRef; onRetry: (ids: string[]) => void }) {
+  const bs = useBoardSettings();
+  const [level, setLevel] = useState(flightLevel);
+  const [f, setF] = useState<Flight | null>(null);
+  const ref = useRef<Flight | null>(null);
+  const [count, setCount] = useState(3);
+  const [record, setRecord] = useState(false);
+  const [flipped, setFlipped] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const startRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const put = (next: Flight | null) => {
+    ref.current = next;
+    setF(next);
+  };
+
+  const board = usePuzzleBoard({
+    solved: () => {
+      const r = ref.current;
+      if (r?.phase !== 'fly') return;
+      const now = Date.now();
+      const splits = [...r.splits, now - r.started];
+      const next: Flight = { ...r, splits, done: [...r.done, { id: r.way[0].id, win: true, ms: now - r.since, rating: r.way[0].rating }], way: r.way.slice(1) };
+      if (splits.length === FLIGHT) finish(next);
+      else show(next);
+    },
+    missed: () => {
+      const r = ref.current;
+      if (r?.phase !== 'fly') return;
+      const now = Date.now();
+      const missed = r.way[0];
+      // another puzzle of about the same rating takes its place
+      const other = [...r.spare].sort((a, b) => Math.abs(a.rating - missed.rating) - Math.abs(b.rating - missed.rating))[0] ?? missed;
+      put({ ...r, done: [...r.done, { id: missed.id, win: false, ms: now - r.since, rating: missed.rating }], way: [other, ...r.way.slice(1)], spare: r.spare.filter((p) => p !== other), restEnd: now + REST_MS });
+      timer.current = setTimeout(() => ref.current?.phase === 'fly' && show({ ...ref.current, restEnd: null }), REST_MS);
+    },
+  });
+  const show = (r: Flight) => {
+    setFlipped(false);
+    put({ ...r, since: Date.now() });
+    board.show(fromCompact(r.way[0]));
+  };
+
+  const seq = useRef(0);
+  const load = async () => {
+    const my = ++seq.current;
+    clearTimeout(timer.current);
+    board.clear();
+    setRecord(false);
+    put(null);
+    try {
+      const set = await tacticsApi.race(level);
+      if (my === seq.current) put({ set, phase: 'ready', way: set.puzzles, spare: set.spare, started: 0, ended: 0, splits: [], done: [], since: 0, restEnd: null });
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  useEffect(() => {
+    void load();
+    return () => clearTimeout(timer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [level]);
+  useEffect(() => {
+    if (active && (f?.phase === 'ready' || f?.phase === 'over')) startRef.current?.focus({ preventScroll: true });
+  }, [f?.phase, active]);
+
+  const start = () => {
+    const r = ref.current;
+    if (r?.phase !== 'ready' || r.way.length < FLIGHT) return;
+    put({ ...r, phase: 'count' });
+    const step = (n: number) => {
+      if (n === 0) return ref.current && show({ ...ref.current, phase: 'fly', started: Date.now() });
+      setCount(n);
+      timer.current = setTimeout(() => step(n - 1), 700);
+    };
+    step(3);
+  };
+
+  function finish(r: Flight) {
+    clearTimeout(timer.current);
+    board.stop();
+    const over: Flight = { ...r, phase: 'over', ended: r.splits.length === FLIGHT ? r.started + r.splits[FLIGHT - 1] : Date.now(), restEnd: null };
+    put(over);
+    if (!r.done.length) return;
+    tacticsApi
+      .saveRun({
+        mode: 'race',
+        variant: level,
+        score: r.splits.length,
+        errors: r.done.filter((d) => !d.win).length,
+        topRating: Math.max(0, ...r.done.filter((d) => d.win).map((d) => d.rating)),
+        ms: over.ended - over.started,
+        puzzles: r.done.map((d) => ({ id: d.id, win: d.win, ms: d.ms })),
+        splits: r.splits,
+      })
+      .then((x) => {
+        setRecord(x.best?.id === x.id && r.splits.length === FLIGHT);
+        void useTactics.getState().refresh().catch(() => {});
+      })
+      .catch(reportError);
+  }
+  const stop = () => {
+    const r = ref.current;
+    if (r?.phase === 'fly') finish(r);
+    else if (r?.phase === 'count') {
+      clearTimeout(timer.current);
+      put({ ...r, phase: 'ready' });
+    }
+  };
+  const flip = () => setFlipped((x) => !x);
+
+  useScreenKeys(active, (e) => {
+    const phase = ref.current?.phase;
+    if (e.key === 'Enter' && phase === 'ready') start();
+    else if (e.key === 'Enter' && phase === 'over') void load();
+    else if (e.key === 'Enter' && phase === 'fly') inputRef.current?.focus();
+    else if (e.key.toLowerCase() === 'f') flip();
+    else return;
+    return true;
+  });
+  useEffect(() => {
+    const commands = (): Command[] => {
+      const phase = ref.current?.phase;
+      return [
+        { id: 'race.start', title: L('Ξεκίνα', 'Start'), group: nightFlight(), icon: Play, keys: 'Enter', disabled: phase !== 'ready', run: start },
+        { id: 'race.stop', title: L('Τέλος του γύρου τώρα', 'End the run now'), group: nightFlight(), icon: CircleStop, disabled: phase !== 'fly', run: stop },
+        { id: 'race.flip', title: L('Γύρισμα σκακιέρας', 'Flip board'), extra: ['Flip'], group: nightFlight(), icon: FlipVertical2, keys: 'F', run: flip },
+      ];
+    };
+    commandsRef.current = commands;
+    return () => {
+      if (commandsRef.current === commands) commandsRef.current = () => [];
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [level]);
+
+  const cur = board.cur;
+  const color = cur?.p.color ?? 'white';
+  const best = finished(f?.set.stats.best);
+  const { owl: paceOwl, pace } = RACE_LEVELS[level];
+  const rivals = [{ id: 'owl', owl: paceOwl, name: t2(owl(paceOwl).name), ms: pace * FLIGHT }, ...(best ? [{ id: 'best', owl: 'full', name: record ? L('Προηγούμενο ρεκόρ', 'Previous best') : L('Το ρεκόρ σου', 'Your best'), ms: best.ms! }] : [])];
+  const home = f?.phase === 'over' && f.splits.length === FLIGHT;
+  const missed = f?.done.filter((d) => !d.win).map((d) => d.id) ?? [];
+
+  return (
+    <div className="tx-main">
+      <section className="tx-board" aria-label={L('Σκακιέρα', 'Board')} data-puzzle={cur?.p.id}>
+        <Board
+          fen={cur?.fen ?? f?.set.puzzles[0]?.fen ?? '8/8/8/8/8/8/8/8 w - - 0 1'}
+          orientation={flipped ? (color === 'white' ? 'black' : 'white') : color}
+          movable={f?.phase === 'fly' && cur?.open ? color : 'none'}
+          lastMove={cur?.last}
+          shapes={cur?.right ? [cur.right.shape] : undefined}
+          theme={bs.theme}
+          pieceSet={bs.pieceSet}
+          coordinates={bs.coordinates}
+          animationMs={Math.min(bs.animationMs, 160)}
+          oneClick={bs.oneClick}
+          onMove={(from, to, promo) => {
+            const uci = cur?.open ? boardUci(cur.fen, from, to, promo) : null;
+            if (uci) board.move(uci);
+          }}
+        />
+        {cur?.flash && <span className="tx-flash" aria-hidden>{`✗ ${cur.flash}`}</span>}
+      </section>
+      <aside className="tx-side">
+        <div className="panel tx-task tx-run">
+          <div className="tx-turn">
+            <Moon className="ic" aria-hidden />
+            <span>{nightFlight()}</span>
+            {f?.phase === 'fly' && cur && (
+              <span className="faint tx-id">
+                {color === 'white' ? L('Παίζεις με τα λευκά', 'You play White') : L('Παίζεις με τα μαύρα', 'You play Black')} · {fmtRating(cur.p.rating)}
+              </span>
+            )}
+          </div>
+          {!f ? (
+            <div className="tx-loading">
+              <Spinner label={L('Φόρτωση', 'Loading')} />
+            </div>
+          ) : f.phase === 'ready' || f.phase === 'count' ? (
+            <>
+              <p className="muted tx-prompt">{Lv('Λύσε {n} puzzles και φτάσε στο φεγγάρι. Κάθε λάθος σε σταματά για {s}″.', 'Solve {n} puzzles and reach the moon. Every mistake stops you for {s}″.', { n: FLIGHT, s: REST_MS / 1000 })}</p>
+              <Segmented<RaceLevel>
+                value={level}
+                label={L('Επίπεδο', 'Level')}
+                onChange={(v) => {
+                  if (ref.current?.phase !== 'ready') return;
+                  setUiLater({ nightFlight: { level: v } });
+                  setLevel(v);
+                }}
+                options={(Object.keys(LEVELS) as RaceLevel[]).map((v) => ({ value: v, label: LEVELS[v]() }))}
+              />
+              <Times rows={rivals} />
+              <div className="tx-actions tx-actions-done">
+                <button ref={startRef} type="button" className="btn btn-primary btn-lg" disabled={f.phase !== 'ready' || f.way.length < FLIGHT} onClick={start}>
+                  <Play className="ic" aria-hidden />
+                  {L('Ξεκίνα', 'Start')}
+                  <Keys keys="Enter" />
+                </button>
+              </div>
+              {f.way.length < FLIGHT && <p className="tx-type-err">{L('Δεν βρέθηκαν puzzles για τον γύρο.', 'No puzzles were found for the run.')}</p>}
+            </>
+          ) : f.phase === 'fly' ? (
+            <>
+              <div className="tx-run-top">
+                <Clock f={f} />
+                <div className="tx-score">
+                  <span className="tnum">
+                    {f.splits.length}/{FLIGHT}
+                  </span>
+                </div>
+              </div>
+              {f.restEnd !== null ? (
+                <div className="flight-rest" role="status">
+                  <span>{cur?.right ? Lv('Σωστό ήταν {san}', '{san} was right', { san: cur.right.san }) : '…'}</span>
+                  <i style={{ animationDuration: `${REST_MS}ms` }} aria-hidden />
+                </div>
+              ) : (
+                <MoveInput ref={inputRef} fen={cur?.fen ?? ''} ready={Boolean(cur?.open)} onMove={board.move} resetKey={cur?.p.id ?? ''} />
+              )}
+              <div className="tx-actions">
+                <span style={{ flex: 1 }} />
+                <button type="button" className="btn btn-ghost btn-icon" onClick={flip} aria-label={L('Γύρισμα σκακιέρας', 'Flip board')} title={L('Γύρισμα σκακιέρας', 'Flip board')} data-keys="F">
+                  <FlipVertical2 className="ic" aria-hidden />
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={stop}>
+                  <CircleStop className="ic" aria-hidden />
+                  {L('Τέλος', 'End')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="tx-run-over">
+                <h1>{home ? L('Έφτασες στο φεγγάρι!', 'You reached the moon!') : Lv('{n} από {all} αστέρια', '{n} of {all} stars', { n: f.splits.length, all: FLIGHT })}</h1>
+                {record && (
+                  <div className="tx-verdict is-ok">
+                    <Trophy className="ic" aria-hidden />
+                    <span>{L('Νέο ρεκόρ!', 'New record!')}</span>
+                  </div>
+                )}
+              </div>
+              {home && <Times rows={[...rivals, { id: 'you', owl: 'full', name: L('Εσύ', 'You'), ms: f.splits[FLIGHT - 1], you: true }]} />}
+              <div className="tx-actions tx-actions-done">
+                <button ref={startRef} type="button" className="btn btn-primary" onClick={() => void load()}>
+                  <RotateCcw className="ic" aria-hidden />
+                  {L('Ξανά', 'Again')}
+                  <Keys keys="Enter" />
+                </button>
+                {missed.length > 0 && (
+                  <button type="button" className="btn btn-secondary" onClick={() => onRetry(missed)}>
+                    {Lv('Τα λάθη ξανά ({n})', 'Your mistakes again ({n})', { n: fmtNum(missed.length) })}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+        {f && <FlightSky f={f} level={level} cur={cur} count={count} />}
+      </aside>
+    </div>
+  );
+}

@@ -4,6 +4,7 @@
 // Translated to TypeScript and modified for Ruru Chess: 2026-10-27.
 // License texts: LICENSE, licenses/AGPL-3.0.txt, licenses/NOTICES.txt
 /** Performance dashboard (Lichess PuzzleDashboard math): performance by theme, weak/strong, rating history, solve times, calendar. */
+import { FLIGHT } from '../../core/race.ts';
 import type { TacticsService } from './service.ts';
 import { localDay, RUN_MODES, SOLVE_MODES } from './service.ts';
 import { puzzleKey } from './pack.ts';
@@ -166,7 +167,8 @@ export function dashboard(svc: TacticsService, daysIn: number): Record<string, u
   }
 
   const runs = Object.fromEntries(
-    (u.prep('SELECT mode, max(score) AS best, count(*) AS n FROM run GROUP BY mode').all() as Array<{ mode: string; best: number; n: number }>).map((r) => [r.mode, { best: r.best, runs: r.n }]),
+    // (`ms`: of a race that was finished, its fastest time)
+    (u.prep('SELECT mode, max(score) AS best, count(*) AS n, min(CASE WHEN score >= ? THEN ms END) AS ms FROM run GROUP BY mode').all(FLIGHT) as Array<{ mode: string; best: number; n: number; ms: number | null }>).map((r) => [r.mode, { best: r.best, runs: r.n, ms: r.ms }]),
   );
   const totals = u.prep(`SELECT count(*) AS attempts, sum(win) AS wins, count(DISTINCT puzzle_id) AS puzzles FROM attempt WHERE mode IN (${modes})`).get() as { attempts: number; wins: number | null; puzzles: number };
 

@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import { Position } from '../../core/chess.ts';
 import { parseGame } from '../../core/pgn.ts';
+import { FLIGHT, RACE_LEVELS, type RaceLevel } from '../../core/race.ts';
 import { checkAnswer, hint, parsePracticeGoal, positionAt, practiceOutcome, scoreTestAnswer, type PracticeGoal, type PracticeState, type TestGoal } from '../../core/puzzle.ts';
 import type { AnalysisManager } from '../analysis.ts';
 import type { Router } from '../http.ts';
@@ -719,6 +720,19 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
     return { mode: 'rush', variant, config: cfg, buckets: RUSH_BUCKETS, puzzles: set.map(compactJson), stats: svc.runStats(`rush:${variant}`) };
   });
 
+  // a race: the puzzles of the way, from easier to harder, and some more for those that are missed
+  r.get('/api/tactics/run/race', (req) => {
+    const level = req.query.get('variant') ?? 'medium';
+    if (!Object.hasOwn(RACE_LEVELS, level)) throw new HttpError(400, 'Επίπεδο αγώνα: easy, medium ή hard');
+    const { ratings } = RACE_LEVELS[level as RaceLevel];
+    const flagged = exclusion();
+    const pick = (n: number, exclude: (id: number) => boolean) => svc.selector.bucketSet(ratings.map((r) => [r, n]), { maxRd: () => 100, ranges: 'centered', exclude });
+    const way = pick(FLIGHT / ratings.length, flagged);
+    const taken = new Set(way.map((p) => p.id));
+    const spare = pick(6, (id) => taken.has(id) || flagged(id));
+    return { mode: 'race', variant: level, puzzles: way.map(compactJson), spare: spare.map(compactJson), stats: svc.runStats(`race:${level}`) };
+  });
+
   r.post('/api/tactics/run', (req) => {
     const b = bodyOf(req);
     const score = optNum(b.score, 'score');
@@ -732,6 +746,11 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
         return { id: x.id, win: !!x.win, ms: optNum(x.ms, 'ms') };
       });
     }
+    let splits: number[] | undefined;
+    if (b.splits !== undefined && b.splits !== null) {
+      if (!Array.isArray(b.splits) || b.splits.length > FLIGHT || b.splits.some((x) => !Number.isFinite(x) || x < 0)) throw new HttpError(400, 'Το «splits» πρέπει να είναι λίστα χρόνων');
+      splits = b.splits.map((x: number) => Math.round(x));
+    }
     // everything is validated before writing: an invalid round leaves no partial record
     return svc.saveRun({
       mode: optStr(b.mode, 'mode') ?? '',
@@ -742,6 +761,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
       topRating: optNum(b.topRating, 'topRating'),
       ms: optNum(b.ms, 'ms'),
       puzzles,
+      splits,
     });
   });
   r.get('/api/tactics/runs', (req) => svc.runStats(req.query.get('mode') ?? 'storm'));

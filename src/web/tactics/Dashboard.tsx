@@ -1,12 +1,14 @@
 /** Tactics statistics (using Lichess PuzzleDashboard math): rating over time, performance by theme with strengths and weaknesses, solve times, fast-mode records, and replay of missed puzzles. */
 import { useEffect, useState } from 'react';
 import { ChartLine, RotateCcw } from 'lucide-react';
+import { flightTime, type RaceLevel } from '../../core/race.ts';
 import { L, fmtNum } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { BarChart } from '../components/BarChart.tsx';
+import { LEVELS, nightFlight } from '../race/NightFlight.tsx';
 import { tacticsApi, type Dashboard, type HistoryItem, type Results, type ThemeResult } from './api.ts';
 import { RatingChart } from './RatingChart.tsx';
 import { fmtRating, themeLabel } from './common.tsx';
@@ -83,7 +85,13 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
     ['rush:3', L('3 λάθη · 3′', '3 strikes · 3′')],
     ['rush:5', L('3 λάθη · 5′', '3 strikes · 5′')],
     ['rush:survival', L('3 λάθη · επιβίωση', '3 strikes · survival')],
+    ...(Object.keys(LEVELS) as RaceLevel[]).map((v): [string, string] => [`race:${v}`, `${nightFlight()} · ${LEVELS[v]()}`]),
   ];
+  const bestOf = (k: string) => {
+    const x = d.runs[k];
+    if (k.startsWith('race:')) return x?.ms ? flightTime(x.ms) : '—';
+    return x ? fmtNum(x.best) : '—';
+  };
   const sec = (s: number) => (s < 60 ? `${s}″` : `${s / 60}′`);
 
   return (
@@ -229,7 +237,7 @@ export function DashboardView({ days, onDays, series, onSeries, onReplay, onRetr
                     {runs.map(([k, name]) => (
                       <div key={k} className="tx-record">
                         <span>{name}</span>
-                        <b className="tnum">{d.runs[k] ? fmtNum(d.runs[k].best) : '—'}</b>
+                        <b className="tnum">{bestOf(k)}</b>
                         <span className="faint tnum">{d.runs[k] ? L(`${fmtNum(d.runs[k].runs)} ${d.runs[k].runs === 1 ? 'γύρος' : 'γύροι'}`, `${fmtNum(d.runs[k].runs)} ${d.runs[k].runs === 1 ? 'run' : 'runs'}`) : ''}</span>
                       </div>
                     ))}

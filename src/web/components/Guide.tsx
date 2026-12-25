@@ -206,6 +206,21 @@ const TOPICS: Topic[] = [
     ],
   },
   {
+    id: 'minigames',
+    when: g('minigames'),
+    steps: [
+      {
+        at: [g('minigames')],
+        title: () => L('Παίξε: Minigames', 'Play: Minigames'),
+        text: () =>
+          L(
+            'Μικρά παιχνίδια με puzzles. Στη Νυχτερινή πτήση λύνεις puzzles για να φτάσεις στο φεγγάρι, και δίπλα σου πετάει το ρεκόρ σου, όπως ακριβώς το έκανες. Στο τέλος ξαναλύνεις όσα έχασες.',
+            'Small games with puzzles. In Night Flight you solve puzzles to reach the moon, and your own record flies beside you, exactly as you set it. At the end you can solve again what you missed.',
+          ),
+      },
+    ],
+  },
+  {
     id: 'share',
     when: g('share'),
     steps: [

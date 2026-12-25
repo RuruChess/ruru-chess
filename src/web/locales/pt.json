@@ -4454,5 +4454,20 @@
   "Minigames": "Minijogos",
   "The games need puzzles": "Os jogos precisam de problemas",
   "Record {n}": "Recorde {n}",
-  "Back to the game": "Voltar ao jogo"
+  "Back to the game": "Voltar ao jogo",
+  "Night Flight": "Voo noturno",
+  "Easy": "Fácil",
+  "Medium": "Médio",
+  "Hard": "Difícil",
+  "Your best": "Seu recorde",
+  "Previous best": "Recorde anterior",
+  "Solve {n} puzzles and reach the moon. Every mistake stops you for {s}″.": "Resolva {n} problemas e chegue à lua. Cada erro para você por {s}″.",
+  "{san} was right": "O certo era {san}",
+  "You reached the moon!": "Você chegou à lua!",
+  "{n} of {all} stars": "{n} de {all} estrelas",
+  "Your mistakes again ({n})": "Seus erros de novo ({n})",
+  "The flight": "O voo",
+  "Solve puzzles and race to the moon against your own record": "Resolva problemas e corra até a lua contra o seu próprio recorde",
+  "Play: Minigames": "Jogar: Minijogos",
+  "Small games with puzzles. In Night Flight you solve puzzles to reach the moon, and your own record flies beside you, exactly as you set it. At the end you can solve again what you missed.": "Pequenos jogos com problemas. Em Voo noturno, você resolve problemas para chegar à lua, e o seu próprio recorde voa ao seu lado, exatamente como você o fez. No fim, pode resolver de novo o que errou."
 }

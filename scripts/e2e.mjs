@@ -596,6 +596,46 @@ async function main() {
     }
   });
 
+  await check('Νυχτερινή πτήση: ως το φεγγάρι με ένα λάθος, και το ρεκόρ στα Minigames', async () => {
+    // the main collection is not in the test home: the server's answers get puzzles (mate in one), the record is real
+    const puzzle = (i) => ({ id: `race${i}`, fen: '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', moves: ['a1a8'], rating: 1200, color: 'white', themes: [] });
+    await page.route('**/api/tactics/sources', async (route) => {
+      const r = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...r, sources: r.sources.map((x) => (x.key === 'lichess' ? { ...x, count: 1000 } : x)) } });
+    });
+    await page.route('**/api/tactics/run/race*', async (route) => {
+      const stats = await ok('GET', '/api/tactics/runs?mode=race:medium');
+      await route.fulfill({ json: { puzzles: Array.from({ length: 12 }, (_, i) => puzzle(i)), spare: [puzzle(12)], stats } });
+    });
+    try {
+      await page.locator('.tab .tab-title', { hasText: /^Παίξε$/ }).click();
+      await win().getByRole('tab', { name: 'Minigames', exact: true }).click();
+      const card = win().getByRole('button', { name: 'Νυχτερινή πτήση' });
+      await card.click();
+      await win().getByRole('button', { name: 'Ξεκίνα' }).click();
+      const input = win().getByLabel('Πληκτρολόγηση κίνησης');
+      const play = async (id, san) => {
+        await win().locator(`.tx-board[data-puzzle="${id}"]`).waitFor();
+        await input.fill(san);
+        await input.press('Enter');
+      };
+      await play('race0', 'Ra7');
+      await win().getByText('Σωστό ήταν Ra8#').waitFor();
+      // another puzzle takes the place of the missed one: 12 more to the moon
+      for (const id of [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) await play(`race${id}`, 'Ra8');
+      await win().getByRole('heading', { name: 'Έφτασες στο φεγγάρι!' }).waitFor();
+      await win().getByText('Νέο ρεκόρ!').waitFor();
+      await win().getByRole('button', { name: 'Τα λάθη ξανά (1)' }).waitFor();
+      await win().getByRole('button', { name: 'Minigames', exact: true }).click();
+      const { best } = await ok('GET', '/api/tactics/runs?mode=race:medium');
+      assert(best.score === 12 && best.errors === 1 && JSON.parse(best.info).splits.length === 12 && best.ms > 5000, `λάθος ρεκόρ: ${JSON.stringify(best)}`);
+      await card.getByText(/^Μεσαίο 0:\d\d\.\d$/).waitFor();
+    } finally {
+      await page.unroute('**/api/tactics/sources');
+      await page.unroute('**/api/tactics/run/race*');
+    }
+  });
+
   await check('8 παράθυρα μαζί: όλα ανοίγουν και παίρνουν τα γεγονότα', async () => {
     // until 28/11 each window held one SSE connection, and browsers allow up to 6 per origin: from the 6th window
     // onward every request hung forever (the window stayed stuck on "Ruru...")

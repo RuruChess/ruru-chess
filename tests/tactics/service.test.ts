@@ -1,5 +1,6 @@
 /** Tests: FSRS, attempts and ratings, "Failed" deck, Woodpecker, speed rounds, leaderboard, puzzle of the day. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { FLIGHT } from '../../src/core/race.ts';
 import { Tactics } from '../../src/server/tactics/context.ts';
 import { dashboard, results, weakStrong } from '../../src/server/tactics/dashboard.ts';
 import { scheduleCard } from '../../src/server/tactics/fsrs.ts';
@@ -162,6 +163,18 @@ describe('υπηρεσίες', () => {
     svc.saveRun({ mode: 'rush', variant: '3', score: 7 });
     expect(svc.records()).toMatchObject({ storm: { score: 31 }, 'rush:3': { score: 7 } });
     expect(() => svc.saveRun({ mode: 'blitz', score: 1 })).toThrow();
+  });
+
+  it('αγώνας: ρεκόρ είναι ο γρηγορότερος που τελείωσε, με τους χρόνους του για να ξαναπετάξει δίπλα', () => {
+    const race = (score: number, ms: number, splits?: number[]) => svc.saveRun({ mode: 'race', variant: 'easy', score, ms, puzzles: [{ id: puzzleKey(1), win: true }], splits }) as { best: { ms: number; info: string } };
+    // stopped halfway: faster, but not a record
+    race(5, 20_000);
+    const splits = Array.from({ length: FLIGHT }, (_, i) => (i + 1) * 5000);
+    race(FLIGHT, 60_000, splits);
+    const r = race(FLIGHT, 75_000);
+    expect(r.best.ms).toBe(60_000);
+    expect(JSON.parse(r.best.info)).toEqual({ n: 1, splits });
+    expect((dashboard(svc, 30) as { runs: Record<string, unknown> }).runs['race:easy']).toEqual({ best: FLIGHT, runs: 3, ms: 60_000 });
   });
 
   it('πίνακας επιδόσεων από προσπάθειες: πρώτες νίκες, διορθωμένα, επανάληψη ανά θέμα', () => {
