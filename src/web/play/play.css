@@ -891,6 +891,17 @@
 }
 
 /* ---- Blindfold Chess on owl bots ---- */
+.tx .play-blind-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tx .play-speech-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
 .tx .blind-stage {
   display: flex;
   flex-direction: column;

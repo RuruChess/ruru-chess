@@ -17,7 +17,7 @@ import { isChatField, useAssistantStore } from '../assistant/store.ts';
 import type { GameController } from '../gameModel.ts';
 import { L, Lv } from '../i18n.ts';
 import { playSayAgain, tellSounds } from '../sounds.ts';
-import { cancelSpeech, tellSpeech } from '../speech.ts';
+import { cancelSpeech, tellSpeech, unlockSpeech } from '../speech.ts';
 
 const CLOSE_AFTER_MS = 5 * 60_000;
 /** the sound leaves the speakers a little later than it is played */
@@ -155,6 +155,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   );
 
   const open = useCallback(async () => {
+    unlockSpeech();
     if (mic.current) return;
     let stopped = false;
     let real: MoveMic | null = null;

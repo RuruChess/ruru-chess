@@ -1988,5 +1988,7 @@
   "Human play (Maia-2)": "Menschliches Spiel (Maia-2)",
   "On for bots in its rating range. Turn off for pure Stockfish.": "Aktiv für Bots in seinem Elo-Bereich. Für reines Stockfish ausschalten.",
   "Off. Bots currently play with Stockfish only.": "Aus. Die Bots spielen derzeit nur mit Stockfish.",
-  "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Ohne das Paket spielen die Bots normal mit Stockfish. Nach dem Download wird es automatisch aktiviert."
+  "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Ohne das Paket spielen die Bots normal mit Stockfish. Nach dem Download wird es automatisch aktiviert.",
+  "Speak moves": "Züge ansagen",
+  "Repeat last move": "Letzten Zug wiederholen"
 }

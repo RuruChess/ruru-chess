@@ -1988,5 +1988,7 @@
   "Human play (Maia-2)": "İnsan gibi oyun (Maia-2)",
   "On for bots in its rating range. Turn off for pure Stockfish.": "Bu Elo aralığındaki botlar için açık. Saf Stockfish için kapatın.",
   "Off. Bots currently play with Stockfish only.": "Kapalı. Botlar şu anda yalnızca Stockfish ile oynuyor.",
-  "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Bu paket olmadan botlar normal şekilde Stockfish ile oynar. İndirildiğinde otomatik olarak açılır."
+  "Without it, bots play normally with Stockfish. Once downloaded, it turns on automatically.": "Bu paket olmadan botlar normal şekilde Stockfish ile oynar. İndirildiğinde otomatik olarak açılır.",
+  "Speak moves": "Hamleleri seslendir",
+  "Repeat last move": "Son hamleyi tekrarla"
 }

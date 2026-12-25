@@ -19,6 +19,7 @@ import { useMaia2 } from '../play/maia2.ts';
 import { Lc0Install } from '../components/Lc0Install.tsx';
 import { Maia2Install } from '../components/Maia2Install.tsx';
 import { NO_HINTS, type BlindfoldMode, type PlayHints, type PlaySettings } from '../play/session.ts';
+import { unlockSpeech } from '../speech.ts';
 import { BotAvatar, PlayGame, count, eloTag, t2 } from '../play/PlayGame.tsx';
 import type { Mood } from '../play/faces.tsx';
 import '../tactics/tactics.css';
@@ -195,7 +196,11 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const [tc, setTc] = useState(mem.tc ?? '');
   const [hints, setHints] = useState<PlayHints>(mem.hints ?? NO_HINTS);
   const [blindfold, setBlindfold] = useState<BlindfoldMode>(mem.blindfold ?? 'off');
-  const [speakMoves, setSpeakMoves] = useState<boolean>(mem.speakMoves ?? (settings?.ui as Record<string, unknown> | undefined)?.voiceSpeakOpponent === true);
+  const [speakMoves, setSpeakMoves] = useState<boolean>(() =>
+    mem.blindfold && mem.blindfold !== 'off'
+      ? mem.speakMoves !== false
+      : (mem.speakMoves ?? (settings?.ui as Record<string, unknown> | undefined)?.voiceSpeakOpponent === true),
+  );
   const [humanPlay, setHumanPlay] = useState<boolean>(mem.humanPlay !== false);
   const [customMode, setCustomMode] = useState<'elo' | 'level'>(mem.customMode ?? 'elo');
   const [customElo, setCustomElo] = useState(mem.customElo ?? 1600);
@@ -257,10 +262,12 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
 
   const start = (bot = chosen) => {
     if (noEngine) return;
+    unlockSpeech();
     const finalColor = color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color;
     const finalHints = blindfold !== 'off' ? NO_HINTS : hints;
-    setUiLater({ bots: { ...remembered(), bot: bot.id, color, tc, hints, blindfold, speakMoves, humanPlay, customElo, customMode, customLevel } satisfies Remembered });
-    onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints: finalHints, blindfold, speakMoves, humanPlay });
+    const finalSpeak = blindfold !== 'off' ? speakMoves !== false : speakMoves;
+    setUiLater({ bots: { ...remembered(), bot: bot.id, color, tc, hints, blindfold, speakMoves: finalSpeak, humanPlay, customElo, customMode, customLevel } satisfies Remembered });
+    onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints: finalHints, blindfold, speakMoves: finalSpeak, humanPlay });
   };
 
   const rec = stats[chosen.id];
@@ -389,6 +396,7 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
             label={L('Στα τυφλά (Blindfold)', 'Blindfold')}
             value={blindfold}
             onChange={(v) => {
+              unlockSpeech();
               if (blindfold === 'off' && v !== 'off') setSpeakMoves(true);
               setBlindfold(v);
             }}
@@ -398,7 +406,14 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
               { value: 'full', label: L('Χωρίς σκακιέρα', 'No board') },
             ]}
           />
-          <Switch checked={speakMoves} onChange={setSpeakMoves} label={L('Εκφώνηση κίνησης αντιπάλου', 'Speak opponent’s move')} />
+          <Switch
+            checked={speakMoves}
+            onChange={(v) => {
+              if (v) unlockSpeech();
+              setSpeakMoves(v);
+            }}
+            label={L('Εκφώνηση κίνησης αντιπάλου', 'Speak opponent’s move')}
+          />
         </div>
         {blindfold === 'off' && (
           <details className="play-opt" open={hints.best || hints.threat || hints.evalBar}>
