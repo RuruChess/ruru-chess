@@ -11,7 +11,7 @@ import { deadLine, practicalValue, pressureAcceptsDraw, pressurePick, type Press
 import { AnalysisManager } from '../../src/server/analysis.ts';
 import type { AnalysisUpdate, PvLine } from '../../src/server/engine.ts';
 import { pressureMove } from '../../src/server/pressure.ts';
-import { avoidRepetition, keepAlive } from '../../src/web/play/bots.ts';
+import { avoidRepetition, keepAlive } from '../../src/core/play/bots.ts';
 
 // Rook vs. Knight: knight next to its king, draw; Rxd6 Kxd6 leaves two bare kings
 const RN = '8/4k3/R2n4/8/8/4K3/8/8 w - - 0 1';

@@ -123,7 +123,7 @@ describe('Bot participants in Private Tournaments (mixed and 100% bot tournament
 
     const low = botSpecFor({ botId: 'custom', elo: 900 }, 'Weak Bot');
     expect(low.strength.skill).toBeDefined();
-    expect(low.blunder).toBeCloseTo(0.215);
+    expect(low.blunder).toBeCloseTo(0.16, 2);
 
     const mid = botSpecFor({ botId: 'custom', elo: 1750 }, 'Bot 1750');
     expect(mid.strength.elo).toBe(1750);

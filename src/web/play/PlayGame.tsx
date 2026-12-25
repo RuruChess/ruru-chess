@@ -17,30 +17,31 @@ import { Spinner } from '../components/ui/Progress.tsx';
 import { Switch } from '../components/ui/Switch.tsx';
 import { api, type PvLine } from '../api.ts';
 import { GameController, useController } from '../gameModel.ts';
-import { L } from '../i18n.ts';
+import { L, Lv } from '../i18n.ts';
 import { playMoveSound, playSound } from '../sounds.ts';
 import { useApp } from '../store.ts';
 import { useBoardSettings, useScreenKeys } from '../tactics/common.tsx';
 import { setUiLater } from '../tactics/store.ts';
 import { evalLabel, keepsGoal, solverEval } from '../tactics/practice.ts';
 import { pressureAcceptsDraw } from '../../core/pressure.ts';
-import { acceptsDraw, outcomeFor, practiceSuccess, repetitions, type BotSpec } from './bots.ts';
+import { acceptsDraw, outcomeFor, practiceSuccess, repetitions, type BotSpec } from '../../core/play/bots.ts';
 import { clockMovetime, reasonText, requestBotMove, type EndReason, type PlayHints, type PlayResult, type PlaySettings } from './session.ts';
 import { usePlayHints } from './useHints.ts';
-import { BotFace } from './faces.tsx';
+import { BotFace, feeling, type Mood } from './faces.tsx';
 
 export const t2 = (p: [string, string]) => L(p[0], p[1]);
 
 /** "1 move", "3 moves" (localized). */
 export const count = (n: number, el: [string, string], en: [string, string]) => L(`${n} ${n === 1 ? el[0] : el[1]}`, `${n} ${n === 1 ? en[0] : en[1]}`);
 
-export const eloTag = (b: BotSpec) => (b.id === 'full' ? L('πλήρης δύναμη', 'full strength') : `~${b.elo}`);
+/** The rating on the card: measured, and only roughly so above 2000. */
+export const eloTag = (b: Pick<BotSpec, 'id' | 'elo'>) => (b.id === 'full' ? L('χωρίς όρια', 'no limits') : b.elo > 2000 ? Lv('περίπου {n}', 'about {n}', { n: b.elo }) : String(b.elo));
 
-/** Bot avatar: initial of its name, colored by style. */
-export function BotAvatar({ bot, large }: { bot: BotSpec; large?: boolean }) {
+/** The opponent's face in a circle. */
+export function BotAvatar({ bot, large, mood }: { bot: BotSpec; large?: boolean; mood?: Mood }) {
   return (
     <span className={`bot-av bot-av-face${large ? ' bot-av-lg' : ''}`} aria-hidden>
-      <BotFace bot={bot} />
+      <BotFace bot={bot} mood={mood} />
     </span>
   );
 }
@@ -97,8 +98,8 @@ export interface PlayGameProps {
   event: string;
   backLabel: string;
   onBack: () => void;
-  /** side top: opponent or position card */
-  head: ReactNode;
+  /** side top: opponent (with the face it makes now) or position card */
+  head: ReactNode | ((mood: Mood) => ReactNode);
   /** bot lines at start and end */
   speech?: boolean;
   /** end-of-game buttons (analyze, retry, next…) */
@@ -120,7 +121,6 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const ui = (settings?.ui ?? {}) as Record<string, unknown>;
   const bs = useBoardSettings();
   const style = (ui.notation as NotationStyle | undefined) ?? 'figurine';
-  const refDb = (ui.referenceDb as string | undefined) || null;
   const bot = s.bot;
   const oppName = friend ? L('Φίλος', 'Friend') : t2(bot.name);
   const me = L('Εσύ', 'You');
@@ -177,6 +177,8 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const takebacks = useRef(0);
   const hinted = useRef(0);
   const botScore = useRef<number | null>(null);
+  const [feels, setFeels] = useState<Mood>('calm');
+  const mood: Mood = over ? (over.outcome === 'win' ? 'sad' : over.outcome === 'loss' ? 'proud' : 'calm') : thinking ? 'think' : feels;
   const reqId = useRef(0);
   const [clock, setClock] = useState<Clock | null>(() =>
     s.clock ? { w: s.clock.base * 1000, b: s.clock.base * 1000, inc: s.clock.inc * 1000, since: Date.now(), side: turnOfFen(startFen), ply: 0 } : null,
@@ -209,7 +211,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     setOver(r);
     setClock((c) => c && { ...c, [c.side]: left(c, c.side), since: Date.now() });
     onFinish?.(r, ctrl.pgn());
-    if (speech && !friend) setSay(t2(outcome === 'win' ? bot.says.lost : outcome === 'loss' ? bot.says.won : bot.says.draw));
+    if (speech && !friend) setSay(outcome === 'draw' ? L('Ισοπαλία. Καλή παρτίδα!', 'A draw. Good game!') : t2(outcome === 'win' ? bot.says.lost : bot.says.won));
     if (bs.sounds) playSound((r.success ?? outcome === 'win') ? 'success' : 'notify');
   };
 
@@ -263,13 +265,12 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     const fen = tip.fen;
     const moves = main.map((n) => Position.fromFen(n.parent!.fen).moveToUci(n.move));
     const c = clockRef.current;
-    const movetime = c ? clockMovetime(left(c, c.side), c.inc, bot.movetime) : bot.movetime;
+    const movetime = c ? clockMovetime(left(c, c.side), c.inc, bot.movetime ?? 5000) : bot.movetime;
     setThinking(true);
     requestBotMove(s, {
       fen,
       startFen: ctrl.game.root.fen,
       moves,
-      refDb,
       movetime,
       fens: [ctrl.game.root.fen, ...main.map((n) => n.fen)],
       prevScore: botScore.current,
@@ -286,6 +287,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
           setError(L('Η μηχανή δεν έδωσε κίνηση.', 'The engine returned no move.'));
           return;
         }
+        setFeels(feeling(botScore.current, r.score));
         if (r.score !== null) botScore.current = r.score;
         const san = p.san(m);
         if (ctrl.node === cur) ctrl.play(m);
@@ -467,7 +469,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     return (
       <div className={`play-bar${running ? ' is-running' : ''}`}>
         {isOpp && !friend ? (
-          <BotAvatar bot={bot} />
+          <BotAvatar bot={bot} mood={mood} />
         ) : (
           <span className="bot-av bot-av-you" aria-hidden>
             {(isOpp ? oppName : me).slice(0, 1)}
@@ -544,7 +546,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
           <span className="faint tnum">{L(`κίνηση ${Math.max(1, Math.ceil(main.length / 2))}`, `move ${Math.max(1, Math.ceil(main.length / 2))}`)}</span>
         </div>
 
-        {head}
+        {typeof head === 'function' ? head(mood) : head}
         {say && (
           <div className="bot-say" aria-live="polite">
             {say}

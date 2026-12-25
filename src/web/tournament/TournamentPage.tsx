@@ -17,7 +17,7 @@ import { ContextMenu, Dialog, type MenuItem } from '../components/ui.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv } from '../i18n.ts';
 import { playServer, serverBusy, serverDown } from '../online/server.ts';
-import { ENGINE_BOTS } from '../play/bots.ts';
+import { OWLS } from '../../core/play/owls.ts';
 import { useLc0 } from '../play/lc0.ts';
 import { BotAvatar, PlayGame } from '../play/PlayGame.tsx';
 import { NO_HINTS, type PlayResult, type PlaySettings } from '../play/session.ts';
@@ -248,7 +248,7 @@ export function TournamentPage({ id }: { id: string }) {
           date,
           playSettings: {
             color: 'white',
-            bot: { ...ENGINE_BOTS[0], name: [black.name, black.name] },
+            bot: { ...OWLS[0], name: [black.name, black.name] },
             engineId: '',
             clock,
             hints: NO_HINTS,

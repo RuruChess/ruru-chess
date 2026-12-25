@@ -1,27 +1,23 @@
 /**
  * Phase 3 Full-Hands Ruru Assistant tools:
  * - Training sessions (Tactics modes/themes, Coordinates, Openings Repertoire Trainer, Endgames, Strategy)
- * - Play vs Bots (any of the 10 personality bots, Leela, Maia, or custom Elo, optionally from the current board FEN)
+ * - Play vs Bots (any of the owls, Leela, Maia, or custom Elo, optionally from the current board FEN)
  * - Live Shared Analysis room creation (optionally pre-loaded with the active board game/FEN)
  * - Local Private Tournaments & Classes overview (read-only)
  */
 import { Position, START_FEN } from '../../core/chess.ts';
 import type { AssistantUiAction } from '../../core/assistant/types.ts';
 import { parseGames } from '../../core/pgn.ts';
+import { OWLS, owl } from '../../core/play/owls.ts';
 import type { AssistantServices, RegisteredTool, ToolRunContext } from './registry.ts';
 
-const BOT_LADDER: ReadonlyArray<{ id: string; elo: number; aliases: string[] }> = [
-  { id: 'beginner', elo: 800, aliases: ['mark', 'beginner', 'αρχαριος', 'αρχάριος'] },
-  { id: 'kid', elo: 1000, aliases: ['lily', 'kid', 'youngster', 'μικρη', 'μικρή'] },
-  { id: 'cafe', elo: 1200, aliases: ['jack', 'cafe', 'καφενειο', 'καφενείου'] },
-  { id: 'student', elo: 1350, aliases: ['leo', 'student', 'μαθητης', 'μαθητής'] },
-  { id: 'club', elo: 1550, aliases: ['emma', 'club', 'ομιλου', 'ομίλου'] },
-  { id: 'attacker', elo: 1700, aliases: ['max', 'attacker', 'επιθετικος', 'επιθετικός'] },
-  { id: 'solid', elo: 2000, aliases: ['sophie', 'solid', 'σταθερη', 'σταθερή'] },
-  { id: 'expert', elo: 2250, aliases: ['daniel', 'expert', 'cm', 'υποψηφιος', 'υποψήφιος'] },
-  { id: 'master', elo: 2500, aliases: ['elena', 'master', 'μαστερ', 'μάστερ'] },
-  { id: 'full', elo: 3500, aliases: ['full', 'stockfish', 'engine', 'φουλ', 'μηχανη', 'μηχανή'] },
-];
+/** Other words for an owl, besides its id and its name. */
+const OWL_WORDS: Record<string, string[]> = {
+  beginner: ['αρχαριος', 'αρχάριος'],
+  student: ['μαθητης', 'μαθητής'],
+  attacker: ['επιθετικος', 'επιθετικός'],
+  full: ['stockfish', 'engine', 'μηχανη', 'μηχανή'],
+};
 
 const VALID_TACTICS_MODES = new Set(['rated', 'review', 'storm', 'streak', 'rush', 'woodpecker', 'daily'] as const);
 const VALID_TRAINING_PAGES = new Set(['tactics', 'openings', 'endgame', 'strategy', 'coordinates'] as const);
@@ -57,17 +53,18 @@ export function resolveBotSelection(
     return { botId: 'custom', elo };
   }
   if (q) {
-    const direct = BOT_LADDER.find((b) => b.id === q || b.aliases.some((a) => q.includes(a)));
+    const words = q.split(/[^\p{L}\d]+/u);
+    const direct = OWLS.find((b) => [b.id, b.name[1].toLowerCase(), ...(OWL_WORDS[b.id] ?? [])].some((w) => words.includes(w)));
     if (direct) return { botId: direct.id, elo: direct.elo };
   }
   if (typeof rawElo === 'number' && Number.isFinite(rawElo)) {
     const target = Math.max(600, Math.min(3500, Math.round(rawElo)));
-    const closest = BOT_LADDER.reduce((a, b) => (Math.abs(b.elo - target) < Math.abs(a.elo - target) ? b : a));
-    if (Math.abs(closest.elo - target) <= 90) return { botId: closest.id, elo: closest.elo };
-    if (target >= 1320 && target <= 3190) return { botId: 'custom', elo: target };
+    const closest = OWLS.reduce((a, b) => (Math.abs(b.elo - target) < Math.abs(a.elo - target) ? b : a));
+    // the engine has a level of its own for every rating from 1320 to 3190
+    if (Math.abs(closest.elo - target) > 25 && target >= 1320 && target <= 3190) return { botId: 'custom', elo: target };
     return { botId: closest.id, elo: closest.elo };
   }
-  return { botId: 'club', elo: 1550 };
+  return { botId: 'club', elo: owl('club').elo };
 }
 
 export function createTrainingPlayTools(services: AssistantServices): RegisteredTool[] {
@@ -148,13 +145,13 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_bot_game',
         description:
-          'Starts a game against a local bot (beginner/Mark 800, kid/Lily 1000, cafe/Jack 1200, student/Leo 1350, club/Emma 1550, attacker/Max 1700, solid/Sophie 2000, expert/Daniel 2250, master/Elena 2500, full Stockfish, leela, maia-1100..1900, or custom Elo). Can start from the standard position or play out the active board FEN.',
+          `Starts a game against a local bot: one of the owls (${OWLS.map((b) => `${b.id}/${b.name[1]} ${b.id === 'full' ? 'no limits' : b.elo}`).join(', ')}), leela, maia-1100..1900, or custom Elo. Can start from the standard position or play out the active board FEN.`,
         parameters: {
           type: 'object',
           properties: {
             bot: {
               type: 'string',
-              description: 'Bot id or name (e.g. "club", "attacker", "leela", "maia-1500", "custom", "full")',
+              description: 'Bot id or name (e.g. "club", "Ziggy", "leela", "maia-1500", "custom", "full")',
             },
             elo: { type: 'number', description: 'Target Elo (600-3500); automatically chooses the closest bot or custom Elo' },
             color: { type: 'string', enum: ['white', 'black', 'random'], description: 'Side the user plays (default white)' },

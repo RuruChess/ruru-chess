@@ -1,10 +1,9 @@
 /**
- * "Bots" in the "Play" tab: opponent ladder (from beginner up to full-strength engine), options
- * (color, clock, assists), and the bot game inline in the tab; post-game analysis, rematch, or
- * next opponent.
+ * "Bots" in the "Play" tab: the owls on a path (from a chick up to the full-strength engine) and other opponents, options
+ * (color, clock, hints), and the bot game inline in the tab; post-game analysis, rematch, or next opponent.
  */
-import { useEffect, useRef, useState } from 'react';
-import { Activity, ArrowRight, Bot, FlipVertical2, RotateCcw, Settings as SettingsIcon, Swords, Trophy } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Activity, ArrowRight, Check, FlipVertical2, RotateCcw, Settings as SettingsIcon, Swords, Trophy } from 'lucide-react';
 import { Tag } from '../components/ui/Chip.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { Switch } from '../components/ui/Switch.tsx';
@@ -13,11 +12,14 @@ import { L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import { useAssistantStore } from '../assistant/store.ts';
 import { setUiLater } from '../tactics/store.ts';
-import { ENGINE_BOTS, LEELA_BOT, addOutcome, maiaBot, type BotRecord, type BotSpec } from '../play/bots.ts';
+import { addOutcome, type BotRecord, type BotSpec } from '../../core/play/bots.ts';
+import { LEELA_BOT, OWLS, customBot, maiaBot, nextRival, owl } from '../../core/play/owls.ts';
 import { useLc0 } from '../play/lc0.ts';
 import { Lc0Install } from '../components/Lc0Install.tsx';
+import { Maia2Install } from '../components/Maia2Install.tsx';
 import { NO_HINTS, type PlayHints, type PlaySettings } from '../play/session.ts';
 import { BotAvatar, PlayGame, count, eloTag, t2 } from '../play/PlayGame.tsx';
+import type { Mood } from '../play/faces.tsx';
 import '../tactics/tactics.css';
 import '../play/play.css';
 
@@ -43,23 +45,8 @@ function remembered(): Remembered {
   return (((useApp.getState().settings?.ui as Record<string, unknown> | undefined)?.bots ?? {}) as Remembered) || {};
 }
 
-function customBot(useElo: boolean, elo: number, level: number): BotSpec {
-  return {
-    id: 'custom',
-    name: ['Δικές σου ρυθμίσεις', 'Custom settings'],
-    blurb: ['Διάλεξε μόνος σου τη δύναμη της μηχανής: Elo ή επίπεδο 0–20.', 'Choose the engine strength yourself: a rating or a level 0–20.'],
-    elo: useElo ? elo : 800 + level * 110,
-    style: 'balanced',
-    strength: useElo ? { elo } : { skill: level },
-    movetime: 800,
-    nodes: 0,
-    multipv: 1,
-    window: 0,
-    blunder: 0,
-    book: 0,
-    says: { hi: ['Έτοιμη.', 'Ready.'], won: ['Αυτή τη φορά κέρδισα εγώ.', 'I won this time.'], lost: ['Μπράβο σου!', 'Well done!'], draw: ['Ισοπαλία.', 'A draw.'] },
-  };
-}
+/** The engine at the user's own strength. The number of positions that goes with a strength is Stockfish's: any other engine gets time. */
+const engineBot = (strength: { elo?: number; skill?: number }, engine = ''): BotSpec => ({ ...customBot(strength), ...(/stockfish/i.test(engine) ? {} : { movetime: 800 }) });
 
 export function BotsWindow({ active }: { active: boolean }) {
   const [game, setGame] = useState<{ s: PlaySettings; startFen?: string; seq: number } | null>(null);
@@ -82,13 +69,13 @@ export function BotsWindow({ active }: { active: boolean }) {
     const maiaLevels = (lc0?.maia ?? []).map((m) => m.elo);
     let bot: BotSpec;
     if (req.botId === 'custom') {
-      bot = customBot(true, Math.max(1320, Math.min(3190, req.elo ?? 1600)), 8);
+      bot = engineBot({ elo: Math.max(1320, Math.min(3190, req.elo ?? 1600)) }, engines.find((e) => e.id === engineId)?.name);
     } else if (req.botId === 'leela' && lc0?.leela) {
       bot = LEELA_BOT;
     } else if (maiaMatch && maiaLevels.includes(Number(maiaMatch[1]))) {
       bot = maiaBot(Number(maiaMatch[1]));
     } else {
-      bot = ENGINE_BOTS.find((b) => b.id === req.botId) ?? ENGINE_BOTS.find((b) => b.id === 'club') ?? ENGINE_BOTS[0];
+      bot = OWLS.find((b) => b.id === req.botId) ?? owl('club');
     }
     const rawColor = req.color ?? 'white';
     const finalColor: 'white' | 'black' = rawColor === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : rawColor;
@@ -119,13 +106,85 @@ export function BotsWindow({ active }: { active: boolean }) {
 // ---------------------------------------------------------------------------
 // opponent selection
 
+/** Height of one stop of the path (px), and where the middle of the face is in it. */
+const STOP = 148;
+const FACE = 46;
+
+/** The owls on a winding path, from the chick to the engine without limits; any of them can be played at any time. */
+function OwlPath({ stats, chosen, onPick, onPlay }: { stats: Record<string, BotRecord>; chosen: string; onPick: (id: string) => void; onPlay: (b: BotSpec) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [cols, setCols] = useState(4);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    // (no width while the page is hidden: keep what it was)
+    const ro = new ResizeObserver(() => el.clientWidth && setCols(Math.max(2, Math.min(4, Math.floor(el.clientWidth / 140)))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const next = nextRival(stats);
+  // one row to the right, the next one back to the left
+  const at = (i: number) => {
+    const row = Math.floor(i / cols);
+    return { row, col: row % 2 ? cols - 1 - (i % cols) : i % cols };
+  };
+  const line = (to: number) =>
+    OWLS.slice(0, to + 1)
+      .map((_, i) => {
+        const { row, col } = at(i);
+        const [x, y] = [col * 100 + 50, row * STOP + FACE];
+        if (i === 0 || i % cols) return `${i ? 'L' : 'M'}${x} ${y}`;
+        const out = x + (col ? 47 : -47);
+        return `C${out} ${y - STOP} ${out} ${y} ${x} ${y}`;
+      })
+      .join('');
+  const rows = Math.ceil(OWLS.length / cols);
+  return (
+    <div className="owl-path" ref={box} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: STOP }}>
+      <svg className="owl-road" viewBox={`0 0 ${cols * 100} ${rows * STOP}`} preserveAspectRatio="none" aria-hidden>
+        <path d={line(OWLS.length - 1)} />
+        <path className="is-done" d={line(next ? OWLS.indexOf(next) : OWLS.length - 1)} />
+      </svg>
+      {OWLS.map((b, i) => {
+        const r = stats[b.id];
+        const beaten = (r?.w ?? 0) > 0;
+        const { row, col } = at(i);
+        return (
+          <button
+            key={b.id}
+            type="button"
+            className={`owl-stop${b.id === chosen ? ' is-sel' : ''}${beaten ? ' is-beaten' : ''}${b === next ? ' is-next' : ''}`}
+            style={{ gridRow: row + 1, gridColumn: col + 1 }}
+            aria-pressed={b.id === chosen}
+            title={t2(b.blurb)}
+            onClick={() => onPick(b.id)}
+            onDoubleClick={() => onPlay(b)}
+          >
+            <span className="owl-stop-face">
+              <BotAvatar bot={b} mood={beaten ? 'happy' : r ? 'proud' : 'calm'} />
+              {beaten && (
+                <span className="owl-stop-won" role="img" aria-label={L('Τον έχεις νικήσει', 'Beaten')}>
+                  <Check size={13} strokeWidth={3.2} aria-hidden />
+                </span>
+              )}
+              {b === next && <span className="owl-stop-next">{L('Επόμενος', 'Next')}</span>}
+            </span>
+            <span className="owl-stop-name">{t2(b.name)}</span>
+            <span className="owl-stop-elo tnum">{eloTag(b)}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const settings = useApp((s) => s.settings);
   const openTab = useApp((s) => s.openTab);
   const mem = ((settings?.ui as Record<string, unknown> | undefined)?.bots ?? {}) as Remembered;
   const stats = mem.stats ?? {};
   const engines = (settings?.engines ?? []).filter((e) => !e.human);
-  const [botId, setBotId] = useState(mem.bot ?? 'beginner');
+  // the last opponent again, but once an owl is beaten the next one
+  const [botId, setBotId] = useState(() => (mem.bot && !(OWLS.some((b) => b.id === mem.bot) && stats[mem.bot]?.w) ? mem.bot : (nextRival(stats)?.id ?? 'full')));
   const [engineId, setEngineId] = useState(settings?.defaultEngine && engines.some((e) => e.id === settings.defaultEngine) ? settings.defaultEngine : (engines[0]?.id ?? ''));
   const [color, setColor] = useState<'white' | 'black' | 'random'>(mem.color ?? 'white');
   const [tc, setTc] = useState(mem.tc ?? '');
@@ -156,7 +215,7 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const range = eloRange ?? ELO_RANGE;
   const eloValue = Math.max(range.min, Math.min(range.max, customElo));
   const useElo = customMode === 'elo' && eloRange !== null;
-  const custom = customBot(useElo, eloValue, customLevel);
+  const custom = engineBot(useElo ? { elo: eloValue } : { skill: customLevel }, engines.find((e) => e.id === engineId)?.name);
   const lc0 = useLc0();
   const maiaLevels = (lc0?.maia ?? []).map((m) => m.elo).sort((a, b) => a - b);
   const hasLeela = Boolean(lc0?.leela);
@@ -168,9 +227,9 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
         ? LEELA_BOT
         : maiaElo && maiaLevels.includes(Number(maiaElo))
           ? maiaBot(Number(maiaElo))
-          : (ENGINE_BOTS.find((b) => b.id === botId) ?? ENGINE_BOTS[0]);
+          : (OWLS.find((b) => b.id === botId) ?? OWLS[0]);
   const clock = tc ? { base: Number(tc.split('+')[0]) * 60, inc: Number(tc.split('+')[1]) } : null;
-  const beaten = ENGINE_BOTS.filter((b) => (stats[b.id]?.w ?? 0) > 0).length;
+  const beaten = OWLS.filter((b) => (stats[b.id]?.w ?? 0) > 0).length;
   const noEngine = !engines.length;
 
   const start = (bot = chosen) => {
@@ -180,113 +239,58 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
     onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints });
   };
 
-  const rec = (b: BotSpec) => stats[b.id];
+  const rec = stats[chosen.id];
   const recText = (r: BotRecord) =>
     [count(r.w, ['νίκη', 'νίκες'], ['win', 'wins']), count(r.d, ['ισοπαλία', 'ισοπαλίες'], ['draw', 'draws']), count(r.l, ['ήττα', 'ήττες'], ['loss', 'losses'])].join(' · ');
+  const other = (b: BotSpec, name: string, text: string) => (
+    <button type="button" className={`bot-card${chosen.id === b.id ? ' is-sel' : ''}`} aria-pressed={chosen.id === b.id} onClick={() => setBotId(b.id)} onDoubleClick={() => start(b)}>
+      <BotAvatar bot={b} />
+      <span className="bot-txt">
+        <span className="bot-name">{name}</span>
+        <span className="bot-blurb">{text}</span>
+      </span>
+    </button>
+  );
 
   return (
-    <div className="bots-lobby">
+    <div className="bots-lobby owl-lobby">
       <div className="bots-list">
-        <header className="kb-head with-ic">
-          <span className="kb-head-ic" aria-hidden>
-            <Bot size={28} />
+        <header className="owl-head">
+          <h1 className="kb-title" data-guide="bots">
+            {L('Νίκησε τις κουκουβάγιες', 'Beat the owls')}
+          </h1>
+          <span className="owl-score tnum" title={L('Κουκουβάγιες που νίκησες', 'Owls you have beaten')}>
+            <Trophy className="ic ic-sm" aria-hidden />
+            {beaten}/{OWLS.length}
           </span>
-          <div>
-            <h1 className="kb-title" data-guide="bots">
-              {L('Παίξε με bots', 'Play bots')}
-            </h1>
-            <p className="kb-sub">
-              {L(
-                'Δέκα αντίπαλοι με δικό τους χαρακτήρα, από τον αρχάριο ως τη μηχανή στο φουλ. Κάθε κάρτα κρατά τα αποτελέσματά σου.',
-                'Ten opponents with their own character, from a beginner to the full-strength engine. Each card keeps your results.',
-              )}
-            </p>
-            <div className="bots-progress tnum">
-              <Trophy className="ic ic-sm" aria-hidden />
-              {L(`Νίκησες ${beaten} από ${ENGINE_BOTS.length} αντιπάλους`, `You have beaten ${beaten} of ${ENGINE_BOTS.length} opponents`)}
-            </div>
-          </div>
         </header>
-        <div className="bot-grid" role="list">
-          {ENGINE_BOTS.map((b, i) => {
-            const r = rec(b);
-            const sel = chosen.id === b.id;
-            return (
-              <button key={b.id} type="button" role="listitem" className={`bot-card${sel ? ' is-sel' : ''}`} aria-pressed={sel} onClick={() => setBotId(b.id)} onDoubleClick={() => start(b)}>
-                <span className="bot-level tnum" title={L('Επίπεδο', 'Level')}>
-                  {i + 1}
+        <OwlPath stats={stats} chosen={chosen.id} onPick={setBotId} onPlay={start} />
+        <Maia2Install variant="tx" compact />
+        <h2 className="bots-sub">{L('Κι άλλοι αντίπαλοι', 'More opponents')}</h2>
+        <div className="bot-grid">
+          {hasLeela && other(LEELA_BOT, t2(LEELA_BOT.name), t2(LEELA_BOT.blurb))}
+          {maiaLevels.length > 0 && (
+            <div className={`bot-card maia-card${chosen.kind === 'maia' ? ' is-sel' : ''}`}>
+              <BotAvatar bot={maiaBot(maiaLevels[0])} />
+              <span className="bot-txt">
+                <span className="bot-name">{L('Maia: σαν άνθρωπος', 'Maia: like a human')}</span>
+                <span className="maia-chips" role="group" aria-label={L('Elo της Maia', 'Maia rating')}>
+                  {maiaLevels.map((elo) => (
+                    <button key={elo} type="button" className={`chip tnum${chosen.id === `maia-${elo}` ? ' is-on' : ''}`} aria-pressed={chosen.id === `maia-${elo}`} onClick={() => setBotId(`maia-${elo}`)}>
+                      {elo}
+                    </button>
+                  ))}
                 </span>
-                <BotAvatar bot={b} />
-                <span className="bot-txt">
-                  <span className="bot-name">
-                    {t2(b.name)}
-                    <Tag>{eloTag(b)}</Tag>
-                    {(r?.w ?? 0) > 0 && <Trophy className="ic ic-sm bot-won" aria-label={L('Τον έχεις νικήσει', 'Beaten')} />}
-                  </span>
-                  <span className="bot-blurb">{t2(b.blurb)}</span>
-                  {r && <span className="bot-rec faint tnum">{recText(r)}</span>}
-                </span>
-              </button>
-            );
-          })}
-          <button type="button" role="listitem" className={`bot-card${chosen.id === 'custom' ? ' is-sel' : ''}`} aria-pressed={chosen.id === 'custom'} onClick={() => setBotId('custom')}>
-            <span className="bot-level tnum">·</span>
-            <BotAvatar bot={custom} />
-            <span className="bot-txt">
-              <span className="bot-name">{t2(custom.name)}</span>
-              <span className="bot-blurb">{t2(custom.blurb)}</span>
-            </span>
-          </button>
+              </span>
+            </div>
+          )}
+          {other(custom, t2(custom.name), t2(custom.blurb))}
         </div>
-        <h2 className="bots-sub">{L('Νευρωνικά δίκτυα: Leela και Maia', 'Neural networks: Leela and Maia')}</h2>
-        {hasLeela || maiaLevels.length ? (
-          <div className="bot-grid" role="list">
-            {hasLeela && (
-              <button type="button" role="listitem" className={`bot-card${chosen.id === 'leela' ? ' is-sel' : ''}`} aria-pressed={chosen.id === 'leela'} onClick={() => setBotId('leela')} onDoubleClick={() => start(LEELA_BOT)}>
-                <BotAvatar bot={LEELA_BOT} />
-                <span className="bot-txt">
-                  <span className="bot-name">
-                    {t2(LEELA_BOT.name)}
-                    <Tag>{L('παίζει για νίκη', 'plays to win')}</Tag>
-                  </span>
-                  <span className="bot-blurb">{t2(LEELA_BOT.blurb)}</span>
-                  {rec(LEELA_BOT) && <span className="bot-rec faint tnum">{recText(rec(LEELA_BOT)!)}</span>}
-                </span>
-              </button>
-            )}
-            {maiaLevels.length > 0 && (
-              <div role="listitem" className={`bot-card maia-card${chosen.kind === 'maia' ? ' is-sel' : ''}`}>
-                <BotAvatar bot={maiaBot(maiaLevels[0])} />
-                <span className="bot-txt">
-                  <span className="bot-name">{L('Maia: σαν άνθρωπος', 'Maia: like a human')}</span>
-                  <span className="bot-blurb">{L('Παίζει όπως οι άνθρωποι αυτού του Elo: ίδιες ιδέες, ίδια λάθη.', 'Plays like humans of that rating: the same ideas and mistakes.')}</span>
-                  <span className="maia-chips" role="group" aria-label={L('Elo της Maia', 'Maia rating')}>
-                    {maiaLevels.map((elo) => (
-                      <button key={elo} type="button" className={`chip tnum${chosen.id === `maia-${elo}` ? ' is-on' : ''}`} aria-pressed={chosen.id === `maia-${elo}`} onClick={() => setBotId(`maia-${elo}`)}>
-                        {elo}
-                      </button>
-                    ))}
-                  </span>
-                </span>
-              </div>
-            )}
-          </div>
-        ) : (
-          <Lc0Install variant="tx" />
-        )}
+        {!(hasLeela || maiaLevels.length) && <Lc0Install variant="tx" compact />}
       </div>
 
       <aside className="bots-setup" aria-label={L('Ρυθμίσεις της παρτίδας', 'Game settings')}>
-        <div className="bots-chosen">
-          <BotAvatar bot={chosen} large />
-          <div className="bot-txt">
-            <div className="bots-chosen-name">
-              {t2(chosen.name)}
-              {chosen.id !== 'custom' && <Tag>{eloTag(chosen)}</Tag>}
-            </div>
-            <div className="muted small">{t2(chosen.blurb)}</div>
-          </div>
-        </div>
+        <Opponent bot={chosen} />
         {chosen.id !== 'custom' && <div className="bot-say">{t2(chosen.says.hi)}</div>}
 
         {chosen.id === 'custom' && (
@@ -355,14 +359,14 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
             })}
           </select>
         </label>
-        <div className="play-opt">
-          <span className="field-label">{L('Βοήθειες (ανάβουν και σβήνουν και στη διάρκεια)', 'Hints (can be toggled during the game too)')}</span>
+        <details className="play-opt" open={hints.best || hints.threat || hints.evalBar}>
+          <summary className="field-label">{L('Βοήθειες', 'Hints')}</summary>
           <div className="play-hints">
             <Switch checked={hints.best} onChange={(v) => setHints({ ...hints, best: v })} label={L('Βέλος καλύτερης κίνησης', 'Best-move arrow')} />
             <Switch checked={hints.threat} onChange={(v) => setHints({ ...hints, threat: v })} label={L('Απειλή του αντιπάλου', 'Opponent’s threat')} />
             <Switch checked={hints.evalBar} onChange={(v) => setHints({ ...hints, evalBar: v })} label={L('Μπάρα αξιολόγησης', 'Evaluation bar')} />
           </div>
-        </div>
+        </details>
 
         {noEngine ? (
           <div className="play-note">
@@ -375,11 +379,27 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
         ) : (
           <button type="button" className="btn btn-primary bots-start" onClick={() => start()}>
             <Swords className="ic" aria-hidden />
-            {L(`Παίξε με: ${t2(chosen.name)}`, `Play ${t2(chosen.name)}`)}
+            {L('Παίξε', 'Play')}
           </button>
         )}
-        {rec(chosen) && <div className="faint small tnum">{recText(rec(chosen)!)}</div>}
+        {rec && <div className="faint small tnum">{recText(rec)}</div>}
       </aside>
+    </div>
+  );
+}
+
+/** Who the opponent is: face, name, rating and a few words. */
+function Opponent({ bot, mood }: { bot: BotSpec; mood?: Mood }) {
+  return (
+    <div className="bots-chosen">
+      <BotAvatar bot={bot} large mood={mood} />
+      <div className="bot-txt">
+        <div className="bots-chosen-name">
+          {t2(bot.name)}
+          {bot.id !== 'custom' && <Tag>{eloTag(bot)}</Tag>}
+        </div>
+        <div className="muted small">{t2(bot.blurb)}</div>
+      </div>
     </div>
   );
 }
@@ -390,8 +410,8 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
 function BotGame({ s, startFen, active, onLobby, onStart }: { s: PlaySettings; startFen?: string; active: boolean; onLobby: () => void; onStart: (s: PlaySettings) => void }) {
   const openTab = useApp((st) => st.openTab);
   const bot = s.bot;
-  const i = ENGINE_BOTS.findIndex((b) => b.id === bot.id);
-  const nextBot = i >= 0 && i < ENGINE_BOTS.length - 1 ? ENGINE_BOTS[i + 1] : null;
+  const i = OWLS.findIndex((b) => b.id === bot.id);
+  const nextBot = i >= 0 ? OWLS[i + 1] : undefined;
   const player = L('Παίκτης', 'Player');
   const title = s.color === 'white' ? `${player} – ${t2(bot.name)}` : `${t2(bot.name)} – ${player}`;
   return (
@@ -403,18 +423,7 @@ function BotGame({ s, startFen, active, onLobby, onStart }: { s: PlaySettings; s
       backLabel={L('Όλοι οι αντίπαλοι', 'All opponents')}
       onBack={onLobby}
       speech
-      head={
-        <div className="bots-chosen">
-          <BotAvatar bot={bot} large />
-          <div className="bot-txt">
-            <div className="bots-chosen-name">
-              {t2(bot.name)}
-              {bot.id !== 'custom' && <Tag>{eloTag(bot)}</Tag>}
-            </div>
-            <div className="muted small">{t2(bot.blurb)}</div>
-          </div>
-        </div>
-      }
+      head={(mood) => <Opponent bot={bot} mood={mood} />}
       onFinish={(r) => {
         const mem = remembered();
         const stats = { ...(mem.stats ?? {}) };

@@ -16,11 +16,12 @@ import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lt } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
-import { ENGINE_BOTS, LEELA_BOT, maiaBot, type BotSpec } from './bots.ts';
+import type { BotSpec } from '../../core/play/bots.ts';
+import { LEELA_BOT, maiaBot, owl } from '../../core/play/owls.ts';
 import { useLc0 } from './lc0.ts';
 import { Lc0Install } from '../components/Lc0Install.tsx';
 import { NO_HINTS, type PlaySettings } from './session.ts';
-import { PlayGame, t2 } from './PlayGame.tsx';
+import { PlayGame, eloTag, t2 } from './PlayGame.tsx';
 import { CAT_ORDER, MIXED, PLAYOUTS, catName, catTip, goalLine, materialLine, sideOf, sourceLine, type Playout, type PlayoutCat, type PlayoutRecord } from './playouts.ts';
 import '../tactics/tactics.css';
 import './play.css';
@@ -43,7 +44,7 @@ function remembered(): Remembered {
 }
 
 const botOf = (o: Opp): BotSpec =>
-  o === 'leela' ? LEELA_BOT : o === 'maia' ? maiaBot(1900) : (ENGINE_BOTS.find((b) => b.id === (o === 'friend' ? 'full' : o)) ?? ENGINE_BOTS[ENGINE_BOTS.length - 1]);
+  o === 'leela' ? LEELA_BOT : o === 'maia' ? maiaBot(1900) : owl(o);
 
 const EMPTY_REMEMBERED: Remembered = {};
 
@@ -144,7 +145,7 @@ function PlayoutList({ onStart, onExercises }: { onStart: (p: Playout, opp: Opp,
           ? L('Leela (παίζει για νίκη)', 'Leela (plays to win)')
           : o === 'maia'
             ? L('Maia 1900 (σαν άνθρωπος)', 'Maia 1900 (human-like)')
-            : `${t2(botOf(o).name).split(' ')[0]} ~${botOf(o).elo}`;
+            : `${t2(botOf(o).name)} · ${eloTag(botOf(o))}`;
 
   return (
     <div className="eg-list">

@@ -73,10 +73,13 @@ describe('Phase 3 Full-Hands Assistant: Training, Bots, Shared Analysis, Tournam
   it('resolveBotSelection maps bot names, Maia, Leela, and target Elos cleanly', () => {
     expect(resolveBotSelection('leela')).toEqual({ botId: 'leela' });
     expect(resolveBotSelection('maia 1520')).toEqual({ botId: 'maia-1500', elo: 1500 });
-    expect(resolveBotSelection('Max')).toEqual({ botId: 'attacker', elo: 1700 });
+    expect(resolveBotSelection('Ziggy')).toEqual({ botId: 'attacker', elo: 1700 });
+    expect(resolveBotSelection('τον Ruru')).toEqual({ botId: 'full', elo: 3500 });
     expect(resolveBotSelection('Stockfish')).toEqual({ botId: 'full', elo: 3500 });
     expect(resolveBotSelection(undefined, 1550)).toEqual({ botId: 'club', elo: 1550 });
-    expect(resolveBotSelection(undefined, 1850)).toEqual({ botId: 'custom', elo: 1850 });
+    expect(resolveBotSelection(undefined, 1850)).toEqual({ botId: 'wall', elo: 1850 });
+    expect(resolveBotSelection(undefined, 1620)).toEqual({ botId: 'custom', elo: 1620 });
+    expect(resolveBotSelection(undefined, 760)).toEqual({ botId: 'beginner', elo: 800 });
   });
 
   it('start_training_session emits clean training UI actions for tactics, coordinates, openings, endgames, and strategy', async () => {

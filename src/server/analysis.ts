@@ -406,7 +406,9 @@ export class AnalysisManager {
   ): Promise<AnalysisUpdate> {
     const search = typeof limits === 'number' ? { movetime: limits } : limits;
     const cfg = this.config(engineId);
-    const key = `${engineId}:${play ? 'play' : 'eval'}`;
+    // a limited strength is a number of positions, counted over all threads: one thread, so it is the same on every computer
+    const limited = play && (Number(extra['Skill Level'] ?? 20) < 20 || extra.UCI_Elo !== undefined);
+    const key = `${engineId}:${limited ? 'limited' : play ? 'play' : 'eval'}`;
     let p = this.pool.get(key);
     if (p?.engine.exited) {
       this.pool.delete(key);
@@ -415,7 +417,7 @@ export class AnalysisManager {
     if (!p) {
       const engine = new UciEngine(cfg.path, cfg.args);
       const ready = engine.start().then(() => {
-        for (const [k, v] of Object.entries({ ...(play ? {} : ANALYSIS_OPTIONS), ...(cfg.options ?? {}) })) engine.setOption(k, v);
+        for (const [k, v] of Object.entries({ ...(play ? {} : ANALYSIS_OPTIONS), ...(cfg.options ?? {}), ...(limited ? { Threads: 1, Hash: 16 } : {}) })) engine.setOption(k, v);
       });
       p = { engine, ready, queue: Promise.resolve() };
       this.pool.set(key, p);

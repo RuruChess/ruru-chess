@@ -16,6 +16,7 @@ import { BOARD_THEMES, Board } from '../components/Board.tsx';
 import { Field } from '../components/ui.tsx';
 import { StockfishInstall } from '../components/StockfishInstall.tsx';
 import { Lc0Install } from '../components/Lc0Install.tsx';
+import { Maia2Install } from '../components/Maia2Install.tsx';
 import { AssistantSettings } from '../assistant/AssistantSettings.tsx';
 import { McpSettings } from '../assistant/Mcp.tsx';
 import { AboutSection, useAppInfo } from '../components/About.tsx';
@@ -610,6 +611,7 @@ export function SettingsWindow() {
             </table>
             <StockfishInstall />
             <Lc0Install />
+            <Maia2Install />
             <div className="row gap wrap">
               <button disabled={busy} onClick={() => void addEngine()}>
                 <Plus size={16} /> {L('Προσθήκη μηχανής…', 'Add engine…')}

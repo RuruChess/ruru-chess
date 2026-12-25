@@ -13,8 +13,9 @@ import type { Format, TournamentBot } from '../../core/tournament/types.ts';
 import { api, ApiError } from '../api.ts';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv } from '../i18n.ts';
-import { ENGINE_BOTS, LEELA_BOT, maiaBot } from '../play/bots.ts';
+import { LEELA_BOT, OWLS, maiaBot } from '../../core/play/owls.ts';
 import { useLc0 } from '../play/lc0.ts';
+import { eloTag } from '../play/PlayGame.tsx';
 import { useSocial, socialSend } from '../social/social.ts';
 import { MAX_NAME, NameAdd, type ParsedPlayerEntry } from './NameAdd.tsx';
 import { goTo, loadList, useTour } from './store.ts';
@@ -156,7 +157,7 @@ function BotsSource({
   const [customElo, setCustomElo] = useState('1600');
 
   const presets: Entry[] = [
-    ...ENGINE_BOTS.map((b) => ({
+    ...OWLS.map((b) => ({
       name: L(b.name[0], b.name[1]),
       rating: String(b.elo),
       bot: { botId: b.id, elo: b.elo },
@@ -202,7 +203,7 @@ function BotsSource({
             <li key={b.bot!.botId} className={on ? '' : 'off'}>
               <label className="kb-check">
                 <input type="checkbox" checked={on} onChange={(e) => onToggleBot(b, e.target.checked)} />
-                <span>{`${b.name} (~${b.bot!.elo})`}</span>
+                <span>{`${b.name} (${eloTag({ id: b.bot!.botId, elo: b.bot!.elo })})`}</span>
               </label>
             </li>
           );

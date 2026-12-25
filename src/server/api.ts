@@ -1476,7 +1476,7 @@ export function registerApi(
   });
   /**
    * Engine move (playing against engine or bot): `skill` / `elo` (strength), `movetime` or `nodes` / `depth`
-   * (search limit), `multipv` (1-5: lines for personality bots, returned in `lines`).
+   * (search limit; `nodes` with `movetime`: whichever comes first), `multipv` (1-5: lines for bots with a character, returned in `lines`).
    */
   r.post('/api/engine/move', async (req) => {
     const engineId = String(req.body?.engineId ?? lib.settings.defaultEngine ?? '');
@@ -1490,7 +1490,8 @@ export function registerApi(
     const play = Object.keys(extra).length > 0 || req.body?.play === true;
     const nodes = req.body?.nodes ? Math.max(100, Math.min(50_000_000, Math.round(num(req.body.nodes, 10_000)))) : 0;
     const depth = req.body?.depth ? Math.max(1, Math.min(60, Math.round(num(req.body.depth, 10)))) : 0;
-    const limits = nodes ? { nodes } : depth ? { depth } : { movetime: Math.max(50, num(req.body?.movetime, 1000)) };
+    const movetime = Math.max(50, num(req.body?.movetime, 1000));
+    const limits = nodes ? { nodes, ...(req.body?.movetime ? { movetime } : {}) } : depth ? { depth } : { movetime };
     const multipv = Math.max(1, Math.min(5, Math.round(num(req.body?.multipv, 1))));
     const u = await analysis.evaluate(engineId, String(req.body?.fen), limits, extra, play, multipv, validHistory(req.body?.startFen, req.body?.moves, String(req.body?.fen)));
     return { bestmove: u.bestmove, line: u.lines[0] ?? null, ...(multipv > 1 ? { lines: u.lines } : {}) };

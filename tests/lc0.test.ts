@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseVerboseStats, validHistory } from '../src/server/analysis.ts';
 import { LC0, LEELA_NET, MAIA_LEVELS, MAIA_WEIGHTS, findSystemLc0, lc0DownloadBytes, lc0Rel, nearestMaia } from '../src/server/lc0.ts';
-import { sampleHuman } from '../src/web/play/bots.ts';
+import { sampleHuman } from '../src/core/play/bots.ts';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 

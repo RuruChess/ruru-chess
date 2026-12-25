@@ -7,6 +7,157 @@
   --txbar: 0px;
 }
 
+/* ---- the owls on their path ---- */
+.tx .owl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.tx .owl-head h1 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: var(--tracking-title);
+}
+.tx .owl-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: var(--fw-semibold);
+}
+.tx .owl-path {
+  position: relative;
+  display: grid;
+  margin-bottom: 14px;
+}
+.tx .owl-road {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--surface-3);
+  stroke-width: 12;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.tx .owl-road path {
+  vector-effect: non-scaling-stroke;
+}
+.tx .owl-road .is-done {
+  stroke: var(--ok);
+  stroke-width: 6;
+}
+.tx .owl-stop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-self: center;
+  align-self: start;
+  width: 124px;
+  padding: 6px 4px 4px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.tx .owl-stop-face {
+  position: relative;
+  display: grid;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--surface);
+  transition: transform var(--dur);
+}
+.tx .owl-stop .bot-av-face {
+  width: 80px;
+  height: 80px;
+}
+.tx .owl-stop:hover .owl-stop-face {
+  transform: translateY(-3px);
+}
+.tx .owl-stop.is-beaten .owl-stop-face {
+  box-shadow: 0 0 0 4px var(--ok);
+}
+.tx .owl-stop.is-next .owl-stop-face {
+  box-shadow: 0 0 0 4px var(--accent);
+}
+.tx .owl-stop.is-sel .owl-stop-face {
+  box-shadow:
+    0 0 0 4px var(--accent),
+    0 0 0 9px var(--accent-soft);
+}
+.tx .owl-stop-won {
+  position: absolute;
+  right: -2px;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--ok);
+  color: #fff;
+}
+.tx .owl-stop-next {
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  padding: 1px 9px;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-size: 11px;
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.tx .owl-stop-name {
+  margin-top: 8px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 14px;
+  font-weight: var(--fw-semibold);
+}
+.tx .owl-stop-elo {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* the settings stay beside the path as long as they fit, and come first on a narrow screen */
+@media (max-width: 1100px) {
+  .tx .bots-lobby.owl-lobby {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 18px;
+    padding-inline: var(--sp-4);
+  }
+  .tx .owl-lobby .bots-setup {
+    position: sticky;
+  }
+}
+@media (max-width: 860px) {
+  .tx .bots-lobby.owl-lobby {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tx .owl-lobby .bots-setup {
+    position: static;
+    order: -1;
+  }
+}
+
 /* ---- opponent selection ---- */
 .tx .bots-lobby {
   display: grid;
@@ -38,8 +189,7 @@
   font-size: 13px;
   color: var(--text-2);
 }
-.tx .bots-progress .ic,
-.tx .bot-won {
+.tx .bots-progress .ic {
   color: var(--warn);
 }
 .tx .bot-grid {
@@ -75,13 +225,6 @@
   box-shadow: 0 0 0 1px var(--accent);
   background: var(--accent-soft);
 }
-.tx .bot-level {
-  position: absolute;
-  top: 8px;
-  right: 10px;
-  font-size: 11px;
-  color: var(--text-3);
-}
 .tx .bot-av {
   flex: none;
   display: grid;
@@ -98,26 +241,6 @@
   width: 56px;
   height: 56px;
   font-size: 24px;
-}
-.tx .bot-av-beginner {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-.tx .bot-av-balanced {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-.tx .bot-av-aggressive {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-.tx .bot-av-solid {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-.tx .bot-av-engine {
-  background: var(--surface-3);
-  color: var(--text);
 }
 .tx .bot-av-you {
   width: 32px;
@@ -144,9 +267,6 @@
   font-size: 13px;
   color: var(--text-2);
   line-height: 1.35;
-}
-.tx .bot-rec {
-  font-size: 12px;
 }
 .tx .bots-setup {
   position: sticky;
