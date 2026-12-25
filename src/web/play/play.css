@@ -879,6 +879,45 @@
   color: #ffd447;
   font-size: 13px;
 }
+.tx .game-hero-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tx .quiz-launch {
+  max-width: 680px;
+  margin: 12px auto 0;
+  padding: 24px;
+  display: grid;
+  gap: 18px;
+}
+.tx .quiz-launch-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.tx .quiz-launch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.tx .quiz-launch-join {
+  display: grid;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.tx .blind-voice-ready {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
 @media (max-width: 860px) {
   .tx .game-hero-txt {
     right: 45%;

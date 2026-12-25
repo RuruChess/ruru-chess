@@ -73,8 +73,10 @@ import {
 import { PGN_MIME, readCapped } from '../../src/core/pgnFile.ts';
 import { answerQuiz, askQuiz, cleanQuestion, quizView, showQuiz, type Quiz } from '../../src/core/quiz.ts';
 import {
-  FLIGHT,
   RACE_MAX_PLAYERS,
+  RACE_MAX_PUZZLES,
+  RACE_MAX_SPARE,
+  RACE_MIN_PUZZLES,
   RACE_WAIT_MS,
   cleanRacePuzzles,
   createRaceState,
@@ -211,7 +213,7 @@ export default {
     if (url.pathname === '/api/race/new') {
       if (req.method !== 'POST') return json({ error: 'method' }, 405);
       const text = await req.text();
-      if (text.length > 150_000) return json({ error: 'too large' }, 413);
+      if (text.length > RACE_MAX_MSG) return json({ error: 'too large' }, 413);
       let body: { name?: unknown; level?: unknown; puzzles?: unknown; spare?: unknown } = {};
       try {
         body = JSON.parse(text) as typeof body;
@@ -219,8 +221,8 @@ export default {
         return json({ error: 'bad request' }, 400);
       }
       const level = isRaceLevel(body.level) ? body.level : null;
-      const puzzles = cleanRacePuzzles(body.puzzles, FLIGHT, FLIGHT);
-      const spare = cleanRacePuzzles(body.spare, 1, 24);
+      const puzzles = cleanRacePuzzles(body.puzzles, RACE_MIN_PUZZLES, RACE_MAX_PUZZLES);
+      const spare = cleanRacePuzzles(body.spare, 1, RACE_MAX_SPARE);
       if (!level || !puzzles || !spare) return json({ error: 'bad request' }, 400);
       for (let i = 0; i < 3; i++) {
         const id = randomId(8);
@@ -1302,7 +1304,7 @@ interface RaceAttach {
   pid: string;
 }
 
-const RACE_MAX_MSG = 150_000;
+const RACE_MAX_MSG = 250_000;
 
 export class RaceRoom extends DurableObject<Env> {
   private meta: RaceMeta | null = null;
@@ -1455,8 +1457,8 @@ export class RaceRoom extends DurableObject<Env> {
       case 'end':
         return isHost ? finishRace(cur, now) : null;
       case 'again': {
-        const puzzles = cleanRacePuzzles(m.puzzles, FLIGHT, FLIGHT);
-        const spare = cleanRacePuzzles(m.spare, 1, 24);
+        const puzzles = cleanRacePuzzles(m.puzzles, RACE_MIN_PUZZLES, RACE_MAX_PUZZLES);
+        const spare = cleanRacePuzzles(m.spare, 1, RACE_MAX_SPARE);
         return isHost && isRaceLevel(m.level) && puzzles && spare ? resetRaceRound(cur, m.level, puzzles, spare) : null;
       }
       default:

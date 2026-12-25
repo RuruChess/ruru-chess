@@ -31,6 +31,8 @@ export interface PlaySettings {
   blindfold?: BlindfoldMode;
   /** announce opponent moves aloud (auto-mutes microphone) */
   speakMoves?: boolean;
+  /** also confirm the user's own spoken move aloud in Blindfold (default false) */
+  confirmOwnMove?: boolean;
   /** use Human play (Maia-2) when installed (defaults to true) */
   humanPlay?: boolean;
   /**

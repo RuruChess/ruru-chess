@@ -109,12 +109,16 @@ export function BoardWindow({
   tab,
   active,
   shareLeaveSignal,
+  autoOpenQuiz,
+  quizOpenSignal,
   onShareExit,
   onShareEnded,
 }: {
   tab: GameTab;
   active: boolean;
   shareLeaveSignal?: number;
+  autoOpenQuiz?: boolean;
+  quizOpenSignal?: number;
   onShareExit?: () => void;
   onShareEnded?: () => void;
 }) {
@@ -2419,6 +2423,8 @@ export function BoardWindow({
               },
             }}
             leaveSignal={shareLeaveSignal}
+            autoOpenQuiz={autoOpenQuiz}
+            quizOpenSignal={quizOpenSignal}
             onRoom={setShare}
             onStop={() => leaveShare(false)}
             onEnded={onShareEnded ? () => leaveShare(true) : undefined}

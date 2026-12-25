@@ -1,12 +1,19 @@
 /**
- * Night Flight, the tactics race of the owls: everyone has the same number of puzzles to solve, and each solved puzzle
- * brings an owl closer to the moon. A missed one gives nothing and costs a short rest, while its solution is shown.
- * Works both solo (against your best flight and a steady owl) and with friends over the relay.
+ * Night Flight, the tactics race of the owls: everyone has the same number of puzzles to solve (default 12, configurable
+ * from 3 to 50), and each solved puzzle brings an owl closer to the moon. A missed one gives nothing and costs a short
+ * rest, while its solution is shown. Works both solo (against your best flight and a steady owl) and with friends over
+ * the relay.
  */
 import { Position } from './chess.ts';
 
-/** Puzzles to solve on the way to the moon. */
+/** Default puzzles to solve on the way to the moon. */
 export const FLIGHT = 12;
+/** Minimum and maximum configurable puzzle counts for a race. */
+export const RACE_MIN_PUZZLES = 3;
+export const RACE_MAX_PUZZLES = 50;
+export const RACE_MAX_SPARE = 50;
+/** Quick puzzle-count presets shown in the race setup UI. */
+export const RACE_PRESETS = [5, 10, 12, 20] as const;
 /** Rest after a mistake (ms). */
 export const REST_MS = 5000;
 /** Maximum players in a friends race room. */
@@ -51,19 +58,27 @@ export const isRaceLevel = (v: unknown): v is RaceLevel => v === 'easy' || v ===
 
 export const isRaceOwl = (v: unknown): v is string => typeof v === 'string' && (RACE_OWLS as readonly string[]).includes(v);
 
+/** Clamps a user-chosen puzzle count into [RACE_MIN_PUZZLES, RACE_MAX_PUZZLES] (falls back to FLIGHT). */
+export function clampRaceCount(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return FLIGHT;
+  return Math.max(RACE_MIN_PUZZLES, Math.min(RACE_MAX_PUZZLES, Math.round(n)));
+}
+
 /** The level that suits a puzzle rating. */
 export const raceLevelFor = (rating: number): RaceLevel => (rating < 1100 ? 'easy' : rating < 1650 ? 'medium' : 'hard');
 
 /** When an owl with a steady pace solves each puzzle (ms from the start). */
-export const steady = (pace: number): number[] => Array.from({ length: FLIGHT }, (_, i) => (i + 1) * pace);
+export const steady = (pace: number, count: number = FLIGHT): number[] => Array.from({ length: clampRaceCount(count) }, (_, i) => (i + 1) * pace);
 
 /** Where an owl was `ms` after the start (0 to 1), from the moments it solved its puzzles; from one to the next it flies steadily. */
-export function flownAt(splits: readonly number[], ms: number): number {
+export function flownAt(splits: readonly number[], ms: number, count: number = FLIGHT): number {
+  const total = clampRaceCount(count);
   const solved = splits.filter((s) => s <= ms).length;
-  if (solved >= FLIGHT) return 1;
+  if (solved >= total) return 1;
   const from = solved ? splits[solved - 1] : 0;
   const next = splits[solved];
-  return (solved + (next === undefined ? 0 : (ms - from) / (next - from))) / FLIGHT;
+  return (solved + (next === undefined ? 0 : (ms - from) / (next - from))) / total;
 }
 
 /** Time of a flight: "1:05.3". */
@@ -103,6 +118,8 @@ export interface RaceRoomState {
   id: string;
   round: number;
   level: RaceLevel;
+  /** number of puzzles required to reach the moon (3 to 50, defaults to FLIGHT) */
+  target: number;
   phase: 'lobby' | 'fly' | 'over';
   host: string;
   /** server timestamp (ms) when the flight begins (after countdown); 0 in lobby */
@@ -114,6 +131,15 @@ export interface RaceRoomState {
   puzzles: RacePuzzle[];
   spare: RacePuzzle[];
 }
+
+/** Resolves the puzzle target of a room state (safe fallback for rooms created before `target` existed). */
+export const raceTarget = (state: Pick<RaceRoomState, 'target' | 'puzzles'> | null | undefined): number => {
+  if (!state) return FLIGHT;
+  if (typeof state.target === 'number' && Number.isFinite(state.target) && state.target >= RACE_MIN_PUZZLES) {
+    return clampRaceCount(state.target);
+  }
+  return state.puzzles.length >= RACE_MIN_PUZZLES ? clampRaceCount(state.puzzles.length) : FLIGHT;
+};
 
 export type RaceClientMsg =
   | { t: 'start' }
@@ -169,7 +195,7 @@ const onTheGround = { solved: 0, splits: [], errors: 0, restUntil: 0, finishedMs
 
 export function createRaceState(id: string, hostName: string, level: RaceLevel, puzzles: RacePuzzle[], spare: RacePuzzle[]): RaceRoomState {
   const host: RacePlayer = { ...onTheGround, pid: 'h', name: hostName, owl: RACE_OWLS[0], online: false };
-  return { id, round: 1, level, phase: 'lobby', host: 'h', startedAt: 0, endedAt: 0, players: [host], puzzles, spare };
+  return { id, round: 1, level, target: clampRaceCount(puzzles.length), phase: 'lobby', host: 'h', startedAt: 0, endedAt: 0, players: [host], puzzles, spare };
 }
 
 /** Someone comes in, or comes back: with the owl they had, else with one that nobody has. */
@@ -180,7 +206,7 @@ export function joinRace(state: RaceRoomState, pid: string, name: string): RaceR
   return { ...state, players: [...state.players, { ...onTheGround, pid, name, owl, online: true }] };
 }
 
-/** State sent to clients: hides the puzzles until the race has started. */
+/** State sent to clients: hides the puzzles until the race has started (keeps `target` visible in the lobby). */
 export function raceStateView(state: RaceRoomState): RaceRoomState {
   if (state.phase === 'lobby') return { ...state, puzzles: [], spare: [] };
   return state;
@@ -188,9 +214,11 @@ export function raceStateView(state: RaceRoomState): RaceRoomState {
 
 /** Starts the race from the lobby with a short synchronised countdown. Only those who are here fly. */
 export function startRace(state: RaceRoomState, now: number): RaceRoomState | null {
-  if (state.phase !== 'lobby' || state.puzzles.length < FLIGHT) return null;
+  const target = raceTarget(state);
+  if (state.phase !== 'lobby' || state.puzzles.length < target) return null;
   return {
     ...state,
+    target,
     phase: 'fly',
     startedAt: now + RACE_COUNTDOWN_MS,
     endedAt: 0,
@@ -207,23 +235,25 @@ export function settleRace(state: RaceRoomState, now: number, waited = false): R
 
 /** Records a solved puzzle for `pid`. */
 export function recordRaceSolve(state: RaceRoomState, pid: string, round: number, idx: number, now: number): RaceRoomState | null {
+  const target = raceTarget(state);
   if (state.phase !== 'fly' || round !== state.round || now < state.startedAt) return null;
   const p = state.players.find((x) => x.pid === pid);
-  if (!p || p.solved !== idx || p.solved >= FLIGHT) return null;
+  if (!p || p.solved !== idx || p.solved >= target) return null;
   const ms = Math.max(1, now - state.startedAt);
   if (p.restUntil && ms + REST_GRACE_MS < p.restUntil) return null;
   const solved = p.solved + 1;
   const splits = [...p.splits, ms];
-  const finishedMs = solved === FLIGHT ? ms : null;
+  const finishedMs = solved === target ? ms : null;
   const players = state.players.map((x) => (x.pid === pid ? { ...x, solved, splits, restUntil: 0, finishedMs } : x));
   return settleRace({ ...state, players }, now);
 }
 
 /** Records a mistake for `pid` and applies the 5-second rest penalty. */
 export function recordRaceMiss(state: RaceRoomState, pid: string, round: number, idx: number, now: number): RaceRoomState | null {
+  const target = raceTarget(state);
   if (state.phase !== 'fly' || round !== state.round || now < state.startedAt) return null;
   const p = state.players.find((x) => x.pid === pid);
-  if (!p || p.solved !== idx || p.solved >= FLIGHT) return null;
+  if (!p || p.solved !== idx || p.solved >= target) return null;
   const ms = Math.max(0, now - state.startedAt);
   const players = state.players.map((x) => (x.pid === pid ? { ...x, errors: x.errors + 1, restUntil: ms + REST_MS } : x));
   return { ...state, players };
@@ -235,12 +265,13 @@ export function finishRace(state: RaceRoomState, now: number): RaceRoomState | n
   return { ...state, phase: 'over', endedAt: now };
 }
 
-/** Prepares a fresh round in the same room with new puzzles and returns to the lobby. */
+/** Prepares a fresh round in the same room with new puzzles (and optional new target count) and returns to the lobby. */
 export function resetRaceRound(state: RaceRoomState, level: RaceLevel, puzzles: RacePuzzle[], spare: RacePuzzle[]): RaceRoomState {
   return {
     ...state,
     round: state.round + 1,
     level,
+    target: clampRaceCount(puzzles.length),
     phase: 'lobby',
     startedAt: 0,
     endedAt: 0,

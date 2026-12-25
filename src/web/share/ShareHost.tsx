@@ -89,6 +89,8 @@ export function ShareHost({
   onHideMoves,
   video,
   leaveSignal,
+  autoOpenQuiz,
+  quizOpenSignal,
   onRoom,
   onStop,
   onEnded,
@@ -107,6 +109,10 @@ export function ShareHost({
   video?: ShareVideoControl;
   /** incrementing counter when the user clicks "Leave" from the ShareWindow bar */
   leaveSignal?: number;
+  /** opens the Wise Owl quiz dialog automatically once the room connects (from Minigames) */
+  autoOpenQuiz?: boolean;
+  /** incrementing counter to open the Wise Owl quiz dialog in an already-open room */
+  quizOpenSignal?: number;
   onRoom: (r: ShareRoom) => void;
   onStop: () => void;
   onEnded?: () => void;
@@ -190,6 +196,8 @@ export function ShareHost({
       onHideMoves={onHideMoves}
       video={video}
       leaveSignal={leaveSignal}
+      autoOpenQuiz={autoOpenQuiz}
+      quizOpenSignal={quizOpenSignal}
       onStop={onStop}
       onEnded={onEnded}
     />
@@ -210,6 +218,8 @@ function ShareLive({
   onHideMoves,
   video,
   leaveSignal,
+  autoOpenQuiz,
+  quizOpenSignal,
   onStop,
   onEnded,
 }: {
@@ -226,6 +236,8 @@ function ShareLive({
   onHideMoves?: (hidden: boolean) => void;
   video?: ShareVideoControl;
   leaveSignal?: number;
+  autoOpenQuiz?: boolean;
+  quizOpenSignal?: number;
   onStop: () => void;
   onEnded?: () => void;
 }) {
@@ -363,6 +375,21 @@ function ShareLive({
     stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leaveSignal]);
+
+  // Auto-open Wise Owl quiz dialog when launched from Play -> Minigames
+  const didAutoQuiz = useRef(false);
+  useEffect(() => {
+    if (!autoOpenQuiz || didAutoQuiz.current || conn.status !== 'open' || !conn.isHost || conn.v < 4) return;
+    didAutoQuiz.current = true;
+    setAskOpen(true);
+  }, [autoOpenQuiz, conn.status, conn.isHost, conn.v]);
+
+  const lastQuizSignal = useRef(quizOpenSignal ?? 0);
+  useEffect(() => {
+    if (!quizOpenSignal || quizOpenSignal === lastQuizSignal.current) return;
+    lastQuizSignal.current = quizOpenSignal;
+    if (conn.isHost && conn.v >= 4) setAskOpen(true);
+  }, [quizOpenSignal, conn.isHost, conn.v]);
 
   const leaveAsHost = () => {
     setLeaveDialog(false);

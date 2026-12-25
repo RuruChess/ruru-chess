@@ -5,7 +5,10 @@ import {
   FLIGHT,
   RACE_COUNTDOWN_MS,
   RACE_LEVELS,
+  RACE_MAX_PUZZLES,
+  RACE_MIN_PUZZLES,
   REST_MS,
+  clampRaceCount,
   cleanRacePuzzles,
   createRaceState,
   finishRace,
@@ -16,6 +19,7 @@ import {
   raceLevelFor,
   raceStandings,
   raceStateView,
+  raceTarget,
   recordRaceMiss,
   recordRaceSolve,
   resetRaceRound,
@@ -174,5 +178,52 @@ describe('Νυχτερινή πτήση', () => {
     // but nobody waits for him for ever
     expect(settleRace(joinRace(st, 'g2', 'Bill'), at + 60_000, true).phase).toBe('fly');
     expect(settleRace(st, at + 60_000, true)).toMatchObject({ phase: 'over', endedAt: at + 60_000 });
+  });
+
+  it('ελεύθερος αριθμός ασκήσεων (3 έως 50) και αγώνας 8 φίλων ταυτόχρονα', () => {
+    expect(clampRaceCount(1)).toBe(RACE_MIN_PUZZLES);
+    expect(clampRaceCount(99)).toBe(RACE_MAX_PUZZLES);
+    expect(clampRaceCount(20)).toBe(20);
+    expect(clampRaceCount('bad')).toBe(FLIGHT);
+    expect(steady(5000, 5)).toEqual([5000, 10_000, 15_000, 20_000, 25_000]);
+    expect(flownAt(steady(5000, 5), 10_000, 5)).toBeCloseTo(2 / 5);
+    expect(flownAt(steady(5000, 5), 25_000, 5)).toBe(1);
+
+    // 5-puzzle race with 8 players simultaneously
+    const puzzles5 = makePuzzles(5);
+    const spare = makePuzzles(6, 's');
+    expect(cleanRacePuzzles(puzzles5, RACE_MIN_PUZZLES, RACE_MAX_PUZZLES)).toHaveLength(5);
+    expect(cleanRacePuzzles(makePuzzles(50), RACE_MIN_PUZZLES, RACE_MAX_PUZZLES)).toHaveLength(50);
+
+    let st = joinRace(createRaceState('race8888', 'Host', 'medium', puzzles5, spare), 'h', 'Host');
+    for (let i = 1; i <= 7; i++) st = joinRace(st, `g${i}`, `Player ${i}`);
+    expect(st.players).toHaveLength(8);
+    expect(new Set(st.players.map((p) => p.owl)).size).toBe(8);
+    // Lobby hides puzzles but exposes target = 5
+    expect(raceStateView(st).puzzles).toEqual([]);
+    expect(raceTarget(raceStateView(st))).toBe(5);
+
+    const T0 = 500_000;
+    st = startRace(st, T0)!;
+    const start = st.startedAt;
+    // g3 finishes all 5 puzzles fastest
+    for (let i = 0; i < 5; i++) st = recordRaceSolve(st, 'g3', 1, i, start + (i + 1) * 1000)!;
+    expect(st.players.find((p) => p.pid === 'g3')?.finishedMs).toBe(5000);
+    // Solving puzzle index 5 (6th) is rejected because target is 5
+    expect(recordRaceSolve(st, 'g3', 1, 5, start + 6000)).toBeNull();
+    // Host solves 3, g1 solves 2
+    for (let i = 0; i < 3; i++) st = recordRaceSolve(st, 'h', 1, i, start + (i + 1) * 1500)!;
+    for (let i = 0; i < 2; i++) st = recordRaceSolve(st, 'g1', 1, i, start + (i + 1) * 2000)!;
+
+    const order = raceStandings(st.players);
+    expect(order[0].pid).toBe('g3');
+    expect(order[1].pid).toBe('h');
+    expect(order[2].pid).toBe('g1');
+
+    // Rematch changes target from 5 to 20
+    const round2 = resetRaceRound(st, 'hard', makePuzzles(20, 'r2'), spare);
+    expect(round2.round).toBe(2);
+    expect(raceTarget(round2)).toBe(20);
+    expect(round2.players.every((p) => p.solved === 0 && p.finishedMs === null)).toBe(true);
   });
 });

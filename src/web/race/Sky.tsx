@@ -1,7 +1,8 @@
 /** The sky of Night Flight: every owl flies up its own lane, from the treetops to the moon. */
+import { useEffect, useState } from 'react';
 import { L } from '../i18n.ts';
 import { BotFace, feathersOf, type Mood } from '../play/faces.tsx';
-import { FLIGHT } from '../../core/race.ts';
+import { FLIGHT, RACE_MAX_PUZZLES, RACE_MIN_PUZZLES, RACE_PRESETS, clampRaceCount } from '../../core/race.ts';
 import './race.css';
 
 export interface Flyer {
@@ -11,6 +12,8 @@ export interface Flyer {
   owl: string;
   /** from 0 (the treetops) to 1 (the moon) */
   at: number;
+  /** solved puzzles shown directly on the sky picture (e.g. "4/12") */
+  solved?: number;
   mood?: Mood;
   /** the user's own lane, with a star for every solved puzzle */
   you?: boolean;
@@ -44,10 +47,13 @@ function Owl({ f, flying }: { f: Flyer; flying: boolean }) {
   );
 }
 
-/** `message`: big text over the sky (the countdown). */
-export function Sky({ flyers, flying, message }: { flyers: Flyer[]; flying: boolean; message?: string }) {
+/** `message`: big text over the sky (the countdown). `total`: puzzles required to reach the moon. */
+export function Sky({ flyers, flying, message, total = FLIGHT }: { flyers: Flyer[]; flying: boolean; message?: string; total?: number }) {
+  const goalTotal = clampRaceCount(total);
+  const stars = goalTotal <= 20 ? goalTotal : 12;
+  const density = flyers.length >= 7 ? ' is-crowded' : flyers.length >= 5 ? ' is-medium' : '';
   return (
-    <div className={`sky${flyers.length > 5 ? ' is-crowded' : ''}`} role="group" aria-label={L('Η πτήση', 'The flight')}>
+    <div className={`sky${density}`} role="group" aria-label={L('Η πτήση', 'The flight')}>
       {STARS.map(([x, y, r], i) => (
         <i key={i} className="sky-star" style={{ left: `${x}%`, top: `${y}%`, width: r, height: r, animationDelay: `${(i % 5) * 0.7}s` }} aria-hidden />
       ))}
@@ -62,20 +68,29 @@ export function Sky({ flyers, flying, message }: { flyers: Flyer[]; flying: bool
         </g>
       </svg>
       <div className="sky-lanes">
-        {flyers.map((f) => (
-          <div key={f.id} className={`sky-lane${f.you ? ' is-you' : ''}`}>
-            {f.you &&
-              Array.from({ length: FLIGHT }, (_, i) => (
-                <svg key={i} className={`sky-goal${f.at >= (i + 1) / FLIGHT - 1e-6 ? ' is-on' : ''}`} style={{ bottom: `${((i + 1) / FLIGHT) * 100}%` }} viewBox="0 0 24 24" aria-hidden>
-                  <path d="m12 2 3 6.6 7.1.8-5.3 4.8 1.5 7.1L12 17.7l-6.3 3.6 1.5-7.1L1.9 9.4 9 8.6Z" />
-                </svg>
-              ))}
-            <span className="sky-owl" style={{ bottom: `${f.at * 100}%` }}>
-              <Owl f={f} flying={flying} />
-              {f.name && <span className="sky-name">{f.name}</span>}
-            </span>
-          </div>
-        ))}
+        {flyers.map((f) => {
+          const scoreText = f.solved !== undefined ? `${Math.min(goalTotal, f.solved)}/${goalTotal}` : null;
+          const title = f.name ? (scoreText ? `${f.name}: ${scoreText}` : f.name) : undefined;
+          return (
+            <div key={f.id} className={`sky-lane${f.you ? ' is-you' : ''}`}>
+              {f.you &&
+                Array.from({ length: stars }, (_, i) => (
+                  <svg key={i} className={`sky-goal${f.at >= (i + 1) / stars - 1e-6 ? ' is-on' : ''}`} style={{ bottom: `${((i + 1) / stars) * 100}%` }} viewBox="0 0 24 24" aria-hidden>
+                    <path d="m12 2 3 6.6 7.1.8-5.3 4.8 1.5 7.1L12 17.7l-6.3 3.6 1.5-7.1L1.9 9.4 9 8.6Z" />
+                  </svg>
+                ))}
+              <span className="sky-owl" style={{ bottom: `${f.at * 100}%` }} title={title}>
+                <Owl f={f} flying={flying} />
+                {(f.name || scoreText) && (
+                  <span className="sky-tag">
+                    {f.name && <span className="sky-name">{f.name}</span>}
+                    {scoreText && <span className="sky-score tnum">{scoreText}</span>}
+                  </span>
+                )}
+              </span>
+            </div>
+          );
+        })}
       </div>
       <svg className="sky-trees" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden>
         <path d={TREES} />
@@ -85,6 +100,71 @@ export function Sky({ flyers, flying, message }: { flyers: Flyer[]; flying: bool
           <span key={message}>{message}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Quick presets (5, 10, 12, 20) plus a free number input (3 to 50) for choosing how many puzzles finish the race. */
+export function RaceCountPicker({
+  count,
+  onChange,
+  disabled = false,
+}: {
+  count: number;
+  onChange: (n: number) => void;
+  disabled?: boolean;
+}) {
+  const [draft, setDraft] = useState(String(count));
+  useEffect(() => {
+    setDraft(String(count));
+  }, [count]);
+
+  const commit = (raw: string) => {
+    const n = clampRaceCount(raw);
+    setDraft(String(n));
+    if (n !== count) onChange(n);
+  };
+
+  return (
+    <div className="race-count-bar" role="group" aria-label={L('Αριθμός ασκήσεων', 'Number of puzzles')}>
+      <span className="faint small race-count-lbl">{L('Ασκήσεις:', 'Puzzles:')}</span>
+      <div className="race-presets">
+        {RACE_PRESETS.map((n) => (
+          <button
+            key={n}
+            type="button"
+            className={`race-preset-btn tnum${count === n ? ' on' : ''}`}
+            aria-pressed={count === n}
+            disabled={disabled}
+            onClick={() => onChange(n)}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+      <input
+        type="number"
+        className="input race-count-input tnum"
+        min={RACE_MIN_PUZZLES}
+        max={RACE_MAX_PUZZLES}
+        step={1}
+        disabled={disabled}
+        value={draft}
+        aria-label={L('Αριθμός ασκήσεων', 'Number of puzzles')}
+        onChange={(e) => {
+          const val = e.target.value;
+          setDraft(val);
+          const n = Number(val);
+          if (Number.isInteger(n) && n >= RACE_MIN_PUZZLES && n <= RACE_MAX_PUZZLES && n !== count) {
+            onChange(n);
+          }
+        }}
+        onBlur={() => commit(draft)}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') commit(draft);
+        }}
+      />
     </div>
   );
 }

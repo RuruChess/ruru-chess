@@ -376,6 +376,7 @@ export interface RunSet {
 }
 
 export interface RaceSet {
+  count?: number;
   puzzles: CompactPuzzle[];
   /** in place of the missed ones */
   spare: CompactPuzzle[];
@@ -447,7 +448,7 @@ export const tacticsApi = {
   createWoodpecker: (o: { name?: string; size: number; min: number; max: number; themes: string[]; targetDays: number }) => api.post<WoodpeckerSet>('/api/tactics/woodpecker', o),
   newCycle: (id: number, targetDays?: number) => api.post<WoodpeckerSet>(`/api/tactics/woodpecker/${id}/cycle`, { targetDays }),
   run: (mode: 'storm' | 'streak' | 'rush', variant?: string) => api.get<RunSet>(`/api/tactics/run/${mode}${qs({ variant })}`),
-  race: (level: string) => api.get<RaceSet>(`/api/tactics/run/race${qs({ variant: level })}`),
+  race: (level: string, count?: number) => api.get<RaceSet>(`/api/tactics/run/race${qs({ variant: level, count })}`),
   saveRun: (o: { mode: string; variant?: string; score: number; bestCombo?: number; errors?: number; topRating?: number; ms?: number; puzzles: Array<{ id: string; win: boolean; ms?: number }>; splits?: number[] }) =>
     api.post<RunStats & { id: number; failed: string[] }>('/api/tactics/run', o),
   /** the best run of every mode played so far (`storm`, `streak`, `rush:3`, …) */

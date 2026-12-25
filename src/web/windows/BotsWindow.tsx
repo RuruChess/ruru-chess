@@ -3,11 +3,12 @@
  * (color, clock, hints), and the bot game inline in the tab; post-game analysis, rematch, or next opponent.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Activity, ArrowRight, Check, FlipVertical2, RotateCcw, Settings as SettingsIcon, Swords, Trophy } from 'lucide-react';
+import { Activity, ArrowRight, Check, EyeOff, FlipVertical2, Mic, RotateCcw, Settings as SettingsIcon, SlidersHorizontal, Swords, Trophy } from 'lucide-react';
 import { Tag } from '../components/ui/Chip.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { Switch } from '../components/ui/Switch.tsx';
-import { api } from '../api.ts';
+import { api, onServerEvent } from '../api.ts';
+import type { MoveEarsStatus } from '../../core/assistant/types.ts';
 import { L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import { useAssistantStore } from '../assistant/store.ts';
@@ -21,6 +22,7 @@ import { Maia2Install } from '../components/Maia2Install.tsx';
 import { NO_HINTS, type BlindfoldMode, type PlayHints, type PlaySettings } from '../play/session.ts';
 import { unlockSpeech } from '../speech.ts';
 import { SpeechVoiceSelect } from './voiceMoves.tsx';
+import { VoiceCalibrationDialog } from './VoiceCalibration.tsx';
 import { BotAvatar, PlayGame, count, eloTag, t2 } from '../play/PlayGame.tsx';
 import type { Mood } from '../play/faces.tsx';
 import '../tactics/tactics.css';
@@ -40,6 +42,7 @@ interface Remembered {
   hints?: PlayHints;
   blindfold?: BlindfoldMode;
   speakMoves?: boolean;
+  confirmOwnMove?: boolean;
   humanPlay?: boolean;
   customElo?: number;
   customMode?: 'elo' | 'level';
@@ -54,7 +57,7 @@ function remembered(): Remembered {
 /** The engine at the user's own strength. The number of positions that goes with a strength is Stockfish's: any other engine gets time. */
 const engineBot = (strength: { elo?: number; skill?: number }, engine = ''): BotSpec => ({ ...customBot(strength), ...(/stockfish/i.test(engine) ? {} : { movetime: 800 }) });
 
-export function BotsWindow({ active }: { active: boolean }) {
+export function BotsWindow({ active, blindfoldPreset = false }: { active: boolean; blindfoldPreset?: boolean }) {
   const [game, setGame] = useState<{ s: PlaySettings; startFen?: string; seq: number } | null>(null);
   const seq = useRef(0);
   const settings = useApp((st) => st.settings);
@@ -63,9 +66,9 @@ export function BotsWindow({ active }: { active: boolean }) {
   const setPendingBotGame = useAssistantStore((st) => st.setPendingBotGame);
   const start = (s: PlaySettings, startFen?: string) => setGame({ s, startFen, seq: ++seq.current });
 
-  // Launch bot games triggered by Ruru Assistant (with chosen bot, color, clock, and optional custom FEN)
+  // Launch bot games triggered by Ruru Assistant (only in the main Play -> Bots tab)
   useEffect(() => {
-    if (!pendingBotGame) return;
+    if (blindfoldPreset || !pendingBotGame) return;
     const engines = (settings?.engines ?? []).filter((e) => !e.human);
     if (!engines.length) return;
     const req = pendingBotGame;
@@ -104,7 +107,7 @@ export function BotsWindow({ active }: { active: boolean }) {
       {game ? (
         <BotGame key={game.seq} s={game.s} startFen={game.startFen} active={active} onLobby={() => setGame(null)} onStart={(next) => start(next, game.startFen)} />
       ) : (
-        <Lobby onStart={(next) => start(next)} />
+        <Lobby blindfoldPreset={blindfoldPreset} onStart={(next) => start(next)} />
       )}
     </div>
   );
@@ -184,7 +187,7 @@ function OwlPath({ stats, chosen, onPick, onPlay }: { stats: Record<string, BotR
   );
 }
 
-function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
+function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean; onStart: (s: PlaySettings) => void }) {
   const settings = useApp((s) => s.settings);
   const openTab = useApp((s) => s.openTab);
   const mem = ((settings?.ui as Record<string, unknown> | undefined)?.bots ?? {}) as Remembered;
@@ -199,12 +202,30 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
   const [color, setColor] = useState<'white' | 'black' | 'random'>(mem.color ?? 'white');
   const [tc, setTc] = useState(mem.tc ?? '');
   const [hints, setHints] = useState<PlayHints>(mem.hints ?? NO_HINTS);
-  const [blindfold, setBlindfold] = useState<BlindfoldMode>(mem.blindfold ?? 'off');
-  const [speakMoves, setSpeakMoves] = useState<boolean>(() =>
-    mem.blindfold && mem.blindfold !== 'off'
-      ? mem.speakMoves !== false
-      : (mem.speakMoves ?? (settings?.ui as Record<string, unknown> | undefined)?.voiceSpeakOpponent === true),
+  const [blindfold, setBlindfold] = useState<BlindfoldMode>(() =>
+    blindfoldPreset ? (mem.blindfold && mem.blindfold !== 'off' ? mem.blindfold : 'board') : (mem.blindfold ?? 'off'),
   );
+  const [speakMoves, setSpeakMoves] = useState<boolean>(() =>
+    blindfoldPreset
+      ? true
+      : mem.blindfold && mem.blindfold !== 'off'
+        ? mem.speakMoves !== false
+        : (mem.speakMoves ?? (settings?.ui as Record<string, unknown> | undefined)?.voiceSpeakOpponent === true),
+  );
+  const [confirmOwnMove, setConfirmOwnMove] = useState<boolean>(mem.confirmOwnMove === true);
+  const [ears, setEars] = useState<MoveEarsStatus | null>(null);
+  const [calibrating, setCalibrating] = useState(false);
+  useEffect(() => {
+    if (!blindfoldPreset) return;
+    const refresh = () => {
+      void api
+        .get<MoveEarsStatus>('/api/assistant/moves')
+        .then(setEars)
+        .catch(() => {});
+    };
+    refresh();
+    return onServerEvent('scanPack', refresh);
+  }, [blindfoldPreset]);
   const [humanPlay, setHumanPlay] = useState<boolean>(mem.humanPlay !== false);
   const [customMode, setCustomMode] = useState<'elo' | 'level'>(mem.customMode ?? 'elo');
   const [customElo, setCustomElo] = useState(mem.customElo ?? 1600);
@@ -270,8 +291,8 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
     const finalColor = color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color;
     const finalHints = blindfold !== 'off' ? NO_HINTS : hints;
     const finalSpeak = blindfold !== 'off' ? speakMoves !== false : speakMoves;
-    setUiLater({ bots: { ...remembered(), bot: bot.id, color, tc, hints, blindfold, speakMoves: finalSpeak, humanPlay, customElo, customMode, customLevel } satisfies Remembered });
-    onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints: finalHints, blindfold, speakMoves: finalSpeak, humanPlay });
+    setUiLater({ bots: { ...remembered(), bot: bot.id, color, tc, hints, blindfold, speakMoves: finalSpeak, confirmOwnMove, humanPlay, customElo, customMode, customLevel } satisfies Remembered });
+    onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints: finalHints, blindfold, speakMoves: finalSpeak, confirmOwnMove, humanPlay });
   };
 
   const rec = stats[chosen.id];
@@ -291,8 +312,15 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
     <div className="bots-lobby owl-lobby">
       <div className="bots-list">
         <header className="owl-head">
-          <h1 className="kb-title" data-guide="bots">
-            {L('Νίκησε τις κουκουβάγιες', 'Beat the owls')}
+          <h1 className="kb-title" data-guide={blindfoldPreset ? undefined : 'bots'}>
+            {blindfoldPreset ? (
+              <>
+                <EyeOff className="ic" aria-hidden style={{ verticalAlign: '-3px', marginRight: 8 }} />
+                {L('Τυφλό Σκάκι', 'Blindfold Chess')}
+              </>
+            ) : (
+              L('Νίκησε τις κουκουβάγιες', 'Beat the owls')
+            )}
           </h1>
           <span className="owl-score tnum" title={L('Κουκουβάγιες που νίκησες', 'Owls you have beaten')}>
             <Trophy className="ic ic-sm" aria-hidden />
@@ -404,11 +432,18 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
               if (blindfold === 'off' && v !== 'off') setSpeakMoves(true);
               setBlindfold(v);
             }}
-            options={[
-              { value: 'off', label: L('Όχι', 'Off') },
-              { value: 'board', label: L('Άδεια σκακιέρα', 'No pieces') },
-              { value: 'full', label: L('Χωρίς σκακιέρα', 'No board') },
-            ]}
+            options={
+              blindfoldPreset
+                ? [
+                    { value: 'board', label: L('Άδεια σκακιέρα', 'No pieces') },
+                    { value: 'full', label: L('Χωρίς σκακιέρα', 'No board') },
+                  ]
+                : [
+                    { value: 'off', label: L('Όχι', 'Off') },
+                    { value: 'board', label: L('Άδεια σκακιέρα', 'No pieces') },
+                    { value: 'full', label: L('Χωρίς σκακιέρα', 'No board') },
+                  ]
+            }
           />
           <Switch
             checked={speakMoves}
@@ -419,6 +454,41 @@ function Lobby({ onStart }: { onStart: (s: PlaySettings) => void }) {
             label={L('Εκφώνηση κίνησης αντιπάλου', 'Speak opponent’s move')}
           />
           {speakMoves && <SpeechVoiceSelect compact value={speechVoice} onChange={(v) => setUiLater({ voiceSpeechVoice: v })} />}
+          {blindfold !== 'off' && speakMoves && (
+            <Switch
+              checked={confirmOwnMove}
+              onChange={(v) => {
+                if (v) unlockSpeech();
+                setConfirmOwnMove(v);
+              }}
+              label={L('Επιβεβαίωση της δικής μου κίνησης', 'Confirm my own move aloud')}
+            />
+          )}
+          {blindfoldPreset && ears?.ready && (
+            <div className="blind-voice-ready">
+              <span className="faint small">
+                <Mic className="ic ic-sm" aria-hidden style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                {L('Φωνητικές κινήσεις έτοιμες (Alt+M)', 'Spoken moves ready (Alt+M)')}
+              </span>
+              {!ears.learned && (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCalibrating(true)}>
+                  <SlidersHorizontal className="ic ic-sm" aria-hidden />
+                  {L('Ρύθμιση φωνής (15″)', 'Calibrate voice (15s)')}
+                </button>
+              )}
+              {calibrating && (
+                <VoiceCalibrationDialog
+                  onDone={() => {
+                    void api
+                      .get<MoveEarsStatus>('/api/assistant/moves')
+                      .then(setEars)
+                      .catch(() => {});
+                  }}
+                  onClose={() => setCalibrating(false)}
+                />
+              )}
+            </div>
+          )}
         </div>
         {blindfold === 'off' && (
           <details className="play-opt" open={hints.best || hints.threat || hints.evalBar}>

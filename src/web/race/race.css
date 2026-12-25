@@ -13,10 +13,13 @@
 /* everything gets smaller in a low window */
 .sky > * {
   --moon: clamp(44px, 14cqh, 76px);
-  --owl: clamp(38px, 13cqh, 58px);
+  --owl: clamp(36px, 12cqh, 54px);
+}
+.sky.is-medium > * {
+  --owl: clamp(28px, 9.5cqh, 40px);
 }
 .sky.is-crowded > * {
-  --owl: clamp(34px, 10cqh, 42px);
+  --owl: clamp(22px, 7.5cqh, 32px);
 }
 .sky-star {
   position: absolute;
@@ -39,9 +42,14 @@
 }
 .sky-lanes {
   position: absolute;
-  /* below: room for the name of an owl that has not left yet, clear of the assistant's button */
-  inset: calc(16px + var(--moon) * 0.65) 12px calc(56px + var(--owl) / 2);
+  /* below: room for the name + solved badge of an owl that has not left yet */
+  inset: calc(16px + var(--moon) * 0.65) 10px calc(68px + var(--owl) / 2);
   display: flex;
+  gap: 2px;
+}
+.sky.is-crowded .sky-lanes {
+  inset: calc(16px + var(--moon) * 0.6) 6px calc(64px + var(--owl) / 2);
+  gap: 1px;
 }
 .sky-lane {
   position: relative;
@@ -52,7 +60,7 @@
 .sky-goal {
   position: absolute;
   left: 50%;
-  width: clamp(8px, 3.4cqh, 15px);
+  width: clamp(8px, 3.2cqh, 14px);
   translate: -50% 50%;
   fill: #232c66;
   stroke: rgb(255 255 255 / 0.55);
@@ -69,27 +77,76 @@
 .sky-owl {
   position: absolute;
   left: 50%;
+  z-index: 1;
   translate: -50% 50%;
   transition: bottom 0.6s cubic-bezier(0.3, 0.9, 0.4, 1);
 }
-.sky-name {
+.sky-lane.is-you .sky-owl {
+  z-index: 2;
+}
+.sky-tag {
   position: absolute;
   top: calc(100% + 3px);
   left: 50%;
-  max-width: 110px;
-  padding: 0 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  translate: -50% 0;
+  pointer-events: none;
+}
+.sky-name {
+  max-width: 92px;
+  padding: 0 6px;
   overflow: hidden;
   border-radius: 99px;
-  background: rgb(8 10 30 / 0.6);
-  font-size: 12px;
-  line-height: 18px;
+  background: rgb(8 10 30 / 0.68);
+  font-size: 11.5px;
+  line-height: 17px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  translate: -50% 0;
+}
+.sky-score {
+  padding: 0 6px;
+  border-radius: 99px;
+  background: rgb(15 23 64 / 0.85);
+  border: 1px solid rgb(255 255 255 / 0.25);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: var(--fw-semibold);
+  line-height: 15px;
+  white-space: nowrap;
 }
 .sky-lane.is-you .sky-name {
   color: #ffd447;
   font-weight: var(--fw-semibold);
+}
+.sky-lane.is-you .sky-score {
+  background: #ffd447;
+  border-color: #ffd447;
+  color: #15122b;
+}
+.sky.is-medium .sky-name {
+  max-width: 64px;
+  padding: 0 5px;
+  font-size: 10.5px;
+  line-height: 15px;
+}
+.sky.is-medium .sky-score {
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 14px;
+}
+.sky.is-crowded .sky-name {
+  max-width: 48px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 14px;
+}
+.sky.is-crowded .sky-score {
+  padding: 0 4px;
+  font-size: 9.5px;
+  line-height: 13px;
 }
 .flyer {
   position: relative;
@@ -116,6 +173,9 @@
   position: absolute;
   top: 34%;
   width: 72%;
+}
+.sky.is-crowded .flyer-wing {
+  width: 52%;
 }
 .flyer-wing.is-left {
   right: 74%;
@@ -174,6 +234,7 @@
 .sky-count {
   position: absolute;
   inset: 0;
+  z-index: 5;
   display: grid;
   place-items: center;
   background: rgb(8 10 30 / 0.45);
@@ -208,7 +269,7 @@
 }
 .flight-times > li {
   display: grid;
-  grid-template-columns: 16px 30px minmax(0, 1fr) auto;
+  grid-template-columns: 18px 28px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 3px 8px;
@@ -218,9 +279,23 @@
 .flight-times > .is-you {
   background: var(--accent-soft);
 }
+.flight-times.is-live {
+  max-height: 148px;
+  overflow: auto;
+  font-size: 13px;
+}
+.flight-times.is-live > li {
+  grid-template-columns: 16px 24px minmax(0, 1fr) auto;
+  padding: 2px 6px;
+  font-size: 13px;
+}
+.flight-times.is-live .flight-face {
+  width: 24px;
+  height: 24px;
+}
 .flight-face {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   overflow: hidden;
   border-radius: 50%;
 }
@@ -250,6 +325,54 @@
   }
 }
 
+/* ---- Puzzle count presets + free number input ---- */
+.race-count-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.race-count-lbl {
+  white-space: nowrap;
+}
+
+.race-presets {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.race-preset-btn {
+  min-width: 34px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+
+.race-preset-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.race-preset-btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.race-count-input {
+  width: 64px;
+  height: 30px;
+  padding: 0 8px;
+  text-align: center;
+}
+
 /* ---- Night Flight with friends ---- */
 .race-friends-setup {
   display: grid;
@@ -277,7 +400,7 @@
 
 .race-owl-pick {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -308,7 +431,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  max-height: 150px;
+  max-height: 168px;
   overflow: auto;
 }
 
@@ -325,4 +448,3 @@
   background: var(--accent-soft);
   font-weight: var(--fw-semibold);
 }
-

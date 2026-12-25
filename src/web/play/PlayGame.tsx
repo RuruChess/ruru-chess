@@ -174,6 +174,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const [speakOn, setSpeakOn] = useState<boolean>(!friend && (s.speakMoves ?? (initialBlind !== 'off' || ui.voiceSpeakOpponent === true)));
   const speakOnRef = useRef(speakOn);
   speakOnRef.current = speakOn;
+  const [confirmOwnMove, setConfirmOwnMove] = useState<boolean>(!friend && s.confirmOwnMove === true);
   const speechVoice = typeof ui.voiceSpeechVoice === 'string' ? ui.voiceSpeechVoice : '';
   const blindActive = blindMode !== 'off' && !over && !peeking;
 
@@ -196,6 +197,14 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     else cancelSpeech();
     const prevBots = ((useApp.getState().settings?.ui as Record<string, unknown> | undefined)?.bots ?? {}) as Record<string, unknown>;
     setUiLater({ bots: { ...prevBots, speakMoves: next } });
+  };
+
+  const toggleConfirmOwnMove = (next: boolean) => {
+    if (friend) return;
+    setConfirmOwnMove(next);
+    if (next) unlockSpeech();
+    const prevBots = ((useApp.getState().settings?.ui as Record<string, unknown> | undefined)?.bots ?? {}) as Record<string, unknown>;
+    setUiLater({ bots: { ...prevBots, confirmOwnMove: next } });
   };
 
   const repeatLastMove = () => {
@@ -473,7 +482,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     careful: true,
     strict: blindMode !== 'off',
     spokenFeedback: blindMode !== 'off' || speakOn,
-    confirmMove: blindMode !== 'off' && speakOn,
+    confirmMove: blindMode !== 'off' && speakOn && confirmOwnMove,
     choices: null,
     pick: () => {},
     play: playUciMove,
@@ -759,6 +768,13 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
               </button>
             </div>
             {speakOn && <SpeechVoiceSelect compact value={speechVoice} onChange={(v) => setUiLater({ voiceSpeechVoice: v })} />}
+            {blindMode !== 'off' && speakOn && (
+              <Switch
+                checked={confirmOwnMove}
+                onChange={toggleConfirmOwnMove}
+                label={L('Επιβεβαίωση της δικής μου κίνησης', 'Confirm my own move aloud')}
+              />
+            )}
             <Segmented<BlindfoldMode>
               label={L('Στα τυφλά (Blindfold)', 'Blindfold')}
               value={blindMode}

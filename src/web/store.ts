@@ -133,6 +133,10 @@ interface AppState {
   /** select a live game from Watch Live to open directly in Shared Analysis */
   watchPickForShare: boolean;
   shareLivePick: { title: string; live: LiveSource; orientation?: 'white' | 'black' } | null;
+  /** true while Shared Analysis has an active room open */
+  shareSessionOpen: boolean;
+  /** request from Play -> Minigames ("Wise Owl") to open/start/join a quiz room in Shared Analysis */
+  shareQuizRequest: { seq: number; mode: 'host' | 'new' | 'join'; id?: string; server?: string; name?: string } | null;
   /** category shown in the "Play" tab; null until chosen this session (then the saved one, uiPrefs.playCatOf) */
   playCat: PlayCat | null;
   openTab: (tab: Tab) => void;
@@ -140,6 +144,8 @@ interface AppState {
   activate: (id: string) => void;
   /** brings the "Play" tab forward on this category (a match that starts always opens Match) */
   openPlay: (cat: PlayCat) => void;
+  /** activates Shared Analysis and opens/starts/joins a Wise Owl quiz */
+  launchShareQuiz: (req: { mode: 'host' | 'new' | 'join'; id?: string; server?: string; name?: string }) => void;
   updateTab: (id: string, patch: Partial<Tab>) => void;
   setWatchPickForShare: (on: boolean) => void;
   setShareLivePick: (p: { title: string; live: LiveSource; orientation?: 'white' | 'black' } | null) => void;
@@ -169,6 +175,8 @@ export const useApp = create<AppState>((set, get) => ({
   toasts: [],
   watchPickForShare: false,
   shareLivePick: null,
+  shareSessionOpen: false,
+  shareQuizRequest: null,
   playCat: null,
   setWatchPickForShare: (on) => set({ watchPickForShare: on }),
   setShareLivePick: (p) => set({ shareLivePick: p }),
@@ -211,6 +219,8 @@ export const useApp = create<AppState>((set, get) => ({
   activate: (id) => set({ active: id }),
 
   openPlay: (cat) => set({ active: 'friend', playCat: cat }),
+
+  launchShareQuiz: (req) => set({ active: 'share', shareQuizRequest: { ...req, seq: Date.now() } }),
 
   updateTab: (id, patch) => set((s) => ({ tabs: s.tabs.map((t) => (t.id === id ? ({ ...t, ...patch } as Tab) : t)) })),
 

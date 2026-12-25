@@ -13,6 +13,7 @@ import { autoSaveOn } from '../autosave.ts';
 import type { LiveSource } from '../watch/useLive.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { lastShare, type ShareStart } from '../share/ShareHost.tsx';
+import { wiseOwl } from '../share/Quiz.tsx';
 import { controllerFor, dropController, GameController } from '../gameModel.ts';
 import { BoardWindow } from './BoardWindow.tsx';
 import { DbPicker, FilePicker } from '../share/GamePicker.tsx';
@@ -38,13 +39,18 @@ export function ShareWindow({ active }: { active: boolean }) {
   };
   const title = L('Κοινή ανάλυση', 'Shared analysis');
 
-  const [session, setSession] = useState<{ key: number; title: string; start: ShareStart; pgn?: string; fen?: string; live?: LiveSource; orientation?: 'white' | 'black' } | null>(null);
+  const [session, setSession] = useState<{ key: number; title: string; start: ShareStart; pgn?: string; fen?: string; live?: LiveSource; orientation?: 'white' | 'black'; autoOpenQuiz?: boolean } | null>(null);
   const [leaveSignal, setLeaveSignal] = useState(0);
-  const begin = (s: { start: ShareStart; pgn?: string; fen?: string; live?: LiveSource; orientation?: 'white' | 'black'; title?: string }) => {
+  const [quizOpenSignal, setQuizOpenSignal] = useState(0);
+  const begin = (s: { start: ShareStart; pgn?: string; fen?: string; live?: LiveSource; orientation?: 'white' | 'black'; title?: string; autoOpenQuiz?: boolean }) => {
     const h = s.pgn ? parseGames(s.pgn)[0]?.game.headers : undefined;
     const players = h && h.White && h.White !== '?' ? `${h.White} – ${h.Black}` : (s.title ?? title);
     setSession({ key: Date.now(), ...s, title: players });
   };
+  useEffect(() => {
+    useApp.setState({ shareSessionOpen: Boolean(session) });
+    return () => useApp.setState({ shareSessionOpen: false });
+  }, [session]);
   const forceCloseSession = () => {
     if (!session) return;
     dropController(`share-${session.key}`);
@@ -168,6 +174,39 @@ export function ShareWindow({ active }: { active: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [join]);
 
+  // launch or join Wise Owl quiz from Play -> Minigames
+  const quizReq = useApp((s) => s.shareQuizRequest);
+  useEffect(() => {
+    if (!quizReq) return;
+    useApp.setState({ shareQuizRequest: null });
+    if (quizReq.mode === 'host' && session) {
+      setQuizOpenSignal((n) => n + 1);
+      return;
+    }
+    if (quizReq.mode === 'join' && quizReq.id && quizReq.server) {
+      if (session && typeof session.start === 'object' && session.start.id === quizReq.id) return;
+      if (
+        !closeSession(
+          L('Η τωρινή ανάλυση δεν αποθηκεύτηκε σε βάση. Να κλείσει για να μπεις στη νέα;', 'The current analysis is not saved to a database. Close it and join the new one?'),
+          L('Να κλείσει η τωρινή κοινή ανάλυση για να μπεις στη νέα;', 'Close the current shared analysis and join the new one?'),
+        )
+      )
+        return;
+      setSession({ key: Date.now(), title: wiseOwl(), start: { server: quizReq.server, id: quizReq.id, token: randomId(24), name: quizReq.name } });
+      return;
+    }
+    if (
+      session &&
+      !closeSession(
+        L('Η τωρινή ανάλυση δεν αποθηκεύτηκε σε βάση. Να κλείσει για να ξεκινήσει η νέα;', 'The current analysis is not saved to a database. Close it and start the new one?'),
+        L('Να κλείσει η τωρινή κοινή ανάλυση για να ξεκινήσει η νέα;', 'Close the current shared analysis and start the new one?'),
+      )
+    )
+      return;
+    begin({ start: 'new', fen: START_FEN, title: wiseOwl(), autoOpenQuiz: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quizReq]);
+
   if (session) {
     // standard analysis window (variations, symbols, comments, engine, saving) inside this tab
     const tabId = `share-${session.key}`;
@@ -197,6 +236,8 @@ export function ShareWindow({ active }: { active: boolean }) {
             tab={{ id: tabId, kind: 'game', title: session.title, pgn: session.pgn, fen: session.fen, live: session.live, orientation: session.orientation, share: session.start }}
             active={active}
             shareLeaveSignal={leaveSignal}
+            autoOpenQuiz={session.autoOpenQuiz}
+            quizOpenSignal={quizOpenSignal}
             onShareExit={leaveGuest}
             onShareEnded={forceCloseSession}
           />
