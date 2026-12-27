@@ -1509,7 +1509,6 @@
   "Building repertoire…": "正在生成开局库…",
   "Cancelled.": "已取消。",
   "Change key": "更换密钥",
-  "Checking with Stockfish / Leela…": "正在通过 Stockfish / Leela 校验…",
   "Clear chat": "清空对话",
   "Completed.": "已完成。",
   "Configure API key / Ollama": "配置 API 密钥 / Ollama",
@@ -2089,5 +2088,6 @@
   "New category (e.g. Endgames, Club)…": "新建分类（例如：残局、俱乐部）…",
   "New database group": "新建棋谱库分组",
   "Category name": "分类名称",
-  "e.g. Openings, Tournaments, Study…": "例如：开局、赛事、学习…"
+  "e.g. Openings, Tournaments, Study…": "例如：开局、赛事、学习…",
+  "Working on your request…": "正在执行步骤…"
 }

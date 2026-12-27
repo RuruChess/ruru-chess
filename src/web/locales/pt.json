@@ -491,7 +491,6 @@
   "Check from two pieces at once: the king has to move.": "Xeque de duas peças ao mesmo tempo: o rei tem de se mover.",
   "Check the fields and press “Apply” (or drag another rectangle).": "Confira os campos e pressione “Aplicar” (ou arraste outro retângulo).",
   "Checking for a new release": "Verificando se há uma nova versão",
-  "Checking with Stockfish / Leela…": "Verificando com Stockfish / Leela…",
   "Checking…": "Verificando…",
   "Checkmate": "Xeque-mate",
   "Checkmate in five or more moves: a long calculation to the end.": "Xeque-mate em cinco lances ou mais: um cálculo longo até o fim.",
@@ -4642,5 +4641,8 @@
   "New category (e.g. Endgames, Club)…": "Nova categoria (ex. Finais, Clube)…",
   "New database group": "Novo grupo de bancos",
   "Category name": "Nome da categoria",
-  "e.g. Openings, Tournaments, Study…": "ex. Aberturas, Torneios, Estudo…"
+  "e.g. Openings, Tournaments, Study…": "ex. Aberturas, Torneios, Estudo…",
+  "Working on your request…": "Executando os passos…",
+  "Race link ready for: {0}": "Link da corrida pronto para: {0}",
+  "Copy the room link to invite: {0}": "Copie o link da sala para convidar: {0}"
 }

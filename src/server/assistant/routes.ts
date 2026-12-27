@@ -274,7 +274,14 @@ export function registerAssistant(
     const ac = new AbortController();
     activeChats.set(requestId, ac);
     try {
-      return await runAssistantTurn(configStore, services, { history, message, board, lang, signal: ac.signal });
+      return await runAssistantTurn(configStore, services, {
+        history,
+        message,
+        board,
+        lang,
+        signal: ac.signal,
+        onProgress: (ev) => r.broadcast('assistantStep', { ...ev, requestId }),
+      });
     } catch (err) {
       if ((err as Error).name === 'AbortError') throw new HttpError(499, 'Ακυρώθηκε.');
       throw new HttpError(400, (err as Error).message);

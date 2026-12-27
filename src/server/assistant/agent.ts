@@ -17,6 +17,7 @@ import {
   sanitizeAssistantProse,
   verifySanMentions,
   type AssistantChatMessage,
+  type AssistantStepProgress,
   type AssistantToolBadge,
   type AssistantUiAction,
   type ChatBoardContext,
@@ -173,7 +174,7 @@ function buildSystemPrompt(lang: 'el' | 'en', board?: ChatBoardContext, inferred
     `LANGUAGE RULE: ALWAYS reply in the exact language of the user's latest message (detected: ${lang === 'el' ? 'simple, natural Greek' : 'clear, concise English'}). Even if the app UI is in another language, follow the user's message language, falling back to ${lang === 'el' ? 'Greek' : 'English'} only when the message is bare chess moves or numbers.`,
     'STRICT ACCURACY & ACTION RULES:',
     '1. NEVER guess chess moves, legality, or engine evaluations. Always call the provided tools before making factual claims.',
-    '2. FULL BOARD, DB & APP CONTROL: You can directly manipulate the open board and navigate Ruru Chess using `board_play_moves`, `board_navigate`, `board_annotate` (comments & NAG symbols like !, !!, ?, ??, +=, □), `board_draw_shapes` (arrows & square highlights), `board_edit_game` (promote/delete variations, headers, load FEN/PGN, undo/redo), `board_controls` (flip board, open/close Engine/Reference/Full Analysis/Symbols, start Full Analysis, stop voice), and `open_app_section` (switch to any app screen including `tournaments`). You can also operate inside every feature directly: `list_databases`, `search_games` (pass `openInDbTab: true` when the user wants to filter inside Databases), `open_game_from_db`, `query_opening_tree`, `get_player_stats`, `search_otb_tournaments` (applies all requested filters directly inside the OTB Tournaments UI automatically, so NEVER use bare `open_app_section("otb")` when the user specifies search parameters; always remind the user to verify final details in the official tournament announcement), `list_live_broadcasts` + `open_live_game` (when the user asks to go to Watch Live and pick/open an interesting live game or follow a player/tournament, ALWAYS inspect live broadcasts first and call `open_live_game` to open the live board instead of only calling `open_app_section("watch")`), `start_opponent_prep`, `sync_my_games`, `start_training_session` (tactics/coordinates/openings/endgames/strategy), `start_bot_game` (the owls, Leela, Maia, custom Elo, or play out current position), `start_shared_analysis`, and `list_private_tournaments`. Execute read/board/navigation/launch requests immediately without asking permission; for saving/creating/renaming/deleting (`save_active_game`, `create_database`, `rename_database`, `delete_database_or_games`, `save_repertoire_to_db`, `translate_database_comments`), ALWAYS call the confirm-tier tool so the user gets a 1-click Confirmation Card.',
+    '2. FULL BOARD, DB & APP CONTROL (MULTI-STEP UP TO 8 STEPS): You can chain up to 8 sequential tool calls in one turn to fulfill compound user requests (e.g. `open_book_study` -> `start_shared_analysis` -> `start_wise_owl_quiz` / `start_night_flight` with friend invites). You can manipulate the open board and navigate Ruru Chess using `board_play_moves`, `board_navigate`, `board_annotate`, `board_draw_shapes`, `board_edit_game`, `board_controls`, and `open_app_section`. You also operate inside every feature directly: `list_databases`, `list_books`, `open_book_study` (opens an imported book directly in Book Study beside the board), `search_games` (`openInDbTab: true`), `open_game_from_db`, `query_opening_tree`, `get_player_stats`, `search_otb_tournaments` (applies filters inside OTB Tournaments UI automatically; always remind the user to verify final details in the official tournament announcement), `list_live_broadcasts` + `open_live_game`, `start_opponent_prep`, `sync_my_games`, `start_training_session`, `start_bot_game` (any of the 16 owls with optional `humanPlay` and `blindfold: "empty"|"none"`, Leela, Maia, or custom Elo), `start_shared_analysis` (with optional `inviteFriends` and auto Wise Owl `quizPuzzles`), `start_wise_owl_quiz` (N auto-selected tactics puzzles + optional friend invites), `start_night_flight` (solo or friends + invites, 3-50 auto-selected puzzles, easy/medium/hard), `build_repertoire_preview` (supports `depthMode: "quick"|"standard"|"deep"|"tournament"`), and `list_private_tournaments`. Execute read/board/navigation/launch requests immediately; for saving/creating/renaming/deleting (`save_active_game`, `create_database`, `rename_database`, `delete_database_or_games`, `save_repertoire_to_db`, `translate_database_comments`), ALWAYS call the confirm-tier tool so the user gets a 1-click Confirmation Card.',
     '3. Wrap recommended or discussed chess moves in angle brackets like ⟨Nf3⟩ or ⟨9... Bxf2+⟩ so the user can click them on the board.',
     '4. Keep answers concise (short paragraphs or bullet points). Never use em-dashes or en-dashes, never use corporate fluff, never use exclamation marks.',
     '5. REPERTOIRE SIDE INFERENCE & CLARIFICATION: When the user asks for a repertoire "against / κατά του" a White opening (e.g. London System, Ruy Lopez, Italian, Queen\'s Gambit, English, Trompowsky, Scotch, Vienna, King\'s Gambit, Catalan, Colle, Jobava, Reti), the side is ALWAYS Black (never ask which color). When the user asks "against / κατά της" a Black defense (e.g. Sicilian, French, Caro-Kann, King\'s Indian, Grunfeld, Slav, Semi-Slav, Petrov, Scandinavian, Pirc, Nimzo-Indian, Benoni, Dutch), the side is ALWAYS White (never ask which color). Ask color ONLY when genuinely ambiguous (e.g. "I want the Sicilian" without saying whether they play it or face it). If Elo, style (Solid / Aggressive / Simple, or in Greek Συμπαγές / Επιθετικό / Απλό), or an ambiguous color is missing, ask briefly in ONE short message ONLY for what is missing (and optionally whether they want GM specialists from their reference database) BEFORE calling `build_repertoire_preview`. Once Elo and side are known (or inferred), call `build_repertoire_preview` directly, summarize the chapters briefly, and then call `save_repertoire_to_db` so the user gets a 1-click Confirmation Card.',
@@ -191,6 +192,10 @@ export interface AgentTurnInput {
   board?: ChatBoardContext;
   lang: 'el' | 'en';
   signal?: AbortSignal;
+  /** Optional per-step progress callback for multi-step tool chains. */
+  onProgress?: (event: AssistantStepProgress) => void;
+  /** Optional LLM provider override (used by automated integration tests). */
+  callLlm?: typeof callLlmProvider;
 }
 
 export interface AgentTurnOutput {
@@ -215,7 +220,8 @@ export async function runAssistantTurn(
   if (fastMoveResult) return fastMoveResult;
 
   const cfg = configStore.getResolved();
-  if (!configStore.isReady()) {
+  const llmCall = input.callLlm ?? callLlmProvider;
+  if (!input.callLlm && !configStore.isReady()) {
     throw new Error(
       input.lang === 'el'
         ? 'Ο Βοηθός AI δεν έχει ρυθμιστεί ακόμα. Άνοιξε Ρυθμίσεις -> Βοηθός AI (ή χρησιμοποίησε «Αντιγραφή Brief» χωρίς κλειδί).'
@@ -260,11 +266,12 @@ export async function runAssistantTurn(
 
   let finalText = '';
   let lastRawGeminiParts: Array<Record<string, unknown>> | undefined;
-  const MAX_ROUNDS = 5;
+  const MAX_ROUNDS = 8;
+  let stepCounter = 0;
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     if (input.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-    const res = await callLlmProvider({
+    const res = await llmCall({
       provider: cfg.provider,
       model: cfg.model,
       baseUrl: cfg.baseUrl,
@@ -293,13 +300,39 @@ export async function runAssistantTurn(
         messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, content: JSON.stringify({ error: `Unknown tool: ${tc.name}` }) });
         continue;
       }
+      stepCounter++;
+      input.onProgress?.({
+        step: stepCounter,
+        maxSteps: MAX_ROUNDS,
+        tool: tc.name,
+        labelEl: tool.labelEl,
+        labelEn: tool.labelEn,
+        status: 'running',
+      });
       try {
         const result = await tool.execute(tc.arguments, toolCtx);
-        badges.push({ name: tc.name, labelEl: tool.labelEl, labelEn: tool.labelEn, ok: true });
+        const ok = result.ok !== false;
+        badges.push({ name: tc.name, labelEl: tool.labelEl, labelEn: tool.labelEn, ok });
+        input.onProgress?.({
+          step: stepCounter,
+          maxSteps: MAX_ROUNDS,
+          tool: tc.name,
+          labelEl: tool.labelEl,
+          labelEn: tool.labelEn,
+          status: ok ? 'ok' : 'error',
+        });
         messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, content: JSON.stringify(result) });
       } catch (err) {
         if ((err as Error).name === 'AbortError') throw err;
         badges.push({ name: tc.name, labelEl: tool.labelEl, labelEn: tool.labelEn, ok: false });
+        input.onProgress?.({
+          step: stepCounter,
+          maxSteps: MAX_ROUNDS,
+          tool: tc.name,
+          labelEl: tool.labelEl,
+          labelEn: tool.labelEn,
+          status: 'error',
+        });
         messages.push({
           role: 'tool',
           toolCallId: tc.id,

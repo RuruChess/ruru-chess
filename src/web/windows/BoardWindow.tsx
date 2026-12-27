@@ -190,8 +190,8 @@ export function BoardWindow({
   const [videoId, setVideoId] = useState<string | null>(null);
   /** PDF book in a column left of the board (mutually exclusive with video: opening one closes the other) */
   const [pdfOpen, setPdfOpen] = useState(Boolean(tab.pdf));
-  /** Book View: clean book-page reading layout inside the notation column (manual toggle only; never auto-opens) */
-  const [bookView, setBookView] = useState(false);
+  /** Book View: clean book-page reading layout inside the notation column */
+  const [bookView, setBookView] = useState(Boolean(tab.bookView));
   const neighborBusyRef = useRef(false);
   const [neighborInfo, setNeighborInfo] = useState<{ prev: number | null; next: number | null; index: number; count: number } | null>(null);
   useEffect(() => {

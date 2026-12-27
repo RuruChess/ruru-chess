@@ -16,7 +16,8 @@ import { ShareChat, ShareHead } from './SharePanel.tsx';
 import { QuizStage } from './Quiz.tsx';
 import { QuizAskDialog, type QuizPuzzleLevel } from './QuizAsk.tsx';
 import { sharePgn, useShare, type ShareEmote } from './useShare.ts';
-import { accountOf, setActivity } from '../social/social.ts';
+import { accountOf, inviteToRoom, setActivity, useSocial } from '../social/social.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 import { ShareInvite } from '../social/FriendPick.tsx';
 import { SHARE_CHAT } from '../../core/features.ts';
 import { standardUci } from '../../core/puzzle.ts';
@@ -376,13 +377,77 @@ function ShareLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leaveSignal]);
 
+  // Auto-invite requested friends/teams and auto-launch Wise Owl quiz puzzles from Ruru Assistant / MCP
+  const pendingShareInvite = useAssistantStore((s) => s.pendingShareInvite);
+  const setPendingShareInvite = useAssistantStore((s) => s.setPendingShareInvite);
+  const pendingWiseOwl = useAssistantStore((s) => s.pendingWiseOwl);
+  const setPendingWiseOwl = useAssistantStore((s) => s.setPendingWiseOwl);
+
+  useEffect(() => {
+    if (conn.status !== 'open' || !conn.isHost || !pendingShareInvite?.length) return;
+    const names = pendingShareInvite;
+    setPendingShareInvite(null);
+    const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const { friends, teams } = useSocial.getState();
+    let sentCount = 0;
+    for (const raw of names) {
+      const q = norm(raw);
+      const fr = friends.find((f) => f.state === 'friend' && norm(f.name).includes(q));
+      if (fr && inviteToRoom({ peer: fr.id }, 'analysis', room.id, { title })) {
+        sentCount++;
+        continue;
+      }
+      const tm = teams.find((t) => t.state === 'member' && norm(t.name).includes(q));
+      if (tm && inviteToRoom({ team: tm.id }, 'analysis', room.id, { title })) {
+        sentCount++;
+      }
+    }
+    if (!sentCount) {
+      toast(L(`Αντίγραψε το link για να καλέσεις: ${names.join(', ')}`, `Copy the room link to invite: ${names.join(', ')}`), 'info');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conn.status, conn.isHost, pendingShareInvite, room.id, title]);
+
+  useEffect(() => {
+    if (conn.status !== 'open' || !conn.isHost || conn.v < 4 || !pendingWiseOwl) return;
+    const req = pendingWiseOwl;
+    setPendingWiseOwl(null);
+    void tacticsApi
+      .race(req.level, req.count)
+      .then((set) => {
+        const pool = [...set.puzzles, ...set.spare];
+        const questions: QuizQuestion[] = [];
+        for (const p of pool) {
+          if (questions.length >= req.count) break;
+          const lp = fromCompact(p);
+          const ply = firstSolverPly(lp);
+          const uci = lp.moves[ply];
+          if (!uci) continue;
+          questions.push({ fen: fenAt(lp, ply), text: '', options: [], right: [uci], seconds: req.seconds });
+        }
+        if (!questions.length) {
+          toast(L('Δεν βρέθηκαν puzzles. Κατέβασε πρώτα μια συλλογή τακτικών.', 'No puzzles were found. Download a tactics collection first.'), 'error');
+          setAskOpen(true);
+          return;
+        }
+        const [first, ...rest] = questions;
+        setQuizQueue(rest);
+        conn.send({ t: 'ask', q: first });
+        setAskOpen(false);
+      })
+      .catch(() => {
+        setAskOpen(true);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conn.status, conn.isHost, conn.v, pendingWiseOwl]);
+
   // Auto-open Wise Owl quiz dialog when launched from Play -> Minigames
   const didAutoQuiz = useRef(false);
   useEffect(() => {
-    if (!autoOpenQuiz || didAutoQuiz.current || conn.status !== 'open' || !conn.isHost || conn.v < 4) return;
+    if (!autoOpenQuiz || didAutoQuiz.current || conn.status !== 'open' || !conn.isHost || conn.v < 4 || pendingWiseOwl) return;
     didAutoQuiz.current = true;
     setAskOpen(true);
-  }, [autoOpenQuiz, conn.status, conn.isHost, conn.v]);
+  }, [autoOpenQuiz, conn.status, conn.isHost, conn.v, pendingWiseOwl]);
 
   const lastQuizSignal = useRef(quizOpenSignal ?? 0);
   useEffect(() => {

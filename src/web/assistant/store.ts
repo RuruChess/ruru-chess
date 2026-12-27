@@ -18,6 +18,23 @@ export interface PendingBotGameRequest {
   color?: 'white' | 'black' | 'random';
   tc?: string;
   fen?: string;
+  humanPlay?: boolean;
+  blindfold?: 'off' | 'empty' | 'none';
+}
+
+export interface PendingNightFlightRequest {
+  mode: 'solo' | 'friends';
+  count: number;
+  level: 'easy' | 'medium' | 'hard';
+  inviteFriends?: string[];
+}
+
+export interface PendingWiseOwlRequest {
+  count: number;
+  level: 'easy' | 'medium' | 'hard';
+  seconds: number;
+  inviteFriends?: string[];
+  title?: string;
 }
 
 export interface PendingTrainingRequest {
@@ -51,6 +68,9 @@ interface AssistantUiState {
   pendingTraining: PendingTrainingRequest | null;
   pendingOtb: PendingOtbRequest | null;
   pendingWatch: PendingWatchRequest | null;
+  pendingNightFlight: PendingNightFlightRequest | null;
+  pendingWiseOwl: PendingWiseOwlRequest | null;
+  pendingShareInvite: string[] | null;
   configVersion: number;
   stopVoiceFn: (() => void) | null;
   /** the microphone of the chat is open; the one under the board then closes, and the other way round */
@@ -79,6 +99,9 @@ interface AssistantUiState {
   setPendingTraining: (req: PendingTrainingRequest | null) => void;
   setPendingOtb: (req: PendingOtbRequest | null) => void;
   setPendingWatch: (req: PendingWatchRequest | null) => void;
+  setPendingNightFlight: (req: PendingNightFlightRequest | null) => void;
+  setPendingWiseOwl: (req: PendingWiseOwlRequest | null) => void;
+  setPendingShareInvite: (names: string[] | null) => void;
   bumpConfig: () => void;
 }
 
@@ -95,6 +118,9 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   pendingTraining: null,
   pendingOtb: null,
   pendingWatch: null,
+  pendingNightFlight: null,
+  pendingWiseOwl: null,
+  pendingShareInvite: null,
   configVersion: 0,
   stopVoiceFn: null,
   chatListening: false,
@@ -128,5 +154,8 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   setPendingTraining: (pendingTraining) => set({ pendingTraining }),
   setPendingOtb: (pendingOtb) => set({ pendingOtb }),
   setPendingWatch: (pendingWatch) => set({ pendingWatch }),
+  setPendingNightFlight: (pendingNightFlight) => set({ pendingNightFlight }),
+  setPendingWiseOwl: (pendingWiseOwl) => set({ pendingWiseOwl }),
+  setPendingShareInvite: (pendingShareInvite) => set({ pendingShareInvite }),
   bumpConfig: () => set((s) => ({ configVersion: s.configVersion + 1 })),
 }));

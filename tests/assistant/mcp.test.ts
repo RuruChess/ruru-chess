@@ -143,10 +143,19 @@ describe('AI programs on this computer (MCP)', () => {
     expect(await send('prompts/list')).toMatchObject({ status: 404, error: { code: -32601 } });
   });
 
-  it('finds the tools by a few words, without those that delete or move the window', async () => {
+  it('finds the tools by a few words, keeping destructive and raw board tools out', async () => {
     const all = (await tool('find_tool', {})).tools as Array<{ name: string; call: string; arguments: { properties: object } }>;
-    expect(all.filter((t) => t.call === 'request_change').map((t) => t.name)).toEqual(['create_database', 'save_repertoire_to_db', 'rename_database']);
-    expect(all.map((t) => t.name).filter((n) => /delete|translate|open_|board_|start_|sync|private/.test(n))).toEqual([]);
+    expect(all.filter((t) => t.call === 'request_change').map((t) => t.name)).toEqual([
+      'create_database',
+      'save_repertoire_to_db',
+      'rename_database',
+      'open_book_study',
+      'start_shared_analysis',
+      'start_wise_owl_quiz',
+      'start_night_flight',
+      'start_bot_game',
+    ]);
+    expect(all.map((t) => t.name).filter((n) => /delete|translate|board_|sync|private/.test(n))).toEqual([]);
     expect(JSON.stringify(all)).not.toMatch(/openInDbTab|openOtbTab|withAiComments/);
     expect((await tool('find_tool', { query: 'opening tree' })).tools[0].name).toBe('query_opening_tree');
   });

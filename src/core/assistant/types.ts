@@ -228,8 +228,35 @@ export type AssistantUiAction =
       color?: 'white' | 'black' | 'random';
       tc?: string;
       fen?: string;
+      humanPlay?: boolean;
+      blindfold?: 'off' | 'empty' | 'none';
     }
-  | { kind: 'start_shared_analysis'; fen?: string; pgn?: string; title?: string }
+  | {
+      kind: 'start_shared_analysis';
+      fen?: string;
+      pgn?: string;
+      title?: string;
+      inviteFriends?: string[];
+      quizPuzzles?: number;
+      quizLevel?: 'easy' | 'medium' | 'hard';
+      quizSeconds?: number;
+    }
+  | { kind: 'open_book_study'; dbId: string; gameId: number; title: string }
+  | {
+      kind: 'start_wise_owl_quiz';
+      count: number;
+      level: 'easy' | 'medium' | 'hard';
+      seconds: number;
+      inviteFriends?: string[];
+      title?: string;
+    }
+  | {
+      kind: 'start_night_flight';
+      mode: 'solo' | 'friends';
+      count: number;
+      level: 'easy' | 'medium' | 'hard';
+      inviteFriends?: string[];
+    }
   | {
       kind: 'open_live_game';
       gameId: string;
@@ -258,6 +285,17 @@ export interface AssistantToolBadge {
   summary?: string;
 }
 
+export interface AssistantStepProgress {
+  requestId?: string;
+  step: number;
+  maxSteps: number;
+  tool: string;
+  labelEl: string;
+  labelEn: string;
+  status: 'running' | 'ok' | 'error';
+  summary?: string;
+}
+
 export type ConfirmationActionKind =
   | 'save_repertoire_to_db'
   | 'annotate_repertoire_with_ai'
@@ -266,7 +304,8 @@ export type ConfirmationActionKind =
   | 'save_active_game'
   | 'create_database'
   | 'rename_database'
-  | 'delete_database_or_games';
+  | 'delete_database_or_games'
+  | 'mcp_ui_action';
 
 export interface ConfirmationCard {
   id: string;

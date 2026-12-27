@@ -20,6 +20,7 @@ import { LEVELS, NightFlight, finished, nightFlight } from '../race/NightFlight.
 import { Sky } from '../race/Sky.tsx';
 import { wiseOwl } from '../share/Quiz.tsx';
 import { accountOf } from '../social/social.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 import { reportError, useApp } from '../store.ts';
 import { tacticsApi, type RunRow } from '../tactics/api.ts';
 import type { CommandsRef } from '../tactics/common.tsx';
@@ -46,6 +47,13 @@ function parseQuizLink(input: string): string | null {
 export function MinigamesWindow({ active, slot }: { active: boolean; slot: HTMLElement | null }) {
   const [game, setGame] = useState<GameId | null>(null);
   const [retry, setRetry] = useState<string[] | null>(null);
+  const pendingNightFlight = useAssistantStore((s) => s.pendingNightFlight);
+  useEffect(() => {
+    if (pendingNightFlight) {
+      setRetry(null);
+      setGame('race');
+    }
+  }, [pendingNightFlight]);
   const commandsRef = useRef<() => Command[]>(() => []);
   useCommandScope('minigames', active, () => commandsRef.current());
   const home = () => {

@@ -1,17 +1,21 @@
 /**
- * Phase 3 Full-Hands Ruru Assistant tools:
+ * Phase 3+ Full-Hands Ruru Assistant tools:
  * - Training sessions (Tactics modes/themes, Coordinates, Openings Repertoire Trainer, Endgames, Strategy)
- * - Play vs Bots (any of the owls, Leela, Maia, or custom Elo, optionally from the current board FEN)
- * - Live Shared Analysis room creation (optionally pre-loaded with the active board game/FEN)
+ * - Play vs Bots (any of the 16 owls with Human Play & Blindfold, Leela, Maia, or custom Elo, optionally from the current board FEN)
+ * - Book Study (list imported library books and open a book directly in Book Study beside the board)
+ * - Live Shared Analysis room creation + friend invites + automatic Wise Owl quiz with N auto-selected puzzles
+ * - Night Flight tactics race (solo or with friends + invites, N auto-selected puzzles, level selection)
  * - Local Private Tournaments & Classes overview (read-only)
  */
 import { Position, START_FEN } from '../../core/chess.ts';
 import type { AssistantUiAction } from '../../core/assistant/types.ts';
 import { parseGames } from '../../core/pgn.ts';
 import { OWLS, owl } from '../../core/play/owls.ts';
+import { clampRaceCount, type RaceLevel } from '../../core/race.ts';
+import { GF_DELETED } from '../db/store.ts';
 import type { AssistantServices, RegisteredTool, ToolRunContext } from './registry.ts';
 
-/** Other words for an owl, besides its id and its name. */
+/** Other words for an owl, besides its id and its Greek/English name. */
 const OWL_WORDS: Record<string, string[]> = {
   beginner: ['αρχαριος', 'αρχάριος'],
   student: ['μαθητης', 'μαθητής'],
@@ -23,17 +27,37 @@ const VALID_TACTICS_MODES = new Set(['rated', 'review', 'storm', 'streak', 'rush
 const VALID_TRAINING_PAGES = new Set(['tactics', 'openings', 'endgame', 'strategy', 'coordinates'] as const);
 const VALID_TC = new Set(['1+0', '2+1', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30+0']);
 
+function normText(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function cleanInviteNames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map((x) => String(x ?? '').trim()).filter((x) => x.length > 0 && x.length <= 64))].slice(0, 12);
+}
+
+function cleanRaceLevel(raw: unknown): RaceLevel {
+  const v = String(raw ?? 'medium').trim().toLowerCase();
+  if (v === 'easy' || v === 'εύκολο' || v === 'ευκολο') return 'easy';
+  if (v === 'hard' || v === 'δύσκολο' || v === 'δυσκολο') return 'hard';
+  return 'medium';
+}
+
 function pushUi(ctx: ToolRunContext, ...actions: AssistantUiAction[]): void {
   if (!ctx.uiActions) ctx.uiActions = [];
   ctx.uiActions.push(...actions);
 }
 
-/** Resolve botId/name/Elo into a clean built-in bot id (`beginner`..`full`, `leela`, `maia-XXXX`, or `custom`). */
+/** Resolve botId/name/Elo into a clean built-in bot id (`chick`..`full` across all 16 owls, `leela`, `maia-XXXX`, or `custom`). */
 export function resolveBotSelection(
   rawBot?: string,
   rawElo?: number,
 ): { botId: string; elo?: number } {
-  const q = (rawBot ?? '').trim().toLowerCase();
+  const q = normText(rawBot ?? '');
   if (q === 'leela' || q === 'lc0') return { botId: 'leela' };
   const maiaMatch = /^maia[\s_-]*(\d{3,4})$/.exec(q);
   if (maiaMatch) {
@@ -53,8 +77,11 @@ export function resolveBotSelection(
     return { botId: 'custom', elo };
   }
   if (q) {
-    const words = q.split(/[^\p{L}\d]+/u);
-    const direct = OWLS.find((b) => [b.id, b.name[1].toLowerCase(), ...(OWL_WORDS[b.id] ?? [])].some((w) => words.includes(w)));
+    const words = q.split(/[^\p{L}\d]+/u).filter(Boolean);
+    const direct = OWLS.find((b) => {
+      const names = [b.id, normText(b.name[0]), normText(b.name[1]), ...(OWL_WORDS[b.id] ?? []).map(normText)];
+      return names.some((w) => w === q || words.includes(w));
+    });
     if (direct) return { botId: direct.id, elo: direct.elo };
   }
   if (typeof rawElo === 'number' && Number.isFinite(rawElo)) {
@@ -69,6 +96,86 @@ export function resolveBotSelection(
 
 export function createTrainingPlayTools(services: AssistantServices): RegisteredTool[] {
   return [
+    {
+      tier: 'read',
+      labelEl: 'Βιβλία βιβλιοθήκης',
+      labelEn: 'Library books',
+      schema: {
+        name: 'list_books',
+        description: 'Lists chess books imported into the user\'s local library (from Book to Database) so you can open one in Book Study beside the board.',
+        parameters: { type: 'object', properties: {}, required: [] },
+      },
+      execute: async () => {
+        const books = services.lib.entries
+          .filter((d) => d.origin === 'book')
+          .sort((a, b) => b.created - a.created)
+          .map((d) => {
+            let games = 0;
+            try {
+              games = services.lib.handle(d.id).db.count();
+            } catch {
+              games = 0;
+            }
+            return { id: d.id, name: d.name, games, created: d.created };
+          });
+        return { ok: true, count: books.length, books };
+      },
+    },
+    {
+      tier: 'read',
+      labelEl: 'Μελέτη βιβλίου',
+      labelEn: 'Open Book Study',
+      schema: {
+        name: 'open_book_study',
+        description:
+          'Opens a chess book from the user\'s library directly in Book Study view right next to the board. Match by bookId or book title query (defaults to the most recently added book). Optionally pick a 1-based chapter/entry index.',
+        parameters: {
+          type: 'object',
+          properties: {
+            bookId: { type: 'string', description: 'Optional exact database id of the book (from list_books)' },
+            query: { type: 'string', description: 'Optional partial book title to match (case/accent insensitive)' },
+            gameIndex: { type: 'number', description: 'Optional 1-based game/chapter index inside the book (default 1)' },
+          },
+          required: [],
+        },
+      },
+      execute: async (args, ctx) => {
+        const allBooks = services.lib.entries.filter((d) => d.origin === 'book').sort((a, b) => b.created - a.created);
+        const bookId = typeof args.bookId === 'string' ? args.bookId.trim() : '';
+        const query = normText(typeof args.query === 'string' ? args.query : '');
+
+        let chosen = bookId ? services.lib.entries.find((d) => d.id === bookId) : undefined;
+        if (!chosen && query) {
+          chosen =
+            allBooks.find((d) => normText(d.name).includes(query)) ??
+            services.lib.entries.find((d) => normText(d.name).includes(query));
+        }
+        if (!chosen) chosen = allBooks[0];
+        if (!chosen) {
+          return { ok: false, error: 'No imported book was found in the library. Import a PDF or EPUB from Books first.' };
+        }
+
+        const gdb = services.lib.handle(chosen.id).db;
+        const idx = Math.max(1, Math.floor(Number(args.gameIndex) || 1));
+        const rows = gdb.db
+          .prepare(`SELECT id FROM games WHERE (flags & ${GF_DELETED}) = 0 ORDER BY id ASC LIMIT ? OFFSET ?`)
+          .all(1, idx - 1) as Array<{ id: number }>;
+        let gameId: number | undefined = rows[0]?.id;
+        if (!gameId) {
+          const first = gdb.db
+            .prepare(`SELECT id FROM games WHERE (flags & ${GF_DELETED}) = 0 ORDER BY id ASC LIMIT 1`)
+            .get() as { id: number } | undefined;
+          gameId = first?.id;
+        }
+        if (!gameId) {
+          return { ok: false, error: `The book "${chosen.name}" has no games to open.` };
+        }
+        const resolvedGameId: number = gameId;
+
+        pushUi(ctx, { kind: 'open_book_study', dbId: chosen.id, gameId: resolvedGameId, title: chosen.name });
+        return { ok: true, dbId: chosen.id, bookName: chosen.name, gameId: resolvedGameId, openedInBookStudy: true };
+      },
+    },
     {
       tier: 'read',
       labelEl: 'Έναρξη προπόνησης',
@@ -145,19 +252,28 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_bot_game',
         description:
-          `Starts a game against a local bot: one of the owls (${OWLS.map((b) => `${b.id}/${b.name[1]} ${b.id === 'full' ? 'no limits' : b.elo}`).join(', ')}), leela, maia-1100..1900, or custom Elo. Can start from the standard position or play out the active board FEN.`,
+          `Starts a game against any of the 16 owl bots (${OWLS.map((b) => `${b.id}/${b.name[1]} ${b.id === 'full' ? 'no limits' : b.elo}`).join(', ')}), leela, maia-1100..1900, or custom Elo. Supports Human Play (Maia-2), Blindfold Chess ("empty" squares or "none" no board), and starting from the active board FEN.`,
         parameters: {
           type: 'object',
           properties: {
             bot: {
               type: 'string',
-              description: 'Bot id or name (e.g. "club", "Ziggy", "leela", "maia-1500", "custom", "full")',
+              description: 'Bot id or name in English or Greek (e.g. "club", "Ziggy", "Pip", "Oracle", "leela", "maia-1500", "custom", "full")',
             },
-            elo: { type: 'number', description: 'Target Elo (600-3500); automatically chooses the closest bot or custom Elo' },
+            elo: { type: 'number', description: 'Target Elo (600-3500); automatically chooses the closest owl or custom Elo' },
             color: { type: 'string', enum: ['white', 'black', 'random'], description: 'Side the user plays (default white)' },
             timeControl: {
               type: 'string',
               description: 'Optional clock preset: "1+0", "2+1", "3+0", "3+2", "5+0", "5+3", "10+0", "10+5", "15+10", "30+0"',
+            },
+            humanPlay: {
+              type: 'boolean',
+              description: 'Enable or disable Human Play (Maia-2) style for owls in its rating range',
+            },
+            blindfold: {
+              type: 'string',
+              enum: ['off', 'empty', 'none'],
+              description: 'Blindfold Chess mode: "off" (normal), "empty" (empty squares), or "none" (no board, voice-first)',
             },
             fromCurrentPosition: {
               type: 'boolean',
@@ -177,6 +293,16 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           args.color === 'black' || args.color === 'random' ? args.color : 'white';
         const rawTc = typeof args.timeControl === 'string' ? args.timeControl.trim().replace(/\s+/g, '') : '';
         const tc = VALID_TC.has(rawTc) ? rawTc : undefined;
+        const humanPlay = typeof args.humanPlay === 'boolean' ? args.humanPlay : undefined;
+        const rawBlind = typeof args.blindfold === 'string' ? args.blindfold.trim().toLowerCase() : '';
+        const blindfold: 'off' | 'empty' | 'none' | undefined =
+          rawBlind === 'empty' || rawBlind === 'board'
+            ? 'empty'
+            : rawBlind === 'none' || rawBlind === 'full'
+              ? 'none'
+              : rawBlind === 'off'
+                ? 'off'
+                : undefined;
 
         let startFen: string | undefined;
         const explicitFen = typeof args.fen === 'string' && args.fen.trim() ? args.fen.trim() : '';
@@ -206,8 +332,19 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           color,
           ...(tc ? { tc } : {}),
           ...(startFen ? { fen: startFen } : {}),
+          ...(humanPlay !== undefined ? { humanPlay } : {}),
+          ...(blindfold ? { blindfold } : {}),
         });
-        return { ok: true, botId: picked.botId, elo: picked.elo ?? null, color, tc: tc ?? null, fromCustomFen: Boolean(startFen) };
+        return {
+          ok: true,
+          botId: picked.botId,
+          elo: picked.elo ?? null,
+          color,
+          tc: tc ?? null,
+          humanPlay: humanPlay ?? null,
+          blindfold: blindfold ?? 'off',
+          fromCustomFen: Boolean(startFen),
+        };
       },
     },
     {
@@ -217,7 +354,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_shared_analysis',
         description:
-          'Starts a new live Shared Analysis room (play.ruruchess.com) with a shareable link, optionally pre-loaded with the currently open board game or FEN.',
+          'Starts a new live Shared Analysis room (play.ruruchess.com) with a shareable link, optionally pre-loaded with the active board game/FEN, inviting friends/teams by name, and optionally auto-launching a Wise Owl quiz with N auto-selected tactics puzzles.',
         parameters: {
           type: 'object',
           properties: {
@@ -227,7 +364,25 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
             },
             fen: { type: 'string', description: 'Optional explicit starting FEN' },
             pgn: { type: 'string', description: 'Optional explicit starting PGN' },
-            title: { type: 'string', description: 'Optional tab title' },
+            title: { type: 'string', description: 'Optional room/tab title' },
+            inviteFriends: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Optional list of friend or study-team names to invite automatically once the room opens',
+            },
+            quizPuzzles: {
+              type: 'number',
+              description: 'Optional number of auto-selected tactics puzzles (1-50) to launch immediately as a Wise Owl quiz in the room',
+            },
+            quizLevel: {
+              type: 'string',
+              enum: ['easy', 'medium', 'hard'],
+              description: 'Optional Wise Owl quiz puzzle difficulty (default medium)',
+            },
+            quizSeconds: {
+              type: 'number',
+              description: 'Optional seconds per quiz question (0 = no limit, default 30)',
+            },
           },
           required: [],
         },
@@ -253,12 +408,112 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
         }
 
         const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
+        const inviteFriends = cleanInviteNames(args.inviteFriends);
+        const rawQuizN = Number(args.quizPuzzles);
+        const quizPuzzles = Number.isFinite(rawQuizN) && rawQuizN >= 1 ? Math.min(50, Math.round(rawQuizN)) : undefined;
+        const quizLevel = quizPuzzles ? cleanRaceLevel(args.quizLevel) : undefined;
+        const rawSec = Number(args.quizSeconds);
+        const quizSeconds = quizPuzzles ? (Number.isFinite(rawSec) && rawSec >= 0 ? Math.min(180, Math.round(rawSec)) : 30) : undefined;
+
         pushUi(ctx, {
           kind: 'start_shared_analysis',
           ...(pgn ? { pgn } : fen ? { fen } : {}),
           ...(title ? { title } : {}),
+          ...(inviteFriends.length ? { inviteFriends } : {}),
+          ...(quizPuzzles ? { quizPuzzles, quizLevel, quizSeconds } : {}),
         });
-        return { ok: true, started: true, preloaded: Boolean(pgn || fen) };
+        return {
+          ok: true,
+          started: true,
+          preloaded: Boolean(pgn || fen),
+          invited: inviteFriends,
+          quizPuzzles: quizPuzzles ?? null,
+          quizLevel: quizLevel ?? null,
+        };
+      },
+    },
+    {
+      tier: 'read',
+      labelEl: 'Κουίζ Σοφή Κουκουβάγια',
+      labelEn: 'Wise Owl quiz',
+      schema: {
+        name: 'start_wise_owl_quiz',
+        description:
+          'Creates (or uses the active) Shared Analysis room, optionally invites friends/teams by name, and automatically launches a Wise Owl live chess quiz with N auto-selected tactics puzzles from the local puzzle database (no manual puzzle writing needed).',
+        parameters: {
+          type: 'object',
+          properties: {
+            count: { type: 'number', description: 'Number of auto-selected puzzles (1-50, default 5)' },
+            level: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'Puzzle difficulty level (default medium)' },
+            seconds: { type: 'number', description: 'Seconds per question (0 = no limit, default 30)' },
+            inviteFriends: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Optional friend or team names to invite automatically',
+            },
+            title: { type: 'string', description: 'Optional quiz room title' },
+          },
+          required: [],
+        },
+      },
+      execute: async (args, ctx) => {
+        const rawN = Number(args.count);
+        const count = Number.isFinite(rawN) && rawN >= 1 ? Math.min(50, Math.round(rawN)) : 5;
+        const level = cleanRaceLevel(args.level);
+        const rawSec = Number(args.seconds);
+        const seconds = Number.isFinite(rawSec) && rawSec >= 0 ? Math.min(180, Math.round(rawSec)) : 30;
+        const inviteFriends = cleanInviteNames(args.inviteFriends);
+        const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
+
+        pushUi(ctx, {
+          kind: 'start_wise_owl_quiz',
+          count,
+          level,
+          seconds,
+          ...(inviteFriends.length ? { inviteFriends } : {}),
+          ...(title ? { title } : {}),
+        });
+        return { ok: true, quiz: 'wise_owl', count, level, seconds, invited: inviteFriends };
+      },
+    },
+    {
+      tier: 'read',
+      labelEl: 'Νυχτερινή πτήση',
+      labelEn: 'Night Flight race',
+      schema: {
+        name: 'start_night_flight',
+        description:
+          'Starts a Night Flight tactics puzzle race (solo or live with friends + optional friend/team invites) with N auto-selected puzzles (3-50, e.g. 30) and chosen difficulty level.',
+        parameters: {
+          type: 'object',
+          properties: {
+            mode: { type: 'string', enum: ['solo', 'friends'], description: 'Race mode: "solo" or "friends" (default solo; auto-switches to friends when inviteFriends is provided)' },
+            count: { type: 'number', description: 'Number of puzzles to reach the moon (3-50, default 12)' },
+            level: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'Puzzle difficulty level (default medium)' },
+            inviteFriends: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Optional friend or team names to invite to the live Night Flight room',
+            },
+          },
+          required: [],
+        },
+      },
+      execute: async (args, ctx) => {
+        const inviteFriends = cleanInviteNames(args.inviteFriends);
+        const mode: 'solo' | 'friends' =
+          args.mode === 'friends' || inviteFriends.length > 0 ? 'friends' : 'solo';
+        const count = clampRaceCount(args.count ?? 12);
+        const level = cleanRaceLevel(args.level);
+
+        pushUi(ctx, {
+          kind: 'start_night_flight',
+          mode,
+          count,
+          level,
+          ...(inviteFriends.length ? { inviteFriends } : {}),
+        });
+        return { ok: true, minigame: 'night_flight', mode, count, level, invited: inviteFriends };
       },
     },
     {

@@ -131,7 +131,12 @@ export function registerMcp(
   }
   r.post('/api/assistant/mcp/board', (req) => boardQuestions.get(req.body?.id)?.(req.body as Seen));
 
-  let asking: { card: ConfirmationCard; answered: (reply: ToolReply) => void } | null = null;
+  let asking: {
+    card: ConfirmationCard;
+    uiActions?: unknown[];
+    toolResult?: Record<string, unknown>;
+    answered: (reply: ToolReply) => void;
+  } | null = null;
   /** (without the payload: it may hold a whole PGN) */
   const shown = () => asking && { ...asking.card, payload: {} };
   const ask = (next: typeof asking) => {
@@ -144,6 +149,10 @@ export function registerMcp(
     ask(null);
     if (req.body.allow !== true) return question.answered(say({ allowed: false, note: 'The user said no.' }));
     try {
+      if (question.card.kind === 'mcp_ui_action') {
+        if (question.uiActions?.length) r.broadcast('mcpUiActions', { actions: question.uiActions });
+        return question.answered(say({ allowed: true, ...(question.toolResult ?? {}) }));
+      }
       const { entry } = (await confirm(question.card.kind, question.card.payload)) as { entry: { id: string; name: string; games: number } };
       question.answered(say({ allowed: true, database: { id: entry.id, name: entry.name, games: entry.games } }));
     } catch (e) {
@@ -160,23 +169,44 @@ export function registerMcp(
     const missing = required.filter((k) => args[k] === undefined);
     if (missing.length) return say({ error: `Missing arguments: ${missing.join(', ')}`, tool }, true);
 
-    const ctx: ToolRunContext = { lang: lib.settings.language === 'el' ? 'el' : 'en', signal, seenFens: new Set(), confirmations: [], badges: [] };
-    if (name === 'get_current_position' || ('fen' in properties && name !== 'search_games' && !args.fen)) {
+    const ctx: ToolRunContext = { lang: lib.settings.language === 'el' ? 'el' : 'en', signal, seenFens: new Set(), confirmations: [], badges: [], uiActions: [] };
+    if (name === 'get_current_position' || ('fen' in properties && name !== 'search_games' && name !== 'start_shared_analysis' && name !== 'start_bot_game' && !args.fen)) {
       const board = await openBoard();
       if (!board) return say({ error: name === 'get_current_position' ? 'No board is open in Ruru Chess.' : 'No board is open in Ruru Chess: give a fen.' }, true);
       ctx.board = board;
     }
     const chatOnly = Object.fromEntries(CHAT_ONLY.map((k) => [k, false]));
-    const result = await registry.get(name)!.execute({ ...args, ...chatOnly }, ctx);
+    const regTool = registry.get(name)!;
+    const result = await regTool.execute({ ...args, ...chatOnly }, ctx);
     if (name === 'get_current_position' && ctx.board) {
       return say({ ...result, pgn: ctx.board.pgn?.slice(0, PGN_MAX), dbId: ctx.board.sourceDbId, gameId: ctx.board.sourceGameId });
     }
-    const card = ctx.confirmations[0];
-    if (!card) return say(result, result.ok === false);
+    if (result.ok === false) return say(result, true);
+
+    let card = ctx.confirmations[0];
+    let pendingUiActions: unknown[] | undefined;
+    if (!card && CHANGE_TOOLS.includes(name)) {
+      const summary = Object.entries(args)
+        .filter(([, v]) => v !== undefined && v !== '')
+        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+        .join(' · ');
+      card = {
+        id: crypto.randomUUID(),
+        kind: 'mcp_ui_action',
+        titleEl: regTool.labelEl,
+        titleEn: regTool.labelEn,
+        summaryEl: summary ? `${regTool.labelEl} (${summary})` : regTool.labelEl,
+        summaryEn: summary ? `${regTool.labelEn} (${summary})` : regTool.labelEn,
+        payload: { tool: name, args },
+        status: 'pending',
+      };
+      pendingUiActions = ctx.uiActions ?? [];
+    }
+    if (!card) return say(result, false);
 
     if (asking) return say({ error: 'The last question is still open in the Ruru Chess window. Ask the user to answer it first.' }, true);
     signal.addEventListener('abort', () => asking?.card === card && ask(null));
-    return new Promise((answered) => ask({ card, answered }));
+    return new Promise((answered) => ask({ card, uiActions: pendingUiActions, toolResult: result, answered }));
   }
 
   const jobs = new Map<string, { reply: Promise<ToolReply>; stop: AbortController }>();

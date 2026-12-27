@@ -1509,7 +1509,6 @@
   "Building repertoire…": "Створення репертуару…",
   "Cancelled.": "Скасовано.",
   "Change key": "Змінити ключ",
-  "Checking with Stockfish / Leela…": "Перевірка через Stockfish / Leela…",
   "Clear chat": "Очистити чат",
   "Completed.": "Завершено.",
   "Configure API key / Ollama": "Налаштувати API-ключ / Ollama",
@@ -2089,5 +2088,6 @@
   "New category (e.g. Endgames, Club)…": "Нова категорія (напр. Ендшпіль, Клуб)…",
   "New database group": "Нова група баз даних",
   "Category name": "Назва категорії",
-  "e.g. Openings, Tournaments, Study…": "напр. Дебюти, Турніри, Вивчення…"
+  "e.g. Openings, Tournaments, Study…": "напр. Дебюти, Турніри, Вивчення…",
+  "Working on your request…": "Виконання кроків…"
 }

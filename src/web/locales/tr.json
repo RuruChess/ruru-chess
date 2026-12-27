@@ -1509,7 +1509,6 @@
   "Building repertoire…": "Repertuvar oluşturuluyor…",
   "Cancelled.": "İptal edildi.",
   "Change key": "Anahtarı değiştir",
-  "Checking with Stockfish / Leela…": "Stockfish / Leela ile kontrol ediliyor…",
   "Clear chat": "Sohbeti temizle",
   "Completed.": "Tamamlandı.",
   "Configure API key / Ollama": "API anahtarı / Ollama ayarla",
@@ -2089,5 +2088,6 @@
   "New category (e.g. Endgames, Club)…": "Yeni kategori (ör. Oyunsonu, Kulüp)…",
   "New database group": "Yeni veritabanı grubu",
   "Category name": "Kategori adı",
-  "e.g. Openings, Tournaments, Study…": "ör. Açılışlar, Turnuvalar, Çalışma…"
+  "e.g. Openings, Tournaments, Study…": "ör. Açılışlar, Turnuvalar, Çalışma…",
+  "Working on your request…": "İsteğiniz işleniyor…"
 }

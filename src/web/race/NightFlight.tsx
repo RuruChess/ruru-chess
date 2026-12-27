@@ -30,6 +30,7 @@ import { playServer, serverBusy, serverDown } from '../online/server.ts';
 import { BotFace } from '../play/faces.tsx';
 import { t2 } from '../play/PlayGame.tsx';
 import { accountOf } from '../social/social.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 import { reportError, useApp } from '../store.ts';
 import { tacticsApi, type CompactPuzzle, type RaceSet, type RunRow } from '../tactics/api.ts';
 import { MoveInput, fmtRating, useBoardSettings, useScreenKeys, type CommandsRef } from '../tactics/common.tsx';
@@ -352,6 +353,44 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
 
   const playerName = () =>
     accountOf(ui)?.name || (((ui.friend as { name?: string } | undefined)?.name ?? '') as string).trim() || L('Φίλος', 'Friend');
+
+  const pendingNightFlight = useAssistantStore((s) => s.pendingNightFlight);
+  const setPendingNightFlight = useAssistantStore((s) => s.setPendingNightFlight);
+  const autoLaunchRef = useRef<{ mode: 'solo' | 'friends'; count: number; level: RaceLevel; inviteFriends?: string[] } | null>(null);
+
+  useEffect(() => {
+    if (!pendingNightFlight) return;
+    const req = pendingNightFlight;
+    setPendingNightFlight(null);
+    const goal = clampRaceCount(req.count);
+    targetDraftRef.current = String(goal);
+    setTarget(goal);
+    setLevel(req.level);
+    setMode(req.mode);
+    autoLaunchRef.current = { mode: req.mode, count: goal, level: req.level, inviteFriends: req.inviteFriends };
+  }, [pendingNightFlight, setPendingNightFlight]);
+
+  useEffect(() => {
+    const req = autoLaunchRef.current;
+    if (!req || !f || f.phase !== 'ready') return;
+    if (level !== req.level || target !== req.count) return;
+    autoLaunchRef.current = null;
+    if (req.mode === 'friends') {
+      void createFriendsRace().then(() => {
+        if (req.inviteFriends?.length) {
+          useApp
+            .getState()
+            .toast(
+              L(`Έτοιμο το link αγώνα για: ${req.inviteFriends.join(', ')}`, `Race link ready for: ${req.inviteFriends.join(', ')}`),
+              'ok',
+            );
+        }
+      });
+    } else if (f.set.puzzles.length >= req.count) {
+      start();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [f, level, target, mode]);
 
   const createFriendsRace = async () => {
     if (creating) return;

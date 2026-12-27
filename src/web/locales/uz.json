@@ -1509,7 +1509,6 @@
   "Building repertoire…": "Repertuar yaratilmoqda…",
   "Cancelled.": "Bekor qilindi.",
   "Change key": "Kalitni o'zgartirish",
-  "Checking with Stockfish / Leela…": "Stockfish / Leela bilan tekshirilmoqda…",
   "Clear chat": "Chatni tozalash",
   "Completed.": "Bajarildi.",
   "Configure API key / Ollama": "API kalit / Ollama sozlash",
@@ -2089,5 +2088,6 @@
   "New category (e.g. Endgames, Club)…": "Yangi toifa (mas. Endshpil, Klub)…",
   "New database group": "Yangi baza guruhi",
   "Category name": "Toifa nomi",
-  "e.g. Openings, Tournaments, Study…": "mas. Debyutlar, Turnirlar, O'rganish…"
+  "e.g. Openings, Tournaments, Study…": "mas. Debyutlar, Turnirlar, O'rganish…",
+  "Working on your request…": "So'rovingiz bajarilmoqda…"
 }

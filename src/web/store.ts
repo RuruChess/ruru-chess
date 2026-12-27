@@ -40,6 +40,8 @@ export type Tab =
       engine?: boolean;
       /** opens with the "PDF Book" panel ready (from "Books") */
       pdf?: boolean;
+      /** opens directly in Book Study view beside the board (for imported books) */
+      bookView?: boolean;
       /** opens "Setup position" immediately (e.g. fixing a diagram from a screen snip) */
       setup?: boolean;
       orientation?: 'white' | 'black';

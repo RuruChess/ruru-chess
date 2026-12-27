@@ -4,12 +4,13 @@
  */
 import { useEffect, useState } from 'react';
 import { Copy, RefreshCw } from 'lucide-react';
-import type { ConfirmationCard, McpInfo } from '../../core/assistant/types.ts';
+import type { AssistantUiAction, ConfirmationCard, McpInfo } from '../../core/assistant/types.ts';
 import { api, onServerEvent } from '../api.ts';
 import { Dialog } from '../components/ui.tsx';
 import { L } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { useAssistantStore } from './store.ts';
+import { executeAssistantUiActions } from './uiActions.ts';
 import './assistant.css';
 
 export function McpHost() {
@@ -22,6 +23,9 @@ export function McpHost() {
     window.addEventListener('blur', left);
     const offs = [
       onServerEvent('mcpAsk', setAsking),
+      onServerEvent('mcpUiActions', ({ actions }: { actions?: AssistantUiAction[] }) => {
+        if (Array.isArray(actions) && actions.length) executeAssistantUiActions(actions);
+      }),
       // which board is open? The server takes the window that the user looked at last
       onServerEvent('mcpBoard', ({ id }: { id: string }) => {
         const at = document.hasFocus() ? Date.now() : leftAt;
@@ -43,7 +47,9 @@ export function McpHost() {
       ? L('Νέα βάση', 'New database')
       : asking.kind === 'rename_database'
         ? L('Μετονομασία βάσης', 'Rename database')
-        : L('Αποθήκευση ρεπερτορίου', 'Save repertoire');
+        : asking.kind === 'mcp_ui_action'
+          ? L(asking.titleEl, asking.titleEn)
+          : L('Αποθήκευση ρεπερτορίου', 'Save repertoire');
   return (
     <Dialog
       title={L('Ένα πρόγραμμα AI ζητάει άδεια', 'An AI program asks for permission')}

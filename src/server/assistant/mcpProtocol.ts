@@ -14,6 +14,7 @@ const { version: VERSION } = JSON.parse(fs.readFileSync(new URL('../../../packag
 /** What a connected program may use. The rest of the registry moves the window, starts games, or deletes. */
 export const READ_TOOLS = [
   'list_databases',
+  'list_books',
   'search_games',
   'get_game',
   'query_opening_tree',
@@ -29,8 +30,17 @@ export const READ_TOOLS = [
   'search_otb_tournaments',
   'list_live_broadcasts',
 ];
-/** What it may ask for; the user answers in the Ruru window. */
-export const CHANGE_TOOLS = ['create_database', 'save_repertoire_to_db', 'rename_database'];
+/** What it may ask for; every call opens an approval prompt in the Ruru window first. */
+export const CHANGE_TOOLS = [
+  'create_database',
+  'save_repertoire_to_db',
+  'rename_database',
+  'open_book_study',
+  'start_shared_analysis',
+  'start_wise_owl_quiz',
+  'start_night_flight',
+  'start_bot_game',
+];
 
 export interface ToolReply {
   content: Array<{ type: 'text'; text: string }>;

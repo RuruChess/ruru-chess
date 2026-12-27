@@ -9,6 +9,7 @@ import { Bot, Check, ClipboardCopy, FolderOpen, Loader2, Mic, Send, Settings as 
 import type {
   AssistantChatMessage,
   AssistantPublicConfig,
+  AssistantStepProgress,
   ConfirmationCard,
 } from '../../core/assistant/types.ts';
 import { parseSpokenMoves } from '../../core/assistant/voiceChess.ts';
@@ -99,6 +100,7 @@ export function AssistantDock() {
   const [cfg, setCfg] = useState<AssistantPublicConfig | null>(null);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [liveSteps, setLiveSteps] = useState<AssistantStepProgress[]>([]);
   const [copyingBrief, setCopyingBrief] = useState(false);
   const [aiCommentToggle, setAiCommentToggle] = useState<Record<string, boolean>>({});
   const [confirmingIds, setConfirmingIds] = useState<Record<string, boolean>>({});
@@ -180,6 +182,7 @@ export function AssistantDock() {
     pushMessage(userMsg);
     busyRef.current = true;
     setBusy(true);
+    setLiveSteps([]);
     const reqId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     reqIdRef.current = reqId;
 
@@ -230,6 +233,7 @@ export function AssistantDock() {
       reqIdRef.current = null;
       busyRef.current = false;
       setBusy(false);
+      setLiveSteps([]);
     }
   };
 
@@ -311,6 +315,22 @@ export function AssistantDock() {
     onNotice: handleVoiceNotice,
     onError: handleVoiceError,
   });
+
+  // Subscribe to per-step live progress for multi-step assistant chains
+  useEffect(() => {
+    return onServerEvent('assistantStep', (ev: AssistantStepProgress) => {
+      if (!ev || !reqIdRef.current || ev.requestId !== reqIdRef.current) return;
+      setLiveSteps((prev) => {
+        const idx = prev.findIndex((s) => s.step === ev.step);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = ev;
+          return next;
+        }
+        return [...prev, ev];
+      });
+    });
+  }, []);
 
   // Expose live voice shutoff so `board_controls({ stopVoice: true })` always turns off the mic hardware
   useEffect(() => {
@@ -582,6 +602,7 @@ export function AssistantDock() {
                     {m.tools.map((t, idx) => (
                       <span key={`${t.name}-${idx}`} className={`ra-tool-badge${t.ok ? ' ok' : ''}`}>
                         {t.ok && <Check size={10} aria-hidden />}
+                        {m.tools!.length > 1 ? `${idx + 1}. ` : ''}
                         {L(t.labelEl, t.labelEn)}
                       </span>
                     ))}
@@ -669,7 +690,24 @@ export function AssistantDock() {
 
             {busy && (
               <div className="ra-msg assistant">
-                <span className="muted">{L('Έλεγχος με Stockfish / Leela…', 'Checking with Stockfish / Leela…')}</span>
+                {liveSteps.length > 0 ? (
+                  <div className="ra-tools" role="status" aria-live="polite">
+                    {liveSteps.map((s) => (
+                      <span key={s.step} className={`ra-tool-badge${s.status === 'ok' ? ' ok' : ''}`}>
+                        {s.status === 'running' ? (
+                          <Loader2 size={10} className="ra-spin" aria-hidden />
+                        ) : s.status === 'ok' ? (
+                          <Check size={10} aria-hidden />
+                        ) : (
+                          <X size={10} aria-hidden />
+                        )}
+                        {s.step}. {L(s.labelEl, s.labelEn)}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="muted">{L('Εκτέλεση βημάτων…', 'Working on your request…')}</span>
+                )}
               </div>
             )}
           </div>

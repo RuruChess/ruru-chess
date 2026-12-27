@@ -149,6 +149,18 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
       continue;
     }
 
+    if (action.kind === 'open_book_study') {
+      app.openTab({
+        id: newTabId('game'),
+        kind: 'game',
+        title: action.title,
+        source: { dbId: action.dbId, gameId: action.gameId },
+        bookView: true,
+      });
+      openedNewBoard = true;
+      continue;
+    }
+
     if (action.kind === 'start_bot_game') {
       store.setPendingBotGame({
         botId: action.botId,
@@ -156,12 +168,24 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         ...(action.color ? { color: action.color } : {}),
         ...(action.tc ? { tc: action.tc } : {}),
         ...(action.fen ? { fen: action.fen } : {}),
+        ...(action.humanPlay !== undefined ? { humanPlay: action.humanPlay } : {}),
+        ...(action.blindfold ? { blindfold: action.blindfold } : {}),
       });
       app.openPlay('bots');
       continue;
     }
 
     if (action.kind === 'start_shared_analysis') {
+      if (action.inviteFriends?.length) store.setPendingShareInvite(action.inviteFriends);
+      if (action.quizPuzzles) {
+        store.setPendingWiseOwl({
+          count: action.quizPuzzles,
+          level: action.quizLevel ?? 'medium',
+          seconds: action.quizSeconds ?? 30,
+          ...(action.inviteFriends?.length ? { inviteFriends: action.inviteFriends } : {}),
+          ...(action.title ? { title: action.title } : {}),
+        });
+      }
       app.openTab({
         id: newTabId('game'),
         kind: 'game',
@@ -170,6 +194,31 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         ...(action.pgn ? { pgn: action.pgn } : action.fen ? { fen: action.fen } : {}),
       });
       openedNewBoard = true;
+      continue;
+    }
+
+    if (action.kind === 'start_wise_owl_quiz') {
+      if (action.inviteFriends?.length) store.setPendingShareInvite(action.inviteFriends);
+      store.setPendingWiseOwl({
+        count: action.count,
+        level: action.level,
+        seconds: action.seconds,
+        ...(action.inviteFriends?.length ? { inviteFriends: action.inviteFriends } : {}),
+        ...(action.title ? { title: action.title } : {}),
+      });
+      app.launchShareQuiz({ mode: app.shareSessionOpen ? 'host' : 'new' });
+      continue;
+    }
+
+    if (action.kind === 'start_night_flight') {
+      setUiLater({ nightFlight: { level: action.level, count: action.count } });
+      store.setPendingNightFlight({
+        mode: action.mode,
+        count: action.count,
+        level: action.level,
+        ...(action.inviteFriends?.length ? { inviteFriends: action.inviteFriends } : {}),
+      });
+      app.openPlay('minigames');
       continue;
     }
 

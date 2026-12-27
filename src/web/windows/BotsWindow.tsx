@@ -89,6 +89,14 @@ export function BotsWindow({ active, blindfoldPreset = false }: { active: boolea
     const rawColor = req.color ?? 'white';
     const finalColor: 'white' | 'black' = rawColor === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : rawColor;
     const clock = req.tc && req.tc.includes('+') ? { base: Number(req.tc.split('+')[0]) * 60, inc: Number(req.tc.split('+')[1]) } : null;
+    const mappedBlind: BlindfoldMode | undefined =
+      req.blindfold === 'empty'
+        ? 'board'
+        : req.blindfold === 'none'
+          ? 'full'
+          : req.blindfold === 'off'
+            ? 'off'
+            : undefined;
     start(
       {
         color: finalColor,
@@ -96,7 +104,8 @@ export function BotsWindow({ active, blindfoldPreset = false }: { active: boolea
         engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '',
         clock,
         hints: NO_HINTS,
-        humanPlay: remembered().humanPlay !== false,
+        humanPlay: req.humanPlay ?? remembered().humanPlay !== false,
+        ...(mappedBlind ? { blindfold: mappedBlind } : {}),
       },
       req.fen,
     );

@@ -1509,7 +1509,6 @@
   "Building repertoire…": "Creando repertorio…",
   "Cancelled.": "Cancelado.",
   "Change key": "Cambiar clave",
-  "Checking with Stockfish / Leela…": "Comprobando con Stockfish / Leela…",
   "Clear chat": "Limpiar chat",
   "Completed.": "Completado.",
   "Configure API key / Ollama": "Configurar clave API / Ollama",
@@ -2089,5 +2088,6 @@
   "New category (e.g. Endgames, Club)…": "Nueva categoría (p. ej. Finales, Club)…",
   "New database group": "Nuevo grupo de bases",
   "Category name": "Nombre de la categoría",
-  "e.g. Openings, Tournaments, Study…": "p. ej. Aperturas, Torneos, Estudio…"
+  "e.g. Openings, Tournaments, Study…": "p. ej. Aperturas, Torneos, Estudio…",
+  "Working on your request…": "Procesando tu solicitud…"
 }
