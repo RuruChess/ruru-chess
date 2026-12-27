@@ -2046,5 +2046,19 @@
   "From here you can set up a position, use “Training”, start “Shared analysis”, or open Video, PDF and Screen Snip. Below you have Stockfish, Reference and Full analysis with Ruru Coach, and from the “View” menu you can also place moves below the board.": "Bu yerdan vaziyat terish, \"Mashg'ulot\" dan foydalanish, \"Birgalikda tahlil\" boshlash yoki Video, PDF va Ekran kesmasini ochishingiz mumkin. Pastda Stockfish, Ma'lumotnoma va Ruru Coach bilan To'liq tahlil bor, \"Ko'rinish\" menyusidan esa yurishlarni taxta ostiga qo'yishingiz mumkin.",
   "Skips the entire tutorial. Click “?” at the top right to restart anytime": "Butun qo'llanmani o'tkazib yuboradi. Istalgan vaqtda qayta boshlash uchun yuqori o'ngdagi \"?\" tugmasini bosing",
   "Skip tutorial": "Qo'llanmani o'tkazish",
-  "Got it": "Tushunarli"
+  "Got it": "Tushunarli",
+  "Variation added to the repertoire": "Variant repertuarga qo'shildi",
+  "Deviation check": "Chetlanishlarni tekshirish",
+  "Compare a games database (e.g. My Games) against this repertoire to spot the exact first move where a game left your lines.": "Partiyalar bazasini (masalan, Mening partiyalarim) ushbu repertuar bilan taqqoslab, partiya chiziqlaringizdan chiqqan aniq birinchi yurishni toping.",
+  "Games database": "Partiyalar bazasi",
+  "Repertoire colour": "Repertuar rangi",
+  "Checking…": "Tekshirilmoqda…",
+  "Check deviations": "Chetlanishlarni tekshirish",
+  "Mine": "Meniki",
+  "No deviations found for this filter.": "Bu filtr uchun chetlanish topilmadi.",
+  "First deviation": "Birinchi chetlanish",
+  "Expected": "Kutilgan",
+  "Played": "O'ynalgan",
+  "Deviated": "Chetlangan",
+  "Open at move": "Yurishda ochish"
 }

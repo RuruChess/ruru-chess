@@ -752,7 +752,7 @@ export function GamePreview({ dbId, row, stepRef }: { dbId: string; row: GameRow
 }
 
 // ---------------------------------------------------------------------------
-// Repertoire: which new games reach the end of my lines
+// Repertoire: reference report + game deviation check
 
 interface RepLine {
   line: string;
@@ -763,15 +763,63 @@ interface RepLine {
   recent: GameRow[];
 }
 
-export function RepertoirePane({ dbId, onOpenLine, onShowGames }: { dbId: string; onOpenLine: (pgn: string) => void; onShowGames: (refId: string, fen: string) => void }) {
+interface RepDeviationRow {
+  ply: number;
+  moveLabel: string;
+  deviator: 'white' | 'black';
+  who: 'mine' | 'opponent';
+  expected: string[];
+  played: string;
+  fenBefore: string;
+  fenAfter: string;
+  lineBefore: string;
+  continuationSans: string[];
+  repGameId: number;
+  game: GameRow;
+}
+
+interface RepDeviationsReply {
+  detectedSide: 'white' | 'black';
+  mySide: 'white' | 'black';
+  repertoirePositions: number;
+  totalScanned: number;
+  totalDeviations: number;
+  truncated: boolean;
+  deviations: RepDeviationRow[];
+}
+
+export function RepertoirePane({
+  dbId,
+  onOpenLine,
+  onOpenGame,
+  onShowGames,
+}: {
+  dbId: string;
+  onOpenLine: (pgn: string) => void;
+  onOpenGame: (targetDbId: string, gameId: number, ply: number) => void;
+  onShowGames: (refId: string, fen: string) => void;
+}) {
   const library = useApp((s) => s.library);
+  const toast = useApp((s) => s.toast);
   const others = library.filter((d) => d.id !== dbId && !d.busy && d.games > 0).sort((a, b) => b.games - a.games);
+  const myGamesDb = others.find((d) => d.kind === 'mygames');
+
+  const [tab, setTab] = useState<'report' | 'deviations'>('report');
   const [ref, setRef] = useState(others[0]?.id ?? '');
   const [minPly, setMinPly] = useState(6);
   const [data, setData] = useState<{ lines: RepLine[]; truncated: boolean; indexMaxPly: number } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const run = async () => {
+  // Deviation check state
+  const [gamesDb, setGamesDb] = useState(myGamesDb?.id ?? others[0]?.id ?? '');
+  const [repSide, setRepSide] = useState<'auto' | 'white' | 'black'>('auto');
+  const [whoFilter, setWhoFilter] = useState<'all' | 'mine' | 'opponent'>('all');
+  const [devData, setDevData] = useState<RepDeviationsReply | null>(null);
+  const [devBusy, setDevBusy] = useState(false);
+  const [addingKey, setAddingKey] = useState<string | null>(null);
+  const [addedKeys, setAddedKeys] = useState<Record<string, boolean>>({});
+
+  const runReport = async () => {
     setBusy(true);
     try {
       setData(await api.post('/api/repertoire/report', { repertoire: dbId, reference: ref, minPly }));
@@ -782,76 +830,260 @@ export function RepertoirePane({ dbId, onOpenLine, onShowGames }: { dbId: string
     }
   };
 
+  const runDeviations = async () => {
+    if (!gamesDb) return;
+    setDevBusy(true);
+    try {
+      const res = await api.post<RepDeviationsReply>('/api/repertoire/deviations', {
+        repertoire: dbId,
+        gamesDb,
+        side: repSide,
+      });
+      setDevData(res);
+      setAddedKeys({});
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setDevBusy(false);
+    }
+  };
+
+  const addDeviation = async (d: RepDeviationRow) => {
+    const key = `${d.game.id}:${d.ply}`;
+    setAddingKey(key);
+    try {
+      await api.post('/api/repertoire/add-deviation', {
+        repertoire: dbId,
+        repGameId: d.repGameId,
+        fenBefore: d.fenBefore,
+        lineBefore: d.lineBefore,
+        sans: d.continuationSans,
+      });
+      setAddedKeys((prev) => ({ ...prev, [key]: true }));
+      toast(L('Η βαριάντα προστέθηκε στο ρεπερτόριο', 'Variation added to the repertoire'), 'ok');
+      void useApp.getState().refreshLibrary();
+    } catch (e) {
+      reportError(e);
+    } finally {
+      setAddingKey(null);
+    }
+  };
+
+  const allDevs = devData?.deviations ?? [];
+  const mineCount = allDevs.filter((d) => d.who === 'mine').length;
+  const oppCount = allDevs.filter((d) => d.who === 'opponent').length;
+  const visibleDevs = whoFilter === 'all' ? allDevs : allDevs.filter((d) => d.who === whoFilter);
+
   return (
     <div className="pad repertoire-pane">
-      <h2>{L('Αναφορά ρεπερτορίου', 'Repertoire report')}</h2>
-      <p className="muted small">
-        {L(
-          'Οι γραμμές αυτής της βάσης θεωρούνται το ρεπερτόριό σου. Για το τέλος κάθε γραμμής βρίσκονται οι παρτίδες της βάσης αναφοράς που φτάνουν εκεί, με τις πιο πρόσφατες πρώτες.',
-          'The lines of this database are treated as your repertoire. For the end of every line, the games of the reference database that reach it are listed, most recent first.',
-        )}
-      </p>
-      <div className="row gap wrap">
-        <label className="field">
-          <span>{L('Βάση αναφοράς', 'Reference database')}</span>
-          <select value={ref} onChange={(e) => setRef(e.target.value)}>
-            {others.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} ({fmtNum(d.games)})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>{L('Ελάχιστο βάθος (ημικινήσεις)', 'Minimum depth (plies)')}</span>
-          <input type="number" min={1} max={60} value={minPly} onChange={(e) => setMinPly(Number(e.target.value) || 1)} />
-        </label>
-        <button className="primary" disabled={!ref || busy} onClick={() => void run()}>
-          {busy ? L('Αναζήτηση…', 'Searching…') : L('Δημιουργία αναφοράς', 'Create report')}
+      <div className="rep-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'report'} className={tab === 'report' ? 'on' : ''} onClick={() => setTab('report')}>
+          {L('Αναφορά ρεπερτορίου', 'Repertoire report')}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'deviations'} className={tab === 'deviations' ? 'on' : ''} onClick={() => setTab('deviations')}>
+          {L('Έλεγχος αποκλίσεων παρτίδων', 'Deviation check')}
         </button>
       </div>
-      {data && (
+
+      {tab === 'report' ? (
         <>
-          {data.truncated && <p className="muted small">{L('Δείχνονται οι πρώτες 1.000 γραμμές.', 'Showing the first 1,000 lines.')}</p>}
-          <table className="data-table rep-table">
-            <thead>
-              <tr>
-                <th>{L('Γραμμή', 'Line')}</th>
-                <th className="num">{L('Παρτίδες', 'Games')}</th>
-                <th>{L('Πιο πρόσφατες', 'Most recent')}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {data.lines.map((l) => (
-                <tr key={l.fen}>
-                  <td className="rep-line" title={l.line}>
-                    {l.line}
-                  </td>
-                  <td className="num">{l.beyondIndex && !l.games ? <span title={L('Πιο βαθιά από το ευρετήριο της βάσης αναφοράς', 'Deeper than the reference index')}>–</span> : fmtNum(l.games)}</td>
-                  <td className="small">
-                    {l.recent.map((g) => (
-                      <div key={g.id}>
-                        {fmtDate(g.date)} {g.white.split(',')[0]} – {g.black.split(',')[0]} {resultText(g.result)}
-                      </div>
-                    ))}
-                  </td>
-                  <td>
-                    <div className="row gap">
-                      <button className="small-btn" onClick={() => onOpenLine(`${l.line} *`)}>
-                        {L('Σκακιέρα', 'Board')}
-                      </button>
-                      {l.games > 0 && (
-                        <button className="small-btn" onClick={() => onShowGames(ref, l.fen)}>
-                          {L('Παρτίδες', 'Games')}
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <h2>{L('Αναφορά ρεπερτορίου', 'Repertoire report')}</h2>
+          <p className="muted small">
+            {L(
+              'Οι γραμμές αυτής της βάσης θεωρούνται το ρεπερτόριό σου. Για το τέλος κάθε γραμμής βρίσκονται οι παρτίδες της βάσης αναφοράς που φτάνουν εκεί, με τις πιο πρόσφατες πρώτες.',
+              'The lines of this database are treated as your repertoire. For the end of every line, the games of the reference database that reach it are listed, most recent first.',
+            )}
+          </p>
+          <div className="row gap wrap">
+            <label className="field">
+              <span>{L('Βάση αναφοράς', 'Reference database')}</span>
+              <select value={ref} onChange={(e) => setRef(e.target.value)}>
+                {others.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({fmtNum(d.games)})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>{L('Ελάχιστο βάθος (ημικινήσεις)', 'Minimum depth (plies)')}</span>
+              <input type="number" min={1} max={60} value={minPly} onChange={(e) => setMinPly(Number(e.target.value) || 1)} />
+            </label>
+            <button className="primary" disabled={!ref || busy} onClick={() => void runReport()}>
+              {busy ? L('Αναζήτηση…', 'Searching…') : L('Δημιουργία αναφοράς', 'Create report')}
+            </button>
+          </div>
+          {data && (
+            <>
+              {data.truncated && <p className="muted small">{L('Δείχνονται οι πρώτες 1.000 γραμμές.', 'Showing the first 1,000 lines.')}</p>}
+              <table className="data-table rep-table">
+                <thead>
+                  <tr>
+                    <th>{L('Γραμμή', 'Line')}</th>
+                    <th className="num">{L('Παρτίδες', 'Games')}</th>
+                    <th>{L('Πιο πρόσφατες', 'Most recent')}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.lines.map((l) => (
+                    <tr key={l.fen}>
+                      <td className="rep-line" title={l.line}>
+                        {l.line}
+                      </td>
+                      <td className="num">{l.beyondIndex && !l.games ? <span title={L('Πιο βαθιά από το ευρετήριο της βάσης αναφοράς', 'Deeper than the reference index')}>-</span> : fmtNum(l.games)}</td>
+                      <td className="small">
+                        {l.recent.map((g) => (
+                          <div key={g.id}>
+                            {fmtDate(g.date)} {g.white.split(',')[0]} - {g.black.split(',')[0]} {resultText(g.result)}
+                          </div>
+                        ))}
+                      </td>
+                      <td>
+                        <div className="row gap">
+                          <button className="small-btn" onClick={() => onOpenLine(`${l.line} *`)}>
+                            {L('Σκακιέρα', 'Board')}
+                          </button>
+                          {l.games > 0 && (
+                            <button className="small-btn" onClick={() => onShowGames(ref, l.fen)}>
+                              {L('Παρτίδες', 'Games')}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <h2>{L('Έλεγχος αποκλίσεων παρτίδων', 'Deviation check')}</h2>
+          <p className="muted small">
+            {L(
+              'Σύγκρινε μια βάση παρτίδων (π.χ. My Games) με αυτό το ρεπερτόριο για να βρεις την ακριβή πρώτη κίνηση που ξέφυγε από τη θεωρία.',
+              'Compare a games database (e.g. My Games) against this repertoire to spot the exact first move where a game left your lines.',
+            )}
+          </p>
+          <div className="row gap wrap">
+            <label className="field">
+              <span>{L('Βάση παρτίδων', 'Games database')}</span>
+              <select value={gamesDb} onChange={(e) => setGamesDb(e.target.value)}>
+                {others.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({fmtNum(d.games)})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>{L('Χρώμα ρεπερτορίου', 'Repertoire colour')}</span>
+              <select value={repSide} onChange={(e) => setRepSide(e.target.value as 'auto' | 'white' | 'black')}>
+                <option value="auto">{L('Αυτόματο', 'Auto')}</option>
+                <option value="white">{L('Λευκά', 'White')}</option>
+                <option value="black">{L('Μαύρα', 'Black')}</option>
+              </select>
+            </label>
+            <button className="primary" disabled={!gamesDb || devBusy} onClick={() => void runDeviations()}>
+              {devBusy ? L('Έλεγχος…', 'Checking…') : L('Έλεγχος αποκλίσεων', 'Check deviations')}
+            </button>
+          </div>
+
+          {devData && (
+            <>
+              <div className="rep-dev-bar">
+                <div className="rep-dev-filters">
+                  <button type="button" className={whoFilter === 'all' ? 'on' : ''} onClick={() => setWhoFilter('all')}>
+                    {L('Όλες', 'All')} ({allDevs.length})
+                  </button>
+                  <button type="button" className={whoFilter === 'mine' ? 'on' : ''} onClick={() => setWhoFilter('mine')}>
+                    {L('Δικές μου', 'Mine')} ({mineCount})
+                  </button>
+                  <button type="button" className={whoFilter === 'opponent' ? 'on' : ''} onClick={() => setWhoFilter('opponent')}>
+                    {L('Αντιπάλου', 'Opponent')} ({oppCount})
+                  </button>
+                </div>
+                <span className="muted small">
+                  {L(`Ελέγχθηκαν ${fmtNum(devData.totalScanned)} παρτίδες`, `Scanned ${fmtNum(devData.totalScanned)} games`)}
+                  {' · '}
+                  {L('Ρεπερτόριο', 'Repertoire')}: {devData.mySide === 'white' ? L('Λευκά', 'White') : L('Μαύρα', 'Black')}
+                </span>
+              </div>
+
+              {visibleDevs.length === 0 ? (
+                <p className="muted small" style={{ marginTop: 12 }}>
+                  {L('Δεν βρέθηκαν αποκλίσεις για αυτό το φίλτρο.', 'No deviations found for this filter.')}
+                </p>
+              ) : (
+                <table className="data-table rep-table">
+                  <thead>
+                    <tr>
+                      <th>{L('Παρτίδα', 'Game')}</th>
+                      <th>{L('1η απόκλιση', 'First deviation')}</th>
+                      <th>{L('Αναμενόμενη', 'Expected')}</th>
+                      <th>{L('Παιγμένη', 'Played')}</th>
+                      <th>{L('Ποιος ξέφυγε', 'Deviated')}</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleDevs.map((d) => {
+                      const key = `${d.game.id}:${d.ply}`;
+                      const added = Boolean(addedKeys[key]);
+                      return (
+                        <tr key={key}>
+                          <td className="small">
+                            <div>
+                              <strong>{d.game.white.split(',')[0]}</strong> - <strong>{d.game.black.split(',')[0]}</strong> {resultText(d.game.result)}
+                            </div>
+                            <div className="muted">
+                              {fmtDate(d.game.date)}
+                              {d.game.event ? ` · ${d.game.event}` : ''}
+                            </div>
+                          </td>
+                          <td className="rep-dev-move">
+                            <code>{d.moveLabel}</code>
+                            {d.lineBefore && (
+                              <div className="muted small" title={d.lineBefore}>
+                                {d.lineBefore.length > 42 ? `${d.lineBefore.slice(0, 42)}…` : d.lineBefore}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className="rep-move-expected">{d.expected.slice(0, 4).join(', ')}</span>
+                          </td>
+                          <td>
+                            <span className="rep-move-played">{d.played}</span>
+                          </td>
+                          <td>
+                            <span className={`rep-who-badge ${d.who}`}>
+                              {d.deviator === 'white' ? L('Λευκός', 'White') : L('Μαύρος', 'Black')} · {d.who === 'mine' ? L('Δική μου', 'Mine') : L('Αντιπάλου', 'Opponent')}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="row gap">
+                              <button className="small-btn" onClick={() => onOpenGame(gamesDb, d.game.id, d.ply)}>
+                                {L('Άνοιγμα στη θέση', 'Open at move')}
+                              </button>
+                              <button
+                                className="small-btn"
+                                disabled={addingKey === key || added}
+                                onClick={() => void addDeviation(d)}
+                              >
+                                {added ? L('Προστέθηκε', 'Added') : L('Προσθήκη στο ρεπερτόριο', 'Add to repertoire')}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </>
+          )}
         </>
       )}
     </div>

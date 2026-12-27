@@ -2046,5 +2046,19 @@
   "From here you can set up a position, use “Training”, start “Shared analysis”, or open Video, PDF and Screen Snip. Below you have Stockfish, Reference and Full analysis with Ruru Coach, and from the “View” menu you can also place moves below the board.": "Hier kannst du eine Stellung aufbauen, „Training“ nutzen, „Gemeinsame Analyse“ starten oder Video, PDF und Bildschirmausschnitt öffnen. Unten findest du Stockfish, Referenz und Vollständige Analyse mit Ruru Coach, und über das Menü „Ansicht“ kannst du die Züge auch unter das Brett legen.",
   "Skips the entire tutorial. Click “?” at the top right to restart anytime": "Überspringt die gesamte Einführung. Klicke oben rechts auf „?“, um sie jederzeit neu zu starten",
   "Skip tutorial": "Einführung überspringen",
-  "Got it": "Verstanden"
+  "Got it": "Verstanden",
+  "Variation added to the repertoire": "Variante zum Repertoire hinzugefügt",
+  "Deviation check": "Abweichungsprüfung",
+  "Compare a games database (e.g. My Games) against this repertoire to spot the exact first move where a game left your lines.": "Vergleiche eine Partien-Datenbank (z. B. Meine Partien) mit diesem Repertoire, um genau den ersten Zug zu finden, an dem eine Partie deine Varianten verlässt.",
+  "Games database": "Partien-Datenbank",
+  "Repertoire colour": "Repertoirefarbe",
+  "Checking…": "Prüfung…",
+  "Check deviations": "Abweichungen prüfen",
+  "Mine": "Meine",
+  "No deviations found for this filter.": "Keine Abweichungen für diesen Filter gefunden.",
+  "First deviation": "Erste Abweichung",
+  "Expected": "Erwartet",
+  "Played": "Gespielt",
+  "Deviated": "Abgewichen",
+  "Open at move": "Beim Zug öffnen"
 }

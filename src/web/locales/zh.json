@@ -2046,5 +2046,19 @@
   "From here you can set up a position, use “Training”, start “Shared analysis”, or open Video, PDF and Screen Snip. Below you have Stockfish, Reference and Full analysis with Ruru Coach, and from the “View” menu you can also place moves below the board.": "在这里你可以摆局面、使用“训练”、发起“协同分析”，或打开视频、PDF 与屏幕截图。下方提供 Stockfish、参考库以及带 Ruru Coach 的全局分析；你也可以在“视图”菜单中把着法列表放到棋盘下方。",
   "Skips the entire tutorial. Click “?” at the top right to restart anytime": "跳过全部引导。随时点击右上角的“?”即可重新开启",
   "Skip tutorial": "跳过引导",
-  "Got it": "知道了"
+  "Got it": "知道了",
+  "Variation added to the repertoire": "变例已添加到开局库",
+  "Deviation check": "偏离检查",
+  "Compare a games database (e.g. My Games) against this repertoire to spot the exact first move where a game left your lines.": "将对局库（例如“我的对局”）与此开局库对比，找出对局偏离你准备变化的第一个准确招法。",
+  "Games database": "对局库",
+  "Repertoire colour": "开局库执色",
+  "Checking…": "检查中…",
+  "Check deviations": "检查偏离",
+  "Mine": "我方",
+  "No deviations found for this filter.": "当前筛选条件下未发现偏离。",
+  "First deviation": "首次偏离",
+  "Expected": "预期招法",
+  "Played": "实战招法",
+  "Deviated": "偏离方",
+  "Open at move": "在招法处打开"
 }

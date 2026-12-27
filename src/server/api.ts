@@ -12,6 +12,7 @@ import type { Game, GameNode } from '../core/game.ts';
 import { normalizeIndexMaxPly } from '../core/indexDepth.ts';
 import { MAX_MERGE, mergeGames } from '../core/merge.ts';
 import { parseGames, writeGame } from '../core/pgn.ts';
+import { addDeviationToGame, buildRepertoireIndex, findGameDeviation, type RepSide } from '../core/repertoire/deviations.ts';
 import { myGamesOf } from './mygames.ts';
 import { checkPgnFile, pgnForSending } from '../core/pgnFile.ts';
 import { FILE_MAX_GAMES } from '../core/social.ts';
@@ -1422,6 +1423,130 @@ export function registerApi(
     }
     out.sort((a, b) => b.games - a.games || a.line.localeCompare(b.line));
     return { lines: out, truncated: leaves.size >= 1000, indexMaxPly: ref.index.maxPly };
+  });
+
+  /**
+   * Opening repertoire deviation check: compares games from `gamesDb` (e.g. My Games)
+   * against the current repertoire database and returns the exact first move where each
+   * game leaves the repertoire.
+   */
+  r.post('/api/repertoire/deviations', (req) => {
+    const repId = String(req.body?.repertoire ?? '');
+    const gamesDbId = String(req.body?.gamesDb ?? '');
+    if (!repId || !gamesDbId) throw new HttpError(400, 'Δεν επιλέχθηκε βάση αναφοράς');
+    const rep = lib.handle(repId).db;
+    const gdb = lib.handle(gamesDbId).db;
+    const minMatchPly = Math.max(0, Math.min(30, num(req.body?.minMatchPly, 2)));
+    const maxGames = Math.max(10, Math.min(2000, num(req.body?.maxGames, 1000)));
+    const maxResults = Math.max(10, Math.min(500, num(req.body?.limit, 250)));
+
+    // Build repertoire index from all non-deleted games in the repertoire DB
+    const repRows = rep.db
+      .prepare(`SELECT id FROM games WHERE (flags & ${GF_DELETED}) = 0 ORDER BY id LIMIT 2000`)
+      .all() as Array<{ id: number }>;
+    const repIds = repRows.map((x) => x.id);
+    const repMoves = rep.moveDataBatch(repIds);
+    const repMetaMap = new Map(rep.rows(repIds).map((row) => [row.id, row]));
+    const repGames = [];
+    for (const id of repIds) {
+      const m = repMoves.get(id);
+      if (!m) continue;
+      const meta = repMetaMap.get(id);
+      const game = decodeGame(m.tokens, null, m.fen ?? START_FEN);
+      repGames.push({
+        id,
+        game,
+        meta: meta ? { event: meta.event, white: meta.white, black: meta.black } : undefined,
+      });
+    }
+    const index = buildRepertoireIndex(repGames);
+    const sideReq = String(req.body?.side ?? 'auto');
+    const mySide: RepSide = sideReq === 'white' || sideReq === 'black' ? sideReq : index.detectedSide;
+
+    // Scan most recent non-deleted games from the target games DB
+    const recentRows = gdb.db
+      .prepare(`SELECT id FROM games WHERE (flags & ${GF_DELETED}) = 0 ORDER BY date DESC, id DESC LIMIT ?`)
+      .all(maxGames) as Array<{ id: number }>;
+    const scanIds = recentRows.map((x) => x.id);
+    const gameMoves = gdb.moveDataBatch(scanIds);
+
+    const hits: Array<{ gameId: number; dev: ReturnType<typeof findGameDeviation> & object }> = [];
+    let totalDeviations = 0;
+    for (const id of scanIds) {
+      const m = gameMoves.get(id);
+      if (!m) continue;
+      const game = decodeGame(m.tokens, null, m.fen ?? START_FEN);
+      const dev = findGameDeviation(index, game, { minMatchPly, maxPly: 60, continuationPlies: 4 });
+      if (!dev) continue;
+      totalDeviations++;
+      if (hits.length < maxResults) hits.push({ gameId: id, dev });
+    }
+
+    const rowMap = new Map(gdb.rows(hits.map((h) => h.gameId)).map((row) => [row.id, row]));
+    const deviations = hits
+      .map((h) => {
+        const row = rowMap.get(h.gameId);
+        if (!row) return null;
+        return {
+          ...h.dev,
+          who: h.dev.deviator === mySide ? ('mine' as const) : ('opponent' as const),
+          game: row,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    return {
+      detectedSide: index.detectedSide,
+      mySide,
+      repertoirePositions: index.positions.size,
+      totalScanned: scanIds.length,
+      totalDeviations,
+      truncated: totalDeviations > deviations.length,
+      deviations,
+    };
+  });
+
+  /**
+   * Adds a deviating variation (from Deviation check) directly into the repertoire database,
+   * merging into the matching repertoire game when possible or appending a new game otherwise.
+   */
+  r.post('/api/repertoire/add-deviation', (req) => {
+    const repId = String(req.body?.repertoire ?? '');
+    if (!repId) throw new HttpError(400, 'Λείπει το αναγνωριστικό βάσης.');
+    const rep = lib.handle(repId).db;
+    const fenBefore = String(req.body?.fenBefore ?? '').trim();
+    const lineBefore = String(req.body?.lineBefore ?? '').trim();
+    const repGameId = num(req.body?.repGameId, 0);
+    const rawSans = Array.isArray(req.body?.sans) ? (req.body.sans as unknown[]).map((s) => String(s).trim()).filter(Boolean) : [];
+    if (!fenBefore || !rawSans.length) throw new HttpError(400, 'Η παρτίδα δεν έχει κινήσεις');
+
+    if (repGameId > 0) {
+      const stored = rep.getGame(repGameId);
+      if (stored && !(stored.row.flags & GF_DELETED)) {
+        const game = decodeGame(stored.tokens, stored.comments, stored.fen ?? START_FEN);
+        game.headers = { ...game.headers, ...stored.headers };
+        if (addDeviationToGame(game, fenBefore, rawSans)) {
+          const enc = encodeGame(game);
+          rep.replaceGame(repGameId, {
+            headers: game.headers,
+            tokens: enc.tokens,
+            comments: enc.comments,
+            fen: stored.fen,
+            flags: enc.flags,
+            plies: game.mainline().length,
+          });
+          lib.markChanged(repId);
+          invalidateViews(repId);
+          return { ok: true, merged: true, gameId: repGameId };
+        }
+      }
+    }
+
+    // Fallback: append a new repertoire line game
+    const pgnMoves = `${lineBefore ? `${lineBefore} ` : ''}${rawSans.join(' ')} *`;
+    const head = `[Event "Repertoire"]\n[White "?"]\n[Black "?"]\n[Result "*"]\n\n${pgnMoves}\n`;
+    const ids = insertPgn(repId, head);
+    return { ok: true, merged: false, gameId: ids[0] ?? 0 };
   });
 
   // -------------------------------------------------------------------------

@@ -4597,5 +4597,19 @@
   "{done}/{total} lessons": "{done}/{total} lições",
   "Annotated master games with interactive “what would you play?” moments": "Partidas comentadas de mestres com momentos interativos de “o que você jogaria?”",
   "Find & name squares fast on the board": "Encontre e nomeie casas rapidamente no tabuleiro",
-  "Best {n}": "Recorde {n}"
+  "Best {n}": "Recorde {n}",
+  "Variation added to the repertoire": "Variante adicionada ao repertório",
+  "Deviation check": "Verificar desvios",
+  "Compare a games database (e.g. My Games) against this repertoire to spot the exact first move where a game left your lines.": "Compare um banco de partidas (ex. Minhas Partidas) com este repertório para encontrar o primeiro lance exato em que uma partida saiu das suas linhas.",
+  "Games database": "Banco de partidas",
+  "Repertoire colour": "Cor do repertório",
+  "Check deviations": "Verificar desvios",
+  "Mine": "Meus",
+  "No deviations found for this filter.": "Nenhum desvio encontrado para este filtro.",
+  "First deviation": "Primeiro desvio",
+  "Expected": "Esperado",
+  "Played": "Jogado",
+  "Deviated": "Quem desviou",
+  "Open at move": "Abrir no lance",
+  "Scanned {0} games": "{0} partidas verificadas"
 }

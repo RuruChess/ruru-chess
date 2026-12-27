@@ -2046,5 +2046,19 @@
   "From here you can set up a position, use “Training”, start “Shared analysis”, or open Video, PDF and Screen Snip. Below you have Stockfish, Reference and Full analysis with Ruru Coach, and from the “View” menu you can also place moves below the board.": "Buradan konum kurabilir, \"Antrenman\" kullanabilir, \"Ortak analiz\" başlatabilir veya Video, PDF ve Ekran Kesiti açabilirsiniz. Altta Stockfish, Referans ve Ruru Coach ile Tam analiz yer alır; \"Görünüm\" menüsünden hamleleri tahtanın altına da alabilirsiniz.",
   "Skips the entire tutorial. Click “?” at the top right to restart anytime": "Tüm rehberi atlar. İstediğiniz zaman yeniden başlatmak için sağ üstteki \"?\" simgesine tıklayın",
   "Skip tutorial": "Rehberi atla",
-  "Got it": "Anladım"
+  "Got it": "Anladım",
+  "Variation added to the repertoire": "Varyant repertuara eklendi",
+  "Deviation check": "Sapma kontrolü",
+  "Compare a games database (e.g. My Games) against this repertoire to spot the exact first move where a game left your lines.": "Bir oyun veritabanını (ör. Oyunlarım) bu repertuarla karşılaştırarak bir oyunun hatlarınızdan ayrıldığı tam ilk hamleyi bulun.",
+  "Games database": "Oyun veritabanı",
+  "Repertoire colour": "Repertuar rengi",
+  "Checking…": "Kontrol ediliyor…",
+  "Check deviations": "Sapmaları kontrol et",
+  "Mine": "Benim",
+  "No deviations found for this filter.": "Bu filtre için sapma bulunamadı.",
+  "First deviation": "İlk sapma",
+  "Expected": "Beklenen",
+  "Played": "Oynanan",
+  "Deviated": "Sapan taraf",
+  "Open at move": "Hamlede aç"
 }

@@ -584,6 +584,7 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
           <RepertoirePane
             dbId={dbId}
             onOpenLine={(pgn) => openTab({ id: newTabId('game'), kind: 'game', title: L('Γραμμή ρεπερτορίου', 'Repertoire line'), pgn })}
+            onOpenGame={(targetDbId, gameId, ply) => openTab({ id: newTabId('game'), kind: 'game', title: '…', source: { dbId: targetDbId, gameId }, ply })}
             onShowGames={(refId, fen) => {
               const ref = library.find((d) => d.id === refId);
               openTab({ id: `db-${refId}`, kind: 'db', dbId: refId, title: ref?.name ?? 'DB', fen });
