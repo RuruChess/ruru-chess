@@ -14,10 +14,8 @@ import type { Lesson } from '../../core/assistant/voiceBoard.ts';
 import { WHISPER_SAMPLE_RATE } from '../../core/assistant/wav.ts';
 import { findPpocr } from '../books/ppocr.ts';
 import { HttpError } from '../library.ts';
-import { appLocalDir } from '../rename.ts';
+import { VOICE_MODEL, modelDir, modelInstalled } from './voiceModel.ts';
 
-const MODEL_FILES = ['hear.onnx', 'say.onnx', 'words.json'];
-const MODEL_MB = 146;
 /** closes when nobody spoke for so long; it opens again in under a second */
 const IDLE_MS = 10 * 60_000;
 /** the user went on talking: the next request is near, so the engine does not start in between */
@@ -32,7 +30,6 @@ interface Reply {
   ms?: [number, number];
 }
 
-const modelDir = (): string => process.env.KNIGHTBASE_SPEECH_DIR?.trim() || path.join(appLocalDir(), 'speech', 'base.en');
 /** half of the threads, so that the rest of the app stays quick; more than 4 do not help */
 const threads = () => Math.max(1, Math.min(4, Math.floor(os.availableParallelism() / 2)));
 
@@ -59,9 +56,9 @@ export class MoveEars {
   }
 
   status(): MoveEarsStatus {
-    const model = MODEL_FILES.every((f) => fs.existsSync(path.join(modelDir(), f)));
+    const model = modelInstalled();
     const runtime = Boolean(findPpocr()?.runtime);
-    return { ready: model && runtime, missingModelMb: model ? 0 : MODEL_MB, missingRuntime: !runtime, learned: this.letters().some((v) => v !== 0) };
+    return { ready: model && runtime, missingModelBytes: model ? 0 : VOICE_MODEL.bytes, missingRuntime: !runtime, learned: this.letters().some((v) => v !== 0) };
   }
 
   /** Starts the model, so that the first move does not wait for it. */

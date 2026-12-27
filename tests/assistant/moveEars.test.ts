@@ -7,6 +7,7 @@ import { NO_LETTERS } from '../../src/core/assistant/spokenMove.ts';
 import { encodePcm16kWav } from '../../src/core/assistant/wav.ts';
 import { START_FEN } from '../../src/core/chess.ts';
 import { MoveEars, wavSamples } from '../../src/server/assistant/moveEars.ts';
+import { VOICE_MODEL } from '../../src/server/assistant/voiceModel.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-ears-'));
 const env = { speech: process.env.KNIGHTBASE_SPEECH_DIR, pack: process.env.KNIGHTBASE_PPOCR_DIR };
@@ -65,7 +66,7 @@ describe('spoken moves on this computer', () => {
   it('says what is missing and how big it is, and has nothing else to fall back to', async () => {
     process.env.KNIGHTBASE_SPEECH_DIR = path.join(dir, 'none');
     process.env.KNIGHTBASE_PPOCR_DIR = path.join(dir, 'none');
-    expect(open().status()).toEqual({ ready: false, missingModelMb: 146, missingRuntime: true, learned: false });
+    expect(open().status()).toEqual({ ready: false, missingModelBytes: VOICE_MODEL.bytes, missingRuntime: true, learned: false });
     await expect(ears!.hear(sound, { fen: START_FEN }, never)).rejects.toMatchObject({ status: 409 });
     expect(quiet).toBe(0);
     process.env.KNIGHTBASE_PPOCR_DIR = dir;
@@ -92,7 +93,7 @@ describe('spoken moves on this computer', () => {
       for (const f of ['runtime.cjs', 'det', 'rec', 'dict']) fs.writeFileSync(path.join(ppDir, f), '');
       fs.writeFileSync(path.join(ppDir, 'ppocr.json'), JSON.stringify({ runtime: 'runtime.cjs', det: 'det', rec: 'rec', dict: 'dict' }));
 
-      expect(me.status()).toMatchObject({ ready: false, missingModelMb: 146, missingRuntime: false });
+      expect(me.status()).toMatchObject({ ready: false, missingModelBytes: VOICE_MODEL.bytes, missingRuntime: false });
     } finally {
       if (prevLocal === undefined) delete process.env.LOCALAPPDATA;
       else process.env.LOCALAPPDATA = prevLocal;

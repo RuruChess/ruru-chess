@@ -415,6 +415,7 @@
   "Το μέλος «{0}» βγαίνει έξω από το αρχείο": "The entry “{0}” extends past the end of the file",
   "Το μοντέλο ανάγνωσης δεν ξεκίνησε σε 3 λεπτά": "The reading model did not start within 3 minutes",
   "Το μοντέλο ανάγνωσης δεν ξεκίνησε: {0}": "The reading model did not start: {0}",
+  "Το μοντέλο φωνής δεν έχει το αρχείο {0}": "The speech model has no file {0}",
   "Το μοντέλο φωνής έκλεισε": "The speech model closed",
   "Το μοντέλο Whisper \"{0}\" δεν είναι εγκατεστημένο.": "The Whisper model “{0}” is not installed.",
   "Το πακέτο δεν έχει τα αρχεία της Maia-2": "The pack does not contain the Maia-2 files",

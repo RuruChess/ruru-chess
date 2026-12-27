@@ -415,6 +415,7 @@
   "Το μέλος «{0}» βγαίνει έξω από το αρχείο": "O item “{0}” ultrapassa o fim do arquivo",
   "Το μοντέλο ανάγνωσης δεν ξεκίνησε σε 3 λεπτά": "O modelo de leitura não iniciou em 3 minutos",
   "Το μοντέλο ανάγνωσης δεν ξεκίνησε: {0}": "O modelo de leitura não iniciou: {0}",
+  "Το μοντέλο φωνής δεν έχει το αρχείο {0}": "O modelo de voz não tem o arquivo {0}",
   "Το μοντέλο φωνής έκλεισε": "O modelo de voz foi encerrado",
   "Το μοντέλο Whisper \"{0}\" δεν είναι εγκατεστημένο.": "O modelo do Whisper “{0}” não está instalado.",
   "Το πακέτο δεν έχει τα αρχεία της Maia-2": "O pacote não tem os arquivos da Maia-2",

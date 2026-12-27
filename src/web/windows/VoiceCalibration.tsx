@@ -51,11 +51,7 @@ export function VoiceCalibrationDialog({ onDone, onClose }: { onDone: () => void
         const status = await api.get<MoveEarsStatus>('/api/assistant/moves');
         if (!alive) return;
         if (!status.ready) {
-          const missing = [
-            status.missingModelMb ? Lv('το μοντέλο φωνής ({mb} MB)', 'the speech model ({mb} MB)', { mb: status.missingModelMb }) : '',
-            status.missingRuntime ? L('το Πακέτο σκαναρισμένων βιβλίων', 'the Scan Pack') : '',
-          ].filter(Boolean);
-          setErr(Lv('Για κινήσεις με τη φωνή λείπει: {what}', 'Missing for spoken moves: {what}', { what: missing.join(', ') }));
+          setErr(L('Λείπει το μοντέλο φωνής: πάτησε το μικρόφωνο', 'The speech model is missing: press the microphone'));
           setPhase('error');
           return;
         }

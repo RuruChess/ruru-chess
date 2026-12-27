@@ -370,11 +370,19 @@ export interface AiAnnotateRepertoireStats {
   side: RepertoireSide;
 }
 
+/** The download of the speech model for spoken moves. */
+export interface ModelDownload {
+  status: 'downloading' | 'done' | 'error';
+  got: number;
+  total: number;
+  error?: string;
+}
+
 /** Can this computer hear spoken moves? */
 export interface MoveEarsStatus {
   ready: boolean;
-  /** size of the speech model if it is missing, in MB */
-  missingModelMb: number;
+  /** size of the speech model if it is missing */
+  missingModelBytes: number;
   /** the Scan Pack, which has the program that runs the model */
   missingRuntime: boolean;
   /** something is stored about this voice */

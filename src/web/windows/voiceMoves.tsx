@@ -30,6 +30,7 @@ import {
   unlockSpeech,
 } from '../speech.ts';
 import { VoiceCalibrationDialog } from './VoiceCalibration.tsx';
+import { VoiceDownload } from './VoiceDownload.tsx';
 
 const CLOSE_AFTER_MS = 5 * 60_000;
 /** the sound leaves the speakers a little later than it is played */
@@ -87,6 +88,10 @@ export interface VoiceMoves {
   openCalibration: () => void;
   closeCalibration: () => void;
   onCalibrated: () => void;
+  /** true when the 1-click install dialog for speech model / Scan Pack is open */
+  download: boolean;
+  closeDownload: () => void;
+  downloaded: () => void;
   toggle: () => void;
   pushDown: () => void;
   pushUp: () => void;
@@ -119,6 +124,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   const [line, setLine] = useState<Line | null>(null);
   const [earsStatus, setEarsStatus] = useState<MoveEarsStatus | null>(null);
   const [calibrating, setCalibrating] = useState(false);
+  const [download, setDownload] = useState(false);
   const voice = useRef(newVoiceBoard());
   const mic = useRef<MicHandle | null>(null);
   const holdingRef = useRef(false);
@@ -139,7 +145,8 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   useEffect(() => {
     if (!active) return;
     refreshStatus();
-    return onServerEvent('scanPack', refreshStatus);
+    const offs = [onServerEvent('scanPack', refreshStatus), onServerEvent('voiceModel', refreshStatus)];
+    return () => offs.forEach((off) => off());
   }, [active, refreshStatus]);
 
   const show = useCallback((l: Line | null, ms = 6000) => {
@@ -237,7 +244,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     [ctrl, close, show],
   );
 
-  const open = useCallback(async () => {
+  const open = useCallback(async (asked = false) => {
     unlockSpeech();
     if (mic.current) return;
     let stopped = false;
@@ -280,11 +287,10 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
       setEarsStatus(status);
       if (stopped) return;
       if (!status.ready) {
-        const missing = [
-          status.missingModelMb ? Lv('το μοντέλο φωνής ({mb} MB)', 'the speech model ({mb} MB)', { mb: status.missingModelMb }) : '',
-          status.missingRuntime ? L('το Πακέτο σκαναρισμένων βιβλίων', 'the Scan Pack') : '',
-        ].filter(Boolean);
-        return fail(Lv('Για κινήσεις με τη φωνή λείπει: {what}', 'Missing for spoken moves: {what}', { what: missing.join(', ') }));
+        close();
+        if (asked) setDownload(true);
+        else show({ kind: 'text', text: L('Λείπει το μοντέλο φωνής: πάτησε το μικρόφωνο', 'The speech model is missing: press the microphone') });
+        return;
       }
       real = await openMoveMic(
         (block) => {
@@ -359,8 +365,15 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
 
   const toggle = useCallback(() => {
     if (mic.current) close();
-    else void open();
+    else void open(true);
   }, [open, close]);
+
+  const closeDownload = useCallback(() => setDownload(false), []);
+  const downloaded = useCallback(() => {
+    setDownload(false);
+    refreshStatus();
+    void open(true);
+  }, [open, refreshStatus]);
 
   const pushDown = useCallback(() => {
     if (!now.current.pushToTalk || holdingRef.current) return;
@@ -368,7 +381,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     // the app stops talking when the user wants to
     cancelSpeech();
     if (!mic.current) {
-      void open();
+      void open(true);
       return;
     }
     mic.current.startPush();
@@ -474,6 +487,9 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     openCalibration,
     closeCalibration,
     onCalibrated,
+    download,
+    closeDownload,
+    downloaded,
     toggle,
     pushDown,
     pushUp,
@@ -482,7 +498,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   };
 }
 
-export function VoiceButton({ voice: { state, pushToTalk, line, toggle, pushDown, pushUp, levelRef } }: { voice: VoiceMoves }) {
+export function VoiceButton({ voice: { state, pushToTalk, line, toggle, pushDown, pushUp, levelRef, download, closeDownload, downloaded } }: { voice: VoiceMoves }) {
   const title = pushToTalk
     ? state === 'ptt'
       ? L('Μίλα τώρα… άφησε για αποστολή', 'Speak now… release to send')
@@ -493,21 +509,24 @@ export function VoiceButton({ voice: { state, pushToTalk, line, toggle, pushDown
         ? L('Κοιμάμαι. Πες «wake up»', 'Asleep. Say "wake up"')
         : L('Σε ακούω. Κλείσιμο με Alt+M', 'Listening. Alt+M closes it');
   return (
-    <button
-      type="button"
-      className={`icon-btn voice-mic ${state}${line?.kind === 'again' ? ' again' : ''}`}
-      title={title}
-      aria-label={title}
-      aria-pressed={state !== 'off' && state !== 'standby'}
-      onClick={pushToTalk ? undefined : toggle}
-      onPointerDown={pushToTalk ? (e) => { e.preventDefault(); pushDown(); } : undefined}
-      onPointerUp={pushToTalk ? () => pushUp() : undefined}
-      onPointerLeave={pushToTalk ? () => pushUp() : undefined}
-      onPointerCancel={pushToTalk ? () => pushUp() : undefined}
-    >
-      {state === 'asleep' ? <Moon size={16} /> : <Mic size={16} />}
-      {(state === 'on' || state === 'ptt') && <span ref={levelRef} className="level" />}
-    </button>
+    <>
+      <button
+        type="button"
+        className={`icon-btn voice-mic ${state}${line?.kind === 'again' ? ' again' : ''}`}
+        title={title}
+        aria-label={title}
+        aria-pressed={state !== 'off' && state !== 'standby'}
+        onClick={pushToTalk ? undefined : toggle}
+        onPointerDown={pushToTalk ? (e) => { e.preventDefault(); pushDown(); } : undefined}
+        onPointerUp={pushToTalk ? () => pushUp() : undefined}
+        onPointerLeave={pushToTalk ? () => pushUp() : undefined}
+        onPointerCancel={pushToTalk ? () => pushUp() : undefined}
+      >
+        {state === 'asleep' ? <Moon size={16} /> : <Mic size={16} />}
+        {(state === 'on' || state === 'ptt') && <span ref={levelRef} className="level" />}
+      </button>
+      {download && <VoiceDownload onClose={closeDownload} onReady={downloaded} />}
+    </>
   );
 }
 

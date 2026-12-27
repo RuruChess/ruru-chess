@@ -31,6 +31,7 @@ import {
   transcribeAudioWithProvider,
 } from './providers.ts';
 import { analyzePersonalizedEndgamesServer, type AssistantServices } from './registry.ts';
+import { registerVoiceModel } from './voiceModel.ts';
 import { WhisperManager, type WhisperModelId } from './whisper.ts';
 
 export interface SavedPreviewResult {
@@ -194,7 +195,8 @@ export function registerAssistant(
   r.del('/api/assistant/whisper', () => whisper.uninstall());
 
   // 2d. Spoken moves at the board: only on this computer, no fallback
-  r.get('/api/assistant/moves', () => ears.status());
+  const modelDownload = registerVoiceModel(r);
+  r.get('/api/assistant/moves', () => ({ ...ears.status(), download: modelDownload() }));
 
   r.post('/api/assistant/moves/open', async () => {
     await ears.open();

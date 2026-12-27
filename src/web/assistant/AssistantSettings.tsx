@@ -420,7 +420,7 @@ export function AssistantSettings() {
           <div className="ras-whisper-head">
             <div className="ras-whisper-title">
               <Mic size={15} aria-hidden />
-              <strong>{L('Τοπική φωνητική αναγνώριση (Whisper)', 'Local voice recognition (Whisper)')}</strong>
+              <strong>{L('Τοπική φωνή για AI chat (Whisper)', 'Local voice for AI chat (Whisper)')}</strong>
               {whisper.ready ? (
                 <span className="ras-status-ok">
                   {L('Έτοιμο', 'Ready')} ({whisper.activeModel === 'turbo' ? 'Turbo' : 'Small'})
@@ -438,8 +438,8 @@ export function AssistantSettings() {
           </div>
           <p className="muted small" style={{ margin: 0 }}>
             {L(
-              'Τρέχει 100% τοπικά στον υπολογιστή σου με whisper.cpp (μηδέν API limits, υψηλή ακρίβεια σε Ελληνικά, Αγγλικά και σκάκι, χωρίς να κόβει τις προτάσεις σου σε μικρές παύσεις).',
-              'Runs 100% locally on your machine with whisper.cpp (zero API limits, high accuracy in Greek, English, and chess, without cutting off your sentences on short pauses).',
+              'Αυτά τα μοντέλα Whisper χρησιμοποιούνται μόνο για το AI chat του Ruru Assistant (100% τοπικά με whisper.cpp, σε Ελληνικά και Αγγλικά). Οι φωνητικές κινήσεις στη σκακιέρα και στο Blindfold χρησιμοποιούν ξεχωριστό ελαφρύ μοντέλο που εγκαθίσταται με 1 κλικ από το μικρόφωνο της σκακιέρας.',
+              'These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.',
             )}
           </p>
 
