@@ -2074,5 +2074,20 @@
   "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "PGN dagi yurishlari bor har bir vaziyat yoki partiya to'plamda mashqqa aylanadi. PGN matnini joylashtiring yoki .pgn faylini tanlang.",
   "mistakes": "xatolar",
   "total time": "umumiy vaqt",
-  "Mistakes": "Xatolar"
+  "Mistakes": "Xatolar",
+  "Sort (drag edge to resize column)": "Saralash (ustun kengligini o'zgartirish uchun chetini torting)",
+  "Drag to resize · double-click to reset": "O'lchamni o'zgartirish uchun torting · tiklash uchun ikki marta bosing",
+  "Group": "Guruh",
+  "Group / Category…": "Guruh / Toifa…",
+  "Database groups": "Baza guruhlari",
+  "Groups": "Guruhlar",
+  "Delete group": "Guruhni o'chirish",
+  "New database category": "Yangi baza toifasi",
+  "New group": "Yangi guruh",
+  "Database group": "Baza guruhi",
+  "No group": "Guruhsiz",
+  "New category (e.g. Endgames, Club)…": "Yangi toifa (mas. Endshpil, Klub)…",
+  "New database group": "Yangi baza guruhi",
+  "Category name": "Toifa nomi",
+  "e.g. Openings, Tournaments, Study…": "mas. Debyutlar, Turnirlar, O'rganish…"
 }

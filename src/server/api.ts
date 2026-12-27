@@ -502,12 +502,24 @@ export function registerApi(
     return { count: v.ids.length, offset, rows: rdb(req).rows(slice) };
   });
 
-  /** Position of a game in the list (for "next / previous game"). */
+  /** Position of a game in the list (for "next / previous game"). Falls back to natural DB order if viewKey is missing or expired. */
   r.get('/api/db/:id/neighbors', (req) => {
-    const v = getView(req, req.query.get('key') ?? '');
+    const key = req.query.get('key') ?? '';
     const gid = num(req.query.get('game'));
-    const i = v.ids.indexOf(gid);
-    return { index: i, prev: i > 0 ? v.ids.at(i - 1) : null, next: i >= 0 && i + 1 < v.ids.length ? v.ids.at(i + 1) : null, count: v.ids.length };
+    const cached = key && key.startsWith(`${req.params.id}:`) ? views.get(key) : undefined;
+    if (cached) {
+      cached.at = Date.now();
+      const i = cached.ids.indexOf(gid);
+      if (i >= 0) {
+        return { index: i, prev: i > 0 ? cached.ids.at(i - 1) : null, next: i + 1 < cached.ids.length ? cached.ids.at(i + 1) : null, count: cached.ids.length };
+      }
+    }
+    const gdb = rdb(req);
+    const prevRow = gdb.db.prepare(`SELECT id FROM games WHERE id < ? AND (flags & ${GF_DELETED}) = 0 ORDER BY id DESC LIMIT 1`).get(gid) as { id: number } | undefined;
+    const nextRow = gdb.db.prepare(`SELECT id FROM games WHERE id > ? AND (flags & ${GF_DELETED}) = 0 ORDER BY id ASC LIMIT 1`).get(gid) as { id: number } | undefined;
+    const posRow = gdb.db.prepare(`SELECT count(*) AS n FROM games WHERE id < ? AND (flags & ${GF_DELETED}) = 0`).get(gid) as { n: number };
+    const totalRow = gdb.db.prepare(`SELECT count(*) AS n FROM games WHERE (flags & ${GF_DELETED}) = 0`).get() as { n: number };
+    return { index: posRow.n, prev: prevRow?.id ?? null, next: nextRow?.id ?? null, count: totalRow.n };
   });
 
   r.get('/api/db/:id/game/:gid', (req) => {

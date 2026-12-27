@@ -2074,5 +2074,20 @@
   "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "Cada posición o partida del PGN con jugadas se convierte en un ejercicio del lote. Pega texto PGN o elige un archivo .pgn.",
   "mistakes": "errores",
   "total time": "tiempo total",
-  "Mistakes": "Errores"
+  "Mistakes": "Errores",
+  "Sort (drag edge to resize column)": "Ordenar (arrastra el borde para cambiar el ancho)",
+  "Drag to resize · double-click to reset": "Arrastra para redimensionar · doble clic para restablecer",
+  "Group": "Grupo",
+  "Group / Category…": "Grupo / Categoría…",
+  "Database groups": "Grupos de bases",
+  "Groups": "Grupos",
+  "Delete group": "Eliminar grupo",
+  "New database category": "Nueva categoría de bases",
+  "New group": "Nuevo grupo",
+  "Database group": "Grupo de la base",
+  "No group": "Sin grupo",
+  "New category (e.g. Endgames, Club)…": "Nueva categoría (p. ej. Finales, Club)…",
+  "New database group": "Nuevo grupo de bases",
+  "Category name": "Nombre de la categoría",
+  "e.g. Openings, Tournaments, Study…": "p. ej. Aperturas, Torneos, Estudio…"
 }

@@ -14,10 +14,30 @@ export const BIG_DB = 100_000;
 /** "Recent": databases opened within this many days. */
 export const RECENT_DAYS = 30;
 
+export const GROUP_WHITE = '__white';
+export const GROUP_BLACK = '__black';
+export const BUILTIN_GROUPS = [GROUP_WHITE, GROUP_BLACK] as const;
+
+export function groupDisplayLabel(groupId: string): string {
+  if (groupId === GROUP_WHITE) return L('Με Λευκά', 'With White');
+  if (groupId === GROUP_BLACK) return L('Με Μαύρα', 'With Black');
+  return groupId;
+}
+
 export interface LibContext {
   /** IDs of favorite databases */
   favorites: string[];
   now: number;
+  /** Active database group filter (null/undefined = all groups) */
+  group?: string | null;
+  /** Map of dbId -> groupId */
+  dbGroups?: Record<string, string>;
+}
+
+/** Does the database belong to the active group filter? */
+export function matchesGroup(db: DbInfo, ctx: LibContext): boolean {
+  if (!ctx.group) return true;
+  return (ctx.dbGroups?.[db.id] ?? '') === ctx.group;
 }
 
 /** Does the database match the filter? */
@@ -54,10 +74,10 @@ export function sortDbs(list: DbInfo[], sort: LibSort): DbInfo[] {
   });
 }
 
-/** Visible databases: search, filter, and sort. */
+/** Visible databases: search, filter, group, and sort. */
 export function visibleDbs(list: DbInfo[], q: string, f: LibFilter, sort: LibSort, ctx: LibContext): DbInfo[] {
   return sortDbs(
-    list.filter((d) => inFilter(d, f, ctx) && matchesQuery(d, q)),
+    list.filter((d) => inFilter(d, f, ctx) && matchesGroup(d, ctx) && matchesQuery(d, q)),
     sort,
   );
 }

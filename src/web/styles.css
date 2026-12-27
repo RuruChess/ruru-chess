@@ -821,7 +821,6 @@ button:focus-visible,
 }
 
 .gl-head {
-  display: flex;
   border-bottom: 1px solid var(--border-strong);
   background: var(--panel-2);
   font-weight: 600;
@@ -830,12 +829,50 @@ button:focus-visible,
   overflow: hidden;
 }
 
+.gl-head-inner {
+  display: flex;
+}
+
 .gl-head .gl-cell {
+  position: relative;
   cursor: pointer;
   display: flex;
   align-items: center;
   gap: 3px;
-  padding: 5px 6px;
+  padding: 5px 8px 5px 6px;
+}
+
+.gl-head .gl-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gl-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.gl-resizer::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  right: 2px;
+  width: 1px;
+  background: var(--border);
+  opacity: 0.65;
+}
+
+.gl-resizer:hover::after {
+  width: 2px;
+  right: 1px;
+  background: var(--accent);
+  opacity: 1;
 }
 
 .gl-head .gl-cell.right {
@@ -4846,6 +4883,82 @@ button.support:hover:not(:disabled) {
 
 .lib-chip.on .n {
   color: inherit;
+}
+
+.lib-group-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  order: 2;
+  flex-basis: 100%;
+  padding-top: 2px;
+}
+
+.lib-group-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-right: 2px;
+}
+
+.lib-group-wrap {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+}
+
+.lib-group-chip {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.lib-group-add {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.lib-group-add:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.lib-group-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: -4px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+.lib-group-del:hover {
+  background: var(--bg-2);
+  color: var(--danger);
+}
+
+.lib-group-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.db-badge.group {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .lib-sort {

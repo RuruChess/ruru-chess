@@ -193,6 +193,26 @@ export function BoardWindow({
   /** Book View: clean book-page reading layout inside the notation column (manual toggle only; never auto-opens) */
   const [bookView, setBookView] = useState(false);
   const neighborBusyRef = useRef(false);
+  const [neighborInfo, setNeighborInfo] = useState<{ prev: number | null; next: number | null; index: number; count: number } | null>(null);
+  useEffect(() => {
+    if (!source?.dbId) {
+      setNeighborInfo(null);
+      return;
+    }
+    let alive = true;
+    const keyParam = source.viewKey ? `key=${encodeURIComponent(source.viewKey)}&` : '';
+    api
+      .get<{ prev: number | null; next: number | null; index: number; count: number }>(`/api/db/${source.dbId}/neighbors?${keyParam}game=${source.gameId}`)
+      .then((r) => {
+        if (alive) setNeighborInfo(r);
+      })
+      .catch(() => {
+        if (alive) setNeighborInfo(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [source?.dbId, source?.gameId, source?.viewKey]);
   /** live game from the host (when joined as a guest in shared analysis over Watch Live) */
   const [remoteLive, setRemoteLive] = useState<ShareLiveInfo | null>(null);
   const [shareEmote, setShareEmote] = useState<ShareEmote | null>(null);
@@ -1270,10 +1290,14 @@ export function BoardWindow({
   };
 
   const gotoNeighbor = async (dir: 1 | -1) => {
-    if (neighborBusyRef.current || !source?.viewKey || !confirmDiscard()) return;
+    if (neighborBusyRef.current || !source?.dbId || !confirmDiscard()) return;
     neighborBusyRef.current = true;
     try {
-      const r = await api.get<{ prev: number | null; next: number | null }>(`/api/db/${source.dbId}/neighbors?key=${encodeURIComponent(source.viewKey)}&game=${source.gameId}`);
+      const keyParam = source.viewKey ? `key=${encodeURIComponent(source.viewKey)}&` : '';
+      const r = await api.get<{ prev: number | null; next: number | null; index: number; count: number }>(
+        `/api/db/${source.dbId}/neighbors?${keyParam}game=${source.gameId}`,
+      );
+      setNeighborInfo(r);
       const id = dir > 0 ? r.next : r.prev;
       if (!id) return;
       const g = await api.get<{ pgn: string }>(`/api/db/${source.dbId}/game/${id}`);
@@ -1605,7 +1629,7 @@ export function BoardWindow({
       case 'ArrowUp':
       case 'ArrowDown': {
         const dir = e.key === 'ArrowDown' ? 1 : -1;
-        if (ctrlKey && !e.altKey && source?.viewKey) {
+        if (ctrlKey && !e.altKey && source?.dbId) {
           void gotoNeighbor(dir);
           break;
         }
@@ -1644,13 +1668,13 @@ export function BoardWindow({
         if (!ctrl.node.isRoot) ctrl.deleteRemaining(ctrl.node);
         break;
       case 'PageDown':
-        if (!ctrlKey && !e.altKey && source?.viewKey && !t?.closest('.pdf-body')) {
+        if (!ctrlKey && !e.altKey && source?.dbId && !t?.closest('.pdf-body')) {
           void gotoNeighbor(1);
           break;
         }
         return;
       case 'PageUp':
-        if (!ctrlKey && !e.altKey && source?.viewKey && !t?.closest('.pdf-body')) {
+        if (!ctrlKey && !e.altKey && source?.dbId && !t?.closest('.pdf-body')) {
           void gotoNeighbor(-1);
           break;
         }
@@ -2160,13 +2184,23 @@ export function BoardWindow({
         </button>
         <VoiceButton voice={voice} />
         <VoiceCalibrateButton voice={voice} />
-        {source?.viewKey && (
+        {source?.dbId && (
           <>
             <span className="sep" />
-            <button className="icon-btn" title={`${L('Προηγούμενη παρτίδα', 'Previous game')} (Ctrl+↑ / PageUp)`} onClick={() => void gotoNeighbor(-1)}>
+            <button
+              className="icon-btn"
+              disabled={neighborInfo !== null && neighborInfo.prev === null}
+              title={`${L('Προηγούμενη παρτίδα', 'Previous game')}${neighborInfo && neighborInfo.count > 0 ? ` (${neighborInfo.index + 1}/${neighborInfo.count})` : ''} (Ctrl+↑ / PageUp)`}
+              onClick={() => void gotoNeighbor(-1)}
+            >
               <SkipBack size={16} />
             </button>
-            <button className="icon-btn" title={`${L('Επόμενη παρτίδα', 'Next game')} (Ctrl+↓ / PageDown)`} onClick={() => void gotoNeighbor(1)}>
+            <button
+              className="icon-btn"
+              disabled={neighborInfo !== null && neighborInfo.next === null}
+              title={`${L('Επόμενη παρτίδα', 'Next game')}${neighborInfo && neighborInfo.count > 0 ? ` (${neighborInfo.index + 1}/${neighborInfo.count})` : ''} (Ctrl+↓ / PageDown)`}
+              onClick={() => void gotoNeighbor(1)}
+            >
               <SkipForward size={16} />
             </button>
           </>

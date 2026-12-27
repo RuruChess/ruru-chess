@@ -2074,5 +2074,20 @@
   "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "PGN 中每个带有招法的局面或对局都会成为该习题集中的一道练习。粘贴 PGN 文本或选择 .pgn 文件。",
   "mistakes": "错题",
   "total time": "总用时",
-  "Mistakes": "错题"
+  "Mistakes": "错题",
+  "Sort (drag edge to resize column)": "排序（拖动边缘可调整列宽）",
+  "Drag to resize · double-click to reset": "拖动调整宽度 · 双击恢复默认",
+  "Group": "分组",
+  "Group / Category…": "分组 / 分类…",
+  "Database groups": "棋谱库分组",
+  "Groups": "分组",
+  "Delete group": "删除分组",
+  "New database category": "新建棋谱库分类",
+  "New group": "新建分组",
+  "Database group": "棋谱库分组",
+  "No group": "无分组",
+  "New category (e.g. Endgames, Club)…": "新建分类（例如：残局、俱乐部）…",
+  "New database group": "新建棋谱库分组",
+  "Category name": "分类名称",
+  "e.g. Openings, Tournaments, Study…": "例如：开局、赛事、学习…"
 }

@@ -2074,5 +2074,20 @@
   "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "PGN içindeki hamleli her konum veya oyun sette bir alıştırmaya dönüşür. PGN metni yapıştırın veya .pgn dosyası seçin.",
   "mistakes": "hatalar",
   "total time": "toplam süre",
-  "Mistakes": "Hatalar"
+  "Mistakes": "Hatalar",
+  "Sort (drag edge to resize column)": "Sırala (sütunu boyutlandırmak için kenarı sürükleyin)",
+  "Drag to resize · double-click to reset": "Boyutlandırmak için sürükleyin · sıfırlamak için çift tıklayın",
+  "Group": "Grup",
+  "Group / Category…": "Grup / Kategori…",
+  "Database groups": "Veritabanı grupları",
+  "Groups": "Gruplar",
+  "Delete group": "Grubu sil",
+  "New database category": "Yeni veritabanı kategorisi",
+  "New group": "Yeni grup",
+  "Database group": "Veritabanı grubu",
+  "No group": "Grup yok",
+  "New category (e.g. Endgames, Club)…": "Yeni kategori (ör. Oyunsonu, Kulüp)…",
+  "New database group": "Yeni veritabanı grubu",
+  "Category name": "Kategori adı",
+  "e.g. Openings, Tournaments, Study…": "ör. Açılışlar, Turnuvalar, Çalışma…"
 }

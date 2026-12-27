@@ -2074,5 +2074,20 @@
   "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "Каждая позиция или партия с ходами в PGN станет задачей в наборе. Вставьте текст PGN или выберите файл .pgn.",
   "mistakes": "ошибки",
   "total time": "общее время",
-  "Mistakes": "Ошибки"
+  "Mistakes": "Ошибки",
+  "Sort (drag edge to resize column)": "Сортировка (потяните границу, чтобы изменить ширину)",
+  "Drag to resize · double-click to reset": "Потяните для изменения ширины · двойной клик для сброса",
+  "Group": "Группа",
+  "Group / Category…": "Группа / Категория…",
+  "Database groups": "Группы баз данных",
+  "Groups": "Группы",
+  "Delete group": "Удалить группу",
+  "New database category": "Новая категория баз данных",
+  "New group": "Новая группа",
+  "Database group": "Группа базы данных",
+  "No group": "Без группы",
+  "New category (e.g. Endgames, Club)…": "Новая категория (напр. Эндшпиль, Клуб)…",
+  "New database group": "Новая группа баз данных",
+  "Category name": "Название категории",
+  "e.g. Openings, Tournaments, Study…": "напр. Дебюты, Турниры, Изучение…"
 }

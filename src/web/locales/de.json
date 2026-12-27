@@ -2074,5 +2074,20 @@
   "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "Jede Stellung oder Partie mit Zügen im PGN wird eine Aufgabe im Set. Füge PGN-Text ein oder wähle eine .pgn-Datei.",
   "mistakes": "Fehler",
   "total time": "Gesamtzeit",
-  "Mistakes": "Fehler"
+  "Mistakes": "Fehler",
+  "Sort (drag edge to resize column)": "Sortieren (Rand ziehen, um Spaltenbreite zu ändern)",
+  "Drag to resize · double-click to reset": "Ziehen zum Ändern · Doppelklick zum Zurücksetzen",
+  "Group": "Gruppe",
+  "Group / Category…": "Gruppe / Kategorie…",
+  "Database groups": "Datenbankgruppen",
+  "Groups": "Gruppen",
+  "Delete group": "Gruppe löschen",
+  "New database category": "Neue Datenbankkategorie",
+  "New group": "Neue Gruppe",
+  "Database group": "Datenbankgruppe",
+  "No group": "Keine Gruppe",
+  "New category (e.g. Endgames, Club)…": "Neue Kategorie (z. B. Endspiele, Verein)…",
+  "New database group": "Neue Datenbankgruppe",
+  "Category name": "Name der Kategorie",
+  "e.g. Openings, Tournaments, Study…": "z. B. Eröffnungen, Turniere, Studium…"
 }

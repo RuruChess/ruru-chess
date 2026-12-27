@@ -4627,5 +4627,20 @@
   "Cycle {0} (mistakes only): {1} / {2}": "Ciclo {0} (apenas erros): {1} / {2}",
   "Repeat only mistakes ({0})": "Repetir apenas os erros ({0})",
   "New mistakes-only cycle ({0})": "Novo ciclo apenas com erros ({0})",
-  "{0} puzzles in {1} ({2} days), {3}% correct, {4} mistakes{5}.": "{0} exercícios em {1} ({2} dias), {3}% certos, {4} erros{5}."
+  "{0} puzzles in {1} ({2} days), {3}% correct, {4} mistakes{5}.": "{0} exercícios em {1} ({2} dias), {3}% certos, {4} erros{5}.",
+  "Sort (drag edge to resize column)": "Ordenar (arraste a borda para redimensionar a coluna)",
+  "Drag to resize · double-click to reset": "Arraste para redimensionar · clique duplo para restaurar",
+  "Group": "Grupo",
+  "Group / Category…": "Grupo / Categoria…",
+  "Database groups": "Grupos de bancos",
+  "Groups": "Grupos",
+  "Delete group": "Excluir grupo",
+  "New database category": "Nova categoria de bancos",
+  "New group": "Novo grupo",
+  "Database group": "Grupo do banco",
+  "No group": "Sem grupo",
+  "New category (e.g. Endgames, Club)…": "Nova categoria (ex. Finais, Clube)…",
+  "New database group": "Novo grupo de bancos",
+  "Category name": "Nome da categoria",
+  "e.g. Openings, Tournaments, Study…": "ex. Aberturas, Torneios, Estudo…"
 }

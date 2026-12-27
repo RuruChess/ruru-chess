@@ -4,7 +4,7 @@
  * Friends in the right column (or, via a toggle button, local computer files).
  */
 import { useEffect, useRef, useState } from 'react';
-import { FolderOpen, Plus, FilePlus2, Database, Star, Clipboard, FileText, Archive, MoreVertical, X, Folder, ChevronRight, HardDrive, Download, Search, PanelRightClose, PanelRightOpen, BookOpen, Users, Send, Settings2, RefreshCw, GraduationCap } from 'lucide-react';
+import { FolderOpen, Plus, FilePlus2, Database, Star, Clipboard, FileText, Archive, MoreVertical, X, Folder, ChevronRight, HardDrive, Download, Search, PanelRightClose, PanelRightOpen, BookOpen, Users, Send, Settings2, RefreshCw, GraduationCap, FolderKanban } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
 import { api, pickFiles, type DbInfo, type JobInfo } from '../api.ts';
 import { L, fmtBytes, fmtNum } from '../i18n.ts';
@@ -14,7 +14,7 @@ import { BookDialog, ImproveDialog, ReferenceDownload, ReindexDialog, Unannotate
 import { NameEditorDialog } from '../components/NameEditorDialog.tsx';
 import { SupportButton, UpdateBanner } from '../components/About.tsx';
 import { BOARD_THEMES, DEFAULT_BOARD_THEME, pieceUrl } from '../components/Board.tsx';
-import { BIG_DB, LIB_FILTERS, LIB_SORTS, RECENT_DAYS, dbBadges, folderLabel, inFilter, visibleDbs, type BadgeKind, type LibFilter, type LibSort } from '../libraryView.ts';
+import { BIG_DB, BUILTIN_GROUPS, LIB_FILTERS, LIB_SORTS, RECENT_DAYS, dbBadges, folderLabel, groupDisplayLabel, inFilter, visibleDbs, type BadgeKind, type LibFilter, type LibSort } from '../libraryView.ts';
 import { useLastStudy } from '../study.ts';
 import { LibraryPreview } from './LibraryPreview.tsx';
 import { QuickSearch } from '../components/QuickSearch.tsx';
@@ -79,6 +79,8 @@ interface LibraryPrefs {
   side?: 'friends' | 'files';
   /** database preview below the cards */
   preview?: 'open' | 'collapsed' | 'closed';
+  /** active database group filter */
+  group?: string | null;
   /** "Welcome" banner (reference database suggestion) was dismissed */
   welcomeOff?: boolean;
 }
@@ -146,6 +148,9 @@ export function LibraryWindow() {
   const [quick, setQuick] = useState<Array<{ name: string; path: string }>>([]);
   const [folder, setFolder] = useState<{ dir: string; parent: string | null; entries: FsEntry[] } | null>(null);
   const [rename, setRename] = useState<DbInfo | null>(null);
+  const [groupDialogDb, setGroupDialogDb] = useState<DbInfo | null>(null);
+  const [newGroupDialog, setNewGroupDialog] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
   const [tool, setTool] = useState<{ kind: 'book' | 'unannotate' | 'improve' | 'reindex' | 'names'; db: DbInfo } | null>(null);
   const [refDialog, setRefDialog] = useState(false);
   const [studyDialog, setStudyDialog] = useState(false);
@@ -161,6 +166,35 @@ export function LibraryWindow() {
   const setPrefs = (p: LibraryPrefs) => setUiLater({ library: { ...prefs, ...p } });
   const favorites = Array.isArray(ui.libraryFavorites) ? (ui.libraryFavorites as string[]) : [];
   const toggleFavorite = (db: DbInfo) => setUiLater({ libraryFavorites: favorites.includes(db.id) ? favorites.filter((x) => x !== db.id) : [...favorites, db.id] });
+  const customGroups = Array.isArray(ui.libraryGroups) ? (ui.libraryGroups as string[]).filter((g) => typeof g === 'string' && g.trim().length > 0) : [];
+  const dbGroups: Record<string, string> = ui.libraryDbGroups && typeof ui.libraryDbGroups === 'object' ? (ui.libraryDbGroups as Record<string, string>) : {};
+  const allGroups: string[] = [...BUILTIN_GROUPS, ...customGroups];
+  const activeGroup = prefs.group && allGroups.includes(prefs.group) ? prefs.group : null;
+  const assignGroup = (dbId: string, groupId: string | null) => {
+    const next = { ...dbGroups };
+    if (!groupId) delete next[dbId];
+    else next[dbId] = groupId;
+    setUiLater({ libraryDbGroups: next });
+  };
+  const createGroup = (rawName: string, assignToDb?: string): string | null => {
+    const clean = rawName.trim();
+    if (!clean) return null;
+    const nextGroups = customGroups.includes(clean) ? customGroups : [...customGroups, clean];
+    const patch: Record<string, unknown> = { libraryGroups: nextGroups };
+    if (assignToDb) patch.libraryDbGroups = { ...dbGroups, [assignToDb]: clean };
+    setUiLater(patch);
+    return clean;
+  };
+  const removeCustomGroup = (name: string) => {
+    const nextGroups = customGroups.filter((g) => g !== name);
+    const nextDbGroups: Record<string, string> = {};
+    for (const [id, g] of Object.entries(dbGroups)) if (g !== name) nextDbGroups[id] = g;
+    setUiLater({
+      libraryGroups: nextGroups,
+      libraryDbGroups: nextDbGroups,
+      ...(activeGroup === name ? { library: { ...prefs, group: null } } : {}),
+    });
+  };
   const referenceDb = (ui.referenceDb as string | undefined) || null;
   const [q, setQ] = useState('');
   const study = useLastStudy();
@@ -248,6 +282,12 @@ export function LibraryWindow() {
       items: [
         { label: L('Άνοιγμα', 'Open'), onClick: () => openDb(db) },
         { label: favorites.includes(db.id) ? L('Αφαίρεση από τις αγαπημένες', 'Remove from favourites') : L('Στις αγαπημένες ★', 'Add to favourites ★'), onClick: () => toggleFavorite(db) },
+        {
+          label: dbGroups[db.id]
+            ? `${L('Ομάδα', 'Group')}: ${groupDisplayLabel(dbGroups[db.id])}…`
+            : L('Ομάδα / Κατηγορία…', 'Group / Category…'),
+          onClick: () => setGroupDialogDb(db),
+        },
         { label: L('Μετονομασία…', 'Rename…'), onClick: () => setRename(db) },
         // any database (e.g. a large local database) for the "Reference" tab (position tree and games)
         referenceDb === db.id
@@ -335,9 +375,10 @@ export function LibraryWindow() {
     });
 
   const now = Date.now();
-  const ctx = { favorites, now };
+  const ctx = { favorites, now, group: activeGroup, dbGroups };
   const shown = visibleDbs(library, q, filter, sort, ctx);
   const countOf = (f: LibFilter) => library.filter((d) => inFilter(d, f, ctx)).length;
+  const groupCountOf = (g: string) => library.filter((d) => dbGroups[d.id] === g).length;
   const runningJobs = jobs.filter((j) => j.status === 'running');
   // "Resume study": only if the game's database still exists
   const studyDb = study ? library.find((d) => d.id === study.dbId) : undefined;
@@ -431,6 +472,59 @@ export function LibraryWindow() {
                 </button>
               ))}
             </div>
+            <div className="lib-group-bar" role="group" aria-label={L('Ομάδες βάσεων', 'Database groups')}>
+              <span className="lib-group-lbl">
+                <FolderKanban size={13} aria-hidden />
+                {L('Ομάδες', 'Groups')}:
+              </span>
+              <button
+                type="button"
+                className={`lib-chip lib-group-chip${activeGroup === null ? ' on' : ''}`}
+                aria-pressed={activeGroup === null}
+                onClick={() => setPrefs({ group: null })}
+              >
+                {L('Όλες', 'All')}
+              </button>
+              {allGroups.map((g) => {
+                const isCustom = !BUILTIN_GROUPS.includes(g as (typeof BUILTIN_GROUPS)[number]);
+                const n = groupCountOf(g);
+                return (
+                  <span key={g} className="lib-group-wrap">
+                    <button
+                      type="button"
+                      className={`lib-chip lib-group-chip${activeGroup === g ? ' on' : ''}`}
+                      aria-pressed={activeGroup === g}
+                      onClick={() => setPrefs({ group: activeGroup === g ? null : g })}
+                    >
+                      {groupDisplayLabel(g)}
+                      {n > 0 && <span className="n">{fmtNum(n)}</span>}
+                    </button>
+                    {isCustom && (
+                      <button
+                        type="button"
+                        className="lib-group-del"
+                        title={L('Διαγραφή ομάδας', 'Delete group')}
+                        aria-label={L('Διαγραφή ομάδας', 'Delete group')}
+                        onClick={() => removeCustomGroup(g)}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+              <button
+                type="button"
+                className="lib-chip lib-group-add"
+                onClick={() => {
+                  setNewGroupName('');
+                  setNewGroupDialog(true);
+                }}
+                title={L('Νέα κατηγορία βάσεων', 'New database category')}
+              >
+                <Plus size={12} aria-hidden /> {L('Νέα ομάδα', 'New group')}
+              </button>
+            </div>
             <span className="spacer" />
             <label className="lib-sort">
               {L('Ταξινόμηση', 'Sort')}
@@ -455,12 +549,12 @@ export function LibraryWindow() {
                 : filter === 'fav'
                   ? L('Καμία αγαπημένη ακόμη: πάτα το ☆ σε μια κάρτα.', 'No favourites yet: click the ☆ on a card.')
                   : L('Καμία βάση εδώ.', 'No databases here.')}{' '}
-              {(q || filter !== 'all') && (
+              {(q || filter !== 'all' || activeGroup) && (
                 <button
                   className="link-btn"
                   onClick={() => {
                     setQ('');
-                    setPrefs({ filter: 'all' });
+                    setPrefs({ filter: 'all', group: null });
                   }}
                 >
                   {L('Όλες οι βάσεις', 'All databases')}
@@ -494,7 +588,7 @@ export function LibraryWindow() {
                   <div className="db-name" title={db.file}>
                     {db.name}
                   </div>
-                  {badges.length > 0 && (
+                  {(badges.length > 0 || dbGroups[db.id]) && (
                     <div className="db-badges">
                       {badges.map((b) => (
                         <span key={b} className={`db-badge ${b}`}>
@@ -503,6 +597,12 @@ export function LibraryWindow() {
                           {BADGE[b]()}
                         </span>
                       ))}
+                      {dbGroups[db.id] && (
+                        <span className="db-badge group">
+                          <FolderKanban size={11} aria-hidden />
+                          {groupDisplayLabel(dbGroups[db.id])}
+                        </span>
+                      )}
                     </div>
                   )}
                   <div className="db-meta">
@@ -689,6 +789,108 @@ export function LibraryWindow() {
       {refDialog && (
         <Dialog title={L('Βάση αναφοράς', 'Reference database')} onClose={() => setRefDialog(false)} width={680}>
           <ReferenceDownload />
+        </Dialog>
+      )}
+      {groupDialogDb && (
+        <Dialog
+          title={`${L('Ομάδα βάσης', 'Database group')}: ${groupDialogDb.name}`}
+          onClose={() => setGroupDialogDb(null)}
+          footer={
+            <button onClick={() => setGroupDialogDb(null)}>{L('Κλείσιμο', 'Close')}</button>
+          }
+        >
+          <div className="lib-group-picker">
+            <button
+              type="button"
+              className={`lib-chip${!dbGroups[groupDialogDb.id] ? ' on' : ''}`}
+              onClick={() => {
+                assignGroup(groupDialogDb.id, null);
+                setGroupDialogDb(null);
+              }}
+            >
+              {L('Χωρίς ομάδα', 'No group')}
+            </button>
+            {allGroups.map((g) => (
+              <button
+                key={g}
+                type="button"
+                className={`lib-chip${dbGroups[groupDialogDb.id] === g ? ' on' : ''}`}
+                onClick={() => {
+                  assignGroup(groupDialogDb.id, g);
+                  setGroupDialogDb(null);
+                }}
+              >
+                {groupDisplayLabel(g)}
+              </button>
+            ))}
+          </div>
+          <div className="row gap" style={{ marginTop: 12 }}>
+            <input
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && newGroupName.trim()) {
+                  createGroup(newGroupName, groupDialogDb.id);
+                  setNewGroupName('');
+                  setGroupDialogDb(null);
+                }
+              }}
+              placeholder={L('Νέα κατηγορία (π.χ. Φινάλε, Σχολή)…', 'New category (e.g. Endgames, Club)…')}
+              style={{ flex: 1 }}
+            />
+            <button
+              type="button"
+              className="primary"
+              disabled={!newGroupName.trim()}
+              onClick={() => {
+                createGroup(newGroupName, groupDialogDb.id);
+                setNewGroupName('');
+                setGroupDialogDb(null);
+              }}
+            >
+              {L('Προσθήκη', 'Add')}
+            </button>
+          </div>
+        </Dialog>
+      )}
+      {newGroupDialog && (
+        <Dialog
+          title={L('Νέα ομάδα βάσεων', 'New database group')}
+          onClose={() => setNewGroupDialog(false)}
+          footer={
+            <>
+              <button onClick={() => setNewGroupDialog(false)}>{L('Άκυρο', 'Cancel')}</button>
+              <button
+                className="primary"
+                disabled={!newGroupName.trim()}
+                onClick={() => {
+                  const created = createGroup(newGroupName);
+                  if (created) setPrefs({ group: created });
+                  setNewGroupName('');
+                  setNewGroupDialog(false);
+                }}
+              >
+                {L('Δημιουργία', 'Create')}
+              </button>
+            </>
+          }
+        >
+          <Field label={L('Όνομα κατηγορίας', 'Category name')} wide>
+            <input
+              autoFocus
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && newGroupName.trim()) {
+                  const created = createGroup(newGroupName);
+                  if (created) setPrefs({ group: created });
+                  setNewGroupName('');
+                  setNewGroupDialog(false);
+                }
+              }}
+              placeholder={L('π.χ. Με Λευκά, Τουρνουά, Μελέτη…', 'e.g. Openings, Tournaments, Study…')}
+            />
+          </Field>
         </Dialog>
       )}
       {rename && (
