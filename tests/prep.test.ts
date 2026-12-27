@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addLine, lineText, mainLine, nameMatches, newRoot, prepSource, prepSpeed, pruneTree, renameInPgn, sameName, scorePct, speedOfTimeControl, weakLines } from '../src/core/prep.ts';
+import { addLine, lineText, mainLine, nameMatches, newRoot, prepSource, prepSpeed, pruneTree, renameInPgn, sameName, scorePct, siteGameKey, speedOfTimeControl, weakLines } from '../src/core/prep.ts';
 import { parseGames } from '../src/core/pgn.ts';
 import { EMPTY_NAV, playNavMove, seekNav, setNavLine, stepNav } from '../src/web/prep/nav.ts';
 
@@ -24,6 +24,19 @@ describe('ρυθμός και πηγή', () => {
     expect(prepSource({ Site: 'https://lichess.org/abcd1234' })).toBe('lichess');
     expect(prepSource({ Site: 'Chess.com', Event: 'Live Chess' })).toBe('chesscom');
     expect(prepSource({ Site: 'Wijk aan Zee NED' })).toBe('otb');
+  });
+  it('siteGameKey αναγνωρίζει Chess.com numeric και UUID links (Issue #125)', () => {
+    expect(siteGameKey({ Link: 'https://www.chess.com/game/live/1234567890' })).toBe('cc:live:1234567890');
+    expect(siteGameKey({ Link: 'https://www.chess.com/game/live/1b2c3d4e-5f6a-7b8c-9d0e-1f2a3b4c5d6e' })).toBe(
+      'cc:live:1b2c3d4e-5f6a-7b8c-9d0e-1f2a3b4c5d6e',
+    );
+    expect(siteGameKey({ Site: 'https://www.chess.com/analysis/game/live/A1B2C3D4-E5F6-7890-ABCD-EF1234567890' })).toBe(
+      'cc:live:a1b2c3d4-e5f6-7890-abcd-ef1234567890',
+    );
+    expect(siteGameKey({ Link: 'https://www.chess.com/game/daily/9f8e7d6c-5b4a-3210-fedc-ba9876543210' })).toBe(
+      'cc:daily:9f8e7d6c-5b4a-3210-fedc-ba9876543210',
+    );
+    expect(siteGameKey({ Site: 'https://lichess.org/AbCd1234' })).toBe('li:AbCd1234');
   });
 });
 

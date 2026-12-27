@@ -950,8 +950,8 @@ export class Position {
     let end = s.length;
     while (end > 0) {
       const c = s.charCodeAt(end - 1);
-      // + # ! ?
-      if (c === 43 || c === 35 || c === 33 || c === 63) end--;
+      // + # ! ? † ‡
+      if (c === 43 || c === 35 || c === 33 || c === 63 || c === 0x2020 || c === 0x2021) end--;
       else break;
     }
     if (end !== s.length) s = s.slice(0, end);

@@ -366,8 +366,9 @@ export function siteGameKey(h: Record<string, string | undefined>): string | nul
     // both Lichess URL formats: /<id> (legacy) and /game/<id> (current)
     const li = /lichess\.org\/(?:game\/)?([A-Za-z0-9]{8})(?:[A-Za-z0-9]{4})?(?:[/?#]|$)/.exec(v);
     if (li) return `li:${li[1]}`;
-    const cc = /chess\.com\/(?:analysis\/)?(?:game\/)?(live|daily)\/(?:game\/)?(\d+)/.exec(v);
-    if (cc) return `cc:${cc[1]}:${cc[2]}`;
+    // Chess.com numeric IDs and UUID game links (e.g. /game/live/12345678 or /game/live/a1b2c3d4-...)
+    const cc = /chess\.com\/(?:analysis\/)?(?:game\/)?(live|daily)\/(?:game\/)?([0-9a-f]{8}-[0-9a-f-]+|\d+)/i.exec(v);
+    if (cc) return `cc:${cc[1].toLowerCase()}:${cc[2].toLowerCase()}`;
   }
   return null;
 }

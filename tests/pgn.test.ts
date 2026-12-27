@@ -93,6 +93,24 @@ describe('PGN', () => {
     expect(writeGame(game)).toContain('[Σχόλιο "x y"]');
   });
 
+  it('καθαρίζει αόρατους και ειδικούς Unicode χαρακτήρες από επικόλληση (Lichess/web)', () => {
+    const dirty =
+      '\uFEFF\u200B[Event "Pasted"]\n[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n' +
+      '\u200C1.\u00A0e4\u2800e5\u200B 2.\u00A0Nf\u200D3 Nc6 3. Bb5\u200B a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. d4\u2020 Bg4 10. h3 Bh5 1-0';
+    const { game, error } = parseGame(dirty);
+    expect(error).toBeNull();
+    expect(game.headers.Event).toBe('Pasted');
+    expect(game.mainline().map((n) => n.san)).toEqual([
+      'e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7',
+      'Re1', 'b5', 'Bb3', 'd6', 'c3', 'O-O', 'd4', 'Bg4', 'h3', 'Bh5',
+    ]);
+
+    const mateDagger = '1. f3\u00A0e5 2. g4\u2800Qh4\u2021 0-1';
+    const r2 = parseGame(mateDagger);
+    expect(r2.error).toBeNull();
+    expect(r2.game.mainline().map((n) => n.san)).toEqual(['f3', 'e5', 'g4', 'Qh4#']);
+  });
+
   it('εντολές σχολίων', () => {
     const c = parseComment('κείμενο [%eval 0.35] [%emt 0:00:05] τέλος');
     expect(c.text).toBe('κείμενο τέλος');

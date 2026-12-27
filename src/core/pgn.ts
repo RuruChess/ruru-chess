@@ -16,7 +16,22 @@ export const T_VEND = 5;
 export const T_RESULT = 6;
 
 function isSpace(c: number): boolean {
-  return c === 32 || c === 10 || c === 13 || c === 9 || c === 12 || c === 0xfeff || c === 0xa0;
+  return c === 32 || c === 10 || c === 13 || c === 9 || c === 12 || c === 0xfeff || c === 0xa0 || c === 0x2800;
+}
+
+function isIgnorableLead(c: number): boolean {
+  return isSpace(c) || (c >= 0x200b && c <= 0x200d) || c === 0x2060;
+}
+
+const UNICODE_NOISE_RE = /[\u200B-\u200D\uFEFF\u2060\u2020\u2021]/;
+
+/** Strips invisible pasted Unicode characters and normalises dagger check/mate symbols inside a movetext token. */
+function cleanMovetextToken(tok: string): string {
+  if (!UNICODE_NOISE_RE.test(tok)) return tok;
+  return tok
+    .replace(/[\u200B-\u200D\uFEFF\u2060]/g, '')
+    .replace(/\u2020/g, '+')
+    .replace(/\u2021/g, '#');
 }
 
 /** Characters that terminate a SAN token. */
@@ -125,9 +140,11 @@ export class MovetextTokenizer {
         this.i = i + 1;
         continue;
       }
-      let tok = s.slice(i, j);
+      let tok = cleanMovetextToken(s.slice(i, j));
       this.i = j;
-      if (c >= 48 && c <= 57) {
+      if (!tok) continue;
+      const tc0 = tok.charCodeAt(0);
+      if (tc0 >= 48 && tc0 <= 57) {
         if (tok === '1-0' || tok === '0-1' || tok === '1/2-1/2' || tok === '1/2' || tok === '½-½') {
           this.value = tok === '1/2' || tok === '½-½' ? '1/2-1/2' : tok;
           return T_RESULT;
@@ -180,12 +197,13 @@ export function parseHeaderBlock(text: string, start = 0, end = text.length): He
   const headers: Record<string, string> = {};
   let i = start;
   while (i < end) {
-    // skip blank lines
-    while (i < end && isSpace(text.charCodeAt(i))) i++;
+    // skip blank lines and invisible leading characters (BOM, zero-width spaces)
+    while (i < end && isIgnorableLead(text.charCodeAt(i))) i++;
     if (i >= end || text.charCodeAt(i) !== 91) break;
     let j = text.indexOf('\n', i);
     if (j < 0 || j > end) j = end;
-    const line = text.slice(i, j);
+    const rawLine = text.slice(i, j);
+    const line = UNICODE_NOISE_RE.test(rawLine) ? rawLine.replace(/[\u200B-\u200D\uFEFF\u2060]/g, '') : rawLine;
     const m = HEADER_RE.exec(line) ?? HEADER_RE_U.exec(line);
     if (m) {
       headers[m[1]] = unescapePgn(m[2]);
@@ -210,9 +228,9 @@ export function findGameStarts(text: string, start = 0, end = text.length): numb
   while (i < end) {
     let j = text.indexOf('\n', i);
     if (j < 0 || j > end) j = end;
-    // first non-whitespace character on the line
+    // first non-whitespace character on the line (skipping BOM / zero-width / NBSP / Braille blank)
     let k = i;
-    while (k < j && (text.charCodeAt(k) === 32 || text.charCodeAt(k) === 9 || text.charCodeAt(k) === 0xfeff)) k++;
+    while (k < j && isIgnorableLead(text.charCodeAt(k)) && text.charCodeAt(k) !== 10 && text.charCodeAt(k) !== 13) k++;
     if (!inComment && k < j && text.charCodeAt(k) === 91) {
       if (!inHeaders) {
         starts.push(i);
@@ -399,7 +417,7 @@ export function parseMovetextInto(game: Game, text: string, start: number, end: 
           }
           const where = game.moveLabel(cur, true);
           if (pendingPre) applyComment(cur, pendingPre, false);
-          return `Άκυρη κίνηση «${tk.value}»${where ? ' μετά το ' + where : ''}`;
+          return where ? `Άκυρη κίνηση «${tk.value}» μετά το ${where}` : `Άκυρη κίνηση «${tk.value}»`;
         }
         const node = game.addMove(cur, m, pos);
         pos.makeMove(m);

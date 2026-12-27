@@ -225,6 +225,30 @@ describe('locale JSON files integrity', () => {
     const orphan = Object.keys(dicts.fr.data).filter((k) => !literals.has(k));
     expect(orphan).toEqual([]);
   });
+
+  it('every Guide.tsx English string is translated in all 8 JSON locales and pt.json', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'web', 'components', 'Guide.tsx'), 'utf8');
+    const ast = parseAst(src, { lang: 'tsx' }) as Record<string, any>;
+    const guideKeys = new Set<string>();
+    const visit = (n: unknown): void => {
+      if (Array.isArray(n)) return n.forEach(visit);
+      if (!n || typeof n !== 'object') return;
+      const node = n as Record<string, any>;
+      if (node.type === 'CallExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'L' && node.arguments?.length >= 2) {
+        const arg = node.arguments[1];
+        if (arg?.type === 'Literal' && typeof arg.value === 'string') guideKeys.add(arg.value);
+      }
+      for (const v of Object.values(node)) visit(v);
+    };
+    visit(ast);
+    expect(guideKeys.size).toBeGreaterThanOrEqual(40);
+    const pt = JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, 'pt.json'), 'utf8')) as Record<string, string>;
+    for (const code of LOCALE_FILES) {
+      const missing = [...guideKeys].filter((k) => !dicts[code].data[k]);
+      expect(missing, code).toEqual([]);
+    }
+    expect([...guideKeys].filter((k) => !pt[k]), 'pt').toEqual([]);
+  });
 });
 
 describe('pt.json (Brazilian Portuguese, full dictionary)', () => {
@@ -543,15 +567,22 @@ describe('server messages (Greek on the server, translated by the window)', () =
         node.type === 'NewExpression' && /Error$/.test(nameOf(node.callee)) ? node.arguments[nameOf(node.callee) === 'HttpError' ? 1 : 0]
         : node.type === 'CallExpression' && nameOf(node.callee) === 'runJob' ? node.arguments[1]
         : ['error', 'message', 'title', 'note'].includes(key) ? node.value
+        : node.type === 'AssignmentExpression' && nameOf(node.left) === 'error' ? node.right
         : undefined;
       if (said) for (const t of texts(said, src)) if (GREEK.test(t)) found.add(t);
       for (const v of Object.values(node)) visit(v, src);
     };
-    for (const f of fs.readdirSync(path.join(ROOT, 'src', 'server'), { recursive: true, encoding: 'utf8' })) {
-      if (!f.endsWith('.ts')) continue;
-      const src = fs.readFileSync(path.join(ROOT, 'src', 'server', f), 'utf8');
-      visit(parseAst(src, { lang: 'ts' }), src);
+    for (const dir of ['server', 'core']) {
+      for (const f of fs.readdirSync(path.join(ROOT, 'src', dir), { recursive: true, encoding: 'utf8' })) {
+        if (!f.endsWith('.ts')) continue;
+        const src = fs.readFileSync(path.join(ROOT, 'src', dir, f), 'utf8');
+        visit(parseAst(src, { lang: 'ts' }), src);
+      }
     }
+    // Also verify parseGame's invalid-move errors directly via Ls()
+    found.add('Άκυρη κίνηση «Ke3» μετά το 1...e5');
+    found.add('Άκυρη κίνηση «Ke3»');
+    found.add('Άκυρο FEN: Κενό FEN');
     expect(found.size).toBeGreaterThan(300);
     for (const l of ['en', 'pt'] as const) {
       await loadLanguage(l);
