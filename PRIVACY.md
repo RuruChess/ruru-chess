@@ -101,12 +101,12 @@ The service applies its own privacy policy and the terms of your account there, 
 
 The microphone opens when you press its button. It opens together with the board only if you turn on “Hands-free” in Settings.
 
-- The moves you say on the board are understood on your computer, with a model that is downloaded once. The sound is not saved and not sent anywhere. Ruru keeps only eight numbers on your computer, one for each letter of the board, to understand your voice better. “Forget my voice” in Settings deletes them.
-- When you speak to the assistant, your words become text on your computer if you have installed Whisper from Settings. Otherwise, and at the “0.2s” speed for instant moves, the sound goes to the speech service of the browser the app runs in (for example of Google or Microsoft), or to Gemini or OpenAI with your key.
+- The moves you say on the board (including in Blindfold Chess) are understood on your computer, with a model that is downloaded once (1-click from the board microphone). The sound is not saved and not sent anywhere, and spoken opponent moves use your computer’s built-in speech voices locally. Ruru keeps only eight numbers on your computer, one for each letter of the board, to understand your voice better. “Forget my voice” in Settings deletes them.
+- When you speak to the assistant, your words become text on your computer if you have installed Whisper from Settings (Whisper in Settings is only for AI Assistant chat). Otherwise, and at the “0.2s” speed for instant moves, the sound goes to the speech service of the browser the app runs in (for example of Google or Microsoft), or to Gemini or OpenAI with your key.
 
 ## Other AI programs
 
-Off until you turn it on in Settings. Then AI programs on this computer that have the key of Ruru can read your databases, the position on the board and the answers of your engines. Such a program usually sends what it reads to its own AI service, under that service’s privacy policy. A change (a new or renamed database, a saved repertoire) is made only after you press “Allow” in Ruru. Ruru accepts these connections only from this computer and sends us nothing about them.
+Off until you turn it on in Settings. Then AI programs on this computer that have the key of Ruru can read your databases, the position on the board and the answers of your engines. Such a program usually sends what it reads to its own AI service, under that service’s privacy policy. A change or app action (a new or renamed database, a saved repertoire, opening a book or starting a game/room) is made only after you press “Allow” in Ruru. Ruru accepts these connections only from this computer and sends us nothing about them.
 
 ## Other services the app contacts
 
@@ -116,7 +116,7 @@ These requests go directly from your computer. Each service sees your IP address
 - Lichess, when you use it: live games, the sign-in you start yourself (its token is stored only on your computer), games of the usernames you type, opening statistics for the positions of a repertoire you build.
 - Chess.com, when you use it: public games of the usernames you type.
 - Lichess (FIDE player lookups), when you use it: the FIDE ID you search for when preparing for an opponent.
-- GitHub & GitHub Pages (ruruchess.github.io): the check for a new version, on by default (Settings), the download of a new version, which starts by itself unless you turn it off in Settings (installing it always waits for your click), the tournament catalog when you open the OTB Tournaments tab (refreshed at most every 6 hours), and the downloads you ask for (Stockfish, Lc0, Maia, puzzle collections, the optional scanned-book reader pack, the model for moves by voice and the Whisper program). Stockfish downloads on first start if you leave it selected in the installer.
+- GitHub & GitHub Pages (ruruchess.github.io): the check for a new version, on by default (Settings), the download of a new version, which starts by itself unless you turn it off in Settings (installing it always waits for your click), the tournament catalog when you open the OTB Tournaments tab (refreshed at most every 6 hours), and the downloads you ask for (Stockfish, Lc0, Maia, the optional Human Play Maia-2 pack, puzzle collections, the optional scanned-book reader pack, the model for moves by voice and the Whisper program). Stockfish downloads on first start if you leave it selected in the installer.
 - database.lichess.org, storage.lczero.org and huggingface.co (the Whisper model): downloads you ask for.
 - The AI service you connect yourself: see “AI Assistant”.
 - lumbrasgigabase.com, chess-results.com, calendar.fide.com and translate.google.com: open in your browser only when you click their links (reference database page or OTB tournament links).
@@ -235,12 +235,12 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 
 Το μικρόφωνο ανοίγει όταν πατάς το κουμπί του. Μαζί με τη σκακιέρα ανοίγει μόνο αν βάλεις το «Χωρίς χέρια» στις Ρυθμίσεις.
 
-- Τις κινήσεις που λες στη σκακιέρα τις καταλαβαίνει ο υπολογιστής σου, με ένα μοντέλο που κατεβαίνει μία φορά. Ο ήχος δεν αποθηκεύεται και δεν στέλνεται πουθενά. Το Ruru κρατά στον υπολογιστή σου μόνο οκτώ αριθμούς, έναν για κάθε γράμμα της σκακιέρας, για να καταλαβαίνει καλύτερα τη φωνή σου. Το «Ξέχνα τη φωνή μου» στις Ρυθμίσεις τους σβήνει.
-- Όταν μιλάς στον βοηθό, τα λόγια σου γίνονται κείμενο στον υπολογιστή σου, αν έχεις εγκαταστήσει το Whisper από τις Ρυθμίσεις. Αλλιώς, και στην ταχύτητα «0.2s» για άμεσες κινήσεις, ο ήχος πηγαίνει στην υπηρεσία ομιλίας του browser όπου τρέχει η εφαρμογή (για παράδειγμα της Google ή της Microsoft), ή στο Gemini ή στην OpenAI με το κλειδί σου.
+- Τις κινήσεις που λες στη σκακιέρα (και στο Τυφλό Σκάκι) τις καταλαβαίνει ο υπολογιστής σου, με ένα μοντέλο που κατεβαίνει μία φορά (με 1 κλικ από το μικρόφωνο της σκακιέρας). Ο ήχος δεν αποθηκεύεται και δεν στέλνεται πουθενά, και η εκφώνηση κινήσεων αντιπάλου χρησιμοποιεί τοπικά τις φωνές του υπολογιστή σου. Το Ruru κρατά στον υπολογιστή σου μόνο οκτώ αριθμούς, έναν για κάθε γράμμα της σκακιέρας, για να καταλαβαίνει καλύτερα τη φωνή σου. Το «Ξέχνα τη φωνή μου» στις Ρυθμίσεις τους σβήνει.
+- Όταν μιλάς στον βοηθό, τα λόγια σου γίνονται κείμενο στον υπολογιστή σου, αν έχεις εγκαταστήσει το Whisper από τις Ρυθμίσεις (το Whisper στις Ρυθμίσεις είναι μόνο για τη συνομιλία με τον Βοηθό AI). Αλλιώς, και στην ταχύτητα «0.2s» για άμεσες κινήσεις, ο ήχος πηγαίνει στην υπηρεσία ομιλίας του browser όπου τρέχει η εφαρμογή (για παράδειγμα της Google ή της Microsoft), ή στο Gemini ή στην OpenAI με το κλειδί σου.
 
 ## Άλλα προγράμματα AI
 
-Κλειστό ώσπου να το ανοίξεις στις Ρυθμίσεις. Τότε, προγράμματα AI σε αυτόν τον υπολογιστή που έχουν το κλειδί του Ruru μπορούν να διαβάζουν τις βάσεις σου, τη θέση στη σκακιέρα και τις απαντήσεις των μηχανών σου. Ένα τέτοιο πρόγραμμα συνήθως στέλνει όσα διαβάζει στη δική του υπηρεσία AI, με τη δική της πολιτική απορρήτου. Αλλαγή (νέα βάση, μετονομασία βάσης, αποθήκευση ρεπερτορίου) γίνεται μόνο αφού πατήσεις «Επιτρέπω» στο Ruru. Το Ruru δέχεται αυτές τις συνδέσεις μόνο από αυτόν τον υπολογιστή και δεν μας στέλνει τίποτα γι’ αυτές.
+Κλειστό ώσπου να το ανοίξεις στις Ρυθμίσεις. Τότε, προγράμματα AI σε αυτόν τον υπολογιστή που έχουν το κλειδί του Ruru μπορούν να διαβάζουν τις βάσεις σου, τη θέση στη σκακιέρα και τις απαντήσεις των μηχανών σου. Ένα τέτοιο πρόγραμμα συνήθως στέλνει όσα διαβάζει στη δική του υπηρεσία AI, με τη δική της πολιτική απορρήτου. Κάθε αλλαγή ή δράση στην εφαρμογή (νέα βάση, μετονομασία βάσης, αποθήκευση ρεπερτορίου, άνοιγμα βιβλίου ή εκκίνηση δωματίου/παρτίδας) γίνεται μόνο αφού πατήσεις «Επιτρέπω» στο Ruru. Το Ruru δέχεται αυτές τις συνδέσεις μόνο από αυτόν τον υπολογιστή και δεν μας στέλνει τίποτα γι’ αυτές.
 
 ## Άλλες υπηρεσίες με τις οποίες συνδέεται η εφαρμογή
 
@@ -250,7 +250,7 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 - Lichess, όταν το χρησιμοποιείς: ζωντανές παρτίδες, η σύνδεση που ξεκινάς εσύ (το token μένει μόνο στον υπολογιστή σου), παρτίδες των ονομάτων χρήστη που γράφεις, στατιστικά ανοιγμάτων για τις θέσεις ενός ρεπερτορίου που χτίζεις.
 - Chess.com, όταν το χρησιμοποιείς: δημόσιες παρτίδες των ονομάτων χρήστη που γράφεις.
 - Lichess (στοιχεία παικτών FIDE), όταν το χρησιμοποιείς: το FIDE ID που ψάχνεις στην προετοιμασία για αντίπαλο.
-- GitHub & GitHub Pages (ruruchess.github.io): ο έλεγχος νέας έκδοσης, ανοιχτός από την αρχή (Ρυθμίσεις), η λήψη της νέας έκδοσης, που ξεκινά μόνη της αν δεν την κλείσεις στις Ρυθμίσεις (η εγκατάσταση περιμένει πάντα το κλικ σου), ο κατάλογος τουρνουά όταν ανοίγεις την καρτέλα «OTB Τουρνουά» (ανανεώνεται το πολύ κάθε 6 ώρες), και οι λήψεις που ζητάς (Stockfish, Lc0, Maia, συλλογές γρίφων, το προαιρετικό πακέτο σκαναρισμένων βιβλίων, το μοντέλο για τις κινήσεις με τη φωνή και το πρόγραμμα Whisper). Το Stockfish κατεβαίνει στην πρώτη εκκίνηση, αν το αφήσεις επιλεγμένο στον εγκαταστάτη.
+- GitHub & GitHub Pages (ruruchess.github.io): ο έλεγχος νέας έκδοσης, ανοιχτός από την αρχή (Ρυθμίσεις), η λήψη της νέας έκδοσης, που ξεκινά μόνη της αν δεν την κλείσεις στις Ρυθμίσεις (η εγκατάσταση περιμένει πάντα το κλικ σου), ο κατάλογος τουρνουά όταν ανοίγεις την καρτέλα «OTB Τουρνουά» (ανανεώνεται το πολύ κάθε 6 ώρες), και οι λήψεις που ζητάς (Stockfish, Lc0, Maia, το προαιρετικό πακέτο Ανθρώπινου Παιξίματος Maia-2, συλλογές γρίφων, το προαιρετικό πακέτο σκαναρισμένων βιβλίων, το μοντέλο για τις κινήσεις με τη φωνή και το πρόγραμμα Whisper). Το Stockfish κατεβαίνει στην πρώτη εκκίνηση, αν το αφήσεις επιλεγμένο στον εγκαταστάτη.
 - database.lichess.org, storage.lczero.org και huggingface.co (το μοντέλο του Whisper): λήψεις που ζητάς εσύ.
 - Η υπηρεσία AI που συνδέεις εσύ: δες «Βοηθός AI».
 - lumbrasgigabase.com, chess-results.com, calendar.fide.com και translate.google.com: ανοίγουν στον browser σου μόνο όταν πατάς τους συνδέσμους τους (σελίδα βάσης αναφοράς ή σύνδεσμοι τουρνουά OTB).
