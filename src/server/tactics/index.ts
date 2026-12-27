@@ -686,11 +686,22 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
       targetDays,
     });
   });
+  r.post('/api/tactics/woodpecker/pgn', (req) => {
+    const b = bodyOf(req);
+    const targetDays = optNum(b.targetDays, 'targetDays');
+    if (targetDays !== undefined && targetDays < 1) throw new HttpError(400, 'Ο στόχος ημερών πρέπει να είναι ≥ 1');
+    return svc.createWoodpeckerFromPgn({
+      name: optStr(b.name, 'name'),
+      pgn: String(b.pgn ?? ''),
+      targetDays,
+    });
+  });
   r.get('/api/tactics/woodpecker/:id', (req) => svc.woodpecker(num(req.params.id, 0)));
   r.post('/api/tactics/woodpecker/:id/cycle', (req) => {
-    const targetDays = optNum(bodyOf(req).targetDays, 'targetDays');
+    const b = bodyOf(req);
+    const targetDays = optNum(b.targetDays, 'targetDays');
     if (targetDays !== undefined && targetDays < 1) throw new HttpError(400, 'Ο στόχος ημερών πρέπει να είναι ≥ 1');
-    return svc.startCycle(num(req.params.id, 0), targetDays);
+    return svc.startCycle(num(req.params.id, 0), targetDays, b.mistakesOnly === true);
   });
 
   // ---------------------------------------------------------------------------

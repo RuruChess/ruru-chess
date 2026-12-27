@@ -2060,5 +2060,19 @@
   "Expected": "预期招法",
   "Played": "实战招法",
   "Deviated": "偏离方",
-  "Open at move": "在招法处打开"
+  "Open at move": "在招法处打开",
+  "Human Play (Maia-2)": "拟人棋风 (Maia-2)",
+  "Human Play rating (Elo)": "拟人棋风等级分 (Elo)",
+  "Source": "来源",
+  "Set source": "习题集来源",
+  "Puzzle database": "习题库",
+  "Import from PGN": "从 PGN 导入",
+  "Set name": "习题集名称",
+  "e.g. Tactics exercises": "例如：战术习题集",
+  "PGN file or text": "PGN 文件或文本",
+  "Choose .pgn file": "选择 .pgn 文件",
+  "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "PGN 中每个带有招法的局面或对局都会成为该习题集中的一道练习。粘贴 PGN 文本或选择 .pgn 文件。",
+  "mistakes": "错题",
+  "total time": "总用时",
+  "Mistakes": "错题"
 }

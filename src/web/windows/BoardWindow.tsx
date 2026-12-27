@@ -986,8 +986,38 @@ export function BoardWindow({
     const c = clockRef.current;
     const left = c ? c[pos.turn === 0 ? 'w' : 'b'] : 0;
     const movetime = c ? Math.round(Math.max(100, Math.min(left * 0.3, left / 25 + c.inc * 0.8))) : play.movetime;
-    api
-      .post<{ bestmove?: string }>('/api/engine/move', { fen, movetime, skill: play.level })
+    const req =
+      play.engineId === 'maia2'
+        ? api
+            .post<{ moves?: Array<{ uci: string; prob: number }> }>('/api/maia2/moves', {
+              fen,
+              elo: play.maiaElo ?? 1500,
+              rival: play.maiaElo ?? 1500,
+            })
+            .then((r) => {
+              const moves = r.moves ?? [];
+              if (!moves.length) return { bestmove: undefined };
+              // Sample from the top human moves weighted by probability
+              const top = moves.slice(0, 4);
+              const total = top.reduce((s, m) => s + Math.max(0.01, m.prob), 0);
+              let pick = Math.random() * total;
+              let bestmove = top[0].uci;
+              for (const m of top) {
+                pick -= Math.max(0.01, m.prob);
+                if (pick <= 0) {
+                  bestmove = m.uci;
+                  break;
+                }
+              }
+              return { bestmove };
+            })
+        : api.post<{ bestmove?: string }>('/api/engine/move', {
+            fen,
+            movetime,
+            skill: play.level,
+            ...(play.engineId ? { engineId: play.engineId } : {}),
+          });
+    req
       .then((r) => {
         const p = Position.fromFen(fen);
         const m = r.bestmove ? p.parseUci(r.bestmove) : 0;
@@ -2646,7 +2676,7 @@ export function BoardWindow({
             // new game: header with players and time control
             if (!h.White || h.White === '?') {
               const me = L('Παίκτης', 'Player');
-              const engine = settings?.engines.find((e) => e.id === settings.defaultEngine)?.name ?? 'Engine';
+              const engine = s.engineName ?? settings?.engines.find((e) => e.id === (s.engineId ?? settings.defaultEngine))?.name ?? 'Engine';
               const d = new Date();
               ctrl.setHeaders({
                 ...h,

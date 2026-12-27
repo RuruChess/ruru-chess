@@ -1,12 +1,16 @@
 /** Tactics services: ratings (Standard/Blitz), attempts, FSRS decks, Woodpecker cycles, timed runs, daily puzzle. */
+import { F_NULL, Position } from '../../core/chess.ts';
 import { blitzScore, capGlicko, isProvisional, newGlicko, ratePuzzleAttempt, type Glicko } from '../../core/glicko2.ts';
-import { reviewGrade, solverMoveCount } from '../../core/puzzle.ts';
+import { parseGames } from '../../core/pgn.ts';
+import { reviewGrade, solverMoveCount, validateLine } from '../../core/puzzle.ts';
 import { HttpError } from '../library.ts';
+import { saveSource } from './catalog.ts';
 import type { Tactics } from './context.ts';
 import { retrievability, scheduleCard, STATE_NAMES, type CardRow } from './fsrs.ts';
-import { LICHESS_ID_LIMIT, parsePuzzleKey, puzzleKey } from './pack.ts';
+import { LICHESS_ID_LIMIT, otherId, packLine, packPosition, parsePuzzleKey, puzzleKey } from './pack.ts';
 import { type SelectParams, Selector } from './select.ts';
-import { F_INACTIVE, F_OWN, F_PRACTICE, F_PRE, F_TEST, F_UNRATED, type PuzzleRow } from './store.ts';
+import { SOURCE_BY_KEY } from './sources.ts';
+import { F_INACTIVE, F_MATE, F_OWN, F_PRACTICE, F_PRE, F_TEST, F_UNRATED, F_WHITE, type PuzzleRow } from './store.ts';
 import { weightClassOf } from './themes.ts';
 
 const DAY = 86_400_000;
@@ -420,20 +424,136 @@ export class TacticsService {
     return this.woodpecker(deck);
   }
 
-  private currentCycle(deck: number): { id: number; n: number; started: number; finished: number | null; target_days: number } | undefined {
-    return this.t.user.prep('SELECT id, n, started, finished, target_days FROM cycle WHERE deck_id = ? ORDER BY n DESC LIMIT 1').get(deck) as { id: number; n: number; started: number; finished: number | null; target_days: number } | undefined;
+  /**
+   * New Woodpecker set imported directly from a user-supplied PGN (positions with FEN and/or games).
+   * Each game with at least 1 legal mainline move becomes a puzzle solved from its starting position.
+   */
+  createWoodpeckerFromPgn(o: { name?: string; pgn: string; targetDays?: number }): Record<string, unknown> {
+    const rawPgn = String(o.pgn ?? '').trim();
+    if (!rawPgn) throw new HttpError(400, 'Δεν βρέθηκε παρτίδα στο PGN');
+    const parsed = parseGames(rawPgn);
+    if (!parsed.length) throw new HttpError(400, 'Δεν βρέθηκε παρτίδα στο PGN');
+
+    const pgnSrc = SOURCE_BY_KEY.get('pgn');
+    if (!pgnSrc) throw new HttpError(500, 'Άγνωστη πηγή «pgn»');
+
+    interface ReadyPuzzle {
+      start: Position;
+      moves: number[];
+      rating: number;
+      flags: number;
+      meta: Record<string, unknown>;
+    }
+    const ready: ReadyPuzzle[] = [];
+    let skipped = 0;
+
+    for (let i = 0; i < parsed.length && ready.length < 2000; i++) {
+      const { game } = parsed[i];
+      const main = game.mainline();
+      if (!main.length) {
+        skipped++;
+        continue;
+      }
+      const uci: string[] = [];
+      let p = Position.fromFen(game.startFen);
+      for (const n of main) {
+        if (n.move & F_NULL) break;
+        uci.push(p.moveToUci(n.move));
+        p.makeMove(n.move);
+      }
+      if (!uci.length) {
+        skipped++;
+        continue;
+      }
+      const v = validateLine(game.startFen, uci, { pre: false });
+      if (!v.ok || !v.start) {
+        skipped++;
+        continue;
+      }
+      const rawRating = Number(game.headers.Rating ?? game.headers.WhiteElo ?? game.headers.BlackElo ?? 1500);
+      const rating = Number.isFinite(rawRating) && rawRating >= 400 && rawRating <= 3500 ? Math.round(rawRating) : 1500;
+      const flags = F_OWN | F_UNRATED | (v.solverWhite ? F_WHITE : 0) | (v.mate ? F_MATE : 0);
+      const titleParts = [game.headers.Event, game.headers.White && game.headers.Black ? `${game.headers.White} - ${game.headers.Black}` : '']
+        .filter((x) => x && x !== '?' && x !== '? - ?');
+      ready.push({
+        start: v.start,
+        moves: v.moves,
+        rating,
+        flags,
+        meta: {
+          title: titleParts.join(' · ') || `PGN #${i + 1}`,
+          event: game.headers.Event || undefined,
+          white: game.headers.White || undefined,
+          black: game.headers.Black || undefined,
+        },
+      });
+    }
+
+    if (!ready.length) throw new HttpError(400, 'Δεν βρέθηκε παρτίδα στο PGN');
+
+    const now = Date.now();
+    const targetDays = Math.max(1, Math.floor(o.targetDays ?? 28));
+    const ids: number[] = [];
+
+    this.t.puzzles.tx(() => {
+      let seq = Number(this.t.puzzles.getMeta('pgn_seq') ?? '0') || 0;
+      const ins = this.t.puzzles.prep(
+        'INSERT INTO puzzle(id, source_id, pos, line, rating, rd, pop, plays, th1, th2, opening_id, game, ply, goal, meta, flags) VALUES (?, ?, ?, ?, ?, 350, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL, ?, ?)',
+      );
+      for (const item of ready) {
+        seq++;
+        const id = otherId(pgnSrc.id, seq);
+        ins.run(id, pgnSrc.id, packPosition(item.start), packLine(item.moves), item.rating, JSON.stringify(item.meta), item.flags);
+        ids.push(id);
+      }
+      this.t.puzzles.setMeta('pgn_seq', String(seq));
+      saveSource(this.t.puzzles, pgnSrc, { version: new Date().toISOString().slice(0, 10) });
+    });
+    this.t.puzzlesChanged();
+
+    const params = { size: ids.length, min: 0, max: 0, themes: [] as string[], match: 'any', source: pgnSrc.id, color: null, targetDays, fromPgn: true };
+    let deck = 0;
+    this.t.user.tx(() => {
+      deck = Number(
+        this.t.user
+          .prep("INSERT INTO deck(name, kind, params, created) VALUES (?, 'woodpecker', ?, ?)")
+          .run(o.name?.trim() || `PGN (${ids.length})`, JSON.stringify(params), now).lastInsertRowid,
+      );
+      ids.forEach((id, i) => this.insertCard(deck, id, null, now, i + 1));
+      this.t.user.prep('INSERT INTO cycle(deck_id, n, started, target_days) VALUES (?, 1, ?, ?)').run(deck, now, targetDays);
+    });
+
+    return { ...this.woodpecker(deck), imported: ids.length, skipped };
+  }
+
+  private currentCycle(deck: number): { id: number; n: number; started: number; finished: number | null; target_days: number; puzzle_ids: string | null } | undefined {
+    return this.t.user
+      .prep('SELECT id, n, started, finished, target_days, puzzle_ids FROM cycle WHERE deck_id = ? ORDER BY n DESC LIMIT 1')
+      .get(deck) as { id: number; n: number; started: number; finished: number | null; target_days: number; puzzle_ids: string | null } | undefined;
+  }
+
+  private parseCycleIds(raw: string | null | undefined): number[] | null {
+    if (!raw) return null;
+    try {
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr.map(Number).filter(Number.isFinite) : null;
+    } catch {
+      return null;
+    }
   }
 
   /** One attempt within a cycle: only the first per puzzle counts; the cycle closes once all are solved. */
   private cycleAttempt(cycleId: number, puzzle: number, win: boolean, ms: number, points: number, attemptId: number): Record<string, unknown> {
-    const c = this.t.user.prep('SELECT * FROM cycle WHERE id = ?').get(cycleId) as { id: number; deck_id: number; finished: number | null } | undefined;
+    const c = this.t.user.prep('SELECT * FROM cycle WHERE id = ?').get(cycleId) as { id: number; deck_id: number; finished: number | null; puzzle_ids: string | null } | undefined;
     if (!c) throw new HttpError(404, 'Δεν βρέθηκε ο κύκλος');
     if (!this.card(c.deck_id, puzzle)) throw new HttpError(400, 'Το puzzle δεν ανήκει στο σετ');
+    const subset = this.parseCycleIds(c.puzzle_ids);
+    if (subset && !subset.includes(puzzle)) throw new HttpError(400, 'Το puzzle δεν ανήκει στο σετ');
     const before = (this.t.user.prep("SELECT count(*) AS n FROM attempt WHERE ctx = ? AND mode = 'woodpecker' AND puzzle_id = ? AND id <> ?").get(cycleId, puzzle, attemptId) as { n: number }).n;
     if (!before) {
       this.t.user.prep('UPDATE cycle SET solved = solved + 1, correct = correct + ?, total_ms = total_ms + ?, points = points + ? WHERE id = ?').run(win ? 1 : 0, ms, points, cycleId);
     }
-    const total = (this.t.user.prep('SELECT count(*) AS n FROM card WHERE deck_id = ?').get(c.deck_id) as { n: number }).n;
+    const total = subset ? subset.length : (this.t.user.prep('SELECT count(*) AS n FROM card WHERE deck_id = ?').get(c.deck_id) as { n: number }).n;
     const done = (this.t.user.prep('SELECT solved FROM cycle WHERE id = ?').get(cycleId) as { solved: number }).solved;
     if (done >= total && !c.finished) this.t.user.prep('UPDATE cycle SET finished = ? WHERE id = ?').run(Date.now(), cycleId);
     return { cycle: cycleId, solved: done, total, finished: done >= total };
@@ -443,11 +563,40 @@ export class TacticsService {
   woodpecker(deck: number): Record<string, unknown> {
     const d = this.t.user.prep("SELECT * FROM deck WHERE id = ? AND kind = 'woodpecker'").get(deck) as { id: number; name: string; params: string; created: number } | undefined;
     if (!d) throw new HttpError(404, 'Δεν βρέθηκε το σετ κύκλων');
-    const total = (this.t.user.prep('SELECT count(*) AS n FROM card WHERE deck_id = ?').get(deck) as { n: number }).n;
-    const cycles = (this.t.user.prep('SELECT * FROM cycle WHERE deck_id = ? ORDER BY n').all(deck) as Array<{ id: number; n: number; started: number; finished: number | null; target_days: number; solved: number; correct: number; total_ms: number; points: number }>).map((c) => {
+    const deckTotal = (this.t.user.prep('SELECT count(*) AS n FROM card WHERE deck_id = ?').get(deck) as { n: number }).n;
+    const cycles = (
+      this.t.user
+        .prep('SELECT * FROM cycle WHERE deck_id = ? ORDER BY n')
+        .all(deck) as Array<{
+          id: number;
+          n: number;
+          started: number;
+          finished: number | null;
+          target_days: number;
+          solved: number;
+          correct: number;
+          total_ms: number;
+          points: number;
+          puzzle_ids: string | null;
+        }>
+    ).map((c) => {
       const end = c.finished ?? Date.now();
+      const subset = this.parseCycleIds(c.puzzle_ids);
+      const total = subset ? subset.length : deckTotal;
+      const mistakes = Math.max(0, c.solved - c.correct);
       return {
-        ...c,
+        id: c.id,
+        n: c.n,
+        started: c.started,
+        finished: c.finished,
+        target_days: c.target_days,
+        solved: c.solved,
+        correct: c.correct,
+        mistakes,
+        total,
+        mistakesOnly: Boolean(subset),
+        total_ms: c.total_ms,
+        points: c.points,
         days: Math.max(1, Math.ceil((end - c.started) / DAY)),
         accuracy: c.solved ? c.correct / c.solved : null,
         avgMs: c.solved ? Math.round(c.total_ms / c.solved) : null,
@@ -460,16 +609,33 @@ export class TacticsService {
     const last = cycles[cycles.length - 1];
     // Smith & Tikkanen method: each cycle in half the time of the previous one, up to 7 cycles or one set in a single day
     const nextTarget = last ? Math.max(1, Math.ceil((last.finished ? last.days : last.target_days) / 2)) : 28;
-    const complete = !!last?.finished && (cycles.length >= 7 || last.days <= 1);
+    const complete = !!last?.finished && !last.mistakesOnly && (cycles.length >= 7 || last.days <= 1);
     return {
       id: d.id,
       name: d.name,
       params: JSON.parse(d.params),
       created: d.created,
-      total,
+      total: deckTotal,
       cycles,
-      current: cur ? { id: cur.id, n: cur.n, solved: cur.solved, total, finished: cur.finished, next: next !== null ? puzzleKey(next) : null } : null,
-      recommendation: { nextTargetDays: nextTarget, restUntil: last?.finished ? last.finished + DAY : null, complete },
+      current: cur
+        ? {
+            id: cur.id,
+            n: cur.n,
+            solved: cur.solved,
+            correct: cur.correct,
+            mistakes: cur.mistakes,
+            total: cur.total,
+            mistakesOnly: cur.mistakesOnly,
+            finished: cur.finished,
+            next: next !== null ? puzzleKey(next) : null,
+          }
+        : null,
+      recommendation: {
+        nextTargetDays: nextTarget,
+        restUntil: last?.finished ? last.finished + DAY : null,
+        complete,
+        lastMistakes: last?.mistakes ?? 0,
+      },
     };
   }
 
@@ -478,22 +644,60 @@ export class TacticsService {
     return ids.map((id) => this.woodpecker(id));
   }
 
-  /** Next puzzle in the current cycle (in set order). */
+  /** Next puzzle in the current cycle (in set order, respecting mistakes-only subset when set). */
   woodpeckerNextId(deck: number, cycle: number): number | null {
+    const row = this.t.user.prep('SELECT puzzle_ids FROM cycle WHERE id = ?').get(cycle) as { puzzle_ids: string | null } | undefined;
+    const subset = this.parseCycleIds(row?.puzzle_ids);
+    if (subset) {
+      if (!subset.length) return null;
+      const doneRows = this.t.user
+        .prep("SELECT DISTINCT puzzle_id AS id FROM attempt WHERE ctx = ? AND mode = 'woodpecker'")
+        .all(cycle) as Array<{ id: number }>;
+      const done = new Set(doneRows.map((x) => x.id));
+      for (const pid of subset) {
+        if (!done.has(pid)) return pid;
+      }
+      return null;
+    }
     const r = this.t.user
       .prep("SELECT c.puzzle_id AS id FROM card c WHERE c.deck_id = ? AND NOT EXISTS (SELECT 1 FROM attempt a WHERE a.ctx = ? AND a.mode = 'woodpecker' AND a.puzzle_id = c.puzzle_id) ORDER BY c.ord LIMIT 1")
       .get(deck, cycle) as { id: number } | undefined;
     return r ? r.id : null;
   }
 
-  /** New cycle: target is ceil(previous days / 2). Closes the previous cycle if unfinished. */
-  startCycle(deck: number, targetDays?: number): Record<string, unknown> {
+  /** New cycle: target is ceil(previous days / 2). Closes the previous cycle if unfinished. Optionally repeats only failed puzzles from the previous cycle. */
+  startCycle(deck: number, targetDays?: number, mistakesOnly = false): Record<string, unknown> {
     const w = this.woodpecker(deck) as { recommendation: { nextTargetDays: number } };
     const cur = this.currentCycle(deck);
+    let subsetJson: string | null = null;
+    if (mistakesOnly) {
+      if (!cur) throw new HttpError(400, 'Δεν υπάρχουν λάθη στον προηγούμενο κύκλο');
+      // Only puzzles whose FIRST attempt in the previous cycle was a mistake (win = 0), ordered by card.ord
+      const failedRows = this.t.user
+        .prep(
+          `SELECT c.puzzle_id AS id
+           FROM card c
+           JOIN (
+             SELECT puzzle_id, MIN(id) AS first_id
+             FROM attempt
+             WHERE ctx = ? AND mode = 'woodpecker'
+             GROUP BY puzzle_id
+           ) f ON f.puzzle_id = c.puzzle_id
+           JOIN attempt a ON a.id = f.first_id
+           WHERE c.deck_id = ? AND a.win = 0
+           ORDER BY c.ord`,
+        )
+        .all(cur.id, deck) as Array<{ id: number }>;
+      const mistakeIds = failedRows.map((r) => r.id);
+      if (!mistakeIds.length) throw new HttpError(400, 'Δεν υπάρχουν λάθη στον προηγούμενο κύκλο');
+      subsetJson = JSON.stringify(mistakeIds);
+    }
     const now = Date.now();
     this.t.user.tx(() => {
       if (cur && !cur.finished) this.t.user.prep('UPDATE cycle SET finished = ? WHERE id = ?').run(now, cur.id);
-      this.t.user.prep('INSERT INTO cycle(deck_id, n, started, target_days) VALUES (?, ?, ?, ?)').run(deck, (cur?.n ?? 0) + 1, now, Math.max(1, Math.floor(targetDays ?? w.recommendation.nextTargetDays)));
+      this.t.user
+        .prep('INSERT INTO cycle(deck_id, n, started, target_days, puzzle_ids) VALUES (?, ?, ?, ?, ?)')
+        .run(deck, (cur?.n ?? 0) + 1, now, Math.max(1, Math.floor(targetDays ?? w.recommendation.nextTargetDays)), subsetJson);
     });
     return this.woodpecker(deck);
   }

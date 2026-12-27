@@ -517,6 +517,22 @@ export const SOURCES: SourceDef[] = [
     approx: 0,
     mode: 'solve',
   },
+  {
+    // User PGN exercises imported into Woodpecker cycle sets
+    key: 'pgn',
+    id: 61,
+    kind: 'mine',
+    group: 'mine',
+    name: { el: 'Εισαγωγή PGN', en: 'PGN import' },
+    section: 'tactics',
+    cat: 'mine',
+    about: { el: 'Ασκήσεις από δικά σου αρχεία PGN.', en: 'Exercises from your own PGN files.' },
+    solution: 'lines',
+    license: { el: 'Δικά σου PGN', en: 'Your own PGNs' },
+    url: '',
+    approx: 0,
+    mode: 'solve',
+  },
 ];
 
 export const SOURCE_BY_KEY = new Map(SOURCES.map((s) => [s.key, s]));

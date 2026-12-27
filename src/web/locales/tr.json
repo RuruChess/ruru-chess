@@ -2060,5 +2060,19 @@
   "Expected": "Beklenen",
   "Played": "Oynanan",
   "Deviated": "Sapan taraf",
-  "Open at move": "Hamlede aç"
+  "Open at move": "Hamlede aç",
+  "Human Play (Maia-2)": "İnsan Oyunu (Maia-2)",
+  "Human Play rating (Elo)": "İnsan Oyunu seviyesi (Elo)",
+  "Source": "Kaynak",
+  "Set source": "Set kaynağı",
+  "Puzzle database": "Bulmaca veritabanı",
+  "Import from PGN": "PGN'den içe aktar",
+  "Set name": "Set adı",
+  "e.g. Tactics exercises": "ör. Taktik alıştırmaları",
+  "PGN file or text": "PGN dosyası veya metni",
+  "Choose .pgn file": ".pgn dosyası seç",
+  "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "PGN içindeki hamleli her konum veya oyun sette bir alıştırmaya dönüşür. PGN metni yapıştırın veya .pgn dosyası seçin.",
+  "mistakes": "hatalar",
+  "total time": "toplam süre",
+  "Mistakes": "Hatalar"
 }

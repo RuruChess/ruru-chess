@@ -2060,5 +2060,19 @@
   "Expected": "За репертуаром",
   "Played": "Зіграно",
   "Deviated": "Хто відхилився",
-  "Open at move": "Відкрити на ході"
+  "Open at move": "Відкрити на ході",
+  "Human Play (Maia-2)": "Людська гра (Maia-2)",
+  "Human Play rating (Elo)": "Рейтинг людської гри (Ело)",
+  "Source": "Джерело",
+  "Set source": "Джерело набору",
+  "Puzzle database": "База задач",
+  "Import from PGN": "Імпорт із PGN",
+  "Set name": "Назва набору",
+  "e.g. Tactics exercises": "напр. Тактичні вправи",
+  "PGN file or text": "Файл або текст PGN",
+  "Choose .pgn file": "Обрати файл .pgn",
+  "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "Кожна позиція або партія з ходами у PGN стане задачею в наборі. Вставте текст PGN або оберіть файл .pgn.",
+  "mistakes": "помилки",
+  "total time": "загальний час",
+  "Mistakes": "Помилки"
 }

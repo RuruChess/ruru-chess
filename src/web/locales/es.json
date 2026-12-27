@@ -2060,5 +2060,19 @@
   "Expected": "Esperada",
   "Played": "Jugada",
   "Deviated": "Desvió",
-  "Open at move": "Abrir en la jugada"
+  "Open at move": "Abrir en la jugada",
+  "Human Play (Maia-2)": "Juego humano (Maia-2)",
+  "Human Play rating (Elo)": "Nivel Juego humano (Elo)",
+  "Source": "Origen",
+  "Set source": "Origen del lote",
+  "Puzzle database": "Base de problemas",
+  "Import from PGN": "Importar desde PGN",
+  "Set name": "Nombre del lote",
+  "e.g. Tactics exercises": "p. ej. Ejercicios de táctica",
+  "PGN file or text": "Archivo o texto PGN",
+  "Choose .pgn file": "Elegir archivo .pgn",
+  "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "Cada posición o partida del PGN con jugadas se convierte en un ejercicio del lote. Pega texto PGN o elige un archivo .pgn.",
+  "mistakes": "errores",
+  "total time": "tiempo total",
+  "Mistakes": "Errores"
 }

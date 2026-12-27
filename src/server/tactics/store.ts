@@ -67,7 +67,7 @@ CREATE INDEX IF NOT EXISTS ix_card_puzzle ON card(puzzle_id);
 CREATE TABLE IF NOT EXISTS cycle(
   id INTEGER PRIMARY KEY, deck_id INT NOT NULL, n INT NOT NULL, started INT NOT NULL, finished INT,
   target_days INT NOT NULL, solved INT NOT NULL DEFAULT 0, correct INT NOT NULL DEFAULT 0,
-  total_ms INT NOT NULL DEFAULT 0, points INT NOT NULL DEFAULT 0);
+  total_ms INT NOT NULL DEFAULT 0, points INT NOT NULL DEFAULT 0, puzzle_ids TEXT);
 CREATE INDEX IF NOT EXISTS ix_cycle_deck ON cycle(deck_id, n);
 CREATE TABLE IF NOT EXISTS run(id INTEGER PRIMARY KEY, mode TEXT NOT NULL, ts INT NOT NULL, score INT NOT NULL, best_combo INT, errors INT, top_rating INT, ms INT, info TEXT);
 CREATE INDEX IF NOT EXISTS ix_run_mode ON run(mode, score);
@@ -232,6 +232,11 @@ export class UserDb extends Sqlite {
     super(file, USER_SCHEMA);
     // user progress: full sync to disk
     this.db.exec('PRAGMA synchronous=FULL;');
+    // idempotent migration for mistakes-only cycles
+    const cols = this.db.prepare('PRAGMA table_info(cycle)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'puzzle_ids')) {
+      this.db.exec('ALTER TABLE cycle ADD COLUMN puzzle_ids TEXT');
+    }
   }
 
   /** Puzzles referenced in user progress (never deleted on re-import). */

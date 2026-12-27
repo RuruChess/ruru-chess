@@ -327,6 +327,9 @@ export interface Cycle {
   target_days: number;
   solved: number;
   correct: number;
+  mistakes: number;
+  total: number;
+  mistakesOnly: boolean;
   total_ms: number;
   days: number;
   accuracy: number | null;
@@ -338,12 +341,14 @@ export interface Cycle {
 export interface WoodpeckerSet {
   id: number;
   name: string;
-  params: { size: number; min: number; max: number; themes: string[]; targetDays: number; color: Color | null };
+  params: { size: number; min: number; max: number; themes: string[]; targetDays: number; color: Color | null; fromPgn?: boolean };
   created: number;
   total: number;
   cycles: Cycle[];
-  current: { id: number; n: number; solved: number; total: number; finished: number | null; next: string | null } | null;
-  recommendation: { nextTargetDays: number; restUntil: number | null; complete: boolean };
+  current: { id: number; n: number; solved: number; correct: number; mistakes: number; total: number; mistakesOnly: boolean; finished: number | null; next: string | null } | null;
+  recommendation: { nextTargetDays: number; restUntil: number | null; complete: boolean; lastMistakes: number };
+  imported?: number;
+  skipped?: number;
 }
 
 export interface RunRow {
@@ -446,7 +451,8 @@ export const tacticsApi = {
   woodpeckers: () => api.get<{ sets: WoodpeckerSet[] }>('/api/tactics/woodpecker'),
   woodpecker: (id: number) => api.get<WoodpeckerSet>(`/api/tactics/woodpecker/${id}`),
   createWoodpecker: (o: { name?: string; size: number; min: number; max: number; themes: string[]; targetDays: number }) => api.post<WoodpeckerSet>('/api/tactics/woodpecker', o),
-  newCycle: (id: number, targetDays?: number) => api.post<WoodpeckerSet>(`/api/tactics/woodpecker/${id}/cycle`, { targetDays }),
+  createWoodpeckerFromPgn: (o: { name?: string; pgn: string; targetDays: number }) => api.post<WoodpeckerSet>('/api/tactics/woodpecker/pgn', o),
+  newCycle: (id: number, targetDays?: number, mistakesOnly?: boolean) => api.post<WoodpeckerSet>(`/api/tactics/woodpecker/${id}/cycle`, { targetDays, ...(mistakesOnly ? { mistakesOnly: true } : {}) }),
   run: (mode: 'storm' | 'streak' | 'rush', variant?: string) => api.get<RunSet>(`/api/tactics/run/${mode}${qs({ variant })}`),
   race: (level: string, count?: number) => api.get<RaceSet>(`/api/tactics/run/race${qs({ variant: level, count })}`),
   saveRun: (o: { mode: string; variant?: string; score: number; bestCombo?: number; errors?: number; topRating?: number; ms?: number; puzzles: Array<{ id: string; win: boolean; ms?: number }>; splits?: number[] }) =>

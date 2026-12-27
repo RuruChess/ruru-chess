@@ -8,6 +8,7 @@ import { api, pickFiles, type DbInfo } from '../api.ts';
 import { asPng, findDiagrams } from '../books/findDiagrams.ts';
 import { ScanPack, type PackInfo } from '../books/ScanPack.tsx';
 import { L, Ls, fmtNum } from '../i18n.ts';
+import { useMaia2 } from '../play/maia2.ts';
 import { reportError, useApp } from '../store.ts';
 import type { GameController } from '../gameModel.ts';
 import { Board, pieceUrl } from './Board.tsx';
@@ -621,6 +622,12 @@ export function mainlineUci(ctrl: GameController): string[] {
 
 export interface PlaySettings {
   color: 'white' | 'black';
+  /** Configured UCI engine id, or 'maia2' for Human Play (Maia-2). */
+  engineId?: string;
+  /** Human-readable name of the chosen engine (for PGN headers). */
+  engineName?: string;
+  /** Target Elo (1100-2000) when engineId === 'maia2'. */
+  maiaElo?: number;
   level: number;
   movetime: number;
   /** clock in seconds (base + increment per move); without a clock the engine uses movetime */
@@ -631,11 +638,22 @@ export interface PlaySettings {
 const TIME_CONTROLS = ['1+0', '2+1', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30+0'];
 
 export function PlayDialog({ onClose, onStart }: { onClose: () => void; onStart: (s: PlaySettings) => void }) {
+  const settings = useApp((s) => s.settings);
+  const maia2 = useMaia2();
+  const engines = settings?.engines ?? [];
+  const defaultId = settings?.defaultEngine ?? engines[0]?.id ?? '';
+  const [engineId, setEngineId] = useState<string>(defaultId || (maia2?.installed ? 'maia2' : ''));
+  const [maiaElo, setMaiaElo] = useState(1500);
   const [color, setColor] = useState<'white' | 'black' | 'random'>('white');
   const [level, setLevel] = useState(8);
   const [movetime, setMovetime] = useState(1000);
   const [tc, setTc] = useState('');
   const clock = tc ? { base: Number(tc.split('+')[0]) * 60, inc: Number(tc.split('+')[1]) } : null;
+  const activeEngineId = engineId || defaultId || (maia2?.installed ? 'maia2' : '');
+  const isMaia2 = activeEngineId === 'maia2';
+  const engineName = isMaia2
+    ? `Maia-2 (${maiaElo})`
+    : (engines.find((e) => e.id === activeEngineId)?.name ?? engines[0]?.name ?? 'Engine');
   return (
     <Dialog
       title={L('Παιχνίδι με τη μηχανή', 'Play against the engine')}
@@ -643,12 +661,39 @@ export function PlayDialog({ onClose, onStart }: { onClose: () => void; onStart:
       footer={
         <>
           <button onClick={onClose}>{L('Άκυρο', 'Cancel')}</button>
-          <button className="primary" onClick={() => onStart({ color: color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color, level, movetime, clock })}>
+          <button
+            className="primary"
+            onClick={() =>
+              onStart({
+                color: color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color,
+                engineId: activeEngineId || undefined,
+                engineName,
+                ...(isMaia2 ? { maiaElo } : {}),
+                level,
+                movetime,
+                clock,
+              })
+            }
+          >
             {L('Έναρξη', 'Start')}
           </button>
         </>
       }
     >
+      {(engines.length > 0 || maia2?.installed) && (
+        <Field label={L('Μηχανή', 'Engine')}>
+          <select value={activeEngineId} onChange={(e) => setEngineId(e.target.value)}>
+            {engines.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+              </option>
+            ))}
+            {maia2?.installed && (
+              <option value="maia2">{L('Human Play (Maia-2)', 'Human Play (Maia-2)')}</option>
+            )}
+          </select>
+        </Field>
+      )}
       <Field label={L('Παίζω με', 'I play')}>
         <select value={color} onChange={(e) => setColor(e.target.value as 'white')}>
           <option value="white">{L('Λευκά', 'White')}</option>
@@ -656,9 +701,15 @@ export function PlayDialog({ onClose, onStart }: { onClose: () => void; onStart:
           <option value="random">{L('Τυχαία', 'Random')}</option>
         </select>
       </Field>
-      <Field label={`${L('Δύναμη μηχανής', 'Engine strength')}: ${level}/20`} wide>
-        <input type="range" min={0} max={20} value={level} onChange={(e) => setLevel(Number(e.target.value))} />
-      </Field>
+      {isMaia2 ? (
+        <Field label={`${L('Επίπεδο Human Play (Elo)', 'Human Play rating (Elo)')}: ${maiaElo}`} wide>
+          <input type="range" min={1100} max={2000} step={100} value={maiaElo} onChange={(e) => setMaiaElo(Number(e.target.value))} />
+        </Field>
+      ) : (
+        <Field label={`${L('Δύναμη μηχανής', 'Engine strength')}: ${level}/20`} wide>
+          <input type="range" min={0} max={20} value={level} onChange={(e) => setLevel(Number(e.target.value))} />
+        </Field>
+      )}
       <Field label={L('Ρολόι', 'Clock')}>
         <select value={tc} onChange={(e) => setTc(e.target.value)}>
           <option value="">{L('Χωρίς ρολόι', 'No clock')}</option>
@@ -669,7 +720,7 @@ export function PlayDialog({ onClose, onStart }: { onClose: () => void; onStart:
           ))}
         </select>
       </Field>
-      {!clock && (
+      {!clock && !isMaia2 && (
         <Field label={L('Χρόνος σκέψης μηχανής', 'Engine thinking time')}>
           <select value={movetime} onChange={(e) => setMovetime(Number(e.target.value))}>
             {[200, 500, 1000, 2000, 5000].map((t) => (

@@ -2060,5 +2060,19 @@
   "Expected": "Kutilgan",
   "Played": "O'ynalgan",
   "Deviated": "Chetlangan",
-  "Open at move": "Yurishda ochish"
+  "Open at move": "Yurishda ochish",
+  "Human Play (Maia-2)": "Insoniy o'yin (Maia-2)",
+  "Human Play rating (Elo)": "Insoniy o'yin darajasi (Elo)",
+  "Source": "Manba",
+  "Set source": "To'plam manbasi",
+  "Puzzle database": "Masalalar bazasi",
+  "Import from PGN": "PGN dan import qilish",
+  "Set name": "To'plam nomi",
+  "e.g. Tactics exercises": "mas. Taktika mashqlari",
+  "PGN file or text": "PGN fayl yoki matn",
+  "Choose .pgn file": ".pgn faylini tanlash",
+  "Every position or game in the PGN with moves becomes an exercise in the set. Paste PGN text or choose a .pgn file.": "PGN dagi yurishlari bor har bir vaziyat yoki partiya to'plamda mashqqa aylanadi. PGN matnini joylashtiring yoki .pgn faylini tanlang.",
+  "mistakes": "xatolar",
+  "total time": "umumiy vaqt",
+  "Mistakes": "Xatolar"
 }
