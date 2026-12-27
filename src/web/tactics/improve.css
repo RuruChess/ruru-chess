@@ -4,17 +4,212 @@
  * The Tactics root is `.tx.txk`: keeps `.tx` rules while inheriting tokens from `styles.css`.
  */
 
-/* ---- navigation row ---- */
+/* ---- Improve Visual Hub ---- */
+.imp-hub-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.imp-hub {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--sp-8) var(--sp-8) 44px;
+}
+.imp-hub-head {
+  margin-bottom: 18px;
+}
+.imp-hub-head h1 {
+  margin: 0 0 4px;
+}
+.imp-hub-head p {
+  margin: 0;
+  font-size: 14px;
+}
+.imp-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.imp-card {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  min-height: 148px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: var(--r-lg);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+  transition:
+    box-shadow var(--dur),
+    transform var(--dur);
+}
+.imp-card:hover {
+  box-shadow: 0 0 0 3px var(--accent);
+  transform: translateY(-1px);
+}
+.imp-card.is-featured {
+  grid-column: 1 / -1;
+  min-height: 152px;
+}
+.imp-card.is-tactics {
+  background:
+    radial-gradient(circle at 82% 35%, rgb(96 165 250 / 0.28), transparent 54%),
+    linear-gradient(125deg, #0b1838 0%, #152e64 54%, #1e428a 100%);
+}
+.imp-card.is-openings {
+  background:
+    radial-gradient(circle at 84% 35%, rgb(45 212 191 / 0.24), transparent 54%),
+    linear-gradient(125deg, #06272c 0%, #0b464b 54%, #12655d 100%);
+}
+.imp-card.is-endgame {
+  background:
+    radial-gradient(circle at 84% 35%, rgb(251 191 36 / 0.24), transparent 54%),
+    linear-gradient(125deg, #2d141b 0%, #552324 54%, #7a3b20 100%);
+}
+.imp-card.is-strategy {
+  background:
+    radial-gradient(circle at 84% 35%, rgb(192 132 252 / 0.26), transparent 54%),
+    linear-gradient(125deg, #191436 0%, #2d225d 54%, #43307c 100%);
+}
+.imp-card.is-coords {
+  background:
+    radial-gradient(circle at 84% 35%, rgb(34 211 238 / 0.24), transparent 54%),
+    linear-gradient(125deg, #0a1f33 0%, #113954 54%, #17546e 100%);
+}
+.imp-card-txt {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 18px 180px 18px 24px;
+}
+.imp-card.is-featured .imp-card-txt {
+  padding-right: 250px;
+}
+.imp-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 21px;
+  font-weight: var(--fw-semibold);
+  line-height: 1.15;
+  letter-spacing: var(--tracking-title);
+}
+.imp-card.is-featured .imp-card-title {
+  font-size: 24px;
+}
+.imp-card-desc {
+  color: rgb(255 255 255 / 0.85);
+  font-size: 13.5px;
+  line-height: 1.38;
+}
+.imp-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.imp-hub-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+  font-size: 12px;
+  font-weight: var(--fw-semibold);
+}
+.imp-hub-pill.is-accent {
+  background: rgb(255 212 71 / 0.22);
+  color: #ffd447;
+}
+.imp-art-svg {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  width: 152px;
+  height: 114px;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+.imp-art-svg.is-wide {
+  width: 224px;
+  height: 120px;
+}
+@media (max-width: 880px) {
+  .imp-hub {
+    padding: var(--sp-5) var(--sp-4) 36px;
+  }
+  .imp-hub-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .imp-card-txt,
+  .imp-card.is-featured .imp-card-txt {
+    padding: 16px 145px 16px 18px;
+  }
+  .imp-art-svg,
+  .imp-art-svg.is-wide {
+    width: 128px;
+    height: 96px;
+    right: 10px;
+  }
+}
+
+/* ---- compact single nav row inside a section ---- */
 .imp-nav {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
-  height: 56px;
-  padding: 0 var(--sp-6);
+  gap: var(--sp-3);
+  height: 50px;
+  padding: 0 var(--sp-5);
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   flex: none;
   min-width: 0;
+}
+.imp-back {
+  flex: none;
+  font-weight: var(--fw-semibold);
+}
+.imp-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.imp-quick > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+.imp-quick > button:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.imp-quick > button[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 .imp-nav .kb-sgc.imp-sections {
   flex: none;
@@ -164,7 +359,8 @@
   .imp-modes > button > svg {
     display: none;
   }
-  .imp-nav .kb-sgc.imp-sections .imp-lbl {
+  .imp-nav .kb-sgc.imp-sections .imp-lbl,
+  .imp-quick .imp-lbl {
     display: none;
   }
 }

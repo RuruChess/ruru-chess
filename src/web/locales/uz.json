@@ -2011,5 +2011,17 @@
   "Start Quiz room": "Viktorina xonasini ochish",
   "Or join an existing Quiz room:": "Yoki mavjud viktorina xonasiga qo'shiling:",
   "Room link or code (e.g. abcd efgh)": "Xona havolasi yoki kodi (mas. abcd efgh)",
-  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Dono boyo'g'li o'qituvchilar va darslar uchun har bir Birgalikda tahlil xonasida ham mavjud bo'lib qoladi."
+  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Dono boyo'g'li o'qituvchilar va darslar uchun har bir Birgalikda tahlil xonasida ham mavjud bo'lib qoladi.",
+  "Chessboard coordinate trainer": "Shaxmat taxtasi koordinata mashqi",
+  "Quick switch": "Tez almashtirish",
+  "Tactics, openings, endgames, strategy and board vision in one place": "Taktika, debyutlar, endshpil, strategiya va taxta ko'rishi bir joyda",
+  "Solve Glicko-2 puzzles, spaced review, cycles, and timed runs": "Glicko-2 masalalari, oraliq takrorlash, sikllar va vaqtli raundlar",
+  "Rating {n}": "Reyting {n}",
+  "{n} for review": "{n} takrorlash uchun",
+  "Build your repertoire with Leela + Maia or drill your own lines": "Leela + Maia bilan repertuar tuzing yoki o'z variantlaringizni mashq qiling",
+  "Master essential checkmates and endgames, or play them vs engine": "Asosiy motlar va endshpillarni o'rganing yoki dvigatelga qarshi o'ynang",
+  "{done}/{total} lessons": "{done}/{total} dars",
+  "Annotated master games with interactive “what would you play?” moments": "Interaktiv \"nima yurardingiz?\" lahzalari bilan sharhlangan usta partiyalari",
+  "Find & name squares fast on the board": "Taxtada kataklarni tez toping va nomlang",
+  "Best {n}": "Eng yaxshi {n}"
 }

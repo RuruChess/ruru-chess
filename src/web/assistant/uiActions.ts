@@ -130,7 +130,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
 
     if (action.kind === 'start_training') {
       const uiPatch: Record<string, unknown> = {
-        improvePage: action.page === 'coordinates' ? 'tactics' : action.page,
+        improvePage: action.page,
       };
       if (action.page === 'endgame' && action.endgameView) {
         uiPatch.endgameView = action.endgameView;

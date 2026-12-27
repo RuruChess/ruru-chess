@@ -295,16 +295,18 @@ export function BooksWindow({ active }: { active: boolean }) {
 
   return (
     <div className="books" aria-hidden={!active}>
-      <div className="subpages-switch" data-guide="books" role="tablist" aria-label={L('Βιβλία', 'Books')}>
-        <button type="button" role="tab" aria-selected={view === 'study'} className={view === 'study' ? 'on' : ''} onClick={() => setUiLater({ booksView: 'study' })}>
-          <FileText size={15} aria-hidden />
-          {L('Μελέτη με βιβλίο', 'Study a book')}
-        </button>
-        <button type="button" role="tab" aria-selected={view === 'db'} className={view === 'db' ? 'on' : ''} onClick={() => setUiLater({ booksView: 'db' })}>
-          <Database size={15} aria-hidden />
-          {L('Βιβλίο σε βάση (PDF / EPUB)', 'Book to database (PDF / EPUB)')}
-        </button>
-      </div>
+      <nav className="imp-nav" aria-label={L('Βιβλία', 'Books')}>
+        <div className="kb-sgc imp-sections" data-guide="books" role="tablist" aria-label={L('Βιβλία', 'Books')}>
+          <button type="button" role="tab" aria-selected={view === 'study'} onClick={() => setUiLater({ booksView: 'study' })}>
+            <FileText size={15} aria-hidden />
+            <span className="imp-lbl">{L('Μελέτη με βιβλίο', 'Study a book')}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={view === 'db'} onClick={() => setUiLater({ booksView: 'db' })}>
+            <Database size={15} aria-hidden />
+            <span className="imp-lbl">{L('Βιβλίο σε βάση (PDF / EPUB)', 'Book to database (PDF / EPUB)')}</span>
+          </button>
+        </div>
+      </nav>
 
       <div className="books-page" role="tabpanel" hidden={view !== 'study'}>
         <header className="books-head">

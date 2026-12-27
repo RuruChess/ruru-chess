@@ -2011,5 +2011,17 @@
   "Start Quiz room": "创建问答房间",
   "Or join an existing Quiz room:": "或加入已有问答房间：",
   "Room link or code (e.g. abcd efgh)": "房间链接或代码（例如 abcd efgh）",
-  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "智慧猫头鹰问答也会继续在每个共享分析房间内提供，方便教练授课。"
+  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "智慧猫头鹰问答也会继续在每个共享分析房间内提供，方便教练授课。",
+  "Chessboard coordinate trainer": "棋盘坐标训练",
+  "Quick switch": "快速切换",
+  "Tactics, openings, endgames, strategy and board vision in one place": "战术、开局、残局、战略与棋盘坐标集中于一处",
+  "Solve Glicko-2 puzzles, spaced review, cycles, and timed runs": "Glicko-2 战术题、间隔复习、循环训练与限时挑战",
+  "Rating {n}": "等级分 {n}",
+  "{n} for review": "{n} 道待复习",
+  "Build your repertoire with Leela + Maia or drill your own lines": "用 Leela + Maia 构建开局武器库，或演练自己的变化",
+  "Master essential checkmates and endgames, or play them vs engine": "掌握基础杀王与实用残局，或与引擎实战演练",
+  "{done}/{total} lessons": "{done}/{total} 课",
+  "Annotated master games with interactive “what would you play?” moments": "带交互式“你会怎么走？”提问的大师评注对局",
+  "Find & name squares fast on the board": "在棋盘上快速寻找并说出格子坐标",
+  "Best {n}": "最高 {n}"
 }

@@ -2011,5 +2011,17 @@
   "Start Quiz room": "Test odası başlat",
   "Or join an existing Quiz room:": "Veya mevcut bir Test odasına katıl:",
   "Room link or code (e.g. abcd efgh)": "Oda bağlantısı veya kodu (örn. abcd efgh)",
-  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Bilge Baykuş öğretmenler ve dersler için her Ortak Analiz odasında da kullanılabilir kalır."
+  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Bilge Baykuş öğretmenler ve dersler için her Ortak Analiz odasında da kullanılabilir kalır.",
+  "Chessboard coordinate trainer": "Satranç tahtası koordinat eğitmeni",
+  "Quick switch": "Hızlı geçiş",
+  "Tactics, openings, endgames, strategy and board vision in one place": "Taktik, açılışlar, oyunsonları, strateji ve tahta görüşü tek yerde",
+  "Solve Glicko-2 puzzles, spaced review, cycles, and timed runs": "Glicko-2 bulmacaları, aralıklı tekrar, döngüler ve süreli turlar",
+  "Rating {n}": "Puan {n}",
+  "{n} for review": "{n} tekrar bekliyor",
+  "Build your repertoire with Leela + Maia or drill your own lines": "Leela + Maia ile repertuvarını kur veya kendi varyantlarını çalış",
+  "Master essential checkmates and endgames, or play them vs engine": "Temel matları ve oyunsonlarını öğren ya da motora karşı oyna",
+  "{done}/{total} lessons": "{done}/{total} ders",
+  "Annotated master games with interactive “what would you play?” moments": "Etkileşimli \"ne oynardın?\" anlarıyla yorumlu usta oyunları",
+  "Find & name squares fast on the board": "Tahtada kareleri hızlıca bul ve adlandır",
+  "Best {n}": "En iyi {n}"
 }

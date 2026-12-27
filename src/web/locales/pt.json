@@ -4585,5 +4585,17 @@
   "Start Quiz room": "Criar sala de Quiz",
   "Or join an existing Quiz room:": "Ou entre em uma sala de Quiz existente:",
   "Room link or code (e.g. abcd efgh)": "Link ou código da sala (ex. abcd efgh)",
-  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Coruja Sábia também continua disponível dentro de cada sala de Análise Compartilhada para professores e aulas."
+  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Coruja Sábia também continua disponível dentro de cada sala de Análise Compartilhada para professores e aulas.",
+  "Chessboard coordinate trainer": "Treinador de coordenadas do tabuleiro",
+  "Quick switch": "Troca rápida",
+  "Tactics, openings, endgames, strategy and board vision in one place": "Táticas, aberturas, finais, estratégia e visão de tabuleiro em um só lugar",
+  "Solve Glicko-2 puzzles, spaced review, cycles, and timed runs": "Problemas Glicko-2, revisão espaçada, ciclos e rodadas cronometradas",
+  "Rating {n}": "Rating {n}",
+  "{n} for review": "{n} para revisar",
+  "Build your repertoire with Leela + Maia or drill your own lines": "Monte seu repertório com Leela + Maia ou treine suas próprias linhas",
+  "Master essential checkmates and endgames, or play them vs engine": "Domine mates e finais essenciais, ou jogue-os contra o motor",
+  "{done}/{total} lessons": "{done}/{total} lições",
+  "Annotated master games with interactive “what would you play?” moments": "Partidas comentadas de mestres com momentos interativos de “o que você jogaria?”",
+  "Find & name squares fast on the board": "Encontre e nomeie casas rapidamente no tabuleiro",
+  "Best {n}": "Recorde {n}"
 }

@@ -2011,5 +2011,17 @@
   "Start Quiz room": "Créer une salle de Quiz",
   "Or join an existing Quiz room:": "Ou rejoindre une salle de Quiz existante :",
   "Room link or code (e.g. abcd efgh)": "Lien ou code de salle (ex. abcd efgh)",
-  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Hibou sage reste aussi disponible dans chaque salle d'analyse partagée pour les enseignants et les cours."
+  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Hibou sage reste aussi disponible dans chaque salle d'analyse partagée pour les enseignants et les cours.",
+  "Chessboard coordinate trainer": "Entraîneur de coordonnées de l'échiquier",
+  "Quick switch": "Changement rapide",
+  "Tactics, openings, endgames, strategy and board vision in one place": "Tactique, ouvertures, finales, stratégie et vision de l'échiquier au même endroit",
+  "Solve Glicko-2 puzzles, spaced review, cycles, and timed runs": "Problèmes Glicko-2, révision espacée, cycles et séries chronométrées",
+  "Rating {n}": "Classement {n}",
+  "{n} for review": "{n} à réviser",
+  "Build your repertoire with Leela + Maia or drill your own lines": "Construisez votre répertoire avec Leela + Maia ou entraînez vos propres variantes",
+  "Master essential checkmates and endgames, or play them vs engine": "Maîtrisez les mats et finales essentiels, ou jouez-les contre le moteur",
+  "{done}/{total} lessons": "{done}/{total} leçons",
+  "Annotated master games with interactive “what would you play?” moments": "Parties de maîtres commentées avec moments interactifs « que joueriez-vous ? »",
+  "Find & name squares fast on the board": "Trouvez et nommez rapidement les cases sur l'échiquier",
+  "Best {n}": "Record {n}"
 }

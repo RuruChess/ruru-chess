@@ -2011,5 +2011,17 @@
   "Start Quiz room": "Створити кімнату вікторини",
   "Or join an existing Quiz room:": "Або приєднайтеся до наявної кімнати вікторини:",
   "Room link or code (e.g. abcd efgh)": "Посилання або код кімнати (напр. abcd efgh)",
-  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Мудра сова також залишається доступною в кожній кімнаті спільного аналізу для тренерів і уроків."
+  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Мудра сова також залишається доступною в кожній кімнаті спільного аналізу для тренерів і уроків.",
+  "Chessboard coordinate trainer": "Тренажер координат дошки",
+  "Quick switch": "Швидке перемикання",
+  "Tactics, openings, endgames, strategy and board vision in one place": "Тактика, дебюти, ендшпіль, стратегія та бачення дошки в одному місці",
+  "Solve Glicko-2 puzzles, spaced review, cycles, and timed runs": "Задачі Glicko-2, інтервальне повторення, цикли та раунди на час",
+  "Rating {n}": "Рейтинг {n}",
+  "{n} for review": "{n} на повторення",
+  "Build your repertoire with Leela + Maia or drill your own lines": "Зберіть репертуар із Leela + Maia або тренуйте власні варіанти",
+  "Master essential checkmates and endgames, or play them vs engine": "Опануйте базові мати й ендшпілі або зіграйте їх проти рушія",
+  "{done}/{total} lessons": "{done}/{total} уроків",
+  "Annotated master games with interactive “what would you play?” moments": "Коментовані партії майстрів з інтерактивними моментами «що б ви зіграли?»",
+  "Find & name squares fast on the board": "Швидко знаходьте й називайте поля на дошці",
+  "Best {n}": "Рекорд {n}"
 }

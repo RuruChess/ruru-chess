@@ -4,6 +4,7 @@
  * 2) "Trainer" (focused OpeningTrainer spaced-repetition practice)
  */
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { BookOpen, Check, Database, FileUp, FolderOpen, GraduationCap, Plus, Sparkles, Swords } from 'lucide-react';
 import type { RepertoireSide } from '../../core/repertoire/index.ts';
 import { api, pickFiles, type DbInfo, type JobInfo } from '../api.ts';
@@ -25,7 +26,7 @@ function defaultRepertoireName(): string {
   return L('Ρεπερτόριο Ανοιγμάτων', 'Opening Repertoire');
 }
 
-export function OpeningsPage({ active }: { active: boolean }) {
+export function OpeningsPage({ active, slot }: { active: boolean; slot?: HTMLElement | null }) {
   const library = useApp((s) => s.library);
   const openTab = useApp((s) => s.openTab);
   const refreshLibrary = useApp((s) => s.refreshLibrary);
@@ -116,30 +117,37 @@ export function OpeningsPage({ active }: { active: boolean }) {
     setTab('trainer');
   };
 
+  const tabBar = (
+    <div className={slot ? 'imp-modes' : 'op-tabbar'} role="tablist">
+      {slot && <span className="imp-vr" aria-hidden />}
+      <button
+        type="button"
+        role="tab"
+        aria-pressed={tab === 'repertoire'}
+        aria-selected={tab === 'repertoire'}
+        className={slot ? undefined : `op-tab${tab === 'repertoire' ? ' active' : ''}`}
+        onClick={() => setTab('repertoire')}
+      >
+        <BookOpen size={15} aria-hidden />
+        {L('Ρεπερτόριο', 'Repertoire')}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-pressed={tab === 'trainer'}
+        aria-selected={tab === 'trainer'}
+        className={slot ? undefined : `op-tab${tab === 'trainer' ? ' active' : ''}`}
+        onClick={() => setTab('trainer')}
+      >
+        <Swords size={15} aria-hidden />
+        {L('Εξάσκηση', 'Trainer')}
+      </button>
+    </div>
+  );
+
   return (
     <div className="subpages">
-      <div className="op-tabbar" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'repertoire'}
-          className={`op-tab${tab === 'repertoire' ? ' active' : ''}`}
-          onClick={() => setTab('repertoire')}
-        >
-          <BookOpen size={15} aria-hidden />
-          {L('Ρεπερτόριο', 'Repertoire')}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'trainer'}
-          className={`op-tab${tab === 'trainer' ? ' active' : ''}`}
-          onClick={() => setTab('trainer')}
-        >
-          <Swords size={15} aria-hidden />
-          {L('Εξάσκηση', 'Trainer')}
-        </button>
-      </div>
+      {slot ? createPortal(tabBar, slot) : tabBar}
 
       <div className="subpages-body" data-guide="openings">
         {tab === 'trainer' ? (

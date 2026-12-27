@@ -12,7 +12,7 @@
 .books-page {
   max-width: 1240px;
   margin: 0 auto;
-  padding: var(--sp-10) var(--sp-8) 56px;
+  padding: var(--sp-6) var(--sp-8) 48px;
 }
 .books-head {
   display: flex;
@@ -20,13 +20,14 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--sp-4) var(--sp-6);
-  margin-bottom: 28px;
+  margin-bottom: 22px;
 }
 .books-head > .kb-head {
   margin-bottom: 0;
 }
 
-/* the "Study with PDF" / "Book to database" switcher (tactics.css) stays sticky while scrolling */
+/* the "Study with PDF" / "Book to database" bar stays sticky while scrolling */
+.books > .imp-nav,
 .books > .subpages-switch {
   position: sticky;
   top: 0;

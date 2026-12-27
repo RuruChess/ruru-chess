@@ -2011,5 +2011,17 @@
   "Start Quiz room": "Quiz-Raum starten",
   "Or join an existing Quiz room:": "Oder einem bestehenden Quiz-Raum beitreten:",
   "Room link or code (e.g. abcd efgh)": "Raum-Link oder Code (z. B. abcd efgh)",
-  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Weise Eule bleibt außerdem in jeder gemeinsamen Analyse für Trainer und Unterricht verfügbar."
+  "Wise Owl also stays available inside every Shared Analysis room for teachers and lessons.": "Weise Eule bleibt außerdem in jeder gemeinsamen Analyse für Trainer und Unterricht verfügbar.",
+  "Chessboard coordinate trainer": "Schachbrett-Koordinatentrainer",
+  "Quick switch": "Schnellwechsel",
+  "Tactics, openings, endgames, strategy and board vision in one place": "Taktik, Eröffnungen, Endspiele, Strategie und Brettübersicht an einem Ort",
+  "Solve Glicko-2 puzzles, spaced review, cycles, and timed runs": "Glicko-2-Aufgaben, verteilte Wiederholung, Zyklen und Zeitrunden",
+  "Rating {n}": "Wertung {n}",
+  "{n} for review": "{n} zur Wiederholung",
+  "Build your repertoire with Leela + Maia or drill your own lines": "Erstelle dein Repertoire mit Leela + Maia oder trainiere eigene Varianten",
+  "Master essential checkmates and endgames, or play them vs engine": "Lerne wichtige Matts und Endspiele oder spiele sie gegen die Engine",
+  "{done}/{total} lessons": "{done}/{total} Lektionen",
+  "Annotated master games with interactive “what would you play?” moments": "Kommentierte Meisterpartien mit interaktiven „Was würdest du spielen?“-Momenten",
+  "Find & name squares fast on the board": "Finde und benenne Felder schnell auf dem Brett",
+  "Best {n}": "Bestwert {n}"
 }
