@@ -628,8 +628,9 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
       const res = await bTools.get('analyze_last_game_blunder')!.execute({ outcome: 'loss' }, ctx);
       expect(res.ok).toBe(true);
       expect((res.game as { gameId: number }).gameId).toBe(lossId);
-      const bl = res.biggestBlunder as { ply: number; playedSan: string; bestMoveSan: string; dropCp: number };
-      expect(bl.ply).toBe(7);
+      expect(res.boardShows).toBe('the position before 4. Ng5');
+      const bl = res.biggestBlunder as { moveLabel: string; playedSan: string; bestMoveSan: string; dropCp: number };
+      expect(bl.moveLabel).toBe('4. Ng5');
       expect(bl.playedSan).toBe('Ng5');
       expect(bl.bestMoveSan).toBe('c3');
       expect(bl.dropCp).toBe(360);
@@ -640,6 +641,8 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
         title: 'HeroPlayer - OppL',
         ply: 6,
       });
+      // "my last game" is the last one, whatever its result
+      expect(await bTools.get('analyze_last_game_blunder')!.execute({}, makeCtx())).toMatchObject({ ok: true, game: { black: 'OppW', outcome: 'win' }, boardShows: 'the start of the game' });
     } finally {
       gDb.close();
     }

@@ -12,6 +12,7 @@ import {
   extractClickableMoves,
   movesInText,
   inferRepertoireSideFromPrompt,
+  numberOutsideTag,
   parseAiAnnotationJson,
   sanitizeAssistantProse,
   validateProviderUrl,
@@ -167,6 +168,17 @@ describe('Anti-hallucination verifier & structured JSON repertoire annotator', (
     // Collapses 3+ blank lines to max 2 in preserveNewlines mode
     const multiPara = sanitizeAssistantProse('  First paragraph.  \n\n\n\n  Second   paragraph.  ', { preserveNewlines: true });
     expect(multiPara).toBe('First paragraph.\n\nSecond paragraph.');
+
+    // The dots of a move of Black are not the dots of a sentence
+    expect(sanitizeAssistantProse('Black played 13... Nh5! Then ...Qxb7 wins!!')).toBe('Black played 13... Nh5. Then ...Qxb7 wins.');
+  });
+
+  it('leaves only the move in the tag that a click plays', () => {
+    const black = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    expect(numberOutsideTag('It runs into ⟨... e5⟩ or ⟨1... c5⟩.', black)).toBe('It runs into ...⟨e5⟩ or 1... ⟨c5⟩.');
+    // another turn, or a whole line, is not one click
+    expect(numberOutsideTag('⟨1. d4⟩, ⟨7... e5⟩ and ⟨1... e5 2. Nf3⟩', black)).toBe('⟨1. d4⟩, ⟨7... e5⟩ and ⟨1... e5 2. Nf3⟩');
+    expect(numberOutsideTag('⟨1. d4⟩')).toBe('⟨1. d4⟩');
   });
 
   it('verifies legal SAN mentions and flags illegal moves on the live board', () => {

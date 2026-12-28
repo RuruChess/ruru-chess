@@ -1127,16 +1127,15 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
         const avg = (sum: number, cnt: number) => (cnt ? Math.round(sum / cnt) : null);
         return {
           ok: true,
-          analyzedPlies: evalsWhiteCp.length - 1,
-          totalPlies: main.length,
+          analyzedMoves: Math.ceil((evalsWhiteCp.length - 1) / 2),
+          totalMoves: Math.ceil(main.length / 2),
           phaseAcpl: {
             opening: { whiteAcpl: avg(phases.opening.wSum, phases.opening.wCnt), blackAcpl: avg(phases.opening.bSum, phases.opening.bCnt) },
             middlegame: { whiteAcpl: avg(phases.middlegame.wSum, phases.middlegame.wCnt), blackAcpl: avg(phases.middlegame.bSum, phases.middlegame.bCnt) },
             endgame: { whiteAcpl: avg(phases.endgame.wSum, phases.endgame.wCnt), blackAcpl: avg(phases.endgame.bSum, phases.endgame.bCnt) },
           },
-          jumpedToCriticalPly: top && args.jumpToCritical !== false ? Math.max(0, top.ply - 1) : null,
+          ...(top && args.jumpToCritical !== false ? { boardShows: `the position before ${top.moveLabel}` } : {}),
           criticalMoments: top3.map((t) => ({
-            ply: t.ply,
             side: t.side,
             phase: t.phase,
             movePlayed: t.moveLabel,

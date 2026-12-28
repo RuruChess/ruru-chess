@@ -72,8 +72,24 @@ describe('Phase 1 Full-Hands Assistant: board & navigation tools', () => {
     expect(res.ok).toBe(true);
     expect(res.ply).toBe(3);
     expect(res.currentPly).toBe(3);
+    expect(res.lastMove).toBe('2. Nf3');
     expect(ctx.virtualFen).toContain('5N2');
     expect(ctx.uiActions[0]).toEqual({ kind: 'navigate', target: 'ply', ply: 3 });
+    // "go to move 3" as a model says it
+    const third = makeCtx();
+    expect(await tools.get('board_navigate')!.execute({ target: 'moveNumber', moveNumber: 3 }, third)).toMatchObject({ ok: true, ply: 5 });
+    expect(await tools.get('board_navigate')!.execute({ target: 'moveNumber', moveNumber: 3, side: 'black' }, third)).toMatchObject({ ok: true, ply: 6 });
+    expect(await tools.get('board_navigate')!.execute({ target: 'moveNumber' }, third)).toMatchObject({ ok: false });
+  });
+
+  it('board_play_moves shows a line from move 1 on a new board, whatever is on the open one', async () => {
+    const ctx = makeCtx({ virtualFen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3' });
+    const res = await tools.get('board_play_moves')!.execute({ moves: '1. d4 Nf6 2. c4 g6 3. Nc3 d5', fromStart: true, asVariation: true }, ctx);
+    expect(res.ok).toBe(true);
+    expect(ctx.uiActions).toEqual([
+      { kind: 'load_game', fen: START_FEN, newTab: true },
+      { kind: 'play_moves', ucis: ['d2d4', 'g8f6', 'c2c4', 'g7g6', 'b1c3', 'd7d5'] },
+    ]);
   });
 
   it('board_annotate sets comments and NAG symbols (add/replace/clear)', async () => {

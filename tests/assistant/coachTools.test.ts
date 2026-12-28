@@ -307,7 +307,7 @@ describe('Wave 3 Grandmaster Coach & Trip Superpowers', () => {
     const ctx = makeCtx({ board: { fen: main[main.length - 1].fen, pgn, ply: main.length, totalPlies: main.length } });
     const res = await tools.get('audit_game_report')!.execute({}, ctx);
     expect(res.ok).toBe(true);
-    expect(res.jumpedToCriticalPly).toBe(6);
+    expect(res.boardShows).toBe('the position before 4. Ng5');
     const crit = (res.criticalMoments as Array<{ movePlayed: string; bestMove: string }>)[0];
     expect(crit.movePlayed).toBe('4. Ng5');
     expect(crit.bestMove).toBe('c3');

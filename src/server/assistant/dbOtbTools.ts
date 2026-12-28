@@ -1216,7 +1216,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
       schema: {
         name: 'analyze_last_game_blunder',
         description:
-          'Opens the user\'s most recent lost (or won/drawn/any) game from My Games (or a specified DB), scans the user\'s moves with local Stockfish to find the single biggest turning-point blunder + exact best move and PV, and jumps straight to the critical position right before the blunder on the board!',
+          'Opens the last game of the user (or the last one they lost, won or drew) from My Games (or a specified DB), scans the user\'s moves with local Stockfish to find the single biggest turning-point blunder + exact best move and PV, and jumps straight to the critical position right before the blunder on the board!',
         parameters: {
           type: 'object',
           properties: {
@@ -1225,7 +1225,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
             outcome: {
               type: 'string',
               enum: ['loss', 'win', 'draw', 'any'],
-              description: 'Which recent game outcome to inspect (default "loss")',
+              description: '"any" (default): the last game, whatever its result. "loss", "win" or "draw" only when the user speaks of a lost, won or drawn game',
             },
             playerName: { type: 'string', description: 'Optional player username (auto-detected from My Games if omitted)' },
             gameIndex: { type: 'number', description: '1-based index among matching recent games (default 1 = latest)' },
@@ -1269,7 +1269,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         const userNames = resolveUserNames(rows, explicitNames);
         const userSet = new Set(userNames);
         const outcome =
-          args.outcome === 'win' || args.outcome === 'draw' || args.outcome === 'any' ? args.outcome : 'loss';
+          args.outcome === 'win' || args.outcome === 'draw' || args.outcome === 'loss' ? args.outcome : 'any';
 
         const matching = rows
           .map((r) => {
@@ -1324,7 +1324,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
 
         const spots: BlunderSpot[] = [];
         const userColor = chosen.userSide === 'white' ? WHITE : BLACK;
-        const maxPlies = Math.min(main.length, 56);
+        const maxPlies = Math.min(main.length, 160);
 
         let parent = game.root;
         for (let i = 0; i < maxPlies; i++) {
@@ -1410,14 +1410,13 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
             eco: chosen.row.eco || '',
             userSide: chosen.userSide,
             outcome: chosen.resOutcome,
-            scannedPlies: maxPlies,
-            totalPlies: main.length,
+            scannedMoves: Math.ceil(maxPlies / 2),
+            totalMoves: Math.ceil(main.length / 2),
           },
           openedOnBoard: openOnBoard,
-          openedAtPly: worst ? Math.max(0, worst.ply - 1) : 0,
+          ...(openOnBoard ? { boardShows: worst ? `the position before ${worst.moveLabel}` : 'the start of the game' } : {}),
           biggestBlunder: worst
             ? {
-                ply: worst.ply,
                 moveLabel: worst.moveLabel,
                 playedSan: worst.playedSan,
                 bestMoveSan: worst.bestMoveSan,
@@ -1429,7 +1428,6 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
             : null,
           secondMistake: spots[1]
             ? {
-                ply: spots[1].ply,
                 moveLabel: spots[1].moveLabel,
                 playedSan: spots[1].playedSan,
                 bestMoveSan: spots[1].bestMoveSan,
@@ -1559,12 +1557,11 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
             year: d.year,
             eco: d.eco,
             moveLabel: d.moveLabel,
-            deviationPly: d.deviationPly,
             deviatedColor: d.deviatedColor,
             whoDeviated: d.whoDeviated,
             playedSan: d.playedSan,
             expectedRepertoireMoves: d.expectedSans,
-            matchedPlies: d.matchedPlies,
+            movesInBook: Math.ceil(d.matchedPlies / 2),
           })),
         };
       },

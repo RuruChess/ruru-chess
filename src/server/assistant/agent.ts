@@ -14,6 +14,8 @@ import {
   movesInText,
   namesColour,
   inferRepertoireSideFromPrompt,
+  numberedMove,
+  numberOutsideTag,
   parseAiAnnotationJson,
   parseSpokenMoves,
   providerPreset,
@@ -122,7 +124,7 @@ function buildSystemPrompt(uiLanguage: string, board: ChatBoardContext | undefin
   const boardBits: string[] = [];
   if (board?.fen) {
     boardBits.push(`Active board FEN: ${board.fen}${board.openingName ? ` (${board.eco ? `${board.eco} ` : ''}${board.openingName})` : ''}.`);
-    if (board.ply !== undefined) boardBits.push(`Current ply: ${board.ply}/${board.totalPlies ?? board.ply}${board.lastMoveSan ? ` (last move: ${board.lastMoveSan})` : ''}.`);
+    if (board.ply !== undefined) boardBits.push(`Current ply: ${board.ply}/${board.totalPlies ?? board.ply}${board.lastMoveSan ? ` (last move: ${numberedMove(board.fen, board.lastMoveSan)})` : ''}.`);
     if (board.white || board.black) boardBits.push(`Players: ${board.white || '?'} vs ${board.black || '?'}${board.result ? ` (${board.result})` : ''}.`);
     if (board.currentComment) boardBits.push(`Current move comment: "${board.currentComment.slice(0, 160)}".`);
   } else {
@@ -438,6 +440,7 @@ export async function runAssistantTurn(
     }
   }
 
+  finalText = numberOutsideTag(finalText, toolCtx.virtualFen);
   // Unwrap any ⟨...⟩ tag whose content is NOT a chess move or move sequence (e.g. player names or bare rank-1/8 squares like ⟨e1⟩ / ⟨e8⟩)
   const SINGLE_SAN_RE = '(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?|[a-h]x[a-h][2-7]|[a-h]x[a-h][18]=[QRBN]|[a-h][2-7]|[a-h][18]=[QRBN])[+#!?]*';
   const MOVE_SEQ_RE = new RegExp(`^(?:\\d+\\.{1,3}\\s*)?(?:${SINGLE_SAN_RE}(?:\\s+(?:\\d+\\.{1,3}\\s*)?${SINGLE_SAN_RE})*)$`);

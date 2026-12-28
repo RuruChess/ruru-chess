@@ -101,6 +101,12 @@ export function resolveBotSelection(
   return { botId: 'club', elo: owl('club').elo };
 }
 
+/** The bot as the user knows it. */
+function botName(id: string): string {
+  const b = OWLS.find((o) => o.id === id);
+  return b ? `${b.name[1]}, ${b.id === 'full' ? 'at full strength' : `about ${b.elo}`}` : id;
+}
+
 export function createTrainingPlayTools(services: AssistantServices): RegisteredTool[] {
   return [
     {
@@ -335,7 +341,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_bot_game',
         description:
-          `Starts a game against any of the 16 owl bots (${OWLS.map((b) => `${b.id}/${b.name[1]} ${b.id === 'full' ? 'no limits' : b.elo}`).join(', ')}), leela, maia-1100..1900, or custom Elo. Supports Human Play (Maia-2), Blindfold Chess ("empty" squares or "none" no board), and starting from the active board FEN.`,
+          `Starts a game against any of the 16 owl bots (${OWLS.map((b) => `${b.id}/${b.name[1]} ${b.id === 'full' ? 'full strength' : b.elo}`).join(', ')}), leela, maia-1100..1900, or custom Elo. Supports Human Play (Maia-2), Blindfold Chess ("empty" squares or "none" no board), and starting from the active board FEN.`,
         parameters: {
           type: 'object',
           properties: {
@@ -423,6 +429,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
         return {
           ok: true,
           botId: picked.botId,
+          opponent: botName(picked.botId),
           elo: picked.elo ?? null,
           color,
           tc: tc ?? null,
@@ -528,13 +535,13 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_wise_owl_quiz',
         description:
-          'Creates (or uses the active) Shared Analysis room, optionally invites friends/teams, and launches a Wise Owl live chess quiz. Supports TWO modes: (1) fromCurrentPosition=true turns the CURRENT board position into a 4-option multiple-choice Wise Owl quiz automatically populated from Stockfish top 4 moves (ideal for teachers/classes!); (2) default launches N auto-selected tactics puzzles from the local puzzle database.',
+          'Creates (or uses the active) Shared Analysis room, optionally invites friends/teams, and launches a Wise Owl live chess quiz. Supports TWO modes: (1) default launches N auto-selected tactics puzzles from the local puzzle database; (2) fromCurrentPosition=true, only when the user speaks of the position on the board, turns it into a 4-option multiple-choice question with the top 4 moves of Stockfish (ideal for teachers/classes!).',
         parameters: {
           type: 'object',
           properties: {
             fromCurrentPosition: {
               type: 'boolean',
-              description: 'Set true to create a 4-option multiple-choice Wise Owl question directly from the active board position using Stockfish top 4 candidate moves',
+              description: 'true only when the user asks for a question about THIS position: 4 options from the top 4 moves of Stockfish',
             },
             questionText: {
               type: 'string',

@@ -8,6 +8,7 @@ import { Position, START_FEN } from '../../core/chess.ts';
 import { textToNag } from '../../core/nag.ts';
 import { parseGames } from '../../core/pgn.ts';
 import { parseVideoUrl } from '../../core/share.ts';
+import { numberedMove } from '../../core/assistant/verify.ts';
 import { unclearMoves } from '../../core/assistant/voiceChess.ts';
 import type {
   AssistantAppTab,
@@ -300,14 +301,15 @@ function pushUi(ctx: ToolRunContext, ...actions: AssistantUiAction[]): void {
   ctx.uiActions.push(...actions);
 }
 
-function resolvePgnPositionAtPly(pgn: string, targetPly: number): { fen: string; ply: number; totalPlies: number } | null {
+function resolvePgnPositionAtPly(pgn: string, targetPly: number): { fen: string; ply: number; totalPlies: number; lastMove: string } | null {
   try {
     const games = parseGames(pgn);
     const g = games[0]?.game;
     if (!g) return null;
     const main = [g.root, ...g.mainline()];
     const clamped = Math.max(0, Math.min(main.length - 1, targetPly));
-    return { fen: main[clamped].fen, ply: clamped, totalPlies: main.length - 1 };
+    const { fen, san } = main[clamped];
+    return { fen, ply: clamped, totalPlies: main.length - 1, lastMove: clamped ? numberedMove(fen, san) : '' };
   } catch {
     return null;
   }
@@ -331,6 +333,10 @@ export function createBoardTools(): RegisteredTool[] {
               items: { type: 'string' },
               description: 'Ordered SAN or UCI moves from the active position (e.g. ["e4", "c5", "Nf3"])',
             },
+            fromStart: {
+              type: 'boolean',
+              description: 'If true, plays the moves from the starting position, on a new board: to show an opening or a line from move 1',
+            },
             asVariation: {
               type: 'boolean',
               description: 'If true, adds the sequence as a variation instead of following the mainline',
@@ -351,8 +357,8 @@ export function createBoardTools(): RegisteredTool[] {
       execute: async (args, ctx) => {
         const tokens = parseMoveTokens(args.moves);
         if (!tokens.length) return { ok: false, error: 'No moves provided.' };
-        const startFen = currentFenOf(ctx);
-        const pos = Position.fromFen(startFen);
+        const fromStart = args.fromStart === true;
+        const pos = Position.fromFen(fromStart ? START_FEN : currentFenOf(ctx));
         const ucis: string[] = [];
         const sans: string[] = [];
         for (const tok of tokens.slice(0, 40)) {
@@ -375,8 +381,11 @@ export function createBoardTools(): RegisteredTool[] {
           ctx.seenFens.add(pos.fen());
         }
         ctx.virtualFen = pos.fen();
-        const asVariation = Boolean(args.asVariation);
-        const actions: AssistantUiAction[] = [{ kind: 'play_moves', ucis, ...(asVariation ? { asVariation: true } : {}) }];
+        const asVariation = Boolean(args.asVariation) && !fromStart;
+        const actions: AssistantUiAction[] = [
+          ...(fromStart ? [{ kind: 'load_game' as const, fen: START_FEN, newTab: true }] : []),
+          { kind: 'play_moves', ucis, ...(asVariation ? { asVariation: true } : {}) },
+        ];
         if (typeof args.comment === 'string' && args.comment.trim()) {
           actions.push({ kind: 'set_comment', text: args.comment.trim(), mode: 'replace' });
         }
@@ -400,13 +409,13 @@ export function createBoardTools(): RegisteredTool[] {
       labelEn: 'Navigate board',
       schema: {
         name: 'board_navigate',
-        description: 'Navigates the active game board: start, end, back, forward, or a specific mainline ply/move number.',
+        description: 'Navigates the active game board: start, end, back, forward, or a move of the main line, by its number ("moveNumber", as in "go to move 20") or its ply.',
         parameters: {
           type: 'object',
           properties: {
             target: {
               type: 'string',
-              enum: ['start', 'end', 'back', 'forward', 'ply'],
+              enum: ['start', 'end', 'back', 'forward', 'moveNumber', 'ply'],
               description: 'Where to move on the game tree',
             },
             ply: {
@@ -415,7 +424,7 @@ export function createBoardTools(): RegisteredTool[] {
             },
             moveNumber: {
               type: 'number',
-              description: 'Optional fullmove number (converted to ply automatically if ply is omitted)',
+              description: 'Fullmove number when target is "moveNumber"',
             },
             side: {
               type: 'string',
@@ -431,20 +440,22 @@ export function createBoardTools(): RegisteredTool[] {
         },
       },
       execute: async (args, ctx) => {
-        const target = String(args.target ?? '');
+        const target = args.target === 'moveNumber' ? 'ply' : String(args.target ?? '');
         if (!['start', 'end', 'back', 'forward', 'ply'].includes(target)) {
           return { ok: false, error: 'Invalid navigation target.' };
         }
         const steps = typeof args.steps === 'number' ? Math.max(1, Math.min(200, Math.round(args.steps))) : 1;
         let ply: number | undefined;
         if (target === 'ply') {
-          if (typeof args.ply === 'number' && Number.isFinite(args.ply)) {
-            ply = Math.max(0, Math.round(args.ply));
-          } else if (typeof args.moveNumber === 'number' && Number.isFinite(args.moveNumber)) {
-            const mn = Math.max(1, Math.round(args.moveNumber));
+          const byPly = typeof args.ply === 'number' && Number.isFinite(args.ply);
+          const byNumber = typeof args.moveNumber === 'number' && Number.isFinite(args.moveNumber);
+          if (byNumber && (!byPly || args.target === 'moveNumber')) {
+            const mn = Math.max(1, Math.round(args.moveNumber as number));
             ply = args.side === 'black' ? mn * 2 : mn * 2 - 1;
+          } else if (byPly) {
+            ply = Math.max(0, Math.round(args.ply as number));
           } else {
-            return { ok: false, error: 'Provide ply or moveNumber when target is "ply".' };
+            return { ok: false, error: 'Give moveNumber when target is "moveNumber", or ply when it is "ply".' };
           }
         }
 
@@ -456,7 +467,7 @@ export function createBoardTools(): RegisteredTool[] {
         });
 
         // Update virtualFen if we have the game PGN so follow-up tools see the navigated position
-        let navResult: { fen: string; ply: number; totalPlies: number } | null = null;
+        let navResult: ReturnType<typeof resolvePgnPositionAtPly> = null;
         if (ctx.board?.pgn) {
           const curPly = ctx.board.ply ?? 0;
           const total = ctx.board.totalPlies ?? 0;
@@ -480,7 +491,7 @@ export function createBoardTools(): RegisteredTool[] {
           ok: true,
           target,
           ...(ply !== undefined ? { ply } : {}),
-          ...(navResult ? { resultingFen: navResult.fen, currentPly: navResult.ply, totalPlies: navResult.totalPlies } : {}),
+          ...(navResult ? { resultingFen: navResult.fen, lastMove: navResult.lastMove, currentPly: navResult.ply, totalPlies: navResult.totalPlies } : {}),
         };
       },
     },

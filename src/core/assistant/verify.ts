@@ -181,8 +181,8 @@ export function sanitizeAssistantProse(
     .replace(/,\s*,/g, ',');
 
   if (stripExcl) {
-    // Strip prose exclamation marks without damaging chess NAGs inside ⟨...⟩ if any
-    s = s.replace(/!(?![?])/g, '.').replace(/\.{2,}/g, '.');
+    // Strip prose exclamation marks without damaging chess NAGs inside ⟨...⟩ if any. The dots of "13... Nh5" stay: they say it is Black's move
+    s = s.replace(/\.*!+(?!\?)\.*/g, '.');
   }
 
   if (preserveNewlines) {
@@ -381,6 +381,21 @@ export function verifySanMentions(
   }
 
   return { ok: violations.length === 0, violations, legalMovesSample };
+}
+
+/** A click plays only a tag with one move and nothing else. So "⟨... Nh5⟩" becomes "...⟨Nh5⟩", and "⟨13... Nh5⟩" becomes "13... ⟨Nh5⟩" when that is the turn on `activeFen`. */
+export function numberOutsideTag(text: string, activeFen?: string): string {
+  const [, side, , , , number] = activeFen?.trim().split(/\s+/) ?? [];
+  const turn = `${number}${side === 'b' ? '...' : '.'}`;
+  return text
+    .replace(/⟨\s*(?:\.{2,3}|…)\s*/g, '...⟨')
+    .replace(/⟨\s*(\d+\.{1,3})\s*([^\s⟩]+)\s*⟩/g, (full, at: string, san: string) => (at === turn ? `${at} ⟨${san}⟩` : full));
+}
+
+/** The move that led to `fen`, with its number as people write it: "16. Rb1" or "16... Rb1". */
+export function numberedMove(fen: string, san: string): string {
+  const [, side, , , , number] = fen.trim().split(/\s+/);
+  return side === 'b' ? `${number}. ${san}` : `${Number(number) - 1}... ${san}`;
 }
 
 /** Extract clickable legal moves (`⟨SAN⟩`) directly playable on `activeFen` (for board arrows / click-to-play). */

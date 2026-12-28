@@ -179,7 +179,8 @@ const plainWord = (word: string) => word.toLowerCase().replace(/[\s_-]+/g, '');
 
 /** "White", "Round Robin" or "new board" the way the schema writes it, at any depth. */
 function fitWords(field: Field | undefined, value: unknown): unknown {
-  if (typeof value === 'string') return field?.enum?.find((word) => plainWord(word) === plainWord(value)) ?? value;
+  // ⟨⟩ are marks for the chat: without this they go into the comments of a game
+  if (typeof value === 'string') return field?.enum?.find((word) => plainWord(word) === plainWord(value)) ?? value.replace(/[⟨⟩]/g, '');
   if (Array.isArray(value)) return value.map((v) => fitWords(field?.items, v));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fitWords(field?.properties?.[k], v)]));
   return value;
@@ -425,6 +426,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         for (const h of hits) ctx.seenFens.add(h.fen);
         return {
           matches: hits.map((h) => ({ eco: h.eco, name: h.name, pgn: h.pgn, fen: h.fen })),
+          note: 'Nothing is on the board yet. To show an opening there: board_play_moves with fromStart: true and its moves. These are only the moves that give it its name: play on with its main line when the user wants more.',
         };
       },
     },
