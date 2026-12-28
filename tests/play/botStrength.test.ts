@@ -35,6 +35,7 @@ function fakeEngine() {
   });
 }
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -143,6 +144,8 @@ it('παρτίδα με άνθρωπο: το bot με Elo παίζει την κ
 
 it('τουρνουά: το ίδιο, η Leela με τις δικές της θέσεις, και ο καθένας με τα δικά του ανοίγματα', async () => {
   fakeEngine();
+  // always the same game: an owl sometimes prefers another line that is about as good
+  vi.spyOn(Math, 'random').mockReturnValue(0.99);
   const m = createStepBotMatch({ whiteName: 'Hugo', blackName: 'Leela', whiteBot: { botId: 'club', elo: 1550 }, blackBot: { botId: 'leela', elo: LEELA_BOT.elo }, event: 'T', roundLabel: '1', date: '2026-12-24' });
   while (requests.length < 3 && m.moves.length < 40) await stepBotVsBotMatch(m, 'sf', 'lc0');
   // Hugo's London

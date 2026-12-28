@@ -173,3 +173,30 @@ describe('My Games full history helpers', () => {
     expect(broadcasts.some((b) => b.event === 'mygamesStatus' && (b.data as { running: boolean }).running === false)).toBe(true);
   });
 });
+
+describe('My Games: the Sync button', () => {
+  it('asks the sites once a minute, but at once for an account that changed', async () => {
+    const routes = new Map<string, () => unknown>();
+    const router = { get: (p: string, fn: () => unknown) => routes.set(`GET ${p}`, fn), post: (p: string, fn: () => unknown) => routes.set(`POST ${p}`, fn), broadcast: () => {} } as unknown as Router;
+    const lib = {
+      settings: { myGames: { lichess: 'alice' } },
+      entries: [{ id: 'mg1', kind: 'mygames', name: 'My Games' }],
+      addPgn: () => 1,
+      handle: () => ({ db: { gameUrls: () => new Set<string>() } }),
+    } as unknown as Library;
+    const asked: string[] = [];
+    registerMyGames(router, lib, { stateFile: path.join(tmpDir, 'sync-button.json'), pollMs: 0, fetchLichess: async (user) => (asked.push(user), { pgn: ['1. e4 e5 1-0'], last: Date.now() }) });
+    const click = async () => (await routes.get('POST /api/mygames/sync')!()) as { added: number; cooldown?: boolean; cooldownSec: number };
+
+    expect((await click()).added).toBe(1);
+    const second = await click();
+    expect(second).toMatchObject({ added: 0, cooldown: true });
+    expect(second.cooldownSec).toBeGreaterThan(50);
+    expect(asked).toEqual(['alice']);
+
+    lib.settings.myGames = { lichess: 'bob' };
+    expect((await click()).cooldown).toBeUndefined();
+    expect(asked).toEqual(['alice', 'bob']);
+    expect((await click()).cooldown).toBe(true);
+  });
+});

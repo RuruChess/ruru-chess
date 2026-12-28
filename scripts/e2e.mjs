@@ -334,6 +334,8 @@ async function main() {
     const v = await ok('POST', `/api/db/${dbId}/view`, {});
     const rows = await ok('GET', `/api/db/${dbId}/rows?key=${encodeURIComponent(v.key)}&offset=0&limit=10`);
     gid = rows.rows.find((r) => r.white === 'Kasparov, Garry').id;
+    const heights = await win().locator('.db-card').evaluateAll((cards) => cards.map((c) => Math.round(c.getBoundingClientRect().height)));
+    assert(heights.length > 1 && new Set(heights).size === 1, `οι κάρτες των βάσεων δεν έχουν το ίδιο ύψος: ${heights.join(', ')}`);
   });
 
   await check('Άνοιγμα βάσης: λίστα, ελληνικά ονόματα, ταξινόμηση', async () => {

@@ -116,10 +116,18 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     learned.push(r.request().postDataJSON().uci);
     return r.fulfill({ json: {} });
   });
+  const given = new Map();
+  // On a busy computer the next tone may come before the answer: the page drops the request and asks about both tones
+  // together, and a real model would find the same move again.
+  page.on('requestfailed', (r) => given.has(r) && !given.get(r).until && answers.unshift(given.get(r)));
+  page.on('requestfinished', (r) => given.get(r)?.took());
   await page.route('**/api/assistant/moves/hear', async (r) => {
     const a = answers.shift();
-    if (a) asked = r.request().postDataJSON();
-    a?.took();
+    if (a) {
+      asked = r.request().postDataJSON();
+      given.set(r.request(), a);
+    }
+    if (a?.until) a.took();
     await a?.until;
     await r.fulfill(a?.error ? { status: 503, json: { error: a.error } } : { json: { said: a?.said ?? [], maybe: a?.maybe ?? [], half: false, noise: a?.noise ?? !a } }).catch(() => {});
   });
