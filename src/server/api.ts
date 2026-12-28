@@ -689,27 +689,40 @@ export function registerApi(
     throw new HttpError(400, 'Δεν δόθηκαν παρτίδες');
   }
 
-  r.post('/api/db/:id/copy', (req) => {
+  /** Long lists of games go in parts of 50 (about 30 ms), so that every window keeps getting its answers in between. */
+  async function inParts(ids: number[], work: (part: number[]) => void): Promise<void> {
+    for (let i = 0; i < ids.length; i += 50) {
+      work(ids.slice(i, i + 50));
+      await new Promise((next) => setImmediate(next));
+    }
+  }
+
+  r.post('/api/db/:id/copy', async (req) => {
     const ids = idsFromBody(req);
     const src = db(req);
     const targetId = String(req.body?.target);
     const dst = lib.handle(targetId).db;
     let n = 0;
-    dst.db.exec('BEGIN');
     try {
-      for (const id of ids) {
-        const g = src.getGame(id);
-        if (!g) continue;
-        dst.insertGame({ headers: g.headers, tokens: g.tokens, comments: g.comments, fen: g.fen, flags: g.row.flags & 0xff, plies: g.row.plies });
-        n++;
-      }
-      dst.db.exec('COMMIT');
-    } catch (e) {
-      dst.rollback();
-      throw e;
+      await inParts(ids, (part) => {
+        dst.db.exec('BEGIN');
+        try {
+          for (const id of part) {
+            const g = src.getGame(id);
+            if (!g) continue;
+            dst.insertGame({ headers: g.headers, tokens: g.tokens, comments: g.comments, fen: g.fen, flags: g.row.flags & 0xff, plies: g.row.plies });
+            n++;
+          }
+          dst.db.exec('COMMIT');
+        } catch (e) {
+          dst.rollback();
+          throw e;
+        }
+      });
+    } finally {
+      lib.markChanged(targetId);
+      invalidateViews(targetId);
     }
-    lib.markChanged(targetId);
-    invalidateViews(targetId);
     return { copied: n };
   });
 
@@ -726,13 +739,15 @@ export function registerApi(
     return n;
   }
 
-  r.post('/api/db/:id/export', (req) => {
+  r.post('/api/db/:id/export', async (req) => {
     const ids = idsFromBody(req);
     const file = String(req.body?.path ?? '');
     if (!file) throw new HttpError(400, 'Δεν δόθηκε αρχείο');
+    const gdb = db(req);
     const fd = fs.openSync(file, 'w');
+    let n = 0;
     try {
-      const n = writePgnTo(db(req), ids, (s) => fs.writeSync(fd, s));
+      await inParts(ids, (part) => (n += writePgnTo(gdb, part, (s) => fs.writeSync(fd, s))));
       return { exported: n, path: file };
     } finally {
       fs.closeSync(fd);
