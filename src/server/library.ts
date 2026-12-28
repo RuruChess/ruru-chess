@@ -184,6 +184,8 @@ export class Library {
   onSettingsChange: ((s: Settings) => void) | null = null;
   /** Append games (PGN) to a database and notify windows; set by api.ts. Returns count added. */
   addPgn: ((id: string, pgn: string) => number) | null = null;
+  /** Permanently delete games of a database and notify windows; set by api.ts. Returns count removed. */
+  eraseGames: ((id: string, gameIds: number[]) => number) | null = null;
   /** After a database leaves the library (its id can come back if it is created again at the same path); set by api.ts. */
   onRemove: ((id: string) => void) | null = null;
 

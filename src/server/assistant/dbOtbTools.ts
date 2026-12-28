@@ -27,6 +27,7 @@ import { PositionIndex } from '../db/posindex.ts';
 import { GF_DELETED, type GameRow, type SearchCriteria } from '../db/store.ts';
 import { treeQuery } from '../db/treePool.ts';
 import type { Library } from '../library.ts';
+import { myGamesOf } from '../mygames.ts';
 import { loadOtbCatalog } from '../otb.ts';
 import { findStockfishEngine } from '../repertoire.ts';
 import { RESULT_TEXT } from '../text.ts';
@@ -113,26 +114,31 @@ function formatGameYear(dateNum: number): string {
   return y > 0 ? String(y) : '';
 }
 
-type DbRef = { id: string; name: string; file: string; games: number; kind: string; origin?: string };
+type DbRef = { id: string; name: string; file: string; games: number; kind: string; origin?: string; busy?: { kind: string } | null };
 
 /** The names (or ids) of a database that a tool was called with. */
 const askedDb = (...names: unknown[]): string[] => names.filter((n): n is string => typeof n === 'string' && n.trim() !== '');
 
 /**
  * The database of this id or name; when the tool was called with neither, the one it usually works on. With a name that
- * no database has the answer is null, never another database in its place.
+ * no database has the answer is null, never another database in its place. Throws while its games cannot be read yet.
  */
 export function resolveDb(
   lib: Library,
   opts: { dbId?: unknown; dbName?: unknown; preferIndexed?: boolean; preferMyGames?: boolean },
 ): DbRef | null {
-  const all: DbRef[] = lib.list().filter((d) => !d.busy && !d.missing);
+  const all: DbRef[] = lib.list().filter((d) => !d.missing);
+  const closed = (d: DbRef) => d.busy?.kind === 'import' || d.busy?.kind === 'convert';
+  const opened = (d: DbRef) => {
+    if (closed(d)) throw new Error(`"${d.name}" is still being ${d.busy!.kind === 'import' ? 'imported' : 'converted'}. Try again when it is finished.`);
+    return d;
+  };
   const mine = () => all.find((d) => d.kind === 'mygames' || normStr(d.name).includes('οι παρτιδες μου') || normStr(d.name) === 'my games');
   const reference = () => {
     const refId = (lib.settings.ui as Record<string, unknown> | undefined)?.referenceDb;
     return (
       all.find((d) => d.id === refId && d.games > 0) ??
-      all.filter((d) => d.games > 0 && PositionIndex.exists(d.file.replace(/\.[^.]+$/, ''))).sort((a, b) => b.games - a.games)[0]
+      all.filter((d) => d.games > 0 && !d.busy && PositionIndex.exists(d.file.replace(/\.[^.]+$/, ''))).sort((a, b) => b.games - a.games)[0]
     );
   };
   const asked = askedDb(opts.dbId, opts.dbName);
@@ -144,11 +150,15 @@ export function resolveDb(
       all.find((d) => normStr(d.name) === q) ??
       all.find((d) => normStr(d.name).includes(q)) ??
       (/^(the )?reference( db| database| base)?$|^βαση αναφορας$/.test(q) ? reference() : undefined);
-    if (found) return found;
+    if (found) return opened(found);
   }
   if (asked.length) return null;
-  return (opts.preferMyGames && mine()) || (opts.preferIndexed && reference()) || ([...all].sort((a, b) => b.games - a.games)[0] ?? null);
+  const usual = (opts.preferMyGames && mine()) || (opts.preferIndexed && reference()) || all.filter((d) => !closed(d)).sort((a, b) => b.games - a.games)[0];
+  return usual ? opened(usual) : null;
 }
+
+/** After an edit the position index is built again, for a few seconds: until then a position cannot be looked up. */
+const indexBusy = (db: DbRef) => ({ ok: false, error: `The position index of "${db.name}" is being updated. Try again in a few seconds.` });
 
 /** What a tool answers when there is no such database: with the names that exist, so the next call can be right. */
 export function noDb(lib: Library, ...names: unknown[]) {
@@ -511,7 +521,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
               description: 'Result filter: "1-0", "0-1", "1/2-1/2" or "*"; or "win" / "loss" as seen by `player` (in "My Games", by the user)',
             },
             annotated: { type: 'boolean', description: 'Only annotated games if true' },
-            fen: { type: 'string', description: 'Optional board FEN to search games reaching this exact position (requires indexed DB)' },
+            fen: { type: 'string', description: 'Optional FEN: only games that reach this exact position (requires indexed DB). For an opening by name, `lookup_opening` gives its FEN' },
             limit: { type: 'number', description: 'Max games to return (1-25, default 12)' },
             openInDbTab: { type: 'boolean', description: 'If true, opens the database tab pre-filtered with these search criteria' },
           },
@@ -548,6 +558,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
 
         let normFen: string | undefined;
         if (hasFen) {
+          if (target.busy?.kind === 'index') return indexBusy(target);
           if (!h.index) {
             return { ok: false, error: `Database "${target.name}" does not have a position index yet. Build its index first or choose an indexed database.` };
           }
@@ -692,6 +703,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         ctx.seenFens.add(normFen);
         const target = resolveDb(lib, { dbId: args.dbId, dbName: args.dbName, preferIndexed: true });
         if (!target) return noDb(lib, args.dbId, args.dbName);
+        if (target.busy?.kind === 'index') return indexBusy(target);
         const res = await treeQuery(target.file, normFen, ctx.signal);
         return {
           ok: true,
@@ -974,6 +986,9 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         parameters: { type: 'object', properties: {}, required: [] },
       },
       execute: async (_args, ctx) => {
+        if (!myGamesOf(lib.settings.myGames)) {
+          return { ok: false, error: 'No Lichess or Chess.com account is connected yet. The user adds the username once, in Settings, "My Games".' };
+        }
         pushUi(ctx, { kind: 'sync_my_games' });
         return { ok: true, triggered: true };
       },
@@ -993,7 +1008,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           type: 'object',
           properties: {
             name: { type: 'string', description: 'Name of the new database' },
-            pgn: { type: 'string', description: 'Optional initial PGN games to import into the new database' },
+            pgn: { type: 'string', description: 'Optional games to put in it, as PGN. Every game needs its own headers, at least [White] and [Black]: without them the moves are read as one game' },
           },
           required: ['name'],
         },
@@ -1099,11 +1114,11 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           titleEl: deleteDb ? 'Διαγραφή βάσης' : 'Διαγραφή παρτίδων',
           titleEn: deleteDb ? 'Delete database' : 'Delete games',
           summaryEl: deleteDb
-            ? `Οριστική διαγραφή της βάσης «${target.name}» (${target.games} παρτίδες)`
-            : `Διαγραφή ${gameIds.length} παρτίδων από τη βάση «${target.name}»`,
+            ? `Οριστική διαγραφή της βάσης «${target.name}» (παρτίδες: ${target.games})`
+            : `Οριστική διαγραφή από τη βάση «${target.name}» (παρτίδες: ${gameIds.length})`,
           summaryEn: deleteDb
-            ? `Permanently delete database "${target.name}" (${target.games} games)`
-            : `Delete ${gameIds.length} game(s) from "${target.name}"`,
+            ? `Permanently delete database "${target.name}" (games: ${target.games})`
+            : `Permanently delete from "${target.name}" (games: ${gameIds.length})`,
           payload: { dbId: target.id, dbName: target.name, gameIds, deleteDatabase: deleteDb },
           status: 'pending',
         };
@@ -1375,7 +1390,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         },
       },
       execute: async (args, ctx) => {
-        const all = lib.list().filter((d) => !d.busy && !d.missing && d.games > 0);
+        const all = lib.list().filter((d) => !d.missing && d.games > 0 && d.busy?.kind !== 'import' && d.busy?.kind !== 'convert');
         const named = askedDb(args.repertoireDbId, args.repertoireDbName).length > 0;
         let repDb = named ? resolveDb(lib, { dbId: args.repertoireDbId, dbName: args.repertoireDbName }) : null;
         if (!repDb && !named) {

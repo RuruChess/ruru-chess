@@ -6,10 +6,13 @@ import type { AssistantChatMessage, AssistantUiAction, ChatBoardContext } from '
 import type { OtbFilters } from '../../core/otb.ts';
 import type { PersonalizedEndgameDrill } from '../../core/repertoire/endgames.ts';
 
+/** Saved, or the window asks where to save it, or it could not be saved (the window says why). */
+export type SaveOutcome = 'saved' | 'asking' | 'failed';
+
 export interface ActiveBoardBridge extends ChatBoardContext {
   onPlayUci?: (uci: string) => void;
   onExecuteAction?: (action: AssistantUiAction) => void;
-  onSaveGame?: () => void;
+  onSaveGame?: () => Promise<SaveOutcome>;
 }
 
 export interface PendingBotGameRequest {
@@ -54,7 +57,6 @@ export interface PendingTrainingRequest {
   mode?: 'rated' | 'review' | 'storm' | 'streak' | 'rush' | 'woodpecker' | 'daily';
   theme?: string;
   difficulty?: 'easier' | 'normal' | 'harder';
-  endgameView?: 'course' | 'play' | 'practice';
   blind?: boolean;
 }
 

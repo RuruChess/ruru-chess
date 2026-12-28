@@ -18,7 +18,6 @@ import { api, onServerEvent, type DbInfo } from '../api.ts';
 import { shortcutKey } from '../commands.ts';
 import { L, language } from '../i18n.ts';
 import { useSocial } from '../social/social.ts';
-import { setUiLater } from '../tactics/store.ts';
 import { reportError, useApp } from '../store.ts';
 import { isChatField, useAssistantStore } from './store.ts';
 import { executeAssistantUiActions } from './uiActions.ts';
@@ -92,7 +91,6 @@ function Dock() {
   const pushMessage = useAssistantStore((s) => s.pushMessage);
   const updateConfirmation = useAssistantStore((s) => s.updateConfirmation);
   const clearMessages = useAssistantStore((s) => s.clearMessages);
-  const setPendingDrill = useAssistantStore((s) => s.setPendingDrill);
   const setStopVoiceFn = useAssistantStore((s) => s.setStopVoiceFn);
   const setChatListening = useAssistantStore((s) => s.setChatListening);
   const configVersion = useAssistantStore((s) => s.configVersion);
@@ -457,9 +455,7 @@ function Dock() {
           eval: typeof card.payload.eval === 'number' ? card.payload.eval : 0,
           pv: Array.isArray(card.payload.pv) ? (card.payload.pv as string[]) : [],
         };
-        setPendingDrill(drill);
-        setUiLater({ improvePage: 'endgame', endgameView: 'play' });
-        openTab({ id: 'tactics', kind: 'tactics', title: L('Βελτίωση', 'Improve') });
+        executeAssistantUiActions([{ kind: 'open_drill', drill }]);
         updateConfirmation(msgId, card.id, {
           status: 'confirmed',
           resultMessage: L('Άνοιξε στο «Παίξε τη θέση».', 'Opened in "Play it out".'),
@@ -467,10 +463,11 @@ function Dock() {
       } else if (card.kind === 'save_active_game') {
         const activeBoard = useAssistantStore.getState().board;
         if (activeBoard?.onSaveGame) {
-          activeBoard.onSaveGame();
+          const outcome = await activeBoard.onSaveGame();
           updateConfirmation(msgId, card.id, {
-            status: 'confirmed',
-            resultMessage: L('Ενεργοποιήθηκε η αποθήκευση παρτίδας.', 'Triggered game save.'),
+            status: outcome === 'failed' ? 'error' : 'confirmed',
+            resultMessage:
+              outcome === 'saved' ? L('Αποθηκεύτηκε', 'Saved') : outcome === 'asking' ? L('Διάλεξε πού θα αποθηκευτεί.', 'Choose where to save it.') : L('Δεν αποθηκεύτηκε. Ξαναδοκίμασε.', 'It was not saved. Try again.'),
           });
         } else {
           updateConfirmation(msgId, card.id, {
@@ -480,7 +477,7 @@ function Dock() {
         }
       } else if (card.kind === 'create_private_tournament') {
         const tourName = String(r.name ?? card.payload.name ?? '');
-        useApp.getState().openPlay('tournaments');
+        executeAssistantUiActions([{ kind: 'open_app_tab', tab: 'tournaments' }]);
         updateConfirmation(msgId, card.id, {
           status: 'confirmed',
           resultMessage: `${L('Δημιουργήθηκε το τουρνουά:', 'Created tournament:')} ${tourName}`,
@@ -516,7 +513,7 @@ function Dock() {
         await refreshLibrary();
         const msg = r.deletedDatabase
           ? `${L('Διαγράφηκε η βάση:', 'Deleted database:')} ${r.dbName || String(card.payload.dbName ?? '')}`
-          : `${L('Διαγράφηκαν', 'Deleted')} ${r.removed ?? 0} ${L('παρτίδες.', 'games.')}`;
+          : `${L('Διαγράφηκαν παρτίδες:', 'Deleted games:')} ${r.removed ?? 0}`;
         updateConfirmation(msgId, card.id, { status: 'confirmed', resultMessage: msg });
         toast(msg, 'ok');
       }
@@ -690,12 +687,7 @@ function Dock() {
                               type="button"
                               className="ra-brief-btn"
                               onClick={() =>
-                                openTab({
-                                  id: `db-${card.openedDb!.id}`,
-                                  kind: 'db',
-                                  dbId: card.openedDb!.id,
-                                  title: card.openedDb!.name,
-                                })
+                                executeAssistantUiActions([{ kind: 'open_db_tab', dbId: card.openedDb!.id, title: card.openedDb!.name }])
                               }
                             >
                               <FolderOpen size={12} aria-hidden />

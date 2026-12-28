@@ -437,6 +437,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
 
   const openGetPuzzles = () => {
     setUiLater({ improvePage: 'tactics' });
+    useAssistantStore.getState().setPendingTraining({ page: 'tactics' });
     useApp.getState().activate('tactics');
   };
 

@@ -42,6 +42,14 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
   const [opFlip, setOpFlip] = useState(false);
   const visible = useApp((s) => s.active === tab.id);
   const [search, setSearch] = useState<SearchSpec & { ids?: number[]; label?: string; deep?: boolean }>({ filter: tab.filter ?? {}, fen: tab.fen ?? null });
+  // the Assistant can bring another search to a database that is open
+  const asked = useRef(tab.filter ?? tab.fen);
+  useEffect(() => {
+    if ((tab.filter ?? tab.fen) === asked.current) return;
+    asked.current = tab.filter ?? tab.fen;
+    setSearch({ filter: tab.filter ?? {}, fen: tab.fen ?? null });
+    setPane('games');
+  }, [tab.filter, tab.fen]);
   const [sort, setSort] = useState<{ col: string; desc: boolean }>({ col: 'id', desc: false });
   const [view, setView] = useState<{ key: string; count: number; posTotal?: number; limited?: boolean } | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());

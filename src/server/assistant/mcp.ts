@@ -177,6 +177,9 @@ export function registerMcp(
     return { actions };
   });
 
+  /** The chat in a separate window: what only the main one has. */
+  r.post('/api/assistant/main-window', async (req) => ({ done: await inOneWindow([req.body?.actions ?? []].flat()) }));
+
   r.post('/api/assistant/mcp/answer', async (req) => {
     const question = asking;
     if (!question || question.card.id !== req.body?.id) return;

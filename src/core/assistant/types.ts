@@ -2,6 +2,7 @@
  * Shared pure core types, model presets, and strict URL validation for Ruru Assistant (Phase 2).
  * Zero Node/browser dependencies.
  */
+import type { PersonalizedEndgameDrill } from '../repertoire/endgames.ts';
 import type { RepertoireSide } from '../repertoire/types.ts';
 
 export type AssistantProviderId = 'gemini' | 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'lmstudio' | 'custom';
@@ -234,6 +235,7 @@ export type AssistantUiAction =
       endgameView?: 'course' | 'play' | 'practice';
       blind?: boolean;
     }
+  | { kind: 'open_drill'; drill: PersonalizedEndgameDrill }
   | {
       kind: 'start_bot_game';
       botId: string;

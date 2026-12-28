@@ -206,12 +206,10 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
 
   useEffect(() => {
     if (!pendingTraining) return;
-    if (pendingTraining.page === 'coordinates') {
-      useAssistantStore.getState().setPendingTraining(null);
-      setPage('coordinates');
-    } else if (PAGES.includes(pendingTraining.page as ImprovePage)) {
-      setPage(pendingTraining.page as ImprovePage);
-    }
+    const { page: next, ...rest } = pendingTraining;
+    setPage(next);
+    // the Tactics page takes a request with a mode, a theme or a level
+    if (next !== 'tactics' || !Object.keys(rest).length) useAssistantStore.getState().setPendingTraining(null);
   }, [pendingTraining]);
 
   // Live progress metrics for the Visual Hub

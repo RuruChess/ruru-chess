@@ -2,20 +2,39 @@
  * Client-side executor for verified `AssistantUiAction` payloads emitted by Ruru Assistant tools.
  * Handles both top-level app navigation (`useApp`) and live board mutations (`BoardWindow` bridge),
  * automatically opening a fresh board tab and queueing actions if no board tab is currently active.
+ *
+ * Boards and databases open here, next to the chat, also when the setting gives each its own window: the chat sees and
+ * moves only what is in its window. The rest of the app is in the main window, and a chat elsewhere sends for it.
  */
 import { START_FEN } from '../../core/chess.ts';
 import type { AssistantAppTab, AssistantUiAction } from '../../core/assistant/types.ts';
 import { Game } from '../../core/game.ts';
 import type { OtbFilters } from '../../core/otb.ts';
 import { parseGames, writeGame } from '../../core/pgn.ts';
-import type { SearchCriteria } from '../api.ts';
+import { api, type SearchCriteria } from '../api.ts';
 import { L, loadLanguage } from '../i18n.ts';
 import { syncMyGames } from '../mygamesSync.ts';
 import type { AppLang } from '../../core/lang.ts';
 import { requestPrep } from '../prep/request.ts';
 import { setUiLater } from '../tactics/store.ts';
-import { newTabId, useApp, type Tab } from '../store.ts';
+import { newTabId, OPEN_KEY, reportError, useApp, type Tab } from '../store.ts';
 import { hosting, useAssistantStore } from './store.ts';
+
+const ELSEWHERE: ReadonlyArray<AssistantUiAction['kind']> = [
+  'start_prep',
+  'start_training',
+  'open_drill',
+  'start_bot_game',
+  'start_shared_analysis',
+  'start_wise_owl_quiz',
+  'start_friend_match',
+  'start_night_flight',
+  'open_watch_round',
+  'apply_otb_filters',
+];
+/** Play, Improve, Watch Live, the tournaments and the shared analyses: only the main window has them. */
+const inMainWindow = (a: AssistantUiAction) =>
+  ELSEWHERE.includes(a.kind) || (a.kind === 'open_app_tab' && a.tab !== 'new_board' && a.tab !== 'settings');
 
 /** The PGN of a new board with a title: a game without players is named after its event, in the tab and where it is saved. */
 function named(title: string, { pgn, fen }: { pgn?: string; fen?: string }): string {
@@ -33,7 +52,7 @@ function openSectionTab(tab: AssistantAppTab, opts?: { fen?: string; pgn?: strin
       title: opts?.title || L('Σκακιέρα', 'Board'),
       ...(opts?.title ? { pgn: named(opts.title, opts) } : opts?.pgn ? { pgn: opts.pgn } : opts?.fen ? { fen: opts.fen } : {}),
       ...(opts?.engine ? { engine: true } : {}),
-    });
+    }, true);
     return;
   }
   if (tab === 'settings') {
@@ -58,12 +77,19 @@ function openSectionTab(tab: AssistantAppTab, opts?: { fen?: string; pgn?: strin
  * Non-board actions run immediately; board actions run on the active board bridge or open a new board tab and queue cleanly.
  */
 export function executeAssistantUiActions(actions: readonly AssistantUiAction[]): void {
-  if (!actions.length) return;
-  const store = useAssistantStore.getState();
-  const app = useApp.getState();
+  if (OPEN_KEY && actions.some(inMainWindow)) {
+    api.post<{ done: boolean }>('/api/assistant/main-window', { actions: actions.filter(inMainWindow) }).then(({ done }) => {
+      const { toast } = useApp.getState();
+      if (done) toast(L('Άνοιξε στο κύριο παράθυρο του Ruru.', 'It opened in the main window of Ruru.'), 'ok');
+      else toast(L('Άνοιξε το κύριο παράθυρο του Ruru και δοκίμασε ξανά.', 'Open the main window of Ruru and try again.'));
+    }, reportError);
+    actions = actions.filter((a) => !inMainWindow(a));
+  }
   let openedNewBoard = false;
 
-  for (const action of actions) {
+  for (let action of actions) {
+    const store = useAssistantStore.getState();
+    const app = useApp.getState();
     if (action.kind === 'stop_voice') {
       store.stopVoiceFn?.();
       continue;
@@ -79,38 +105,31 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
     }
 
     if (action.kind === 'open_db_tab') {
-      const existingDb = app.tabs.find((t) => t.kind === 'db' && t.dbId === action.dbId);
-      if (existingDb) {
-        if (action.fen || action.filter) {
-          app.updateTab(existingDb.id, {
-            ...(action.fen ? { fen: action.fen } : {}),
-            ...(action.filter ? { filter: action.filter as SearchCriteria } : {}),
-          });
-        }
-        app.activate(existingDb.id);
-      } else {
-        app.openTab({
-          id: newTabId('db'),
-          kind: 'db',
-          dbId: action.dbId,
-          title: action.title,
-          ...(action.fen ? { fen: action.fen } : {}),
-          ...(action.filter ? { filter: action.filter as SearchCriteria } : {}),
-        });
+      const { dbId, title, fen } = action;
+      const filter = action.filter as SearchCriteria | undefined;
+      const existing = app.tabs.find((t) => t.kind === 'db' && t.dbId === dbId);
+      if (!existing) {
+        app.openTab({ id: newTabId('db'), kind: 'db', dbId, title, ...(fen ? { fen } : {}), ...(filter ? { filter } : {}) }, true);
+        continue;
       }
+      if (fen || filter) app.updateTab(existing.id, { fen, filter });
+      app.activate(existing.id);
       continue;
     }
 
     if (action.kind === 'open_db_game') {
-      app.openTab({
-        id: newTabId('game'),
-        kind: 'game',
-        title: action.title,
-        source: { dbId: action.dbId, gameId: action.gameId },
-        ...(action.ply !== undefined ? { ply: action.ply } : {}),
-      });
-      openedNewBoard = true;
-      continue;
+      const { dbId, gameId, title, ply } = action;
+      const existing = app.tabs.find((t) => t.kind === 'game' && t.source?.dbId === dbId && t.source.gameId === gameId);
+      if (!existing) {
+        app.openTab({ id: newTabId('game'), kind: 'game', title, source: { dbId, gameId }, ...(ply !== undefined ? { ply } : {}) }, true);
+        openedNewBoard = true;
+        continue;
+      }
+      // the game is open already: it comes forward and goes to the move
+      app.activate(existing.id);
+      openedNewBoard = store.board?.tabId !== existing.id;
+      if (ply === undefined) continue;
+      action = { kind: 'navigate', target: 'ply', ply };
     }
 
     if (action.kind === 'start_prep') {
@@ -132,16 +151,13 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         uiPatch.endgameView = action.endgameView;
       }
       setUiLater(uiPatch);
-      if (action.page === 'coordinates' || action.mode || action.theme || action.difficulty || action.blind) {
-        store.setPendingTraining({
-          page: action.page,
-          ...(action.mode ? { mode: action.mode } : {}),
-          ...(action.theme ? { theme: action.theme } : {}),
-          ...(action.difficulty ? { difficulty: action.difficulty } : {}),
-          ...(action.endgameView ? { endgameView: action.endgameView } : {}),
-          ...(action.blind ? { blind: true } : {}),
-        });
-      }
+      store.setPendingTraining({
+        page: action.page,
+        ...(action.mode ? { mode: action.mode } : {}),
+        ...(action.theme ? { theme: action.theme } : {}),
+        ...(action.difficulty ? { difficulty: action.difficulty } : {}),
+        ...(action.blind ? { blind: true } : {}),
+      });
       openSectionTab('tactics');
       continue;
     }
@@ -161,7 +177,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
     if (action.kind === 'open_book_study') {
       if (action.pdf || !action.dbId || action.gameId === undefined) {
         const pdfFile = action.pdfUrl && action.pdfName ? { url: action.pdfUrl, name: action.pdfName } : undefined;
-        const activeBoard = useAssistantStore.getState().board;
+        const activeBoard = store.board;
         if (!openedNewBoard && activeBoard?.onExecuteAction && activeBoard.tabId === app.active) {
           activeBoard.onExecuteAction({
             kind: 'board_view',
@@ -181,7 +197,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
           ...(pdfFile ? { pdfFile } : {}),
           ...(action.pdfPage !== undefined ? { pdfPage: action.pdfPage } : {}),
           ...(action.pdfSearch ? { pdfSearch: action.pdfSearch } : {}),
-        });
+        }, true);
         openedNewBoard = true;
         continue;
       }
@@ -191,8 +207,16 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         title: action.title,
         source: { dbId: action.dbId, gameId: action.gameId },
         bookView: true,
-      });
+      }, true);
       openedNewBoard = true;
+      continue;
+    }
+
+    if (action.kind === 'open_drill') {
+      store.setPendingDrill(action.drill);
+      setUiLater({ improvePage: 'endgame', endgameView: 'play' });
+      store.setPendingTraining({ page: 'endgame' });
+      openSectionTab('tactics');
       continue;
     }
 
@@ -230,7 +254,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         share: 'new',
         ...(action.title ? { pgn: named(action.title, action) } : action.pgn ? { pgn: action.pgn } : action.fen ? { fen: action.fen } : {}),
         ...(action.ply ? { ply: action.ply } : {}),
-      });
+      }, true);
       openedNewBoard = true;
       continue;
     }
@@ -285,7 +309,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         ...(action.orientation ? { orientation: action.orientation } : {}),
         ...(action.shared ? { share: 'new' } : {}),
         ...(action.engine ? { engine: true } : {}),
-      });
+      }, true);
       openedNewBoard = true;
       continue;
     }
@@ -318,12 +342,12 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         title: action.title || L('Σκακιέρα', 'Board'),
         ...(action.title ? { pgn: named(action.title, action) } : action.pgn ? { pgn: action.pgn } : action.fen ? { fen: action.fen } : {}),
         ...(action.orientation ? { orientation: action.orientation } : {}),
-      });
+      }, true);
       openedNewBoard = true;
       continue;
     }
 
-    const activeBoard = useAssistantStore.getState().board;
+    const activeBoard = store.board;
     if (!openedNewBoard && activeBoard?.onExecuteAction) {
       // Ensure the active board tab is focused if it's inside this window
       if (activeBoard.tabId && app.tabs.some((t) => t.id === activeBoard.tabId)) {

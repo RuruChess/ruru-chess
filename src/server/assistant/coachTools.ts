@@ -937,7 +937,7 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
             ? analysis.leelaAnalysis(leela.id, normFen, { nodes: 120, multipv: 3 }).catch(() => null)
             : Promise.resolve(null),
           human?.predict ? human.predict(normFen, elo, elo, { signal: ctx.signal }).catch(() => null) : Promise.resolve(null),
-          refDb ? treeQuery(refDb.file, normFen, ctx.signal).catch(() => null) : Promise.resolve(null),
+          refDb && refDb.busy?.kind !== 'index' ? treeQuery(refDb.file, normFen, ctx.signal).catch(() => null) : Promise.resolve(null),
         ]);
 
         const rows = parsed.map((cand) => {

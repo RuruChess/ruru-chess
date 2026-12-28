@@ -147,7 +147,8 @@ interface AppState {
   shareQuizRequest: { seq: number; mode: 'host' | 'new' | 'join'; id?: string; server?: string; name?: string } | null;
   /** category shown in the "Play" tab; null until chosen this session (then the saved one, uiPrefs.playCatOf) */
   playCat: PlayCat | null;
-  openTab: (tab: Tab) => void;
+  /** `here`: in this window, even when the setting gives every database and game its own */
+  openTab: (tab: Tab, here?: boolean) => void;
   closeTab: (id: string) => void;
   activate: (id: string) => void;
   /** brings the "Play" tab forward on this category (a match that starts always opens Match) */
@@ -189,7 +190,7 @@ export const useApp = create<AppState>((set, get) => ({
   setWatchPickForShare: (on) => set({ watchPickForShare: on }),
   setShareLivePick: (p) => set({ shareLivePick: p }),
 
-  openTab: (tab) => {
+  openTab: (tab, here) => {
     const existing = get().tabs.find((t) => {
       if (t.id === tab.id) return true;
       if (t.kind === 'db' && tab.kind === 'db') return t.dbId === tab.dbId;
@@ -205,7 +206,7 @@ export const useApp = create<AppState>((set, get) => ({
     }
     // separate windows (separate settings for databases and games; both enabled by default)
     const ui = get().settings?.ui as Record<string, unknown> | undefined;
-    if (shouldOpenInNewWindow(tab.kind, ui, Boolean(OPEN_KEY))) {
+    if (!here && shouldOpenInNewWindow(tab.kind, ui, Boolean(OPEN_KEY))) {
       api.post('/api/window', { origin: location.origin, tab }).catch(() => set((s) => ({ tabs: [...s.tabs, tab], active: tab.id })));
       return;
     }

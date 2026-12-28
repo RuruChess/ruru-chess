@@ -665,14 +665,15 @@ export function registerApi(
   });
 
   // permanently delete selected games (after UI confirmation), skipping the soft-delete flag
-  r.post('/api/db/:id/erase', (req) => {
-    const ids: number[] = (req.body?.ids ?? []).map(Number).filter(Number.isInteger);
-    const n = db(req).deleteGames(ids);
-    autoSaves.forget((r) => r.dbId === req.params.id && ids.includes(r.gameId));
-    lib.markChanged(req.params.id);
-    invalidateViews(req.params.id);
-    return { removed: n };
-  });
+  const eraseGames = (id: string, ids: number[]) => {
+    const n = lib.handle(id).db.deleteGames(ids);
+    autoSaves.forget((r) => r.dbId === id && ids.includes(r.gameId));
+    lib.markChanged(id);
+    invalidateViews(id);
+    return n;
+  };
+  lib.eraseGames = eraseGames;
+  r.post('/api/db/:id/erase', (req) => ({ removed: eraseGames(req.params.id, (req.body?.ids ?? []).map(Number).filter(Number.isInteger)) }));
 
   r.post('/api/db/:id/purge', (req) => {
     const gdb = db(req);

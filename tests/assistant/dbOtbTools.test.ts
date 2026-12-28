@@ -7,7 +7,7 @@ import { encodeGame } from '../../src/core/codec.ts';
 import { parseGames } from '../../src/core/pgn.ts';
 import type { AssistantUiAction, ConfirmationCard } from '../../src/core/assistant/types.ts';
 import { tryFastPathBoardMoves } from '../../src/server/assistant/agent.ts';
-import { createDbAndOtbTools, detectRepertoireDeviations } from '../../src/server/assistant/dbOtbTools.ts';
+import { createDbAndOtbTools, detectRepertoireDeviations, resolveDb } from '../../src/server/assistant/dbOtbTools.ts';
 import { callLlmProvider } from '../../src/server/assistant/providers.ts';
 import type { AssistantServices, ToolRunContext } from '../../src/server/assistant/registry.ts';
 import { rebuildIndex } from '../../src/server/db/importer.ts';
@@ -71,6 +71,8 @@ const SAMPLE_PGNS = [
 1. e4 c6 2. d4 d5 3. e5 Bf5 1/2-1/2`,
 ];
 
+const settings: { language: string; engines: []; defaultEngine: null; ui: object; myGames?: object } = { language: 'en', engines: [], defaultEngine: null, ui: {} };
+
 describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & Retry', () => {
   let tmpDir = '';
   let dbFile = '';
@@ -99,7 +101,7 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
     posIndex = new PositionIndex(base);
 
     const fakeLib = {
-      settings: { language: 'en', engines: [], defaultEngine: null, ui: {} },
+      settings,
       list: () => [
         {
           id: 'mygames-id',
@@ -135,6 +137,24 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
     posIndex?.close();
     db?.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('finds a database while its index is built again, and says when it cannot be read yet', () => {
+    const list = (busy: { kind: string } | null) =>
+      ({
+        settings: { ui: {} },
+        list: () => [
+          { id: 'mine', name: 'My Games', file: dbFile, kind: 'mygames', games: 3, busy },
+          { id: 'big', name: 'Big Reference', file: dbFile, kind: 'normal', games: 9000, busy: null },
+        ],
+      }) as unknown as Library;
+    for (const busy of [null, { kind: 'index' }, { kind: 'edit' }]) {
+      // never the largest one in its place
+      expect(resolveDb(list(busy), { preferMyGames: true })?.id).toBe('mine');
+      expect(resolveDb(list(busy), { dbName: 'my games' })?.id).toBe('mine');
+    }
+    expect(() => resolveDb(list({ kind: 'import' }), { dbName: 'My Games' })).toThrow('"My Games" is still being imported. Try again when it is finished.');
+    expect(resolveDb(list({ kind: 'import' }), {})?.id).toBe('big');
   });
 
   it('list_databases reports indexed local DBs with kind and game counts', async () => {
@@ -284,7 +304,11 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
     const ctx = makeCtx();
     const rPrep = await tools.get('start_opponent_prep')!.execute({ opponent: 'Alpha, Alex' }, ctx);
     expect(rPrep.ok).toBe(true);
+    // without an account the AI says so, instead of "done"
+    expect(await tools.get('sync_my_games')!.execute({}, ctx)).toMatchObject({ ok: false, error: expect.stringContaining('No Lichess or Chess.com account is connected') });
+    settings.myGames = { lichess: 'someone' };
     const rSync = await tools.get('sync_my_games')!.execute({}, ctx);
+    settings.myGames = undefined;
     expect(rSync.ok).toBe(true);
     expect(ctx.uiActions).toEqual([
       { kind: 'start_prep', name: 'Alpha, Alex' },

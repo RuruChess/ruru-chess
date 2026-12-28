@@ -381,9 +381,7 @@ export function registerAssistant(
         ? payload.gameIds.map((x) => Math.round(Number(x))).filter((n) => Number.isInteger(n) && n > 0)
         : [];
       if (!gameIds.length) throw new HttpError(400, 'Δεν επιλέχθηκαν παρτίδες για διαγραφή.');
-      const h = lib.handle(dbId);
-      const removed = h.db.deleteGames(gameIds);
-      lib.markChanged(dbId);
+      const removed = lib.eraseGames!(dbId, gameIds);
       r.broadcast('library', lib.list());
       return { ok: true, deletedDatabase: false, dbId, dbName: entry.name, removed };
     }

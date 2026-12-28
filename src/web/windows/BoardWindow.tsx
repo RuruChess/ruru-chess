@@ -53,7 +53,7 @@ import { practiceItems, winningChances, type GameReview } from '../../core/revie
 import { printGame, printScoresheet } from '../print.ts';
 import { OpeningReportDialog } from '../components/OpeningReport.tsx';
 import type { AssistantUiAction } from '../../core/assistant/types.ts';
-import { useAssistantStore } from '../assistant/store.ts';
+import { type SaveOutcome, useAssistantStore } from '../assistant/store.ts';
 import { VoiceButton, VoiceCalibrateButton, VoiceLine, useVoiceMoves } from './voiceMoves.tsx';
 
 type GameTab = Extract<Tab, { kind: 'game' }>;
@@ -611,8 +611,8 @@ export function BoardWindow({
   const opening = useMemo(() => openingAt(eco, ctrl, node), [eco, ctrl, node]);
   const assistantActionsRef = useRef<{
     execute: (action: AssistantUiAction) => void;
-    save: () => void;
-  }>({ execute: () => {}, save: () => {} });
+    save: () => Promise<SaveOutcome>;
+  }>({ execute: () => {}, save: async () => 'failed' });
   assistantActionsRef.current = {
     execute: (action) => {
       if (action.kind === 'play_moves') {
@@ -812,9 +812,7 @@ export function BoardWindow({
         }
       }
     },
-    save: () => {
-      void requestSave(false, false);
-    },
+    save: () => requestSave(false, false),
   };
   const playFromAssistant = useCallback(
     (uci: string) => {
@@ -825,11 +823,9 @@ export function BoardWindow({
   const executeFromAssistant = useCallback((action: AssistantUiAction) => {
     assistantActionsRef.current.execute(action);
   }, []);
-  const saveFromAssistant = useCallback(() => {
-    assistantActionsRef.current.save();
-  }, []);
+  const saveFromAssistant = useCallback(() => assistantActionsRef.current.save(), []);
   useEffect(() => {
-    if (!active) return;
+    if (!active || !loaded) return;
     const h = ctrl.game.headers;
     useAssistantStore.getState().setBoard({
       fen,
@@ -856,7 +852,8 @@ export function BoardWindow({
     });
     const queued = useAssistantStore.getState().consumeBoardActions();
     for (const act of queued) assistantActionsRef.current.execute(act);
-  }, [active, fen, node, mainNodes.length, orientation, panes, source?.dbId, source?.gameId, opening?.eco, opening?.name, tab.id, ctrl, playFromAssistant, executeFromAssistant, saveFromAssistant]);
+    // (version: a comment, a symbol, an arrow or a name changes without a new position)
+  }, [active, loaded, fen, node, ctrl.version, mainNodes.length, orientation, panes, source?.dbId, source?.gameId, opening?.eco, opening?.name, tab.id, ctrl, playFromAssistant, executeFromAssistant, saveFromAssistant]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     return () => {
       if (useAssistantStore.getState().board?.tabId === tab.id) useAssistantStore.getState().setBoard(null);
@@ -1195,18 +1192,18 @@ export function BoardWindow({
    * Save: without prompting when the game belongs to a database (the same game or new in the database where
    * it was created); otherwise prompt "which database?". `thenClose`: closes the window afterward.
    */
-  const requestSave = async (thenClose: boolean, askDetails = true) => {
+  const requestSave = async (thenClose: boolean, askDetails = true): Promise<SaveOutcome> => {
     // first save: "Details" dialog first (players, tournament...), OK continues saving
     if (!source && askDetails) {
       closeAfterSave.current = thenClose;
       setDialog({ kind: 'header', thenSave: true });
-      return;
+      return 'asking';
     }
     const db = source?.dbId ?? targetDb;
     if (!db) {
       closeAfterSave.current = thenClose;
       setDialog({ kind: 'save' });
-      return;
+      return 'asking';
     }
     try {
       const pgn = ctrl.pgn();
@@ -1219,8 +1216,10 @@ export function BoardWindow({
       toast(L(`Αποθηκεύτηκε στη βάση «${dbName(db)}»`, `Saved to “${dbName(db)}”`), 'ok');
       void useApp.getState().refreshLibrary();
       if (thenClose) closeNow();
+      return 'saved';
     } catch (e) {
       reportError(e);
+      return 'failed';
     }
   };
   const library = useApp((s) => s.library);
@@ -1264,7 +1263,7 @@ export function BoardWindow({
       if (ctrl.edits === edits) ctrl.markSaved();
     };
     if ('own' in t) {
-      if (!quiet) return requestSave(false, false);
+      if (!quiet) return void (await requestSave(false, false));
       return api.put(`/api/db/${t.own.dbId}/game/${t.own.gameId}`, { pgn }).then(saved, () => {});
     }
     const r = await saveFor(t.key, pgn, { auto: true, quiet });
