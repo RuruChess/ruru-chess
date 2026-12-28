@@ -1,6 +1,6 @@
 # Privacy policy — Ruru Chess
 
-Version 3.2.1 · 28 November 2026
+Version 5.0.0 · 28 December 2026
 
 ## Who is responsible
 
@@ -93,6 +93,7 @@ With a service on the internet (Google Gemini, OpenAI, Anthropic, OpenRouter or 
 - what you write or say to the assistant, with the latest 10 messages of the chat,
 - the position or game on the board, with its players, result and comments,
 - what the assistant looks up to answer you: for example games, names of players and statistics from your databases, or the names and sizes of your tournaments and classes,
+- when it looks for a book: the names of your books, and of up to 25 PDF or EPUB files on your computer (from the Desktop, Downloads, Documents and the folders you opened databases from), with the name of their folder. The files themselves are not sent,
 - if you choose the AI option for a book or a repertoire: its text, moves and comments, and pictures of its diagrams.
 
 The service applies its own privacy policy and the terms of your account there, and may process the data outside the EU. With an AI program on your own computer, nothing leaves it. The chat is not saved and is gone when you close the window.
@@ -106,7 +107,7 @@ The microphone opens when you press its button. It opens together with the board
 
 ## Other AI programs
 
-Off until you turn it on in Settings. Then AI programs on this computer that have the key of Ruru can read your databases, the position on the board and the answers of your engines. Such a program usually sends what it reads to its own AI service, under that service’s privacy policy. A change or app action (a new or renamed database, a saved repertoire, opening a book or starting a game/room) is made only after you press “Allow” in Ruru. Ruru accepts these connections only from this computer and sends us nothing about them.
+Off until you turn it on in Settings. Then AI programs on this computer that have the key of Ruru can read your databases, the position on the board, the answers of your engines, and the names of your books and of PDF or EPUB files, as described under “AI Assistant”. Such a program usually sends what it reads to its own AI service, under that service’s privacy policy. A change or app action (a new or renamed database, a saved repertoire, opening a book or starting a game/room) is made only after you press “Allow” in Ruru. Ruru accepts these connections only from this computer and sends us nothing about them.
 
 ## Other services the app contacts
 
@@ -116,11 +117,11 @@ These requests go directly from your computer. Each service sees your IP address
 - Lichess, when you use it: live games, the sign-in you start yourself (its token is stored only on your computer), games of the usernames you type, opening statistics for the positions of a repertoire you build.
 - Chess.com, when you use it: public games of the usernames you type.
 - Lichess (FIDE player lookups), when you use it: the FIDE ID you search for when preparing for an opponent.
-- GitHub & GitHub Pages (ruruchess.github.io): the check for a new version, on by default (Settings), the download of a new version, which starts by itself unless you turn it off in Settings (installing it always waits for your click), the tournament catalog when you open the OTB Tournaments tab (refreshed at most every 6 hours), and the downloads you ask for (Stockfish, Lc0, Maia, the optional Human Play Maia-2 pack, puzzle collections, the optional scanned-book reader pack, the model for moves by voice and the Whisper program). Stockfish downloads on first start if you leave it selected in the installer.
+- GitHub & GitHub Pages (ruruchess.github.io): the check for a new version, on by default (Settings), the download of a new version, which starts by itself unless you turn it off in Settings (installing it always waits for your click), the tournament catalog when you open the OTB Tournaments tab or an AI looks for tournaments for you (refreshed at most every 6 hours), and the downloads you ask for (Stockfish, Lc0, Maia, the optional Human Play Maia-2 pack, puzzle collections, the optional scanned-book reader pack, the model for moves by voice and the Whisper program). Stockfish downloads on first start if you leave it selected in the installer.
 - database.lichess.org, storage.lczero.org and huggingface.co (the Whisper model): downloads you ask for.
 - The AI service you connect yourself: see “AI Assistant”.
 - lumbrasgigabase.com, chess-results.com, calendar.fide.com and translate.google.com: open in your browser only when you click their links (reference database page or OTB tournament links).
-- YouTube (Google), Twitch (Amazon) and Kick, only when you use the Video panel: nothing connects until you paste a video link yourself or, in a shared analysis, press “Watch” on a video shared by the host or by a participant allowed to edit (again for each new video). Videos load directly from youtube-nocookie.com, player.twitch.tv or player.kick.com under each service’s privacy policy (for YouTube: Google Privacy Policy at https://policies.google.com/privacy and YouTube Terms of Service at https://www.youtube.com/t/terms).
+- YouTube (Google), Twitch (Amazon) and Kick, only when you use the Video panel: nothing connects until you paste a video link yourself, ask the AI Assistant for a video or, in a shared analysis, press “Watch” on a video shared by the host or by a participant allowed to edit (again for each new video). Videos load directly from youtube-nocookie.com, player.twitch.tv or player.kick.com under each service’s privacy policy (for YouTube: Google Privacy Policy at https://policies.google.com/privacy and YouTube Terms of Service at https://www.youtube.com/t/terms).
 
 ## Accounts from test versions
 
@@ -134,7 +135,7 @@ You can ask for access, correction, deletion, restriction or portability of your
 
 # Πολιτική απορρήτου — Ruru Chess
 
-Έκδοση 3.2.1 · 28 Νοεμβρίου 2026
+Έκδοση 5.0.0 · 28 Δεκεμβρίου 2026
 
 ## Ποιος είναι υπεύθυνος
 
@@ -227,6 +228,7 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 - όσα γράφεις ή λες στον βοηθό, με τα τελευταία 10 μηνύματα της συζήτησης,
 - τη θέση ή την παρτίδα στη σκακιέρα, με τους παίκτες, το αποτέλεσμα και τα σχόλιά της,
 - όσα ψάχνει ο βοηθός για να σου απαντήσει: για παράδειγμα παρτίδες, ονόματα παικτών και στατιστικά από τις βάσεις σου, ή τα ονόματα και το μέγεθος των τουρνουά και των τάξεών σου,
+- όταν ψάχνει βιβλίο: τα ονόματα των βιβλίων σου και έως 25 αρχείων PDF ή EPUB του υπολογιστή σου (από την Επιφάνεια εργασίας, τις Λήψεις, τα Έγγραφα και τους φακέλους απ’ όπου άνοιξες βάσεις), με το όνομα του φακέλου τους. Τα ίδια τα αρχεία δεν στέλνονται,
 - αν διαλέξεις την επιλογή AI σε βιβλίο ή ρεπερτόριο: το κείμενο, τις κινήσεις και τα σχόλιά του, και εικόνες από τα διαγράμματά του.
 
 Η υπηρεσία εφαρμόζει τη δική της πολιτική απορρήτου και τους όρους του λογαριασμού σου εκεί, και μπορεί να επεξεργάζεται τα δεδομένα εκτός ΕΕ. Με πρόγραμμα AI στον υπολογιστή σου δεν φεύγει τίποτα. Η συζήτηση δεν αποθηκεύεται και χάνεται όταν κλείσεις το παράθυρο.
@@ -240,7 +242,7 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 
 ## Άλλα προγράμματα AI
 
-Κλειστό ώσπου να το ανοίξεις στις Ρυθμίσεις. Τότε, προγράμματα AI σε αυτόν τον υπολογιστή που έχουν το κλειδί του Ruru μπορούν να διαβάζουν τις βάσεις σου, τη θέση στη σκακιέρα και τις απαντήσεις των μηχανών σου. Ένα τέτοιο πρόγραμμα συνήθως στέλνει όσα διαβάζει στη δική του υπηρεσία AI, με τη δική της πολιτική απορρήτου. Κάθε αλλαγή ή δράση στην εφαρμογή (νέα βάση, μετονομασία βάσης, αποθήκευση ρεπερτορίου, άνοιγμα βιβλίου ή εκκίνηση δωματίου/παρτίδας) γίνεται μόνο αφού πατήσεις «Επιτρέπω» στο Ruru. Το Ruru δέχεται αυτές τις συνδέσεις μόνο από αυτόν τον υπολογιστή και δεν μας στέλνει τίποτα γι’ αυτές.
+Κλειστό ώσπου να το ανοίξεις στις Ρυθμίσεις. Τότε, προγράμματα AI σε αυτόν τον υπολογιστή που έχουν το κλειδί του Ruru μπορούν να διαβάζουν τις βάσεις σου, τη θέση στη σκακιέρα, τις απαντήσεις των μηχανών σου, και τα ονόματα των βιβλίων σου και αρχείων PDF ή EPUB, όπως γράφει στο «Βοηθός AI». Ένα τέτοιο πρόγραμμα συνήθως στέλνει όσα διαβάζει στη δική του υπηρεσία AI, με τη δική της πολιτική απορρήτου. Κάθε αλλαγή ή δράση στην εφαρμογή (νέα βάση, μετονομασία βάσης, αποθήκευση ρεπερτορίου, άνοιγμα βιβλίου ή εκκίνηση δωματίου/παρτίδας) γίνεται μόνο αφού πατήσεις «Επιτρέπω» στο Ruru. Το Ruru δέχεται αυτές τις συνδέσεις μόνο από αυτόν τον υπολογιστή και δεν μας στέλνει τίποτα γι’ αυτές.
 
 ## Άλλες υπηρεσίες με τις οποίες συνδέεται η εφαρμογή
 
@@ -250,11 +252,11 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 - Lichess, όταν το χρησιμοποιείς: ζωντανές παρτίδες, η σύνδεση που ξεκινάς εσύ (το token μένει μόνο στον υπολογιστή σου), παρτίδες των ονομάτων χρήστη που γράφεις, στατιστικά ανοιγμάτων για τις θέσεις ενός ρεπερτορίου που χτίζεις.
 - Chess.com, όταν το χρησιμοποιείς: δημόσιες παρτίδες των ονομάτων χρήστη που γράφεις.
 - Lichess (στοιχεία παικτών FIDE), όταν το χρησιμοποιείς: το FIDE ID που ψάχνεις στην προετοιμασία για αντίπαλο.
-- GitHub & GitHub Pages (ruruchess.github.io): ο έλεγχος νέας έκδοσης, ανοιχτός από την αρχή (Ρυθμίσεις), η λήψη της νέας έκδοσης, που ξεκινά μόνη της αν δεν την κλείσεις στις Ρυθμίσεις (η εγκατάσταση περιμένει πάντα το κλικ σου), ο κατάλογος τουρνουά όταν ανοίγεις την καρτέλα «OTB Τουρνουά» (ανανεώνεται το πολύ κάθε 6 ώρες), και οι λήψεις που ζητάς (Stockfish, Lc0, Maia, το προαιρετικό πακέτο Ανθρώπινου Παιξίματος Maia-2, συλλογές γρίφων, το προαιρετικό πακέτο σκαναρισμένων βιβλίων, το μοντέλο για τις κινήσεις με τη φωνή και το πρόγραμμα Whisper). Το Stockfish κατεβαίνει στην πρώτη εκκίνηση, αν το αφήσεις επιλεγμένο στον εγκαταστάτη.
+- GitHub & GitHub Pages (ruruchess.github.io): ο έλεγχος νέας έκδοσης, ανοιχτός από την αρχή (Ρυθμίσεις), η λήψη της νέας έκδοσης, που ξεκινά μόνη της αν δεν την κλείσεις στις Ρυθμίσεις (η εγκατάσταση περιμένει πάντα το κλικ σου), ο κατάλογος τουρνουά όταν ανοίγεις την καρτέλα «OTB Τουρνουά» ή όταν ένα AI ψάχνει τουρνουά για σένα (ανανεώνεται το πολύ κάθε 6 ώρες), και οι λήψεις που ζητάς (Stockfish, Lc0, Maia, το προαιρετικό πακέτο Ανθρώπινου Παιξίματος Maia-2, συλλογές γρίφων, το προαιρετικό πακέτο σκαναρισμένων βιβλίων, το μοντέλο για τις κινήσεις με τη φωνή και το πρόγραμμα Whisper). Το Stockfish κατεβαίνει στην πρώτη εκκίνηση, αν το αφήσεις επιλεγμένο στον εγκαταστάτη.
 - database.lichess.org, storage.lczero.org και huggingface.co (το μοντέλο του Whisper): λήψεις που ζητάς εσύ.
 - Η υπηρεσία AI που συνδέεις εσύ: δες «Βοηθός AI».
 - lumbrasgigabase.com, chess-results.com, calendar.fide.com και translate.google.com: ανοίγουν στον browser σου μόνο όταν πατάς τους συνδέσμους τους (σελίδα βάσης αναφοράς ή σύνδεσμοι τουρνουά OTB).
-- YouTube (Google), Twitch (Amazon) και Kick, μόνο όταν χρησιμοποιείς το πάνελ «Βίντεο»: δεν συνδέεται τίποτα πριν βάλεις εσύ σύνδεσμο βίντεο ή, σε κοινή ανάλυση, πριν πατήσεις «Προβολή» σε βίντεο που μοιράστηκε ο οικοδεσπότης ή συμμετέχων με άδεια επεξεργασίας (ξανά για κάθε νέο βίντεο). Τα βίντεο φορτώνουν απευθείας από το youtube-nocookie.com, το player.twitch.tv ή το player.kick.com, με την πολιτική απορρήτου της εκάστοτε υπηρεσίας (για το YouTube: Πολιτική απορρήτου της Google στο https://policies.google.com/privacy και Όροι χρήσης του YouTube στο https://www.youtube.com/t/terms).
+- YouTube (Google), Twitch (Amazon) και Kick, μόνο όταν χρησιμοποιείς το πάνελ «Βίντεο»: δεν συνδέεται τίποτα πριν βάλεις εσύ σύνδεσμο βίντεο, ζητήσεις βίντεο από τον Βοηθό AI ή, σε κοινή ανάλυση, πριν πατήσεις «Προβολή» σε βίντεο που μοιράστηκε ο οικοδεσπότης ή συμμετέχων με άδεια επεξεργασίας (ξανά για κάθε νέο βίντεο). Τα βίντεο φορτώνουν απευθείας από το youtube-nocookie.com, το player.twitch.tv ή το player.kick.com, με την πολιτική απορρήτου της εκάστοτε υπηρεσίας (για το YouTube: Πολιτική απορρήτου της Google στο https://policies.google.com/privacy και Όροι χρήσης του YouTube στο https://www.youtube.com/t/terms).
 
 ## Λογαριασμοί δοκιμαστικών εκδόσεων
 

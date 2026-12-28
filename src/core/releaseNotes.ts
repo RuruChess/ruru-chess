@@ -40,15 +40,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
-    version: '4.3.0',
+    version: '5.0.0',
     date: { el: 'Δεκέμβριος 2026', en: 'December 2026' },
     headline: {
-      el: 'Ruru Chess 4.3: 16 Κουκουβάγιες με Maia-2, Τυφλό Σκάκι με Φωνή, Minigames, Ιδιωτικά Τουρνουά, Visual Hub & Βοηθός AI',
-      en: 'Ruru Chess 4.3: 16 Owl Bots with Maia-2, Blindfold Voice Chess, Minigames, Private Tournaments, Visual Hub & AI Assistant',
+      el: 'Ruru Chess 5.0: 16 Κουκουβάγιες με Maia-2, Τυφλό Σκάκι με Φωνή, Minigames, Ιδιωτικά Τουρνουά, Visual Hub & Βοηθός AI',
+      en: 'Ruru Chess 5.0: 16 Owl Bots with Maia-2, Blindfold Voice Chess, Minigames, Private Tournaments, Visual Hub & AI Assistant',
     },
     subtitle: {
-      el: '16 κουκουβάγιες bots με προαιρετικό πακέτο Ανθρώπινου Παιξίματος (Maia-2), Τυφλό Σκάκι με τοπική φωνή και εκφώνηση, 2 νέα κοινωνικά minigames («Νυχτερινή πτήση» και «Σοφή Κουκουβάγια»), ιδιωτικά τουρνουά, νέο Improve Visual Hub, έλεγχος αποκλίσεων ρεπερτορίου και Tournament preset, πολυβηματικός Βοηθός AI με MCP, Προβολή Βιβλίου, βάσεις HIARCS (.hce) και Πορτογαλικά Βραζιλίας.',
-      en: '16 owl bots with optional Human Play (Maia-2), Blindfold Chess with local voice moves and speech, 2 new social minigames (Night Flight and Wise Owl), private tournaments, a new Improve Visual Hub, repertoire deviation checking and Tournament preset, multi-step AI Assistant with MCP, Book View, HIARCS databases (.hce), and Brazilian Portuguese.',
+      el: '16 κουκουβάγιες bots με προαιρετικό πακέτο Ανθρώπινου Παιξίματος (Maia-2), Τυφλό Σκάκι με τοπική φωνή και εκφώνηση, 2 νέα κοινωνικά minigames («Νυχτερινή πτήση» και «Σοφή Κουκουβάγια»), ιδιωτικά τουρνουά, νέο Improve Visual Hub, χτίσιμο ρεπερτορίου με έλεγχο αποκλίσεων, Βοηθός AI που γίνεται και προπονητής, σύνδεση MCP, Προβολή Βιβλίου, βάσεις HIARCS (.hce) και Πορτογαλικά Βραζιλίας.',
+      en: '16 owl bots with optional Human Play (Maia-2), Blindfold Chess with local voice moves and speech, 2 new social minigames (Night Flight and Wise Owl), private tournaments, a new Improve Visual Hub, a repertoire builder with a deviation check, an AI Assistant that is also a coach, an MCP connection, Book View, HIARCS databases (.hce), and Brazilian Portuguese.',
     },
     devNote: [
       {
@@ -77,16 +77,16 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
         icon: 'training',
         title: { el: 'Visual Hub, Ρεπερτόριο & Έλεγχος Αποκλίσεων', en: 'Visual Hub, Repertoire & Deviation Check' },
         desc: {
-          el: 'Νέα οπτική αρχική οθόνη στο Improve, Tournament preset με παράλληλο Stockfish, έλεγχος πρώτης απόκλισης στις παρτίδες σου και Woodpecker από PGN με επανάληψη λαθών.',
-          en: 'New visual Improve Hub, Tournament preset with parallel Stockfish, first-deviation check against your games and Woodpecker from PGN with mistakes-only cycles.',
+          el: 'Νέα οπτική αρχική οθόνη στο Improve, χτίσιμο ρεπερτορίου σε τρία βάθη με παράλληλο Stockfish, έλεγχος πρώτης απόκλισης στις παρτίδες σου και Woodpecker από PGN με επανάληψη λαθών.',
+          en: 'New visual Improve Hub, a repertoire builder with three depths and parallel Stockfish, first-deviation check against your games and Woodpecker from PGN with mistakes-only cycles.',
         },
       },
       {
         icon: 'app',
         title: { el: 'Πολυβηματικός Βοηθός AI & Τοπικό MCP', en: 'Multi-Step AI Assistant & Local MCP' },
         desc: {
-          el: 'Έως 8 διαδοχικά βήματα από μία πρόταση (βιβλία, κοινή ανάλυση, προσκλήσεις, κουίζ, bots, ρεπερτόριο) με δικό σου κλειδί ή τοπικό Ollama/LM Studio, και MCP με έγκριση αλλαγών.',
-          en: 'Up to 8 chained steps from one prompt (books, shared analysis, invites, quizzes, bots, repertoire) with your own key or local Ollama/LM Studio, plus approval-gated MCP.',
+          el: 'Έως 8 διαδοχικά βήματα από μία πρόταση (βιβλία, κοινή ανάλυση, κουίζ, bots, ρεπερτόριο, προπόνηση στα λάθη σου) με δικό σου κλειδί ή τοπικό Ollama/LM Studio, και MCP με έγκριση αλλαγών.',
+          en: 'Up to 8 chained steps from one prompt (books, shared analysis, quizzes, bots, repertoire, training on your mistakes) with your own key or local Ollama/LM Studio, plus approval-gated MCP.',
         },
       },
       {
@@ -192,10 +192,10 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
           },
           {
             kind: 'new',
-            title: { el: 'Χτίσιμο ρεπερτορίου & Tournament preset', en: 'Repertoire Builder & Tournament preset' },
+            title: { el: 'Χτίσιμο ρεπερτορίου σε τρία βάθη', en: 'Repertoire Builder with three depths' },
             desc: {
-              el: 'Διαλέγεις πλευρά, θέση, Elo και στυλ, με το νέο Tournament preset χωρίς ασφυκτικό όριο μεγέθους. Δίνει προτεραιότητα στις τοπικές σου βάσεις, τρέχει παράλληλο Stockfish, βρίσκει ειδικούς της θέσης και γράφει σχόλια βασισμένα σε πραγματικές απειλές και αναιρέσεις.',
-              en: 'Pick a side, position, rating and style, with the new Tournament preset without a tight size cap. Prioritizes your local databases, runs parallel Stockfish, finds specialists in your games and writes comments grounded in real threats and refutations.',
+              el: 'Διαλέγεις πλευρά, θέση, Elo, στυλ και βάθος, με το «Βαθύ» να ανοίγει όλο το δέντρο των απαντήσεων. Αποθηκεύεις και ανοίγεις τη βάση με ένα κλικ. Δίνει προτεραιότητα στις τοπικές σου βάσεις, τρέχει παράλληλο Stockfish, βρίσκει ειδικούς της θέσης και γράφει σχόλια βασισμένα σε πραγματικές απειλές και αναιρέσεις.',
+              en: 'Pick a side, position, rating, style and depth, where “Deep” opens the whole tree of replies. Save and open the database with one click. Prioritizes your local databases, runs parallel Stockfish, finds specialists in your games and writes comments grounded in real threats and refutations.',
             },
           },
           {
@@ -241,8 +241,24 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
             kind: 'new',
             title: { el: 'Πολυβηματικός Βοηθός AI (Ruru Assistant)', en: 'Multi-step AI Assistant (Ruru Assistant)' },
             desc: {
-              el: 'Ρωτάς με απλά λόγια και εκτελεί έως 8 διαδοχικά βήματα με ζωντανή πρόοδο: ψάχνει βάσεις, εξηγεί θέσεις με μηχανή, ανοίγει βιβλία στο Book Study, στήνει Κοινή Ανάλυση με προσκλήσεις φίλων και αυτόματο κουίζ Σοφή Κουκουβάγια, ξεκινά Νυχτερινή πτήση, παρτίδα με οποιαδήποτε κουκουβάγια (και Τυφλό Σκάκι) ή ρεπερτόριο Tournament, και ζητά επιβεβαίωση για διαγραφές. Δουλεύει με δικό σου κλειδί ή τοπικά (Ollama, LM Studio).',
-              en: 'Ask in plain words and it runs up to 8 chained steps with live progress: searches databases, explains positions with the engine, opens books in Book Study, creates Shared Analysis rooms with friend invites and auto Wise Owl quizzes, starts Night Flight, launches any of the 16 owl bots (including Blindfold) or Tournament repertoires, and confirms deletions first. Works with your own key or locally (Ollama, LM Studio).',
+              el: 'Ρωτάς με απλά λόγια και εκτελεί έως 8 διαδοχικά βήματα με ζωντανή πρόοδο: ψάχνει βάσεις, εξηγεί θέσεις με μηχανή, ανοίγει βιβλία στο Book Study, στήνει Κοινή Ανάλυση με προσκλήσεις φίλων και αυτόματο κουίζ Σοφή Κουκουβάγια, ξεκινά Νυχτερινή πτήση, παρτίδα με οποιαδήποτε κουκουβάγια (και Τυφλό Σκάκι) ή ρεπερτόριο, και ζητά επιβεβαίωση για διαγραφές. Δουλεύει με δικό σου κλειδί ή τοπικά (Ollama, LM Studio).',
+              en: 'Ask in plain words and it runs up to 8 chained steps with live progress: searches databases, explains positions with the engine, opens books in Book Study, creates Shared Analysis rooms with friend invites and auto Wise Owl quizzes, starts Night Flight, launches any of the 16 owl bots (including Blindfold) or builds a repertoire, and confirms deletions first. Works with your own key or locally (Ollama, LM Studio).',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Ο Βοηθός ως προπονητής', en: 'The Assistant as your coach' },
+            desc: {
+              el: 'Βρίσκει πού χάθηκε η τελευταία σου παρτίδα, ελέγχει την ανοιχτή παρτίδα φάση προς φάση, συγκρίνει έως 5 κινήσεις με Stockfish, Leela και Maia, δείχνει πού έφυγες από το ρεπερτόριό σου, βρίσκει τα αδύναμα σημεία ενός αντιπάλου στις βάσεις σου και φτιάχνει ασκήσεις από τα δικά σου λάθη. Αν του πεις «δοκίμασέ με», ρωτά χωρίς να πει τη λύση.',
+              en: 'It finds where your last game was lost, checks the open game phase by phase, compares up to 5 moves with Stockfish, Leela and Maia, shows where you left your repertoire, finds the weak spots of an opponent in your databases and makes exercises from your own mistakes. Tell it “test me” and it asks questions without giving away the answer.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Ο Βοηθός στη σκακιέρα και σε όλη την εφαρμογή', en: 'The Assistant on the board and around the app' },
+            desc: {
+              el: 'Με μία φράση παίζει κινήσεις, βάζει βελάκια, σχόλια και σύμβολα, αλλάζει διάταξη, χρώματα και ρυθμίσεις, ανοίγει ένα PDF του υπολογιστή σου στη σελίδα ή στη λέξη που ζητάς, φτιάχνει ιδιωτικό τουρνουά ή link για παρτίδα, και βρίσκει τουρνουά OTB με χώρα, ημερομηνίες και κόστος. Πριν δείξει δικές του ιδέες με βελάκια, ρωτά πρώτα το Stockfish.',
+              en: 'In one sentence it plays moves, draws arrows, adds comments and symbols, changes the layout, colours and settings, opens a PDF on your computer at the page or the word you ask for, makes a private tournament or a game link, and finds OTB tournaments by country, dates and cost. Before it shows ideas of its own with arrows, it asks Stockfish.',
             },
           },
           {

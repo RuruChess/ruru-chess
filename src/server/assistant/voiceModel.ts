@@ -15,9 +15,9 @@ import { appLocalDir } from '../rename.ts';
 export const MODEL_FILES = ['hear.onnx', 'say.onnx', 'words.json'];
 
 export const VOICE_MODEL: PackSource = {
-  url: 'https://github.com/RuruChess/ruru-chess/releases/download/v4.3.0/Ruru-Chess-Voice-Model-v4.3.zip',
-  bytes: 133_451_312,
-  sha256: '347bd5ec555b13f973de3f500b07b382336c4a64187cedee7bd3656ab2656504',
+  url: 'https://github.com/RuruChess/ruru-chess/releases/download/v5.0.0/Ruru-Chess-Voice-Model-v5.0.zip',
+  bytes: 131_918_853,
+  sha256: '6fbf2813295180ae5cf6ff60c2d5ad5d7dff83a7e2d56e711136a678b49b46bf',
 };
 
 export const modelDir = (): string => process.env.KNIGHTBASE_SPEECH_DIR?.trim() || path.join(appLocalDir(), 'speech', 'base.en');

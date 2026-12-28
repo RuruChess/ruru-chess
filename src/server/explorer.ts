@@ -306,7 +306,7 @@ export class LichessExplorerClient {
     const url = `${this.baseUrl}/${endpoint}?${params.toString()}`;
     const headers: Record<string, string> = {
       Accept: 'application/json',
-      'User-Agent': 'RuruChess/4.3 (+https://ruruchess.com)',
+      'User-Agent': 'RuruChess/5.0 (+https://ruruchess.com)',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
 

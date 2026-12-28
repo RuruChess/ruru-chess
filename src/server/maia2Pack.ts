@@ -14,7 +14,7 @@ import { fetchScanPack, type PackSource } from './books/scanpack.ts';
 import { findMaia2, maia2Dir, type HumanMovePredictor } from './maia2.ts';
 
 export const MAIA2_PACK: PackSource = {
-  url: 'https://github.com/RuruChess/ruru-chess/releases/download/v4.3.0/Ruru-Chess-Human-Play-Pack.zip',
+  url: 'https://github.com/RuruChess/ruru-chess/releases/download/v5.0.0/Ruru-Chess-Human-Play-Pack.zip',
   bytes: 43_004_917,
   sha256: 'eff4c867deb7724ac028accaae3f1c803e7beb3b4f03893ab74e38bfe48fd45e',
 };

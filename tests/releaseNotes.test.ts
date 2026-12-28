@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { RELEASE_NOTES, findReleaseNote, latestReleaseVersion, notesSince, shouldAutoShowReleaseNotes } from '../src/core/releaseNotes.ts';
 
 describe('release notes data and auto-show logic', () => {
-  it('has complete bilingual (el & en) user-facing notes for 4.3.0, 4.2.0, 4.1.0, 4.0.0, 3.3.0, 3.2.1, 3.2.0, 3.1.0 and 3.0.0', () => {
+  it('has complete bilingual (el & en) user-facing notes for 5.0.0, 4.2.0, 4.1.0, 4.0.0, 3.3.0, 3.2.1, 3.2.0, 3.1.0 and 3.0.0', () => {
     expect(RELEASE_NOTES.length).toBeGreaterThanOrEqual(9);
-    expect(latestReleaseVersion()).toBe('4.3.0');
+    expect(latestReleaseVersion()).toBe('5.0.0');
     const seen = new Set<string>();
     for (const r of RELEASE_NOTES) {
       expect(seen.has(r.version)).toBe(false);
@@ -28,7 +28,7 @@ describe('release notes data and auto-show logic', () => {
         }
       }
     }
-    for (const version of ['4.3.0', '4.2.0']) {
+    for (const version of ['5.0.0', '4.2.0']) {
       const r = findReleaseNote(version);
       expect(r.version).toBe(version);
       expect(r.devNote?.length).toBeGreaterThanOrEqual(2);
@@ -49,7 +49,7 @@ describe('release notes data and auto-show logic', () => {
       }
     }
     // what came from R. L. is credited
-    expect(findReleaseNote('4.3.0').sections.flatMap((s) => s.items).filter((i) => i.title.en.includes('R. L.')).length).toBe(2);
+    expect(findReleaseNote('5.0.0').sections.flatMap((s) => s.items).filter((i) => i.title.en.includes('R. L.')).length).toBe(2);
     expect(findReleaseNote('4.1.0').version).toBe('4.1.0');
     expect(findReleaseNote('4.1.0').devNote?.every((p) => p.el.trim() && p.en.trim())).toBe(true);
     expect(findReleaseNote('4.0.0').version).toBe('4.0.0');
@@ -88,9 +88,9 @@ describe('release notes data and auto-show logic', () => {
     // from 4.1.0 to 4.2.0: only current; from 4.0.0: also 4.1.0
     expect(v('4.2.0', '4.1.0')).toEqual([]);
     expect(v('4.2.0', '4.0.0')).toEqual(['4.1.0']);
-    // from 4.2.0 to 4.3.0: only current; from 4.1.0: also 4.2.0
-    expect(v('4.3.0', '4.2.0')).toEqual([]);
-    expect(v('4.3.0', '4.1.0')).toEqual(['4.2.0']);
+    // from 4.2.0 to 5.0.0: only current; from 4.1.0: also 4.2.0
+    expect(v('5.0.0', '4.2.0')).toEqual([]);
+    expect(v('5.0.0', '4.1.0')).toEqual(['4.2.0']);
   });
 
   it('auto-shows once after an update and skips popups, already-seen, or brand-new guide runs', () => {
