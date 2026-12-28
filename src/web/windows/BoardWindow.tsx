@@ -194,7 +194,9 @@ export function BoardWindow({
   const [pdfJump, setPdfJump] = useState<{ page: number; seq: number } | null>(
     tab.pdfPage ? { page: tab.pdfPage, seq: 1 } : null,
   );
-  const [pdfSearch, setPdfSearch] = useState<{ query: string; seq: number } | null>(null);
+  const [pdfSearch, setPdfSearch] = useState<{ query: string; seq: number } | null>(
+    tab.pdfSearch ? { query: tab.pdfSearch, seq: 1 } : null,
+  );
   /** Book View: clean book-page reading layout inside the notation column */
   const [bookView, setBookView] = useState(Boolean(tab.bookView));
   const neighborBusyRef = useRef(false);

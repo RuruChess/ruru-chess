@@ -151,6 +151,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
             bookId: { type: 'string', description: 'Optional exact database id of a converted book (from list_books)' },
             query: { type: 'string', description: 'Optional partial book title or filename to match (case/accent insensitive)' },
             page: { type: 'number', description: 'Optional 1-based PDF page number to jump directly to when mode is "pdf"' },
+            search: { type: 'string', description: 'Optional text/term (e.g. "Lucena", "Philidor", chapter title) to search inside the opened PDF/EPUB and jump straight to the matching page' },
             gameIndex: { type: 'number', description: 'Optional 1-based game/chapter index inside a converted book (default 1)' },
           },
           required: [],
@@ -162,6 +163,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           const query = typeof args.query === 'string' ? args.query.trim() : '';
           const rawPage = Number(args.page);
           const pdfPage = Number.isFinite(rawPage) && rawPage >= 1 ? Math.round(rawPage) : undefined;
+          const pdfSearch = typeof args.search === 'string' && args.search.trim() ? args.search.trim().slice(0, 120) : undefined;
           const { match, candidates } = findLocalBookFile(services.lib, query || undefined);
           if (match) {
             const token = registerLocalBookToken(match);
@@ -172,6 +174,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
               pdfUrl: `/api/book/local-file/${token}`,
               pdfName: match.name,
               ...(pdfPage !== undefined ? { pdfPage } : {}),
+              ...(pdfSearch ? { pdfSearch } : {}),
               title: cleanTitle,
             });
             return {
@@ -181,15 +184,23 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
               loadedFile: match.name,
               folder: match.folder,
               ...(pdfPage !== undefined ? { page: pdfPage } : {}),
+              ...(pdfSearch ? { search: pdfSearch } : {}),
             };
           }
-          pushUi(ctx, { kind: 'open_book_study', pdf: true, ...(pdfPage !== undefined ? { pdfPage } : {}), title: query || 'Study a book' });
+          pushUi(ctx, {
+            kind: 'open_book_study',
+            pdf: true,
+            ...(pdfPage !== undefined ? { pdfPage } : {}),
+            ...(pdfSearch ? { pdfSearch } : {}),
+            title: query || 'Study a book',
+          });
           return {
             ok: true,
             mode: 'pdf',
             openedPdfPanel: true,
             loadedFile: null,
             ...(pdfPage !== undefined ? { page: pdfPage } : {}),
+            ...(pdfSearch ? { search: pdfSearch } : {}),
             availableFiles: candidates.slice(0, 8).map((c) => c.name),
             note: 'No matching local PDF/EPUB file was found automatically, so the PDF panel was opened beside the board for manual selection.',
           };

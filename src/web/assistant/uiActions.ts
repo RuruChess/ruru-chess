@@ -177,6 +177,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
             pdfPanel: true,
             ...(pdfFile ? { pdfFile } : {}),
             ...(action.pdfPage !== undefined ? { pdfPage: action.pdfPage } : {}),
+            ...(action.pdfSearch ? { pdfSearch: action.pdfSearch } : {}),
           });
           continue;
         }
@@ -188,6 +189,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
           pdf: true,
           ...(pdfFile ? { pdfFile } : {}),
           ...(action.pdfPage !== undefined ? { pdfPage: action.pdfPage } : {}),
+          ...(action.pdfSearch ? { pdfSearch: action.pdfSearch } : {}),
         });
         openedNewBoard = true;
         continue;

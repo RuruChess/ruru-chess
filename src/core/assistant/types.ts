@@ -254,7 +254,7 @@ export type AssistantUiAction =
       quizLevel?: 'easy' | 'medium' | 'hard';
       quizSeconds?: number;
     }
-  | { kind: 'open_book_study'; dbId?: string; gameId?: number; pdf?: boolean; pdfUrl?: string; pdfName?: string; pdfPage?: number; title: string }
+  | { kind: 'open_book_study'; dbId?: string; gameId?: number; pdf?: boolean; pdfUrl?: string; pdfName?: string; pdfPage?: number; pdfSearch?: string; title: string }
   | {
       kind: 'start_wise_owl_quiz';
       count: number;

@@ -247,6 +247,21 @@ export async function runAssistantTurn(
   const badges: AssistantToolBadge[] = [];
   const uiActions: AssistantUiAction[] = [];
   const rejectedMoveTokens = new Set<string>();
+  // Also allow plain-text references to any SAN-like move explicitly typed by the user that is illegal on the
+  // starting board, so the assistant can clearly explain why the user's move is illegal (clickable ⟨...⟩ still forbids it).
+  if (input.board?.fen) {
+    try {
+      const startPos = Position.fromFen(input.board.fen);
+      for (const rawTok of input.message.split(/\s+/)) {
+        const cleaned = rawTok.replace(/^\d+\.{1,3}/, '').replace(/[.,;:!?)\]}⟨⟩]+$/, '').replace(/^[([{⟨]+/, '');
+        if (/^(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?$/.test(cleaned)) {
+          if (!startPos.parseSan(cleaned)) rejectedMoveTokens.add(cleaned.replace(/[+#!?]+$/, ''));
+        }
+      }
+    } catch {
+      // ignore invalid board FEN
+    }
+  }
   const toolCtx: ToolRunContext = {
     board: input.board,
     lang: effectiveLang,

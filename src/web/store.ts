@@ -44,6 +44,8 @@ export type Tab =
       pdfFile?: { url: string; name: string };
       /** optional 1-based page number to open inside PdfPanel */
       pdfPage?: number;
+      /** optional initial search term to find inside PdfPanel once loaded */
+      pdfSearch?: string;
       /** opens directly in Book Study view beside the board (for imported books) */
       bookView?: boolean;
       /** opens "Setup position" immediately (e.g. fixing a diagram from a screen snip) */
