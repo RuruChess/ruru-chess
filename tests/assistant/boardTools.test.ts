@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { START_FEN } from '../../src/core/chess.ts';
-import { verifySanMentions } from '../../src/core/assistant/verify.ts';
+import { detectMessageLanguage, verifySanMentions } from '../../src/core/assistant/verify.ts';
 import type { AssistantUiAction, ConfirmationCard } from '../../src/core/assistant/types.ts';
 import { buildFenFromPieces, createBoardTools, parseMoveTokens, resolveNagToken } from '../../src/server/assistant/boardTools.ts';
+import { findLocalBookFile } from '../../src/server/books/localFiles.ts';
+import type { Library } from '../../src/server/library.ts';
 import type { ToolRunContext } from '../../src/server/assistant/registry.ts';
 
 function makeCtx(overrides: Partial<ToolRunContext> = {}): ToolRunContext & { uiActions: AssistantUiAction[] } {
@@ -264,5 +266,17 @@ describe('Phase 1 Full-Hands Assistant: board & navigation tools', () => {
     // Wrapping an illegal move inside clickable ⟨Rxh8⟩ is STILL strictly rejected!
     const badTag = verifySanMentions('Play ⟨Rxh8⟩ now.', [fen], rejected);
     expect(badTag.ok).toBe(false);
+  });
+
+  it('detectMessageLanguage recognizes Greeklish as Greek while preserving real English', () => {
+    expect(detectMessageLanguage('thelw na pai3w sta tufla xwris katholou skakiera me ena bot guro sto 1300', 'en')).toBe('el');
+    expect(detectMessageLanguage('fere mou ena vivlio pdf dipla kai kane terastia ti skakiera', 'en')).toBe('el');
+    expect(detectMessageLanguage('switch to dark mode and mute the sounds please', 'el')).toBe('en');
+  });
+
+  it('findLocalBookFile ignores stopwords so missing book titles do not match unrelated files on "the"', () => {
+    const fakeLib = { entries: [] } as unknown as Library;
+    const res = findLocalBookFile(fakeLib, 'Harry Potter and the ZzzNonExistentChessboard999');
+    expect(res.match).toBeNull();
   });
 });

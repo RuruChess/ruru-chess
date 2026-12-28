@@ -122,7 +122,14 @@ export function scanLocalBookFiles(lib: Library): LocalBookFile[] {
   return out;
 }
 
-/** Match a local PDF/EPUB file by optional query (accent-insensitive substring or token match). */
+const BOOK_QUERY_STOPWORDS = new Set([
+  'a', 'an', 'the', 'and', 'or', 'of', 'in', 'to', 'for', 'with', 'on', 'at', 'by', 'from', 'my',
+  'book', 'books', 'pdf', 'epub', 'file', 'chess', 'study', 'read', 'open',
+  'ενα', 'εναν', 'μια', 'το', 'τη', 'την', 'τα', 'του', 'της', 'των', 'και', 'η', 'με', 'σε', 'στο', 'στη', 'στην', 'απο', 'για', 'μου',
+  'βιβλιο', 'βιβλια', 'σκακι', 'σκακιου', 'σκακιστικο', 'αρχειο', 'μελετη', 'διπλα', 'ανοιξε',
+]);
+
+/** Match a local PDF/EPUB file by optional query (accent-insensitive, stopword-aware token match). */
 export function findLocalBookFile(
   lib: Library,
   query?: string,
@@ -133,17 +140,26 @@ export function findLocalBookFile(
     return { match: all[0] ?? null, candidates: all.slice(0, 12) };
   }
 
-  const words = q.split(/[^\p{L}\d]+/u).filter((w) => w.length >= 2);
+  const allWords = q.split(/[^\p{L}\d]+/u).filter((w) => w.length >= 2);
+  const distinctive = allWords.filter((w) => !BOOK_QUERY_STOPWORDS.has(w));
+  // Purely generic query like "chess book pdf" -> pick the top chess folder book
+  if (!distinctive.length) {
+    return { match: all[0] ?? null, candidates: all.slice(0, 12) };
+  }
+
+  const minHits = distinctive.length >= 2 ? Math.ceil(distinctive.length * 0.5) : 1;
   const scored = all
     .map((f) => {
       const hay = normText(f.name);
       let score = 0;
-      if (hay.includes(q)) score += 100;
-      else if (words.length) {
+      if (hay.includes(q)) {
+        score += 100;
+      } else {
         let hits = 0;
-        for (const w of words) if (hay.includes(w)) hits++;
-        if (hits === words.length) score += 70;
-        else if (hits > 0) score += Math.round((hits / words.length) * 40);
+        for (const w of distinctive) if (hay.includes(w)) hits++;
+        if (hits >= minHits) {
+          score += hits === distinctive.length ? 75 : Math.round((hits / distinctive.length) * 55);
+        }
       }
       if (score > 0 && f.chessFolder) score += 10;
       return { f, score };

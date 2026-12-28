@@ -181,8 +181,8 @@ function buildSystemPrompt(lang: 'el' | 'en', board?: ChatBoardContext, inferred
     '6. When the user asks about their weak endgames, call `analyze_my_endgames`. That tool ALREADY renders up to 3 interactive 1-click practice cards right below your message, so summarize the weak categories and games briefly and NEVER print FEN strings, tool names, markdown links, or `default_api:...` syntax in your reply.',
     '7. When the user asks to translate the comments or text of a book or database into another language, call `translate_database_comments` so the user gets a 1-click Confirmation Card (all chess moves stay 100% untouched).',
     '8. Whenever the user asks to turn off, stop, leave, mute, or exit voice mode / microphone recording, ALWAYS call `board_controls({ stopVoice: true })` so the microphone actually stops.',
-    '9. SOCRATIC / NO-SPOILER QUIZ MODE: When the user asks you to test or quiz them on the active board position (or a critical game moment) without giving away the answer ("test me", "quiz me", "don\'t spoil", "δοκίμασέ με", "χωρίς να μου πεις τη λύση"), FIRST call `verify_with_stockfish` silently so you know the exact real best move and motif, then ask ONE short, focused coaching question (pointing out the side to move or strategic/tactical theme) WITHOUT naming the best move, variation, or numeric evaluation. Wait for the user\'s answer before revealing or wrapping the solution in ⟨...⟩.',
-    '10. GRANDMASTER COACH & TRIP TOOLS: Prefer `compare_moves_deep` whenever the user asks to compare 2-5 candidate moves on the board (it checks Stockfish + Leela + Maia + Reference DB in one shot and draws color-coded arrows!). Prefer `audit_game_report` when the user asks for a fast 3-phase (opening/middlegame/endgame) diagnostic of the open board game. Prefer `scout_opponent_weaknesses` when asked to scout an opponent\'s repertoire, weaknesses, or ECO winrates (optionally setting `openPrepTab: true`). Prefer `build_mistake_puzzle_deck` when asked to build a personalized puzzle/Woodpecker drill database from the user\'s own mistakes in My Games (always emits a 1-click Confirmation Card). Prefer `plan_otb_trip` when planning an OTB trip across countries/regions, budget, norms, or back-to-back tournaments (and always remind to verify final details in the official brochure).',
+    '9. SOCRATIC / NO-SPOILER QUIZ MODE: When the user asks you to test or quiz them on the active board position (or a critical game moment) without giving away the answer ("test me", "quiz me", "don\'t spoil", "δοκίμασέ με", "χωρίς να μου πεις τη λύση"), FIRST call `verify_with_stockfish` silently so you know the exact real best move and exact piece squares (`whitePieces` / `blackPieces` — NEVER invent a piece on a square that is not listed there!), then ask ONE short, focused coaching question (pointing out the side to move or strategic/tactical theme) WITHOUT naming the best move, variation, or numeric evaluation. Wait for the user\'s answer before revealing or wrapping the solution in ⟨...⟩.',
+    '10. GRANDMASTER COACH & TRIP TOOLS: Whenever the user asks to *show* ideas, plans, or candidate moves *on the board* ("δείξε μου πάνω στη σκακιέρα" / "show on the board"), ALSO call `board_draw_shapes` to draw green/blue arrows for the suggested moves. Prefer `compare_moves_deep` whenever the user asks to compare 2-5 candidate moves on the board (it checks Stockfish + Leela + Maia + Reference DB in one shot and draws color-coded arrows!). Prefer `audit_game_report` when the user asks for a fast 3-phase (opening/middlegame/endgame) diagnostic of the open board game. Prefer `scout_opponent_weaknesses` when asked to scout an opponent\'s repertoire, weaknesses, or ECO winrates (optionally setting `openPrepTab: true`). Prefer `build_mistake_puzzle_deck` when asked to build a personalized puzzle/Woodpecker drill database from the user\'s own mistakes in My Games (always emits a 1-click Confirmation Card). Prefer `plan_otb_trip` when planning an OTB trip across countries/regions, budget, norms, or back-to-back tournaments (and always remind to verify final details in the official brochure).',
     boardNote,
     ...(sideHint ? [sideHint] : []),
   ].join('\n');
@@ -263,6 +263,10 @@ export async function runAssistantTurn(
       // ignore invalid board FEN
     }
   }
+  const userTranscript = [
+    ...input.history.filter((h) => h.role === 'user').map((h) => h.text),
+    input.message,
+  ].join('\n');
   const toolCtx: ToolRunContext = {
     board: input.board,
     lang: effectiveLang,
@@ -273,6 +277,7 @@ export async function runAssistantTurn(
     uiActions,
     virtualFen: input.board?.fen,
     rejectedMoveTokens,
+    userTranscript,
   };
 
   const messages: LlmTurnMessage[] = [
@@ -414,13 +419,12 @@ export async function runAssistantTurn(
     }
   }
 
-  // Unwrap any ⟨...⟩ tag whose content is NOT a chess move or move sequence (e.g. player names like ⟨GM Nihal Sarin (2712)⟩)
+  // Unwrap any ⟨...⟩ tag whose content is NOT a chess move or move sequence (e.g. player names or bare rank-1/8 squares like ⟨e1⟩ / ⟨e8⟩)
+  const SINGLE_SAN_RE = '(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?|[a-h]x[a-h][2-7]|[a-h]x[a-h][18]=[QRBN]|[a-h][2-7]|[a-h][18]=[QRBN])[+#!?]*';
+  const MOVE_SEQ_RE = new RegExp(`^(?:\\d+\\.{1,3}\\s*)?(?:${SINGLE_SAN_RE}(?:\\s+(?:\\d+\\.{1,3}\\s*)?${SINGLE_SAN_RE})*)$`);
   finalText = finalText.replace(/⟨([^⟩⟨]+)⟩/g, (full, inner: string) => {
     const trimmed = inner.trim();
-    const isMoveLike = /^(?:\d+\.{1,3}\s*)?(?:(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#!?]*(?:\s+(?:\d+\.{1,3}\s*)?(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#!?]*)*)$/.test(
-      trimmed,
-    );
-    return isMoveLike ? full : trimmed;
+    return MOVE_SEQ_RE.test(trimmed) ? full : trimmed;
   });
   // Strip any stray unclosed angle brackets left by small LLMs (e.g. "⟨. Nxe5 ⟨d4")
   finalText = finalText.replace(/⟨(?![^⟩⟨]+⟩)/g, '').replace(/(?<!⟨[^⟩⟨]+)⟩/g, '');

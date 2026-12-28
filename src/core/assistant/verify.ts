@@ -23,14 +23,21 @@ export interface SanVerificationResult {
 
 const SAN_TOKEN_RE = /^(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?$/;
 
+const GREEKLISH_WORD_RE =
+  /\b(?:thelw|thelo|mou|sou|ena|mia|enas|skakiera|kinisi|kiniseis|kinhseis|partid[ae]s?|paixw|pai3w|paiksw|tufla|tyfla|tifla|xwris|xoris|dipla|katw|kato|panw|pano|kane|fere|vale|pes|deixe|deikse|guro|gyro|sto|sti|stin|stis|sta|gia|alla|kai|poli|poly|katholou|vivlio|vivlia|taktika|askiseis|anoigma|anoigmata|leuka|leyka|maura|mayra|tourno[uy]a|koukouvagi[ae]s?|terastia|megali|mikri|aneta|xanw|xano|lathos|lathi)\b/gi;
+
 /**
- * Detect whether a user chat message is written in Greek or English so assistant replies,
+ * Detect whether a user chat message is written in Greek (including Greeklish) or English so assistant replies,
  * repertoire titles, and AI coach notes match the user's message language (even if UI lang differs).
  * Falls back to `fallback` when the message is ambiguous (e.g. bare chess moves like "1. d4 d5 2. Bf4").
  */
 export function detectMessageLanguage(message: string, fallback: 'el' | 'en'): 'el' | 'en' {
   const greekMatches = message.match(/[\u0370-\u03FF\u1F00-\u1FFF]/g) ?? [];
   if (greekMatches.length >= 2) return 'el';
+
+  // Detect Greeklish (Greek written with Latin letters, e.g. "thelw na pai3w sta tufla me ena bot")
+  const greeklishMatches = message.match(GREEKLISH_WORD_RE) ?? [];
+  if (greeklishMatches.length >= 2) return 'el';
 
   // Strip SAN moves, move numbers, FENs, ECO codes, and Elo numbers before testing for English prose
   const stripped = message

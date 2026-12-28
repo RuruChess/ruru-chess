@@ -18,6 +18,7 @@ import { createCoachTools } from './coachTools.ts';
 import { createDbAndOtbTools } from './dbOtbTools.ts';
 import { createTrainingPlayTools } from './trainingPlayTools.ts';
 import { createWatchTools } from './watchTools.ts';
+import { inferRepertoireSideFromPrompt } from '../../core/assistant/verify.ts';
 import type { TournamentStore } from '../tournaments.ts';
 import { langDisplayName } from '../../core/assistant/bookAi.ts';
 import { isAppLang, type AppLang } from '../../core/lang.ts';
@@ -90,6 +91,36 @@ export interface ToolRunContext {
   virtualFen?: string;
   /** Illegal SAN tokens rejected by board_play_moves in this turn (allowed in plain-text explanations, still forbidden in ⟨...⟩) */
   rejectedMoveTokens?: Set<string>;
+  /** Combined user messages in the conversation (for deterministic missing-Elo / missing-side guards) */
+  userTranscript?: string;
+}
+
+/** Deterministic piece-square summary from a FEN so LLMs never misread FEN strings or hallucinate phantom pieces. */
+function describeBoardPieces(fen: string): { whitePieces: string[]; blackPieces: string[] } {
+  const boardPart = fen.split(' ')[0] ?? '';
+  const ranks = boardPart.split('/');
+  const order: Record<string, number> = { K: 0, Q: 1, R: 2, B: 3, N: 4, P: 5 };
+  const white: Array<{ o: number; s: string }> = [];
+  const black: Array<{ o: number; s: string }> = [];
+  for (let rIdx = 0; rIdx < Math.min(8, ranks.length); rIdx++) {
+    const rankNum = 8 - rIdx;
+    let file = 0;
+    for (const ch of ranks[rIdx]) {
+      if (ch >= '1' && ch <= '8') {
+        file += Number(ch);
+      } else {
+        const sq = `${String.fromCharCode(97 + file)}${rankNum}`;
+        const upper = ch.toUpperCase();
+        const item = { o: order[upper] ?? 6, s: upper === 'P' ? sq : `${upper}${sq}` };
+        if (ch === upper) white.push(item);
+        else black.push(item);
+        file++;
+      }
+    }
+  }
+  white.sort((a, b) => a.o - b.o || a.s.localeCompare(b.s));
+  black.sort((a, b) => a.o - b.o || a.s.localeCompare(b.s));
+  return { whitePieces: white.map((x) => x.s), blackPieces: black.map((x) => x.s) };
 }
 
 export interface RegisteredTool {
@@ -261,6 +292,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
           ...(ctx.board?.orientation ? { orientation: ctx.board.orientation } : {}),
           ...(ctx.board?.panes ? { panes: ctx.board.panes } : {}),
           ...(ctx.board?.pgn ? { pgn: ctx.board.pgn.slice(0, 1800) } : {}),
+          ...describeBoardPieces(pos.fen()),
           legalMoves: pos.legalMoves().slice(0, 35).map((m) => pos.san(m)),
           structures: facts.structures,
           openFiles: facts.openFiles,
@@ -443,6 +475,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         return {
           fen: pos.fen(),
           sideToMove: pos.turn === 0 ? 'white' : 'black',
+          ...describeBoardPieces(pos.fen()),
           lines: u.lines.map((l) => ({
             move: l.san[0] ?? '',
             evalWhiteCp: l.cp,
@@ -514,6 +547,31 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         },
       },
       execute: async (args, ctx) => {
+        // Deterministic server-side clarification guard: NEVER silently guess Elo or ambiguous color!
+        if (ctx.userTranscript) {
+          const t = ctx.userTranscript;
+          const hasElo =
+            /\b(?:[6-9]\d{2}|1\d{3}|2[0-6]\d{2})\b/.test(t) ||
+            /\b(?:any\s*elo|default|beginner|intermediate|advanced|club)\b|τυχα[ιί]ο|προεπιλογ/i.test(t);
+          const inferredSide = inferRepertoireSideFromPrompt(t);
+          const missing: string[] = [];
+          if (!inferredSide) missing.push('side');
+          if (!hasElo) missing.push('elo');
+          if (missing.length > 0) {
+            return {
+              ok: false,
+              needsClarification: true,
+              missing,
+              instruction:
+                missing.includes('side') && missing.includes('elo')
+                  ? 'Do NOT build yet. Ask the user briefly in ONE short sentence which color (White or Black), what target Elo, and what style (Solid / Aggressive / Simple) they prefer.'
+                  : missing.includes('elo')
+                    ? `Side is already known (${inferredSide}). Ask the user briefly in ONE short sentence ONLY for their target Elo and preferred style (Solid / Aggressive / Simple).`
+                    : 'Ask the user briefly in ONE short sentence which color (White or Black) they want the repertoire for.',
+            };
+          }
+        }
+
         const q = String(args.openingQuery ?? '').trim();
         const side: RepertoireSide = args.side === 'black' ? 'black' : 'white';
         const elo = typeof args.elo === 'number' ? Math.max(600, Math.min(2600, Math.round(args.elo))) : 1600;
