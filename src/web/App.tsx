@@ -5,6 +5,7 @@
 import { Suspense, lazy, memo, useEffect, useRef, useState } from 'react';
 import { BookOpen, Database, LayoutGrid, Settings as SettingsIcon, X, Swords, FilePlus2, GraduationCap, TrendingUp, Users, Radio, Eye, Target, Trophy, Sparkles, Snowflake } from 'lucide-react';
 import { START_FEN } from '../core/chess.ts';
+import { shortcutKey } from './commands.ts';
 import { L, language } from './i18n.ts';
 import { FIXED_TABS, NOTES_TAB, OPEN_KEY, newTabId, reportError, useApp, type Tab } from './store.ts';
 import { api, onServerEvent } from './api.ts';
@@ -277,10 +278,11 @@ export function App() {
   useEffect(() => {
     const fn = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
-      if (e.key === 'n' || e.key === 'N') {
+      const key = shortcutKey(e);
+      if (key === 'n') {
         e.preventDefault();
         useApp.getState().openTab({ id: newTabId('game'), kind: 'game', title: L('Νέα παρτίδα', 'New game'), fen: START_FEN });
-      } else if (e.key === 'w' || e.key === 'W') {
+      } else if (key === 'w') {
         e.preventDefault();
         const id = useApp.getState().active;
         const tab = useApp.getState().tabs.find((t) => t.id === id);

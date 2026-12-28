@@ -10,7 +10,7 @@ import { Progress, Spinner } from '../components/ui/Progress.tsx';
 import { Keys } from '../components/ui/Kbd.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { playMoveSound, playSound, type MoveSound } from '../sounds.ts';
-import type { Command } from '../commands.ts';
+import { shortcutKey, type Command } from '../commands.ts';
 import { tacticsApi, type RunSet, type RunStats } from './api.ts';
 import { boardUci, clock, comboProgress, fromCompact, playUci, stormBonus, type LinePuzzle } from './logic.ts';
 import { useTactics } from './store.ts';
@@ -302,7 +302,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
   useScreenKeys(active, (e) => {
     const r = ref.current;
     if (!r) return;
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const k = shortcutKey(e);
     if (k === 'Enter' && r.phase === 'ready') start();
     else if (k === 'Enter' && r.phase === 'play') inputRef.current?.focus();
     else if ((k === 'Enter' || k === 'n') && r.phase === 'over') void fetchSet();

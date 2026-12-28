@@ -20,7 +20,7 @@ import {
   type RaceLevel,
   type RacePuzzle,
 } from '../../core/race.ts';
-import type { Command } from '../commands.ts';
+import { shortcutKey, type Command } from '../commands.ts';
 import { Board } from '../components/Board.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { Keys } from '../components/ui/Kbd.tsx';
@@ -317,7 +317,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
     if (e.key === 'Enter' && phase === 'ready' && mode === 'solo') start();
     else if (e.key === 'Enter' && phase === 'over') void load();
     else if (e.key === 'Enter' && phase === 'fly') inputRef.current?.focus();
-    else if (e.key.toLowerCase() === 'f') flip();
+    else if (shortcutKey(e) === 'f') flip();
     else return;
     return true;
   });

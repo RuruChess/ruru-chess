@@ -67,6 +67,7 @@ const PGN = `[Event "Smoke"]
 `;
 
 const FEN = {
+  pasted: 'rnbqkbnr/1ppp1ppp/p7/1B2p3/4P3/8/PPPP1PPP/RNBQK1NR w KQkq - 0 3',
   start: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
   e4e5: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
   nf3: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
@@ -395,6 +396,41 @@ async function main() {
     await waitDirty(false);
     const pgn = await pgnOf();
     assert(pgn.includes('4. Ba4 Nf6') && pgn.includes('(2. f4 exf4)') && pgn.includes('{σχόλιο}'), `στο PGN λείπει η κίνηση, η βαριάντα ή το σχόλιο:\n${pgn}`);
+  });
+
+  await check('Σκακιέρα: Ctrl+V με παρτίδα ή θέση, και συντομεύσεις με ελληνικό πληκτρολόγιο', async () => {
+    const before = page.locator('.tab.active');
+    const was = await before.innerText();
+    const cdp = await context.newCDPSession(page);
+    const greek = async (key, code, windowsVirtualKeyCode, modifiers = 0) => {
+      for (const type of ['rawKeyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode, modifiers });
+    };
+    const paste = (text) =>
+      page.evaluate((t) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', t);
+        document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      }, text);
+    await greek('ν', 'KeyN', 78, 2);
+    await page.locator('.tab.active', { hasText: 'Νέα παρτίδα' }).waitFor();
+    await paste('1. e4 e5 2. ♗b5 a6');
+    await keys('End');
+    await waitFen(FEN.pasted);
+    // other text leaves the game as it is
+    await paste('αυτό δεν είναι παρτίδα');
+    await page.locator('.toast', { hasText: 'δεν είναι παρτίδα (PGN)' }).waitFor();
+    await waitFen(FEN.pasted);
+    const files = () => win().locator('svg.board text').allInnerTexts();
+    const white = await files();
+    await greek('φ', 'KeyF', 70);
+    await page.waitForFunction((w) => JSON.stringify([...document.querySelectorAll('section.window.active svg.board text')].map((t) => t.textContent)) !== w, JSON.stringify(white));
+    const place = '8/8/4k3/8/8/4K3/4P3/8 w - - 0 1';
+    await paste(place);
+    await waitFen(place);
+    await tabClose().click();
+    await page.locator('.tab', { hasText: 'Νέα παρτίδα' }).waitFor({ state: 'detached' });
+    await page.locator('.tab', { hasText: was.replace(/\s*×?\s*$/, '') }).click();
+    await waitFen(FEN.nf6);
   });
 
   await check('Κλείσιμο παρτίδας με αλλαγές: «Αποθήκευση;» Άκυρο / Όχι / Ναι', async () => {

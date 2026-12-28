@@ -72,8 +72,18 @@ export function splitKeys(keys: string): string[] {
     .filter(Boolean);
 }
 
+/**
+ * The key that was pressed, for shortcuts: letters in lower case, and by their place on the keyboard when it writes in
+ * another alphabet (Greek, Russian, Ukrainian), so that F or Ctrl+S work without changing its language.
+ */
+export function shortcutKey(e: { key: string; code?: string }): string {
+  if (e.key.length !== 1) return e.key;
+  const place = /^Key([A-Z])$/.exec(e.code ?? '')?.[1];
+  return (place && /\p{L}/u.test(e.key) && !/[a-z]/i.test(e.key) ? place : e.key).toLowerCase();
+}
+
 /** Matches a key press against a shortcut like "Ctrl+Shift+A" (Mac Cmd counts as Ctrl). */
-export function matchesKeys(e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }, keys: string): boolean {
+export function matchesKeys(e: { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }, keys: string): boolean {
   const parts = splitKeys(keys);
   const want = { ctrl: false, shift: false, alt: false };
   let key = '';
@@ -85,7 +95,7 @@ export function matchesKeys(e: { key: string; ctrlKey: boolean; metaKey: boolean
     else key = p;
   }
   if ((e.ctrlKey || e.metaKey) !== want.ctrl || e.altKey !== want.alt) return false;
-  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const k = shortcutKey(e);
   const target = key === 'Space' ? ' ' : key.length === 1 ? key.toLowerCase() : key;
   // characters that require Shift to type (?, !) skip the Shift check
   if (key.length === 1 && !/[a-z0-9]/i.test(key)) return k === target;

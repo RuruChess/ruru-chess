@@ -7,7 +7,7 @@ import { CalendarDays, ChartLine, CircleCheck, CircleX, Flame, Gauge, Grid3x3, L
 import { L, fmtNum } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
 import { useAssistantStore } from '../assistant/store.ts';
-import { useCommandScope, type Command } from '../commands.ts';
+import { shortcutKey, useCommandScope, type Command } from '../commands.ts';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { tacticsApi, type AttemptResult, type PickFilters } from '../tactics/api.ts';
@@ -281,7 +281,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
 
   // S: stats (in training, H, N, F, A belong to the solver)
   useScreenKeys(active && ready && section === 'tactics' && view !== 'coords', (e) => {
-    if (e.key === 's' || e.key === 'S') {
+    if (shortcutKey(e) === 's') {
       setView((v) => (v === 'stats' ? 'train' : 'stats'));
       return true;
     }

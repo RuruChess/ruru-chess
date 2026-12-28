@@ -973,6 +973,12 @@ export class Position {
       if (idx < 0) return 0;
       type = idx + 1;
       i = 1;
+    } else if (c0 >= 0x2654 && c0 <= 0x265f) {
+      // figurines, white and black: king, queen, rook, bishop, knight, pawn
+      type = KING - ((c0 - 0x2654) % 6);
+      i = 1;
+    } else if (c0 > 104) {
+      return 0; // starts with a letter that is no file and no piece: not a pawn move
     }
     let promo = 0;
     if (type === PAWN) {

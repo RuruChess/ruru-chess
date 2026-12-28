@@ -11,6 +11,7 @@ import { FEATHERS, standings } from '../../core/quiz.ts';
 import type { Pid } from '../../core/share.ts';
 import { Board } from '../components/Board.tsx';
 import { OwlEmoteBubble, OwlEmoteDock } from '../components/OwlEmotes.tsx';
+import { shortcutKey } from '../commands.ts';
 import { L, Lv } from '../i18n.ts';
 import type { Mood } from '../play/faces.tsx';
 import { playMoveSound, playSound } from '../sounds.ts';
@@ -167,9 +168,9 @@ function Question({
   const mood: Mood = phase === 'over' ? 'proud' : shown ? (isHost || won ? 'happy' : 'surprised') : 'calm';
 
   const onKey = (e: KeyboardEvent) => {
-    const i = '1234'.indexOf(e.key) >= 0 ? Number(e.key) - 1 : LETTERS.indexOf(e.key.toUpperCase());
+    const i = '1234'.indexOf(e.key) >= 0 ? Number(e.key) - 1 : LETTERS.indexOf(shortcutKey(e).toUpperCase());
     if (e.key === 'ArrowLeft') trial.back();
-    else if (e.key.toLowerCase() === 'f') setFlipped((x) => !x);
+    else if (shortcutKey(e) === 'f') setFlipped((x) => !x);
     else if (options.length && e.key.length === 1 && i >= 0 && i < options.length) send(String(i));
     else return;
     e.preventDefault();

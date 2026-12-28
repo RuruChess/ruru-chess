@@ -11,6 +11,7 @@ import { Board } from '../components/Board.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
 import { OwlEmoteBubble, OwlEmoteDock } from '../components/OwlEmotes.tsx';
 import type { Premove } from '../components/quickMove.ts';
+import { shortcutKey } from '../commands.ts';
 import { L } from '../i18n.ts';
 import { EmojiPicker } from '../share/SharePanel.tsx';
 import { playMoveSound, playSound } from '../sounds.ts';
@@ -265,7 +266,7 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
       else if (e.key === 'ArrowRight') setView((v) => (v === null || v + 1 >= tipPly ? null : v + 1));
       else if (e.key === 'Home') setView(0);
       else if (e.key === 'End') setView(null);
-      else if (e.key === 'f' || e.key === 'F') setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+      else if (shortcutKey(e) === 'f') setOrientation((o) => (o === 'white' ? 'black' : 'white'));
       else if (e.key === 'Escape' && premove) setPremove(null);
       else return;
       e.preventDefault();

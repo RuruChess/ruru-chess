@@ -6,6 +6,7 @@ import { parseGames } from '../../../core/pgn.ts';
 import type { GameNode } from '../../../core/game.ts';
 import type { TiebreakKey, Tiebreaks } from '../../../core/tiebreak.ts';
 import { api, type GameRow } from '../../api.ts';
+import { shortcutKey } from '../../commands.ts';
 import { L, Lo, fmtDate, fmtNum, resultText } from '../../i18n.ts';
 import { reportError, useApp } from '../../store.ts';
 import { Board } from '../../components/Board.tsx';
@@ -500,7 +501,7 @@ export function OpeningsPane({ dbId, style, state, setState, flipped, setFlipped
       } else if (e.key === 'End') {
         e.preventDefault();
         setState((s) => jumpOpeningPly(s, s.line.length));
-      } else if (e.key === 'f' || e.key === 'F') {
+      } else if (shortcutKey(e) === 'f') {
         e.preventDefault();
         setFlipped((f) => !f);
       }

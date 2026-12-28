@@ -2099,5 +2099,7 @@
   "Say": "Ayting:",
   "Say yes or no, or click it": "yes yoki no deb ayting yoki bosing",
   "While it is off, it does not show anywhere in Ruru.": "O‘chirilgan bo‘lsa, Ruru’da hech qayerda ko‘rinmaydi.",
-  "Something went wrong on this page.": "Bu sahifada nimadir xato ketdi."
+  "Something went wrong on this page.": "Bu sahifada nimadir xato ketdi.",
+  "This is not a game (PGN) or a position (FEN).": "Bu partiya (PGN) ham, pozitsiya (FEN) ham emas.",
+  "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Brauzer almashish buferini o'qishga ruxsat bermayapti. Taxta ustida Ctrl+V ni bosing."
 }

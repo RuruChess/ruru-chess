@@ -159,8 +159,11 @@ export class MovetextTokenizer {
         while (k < tok.length && (tok[k] === '.' || tok[k] === '…')) k++;
         if (k >= tok.length) continue;
         tok = tok.slice(k);
+      } else if (tc0 === 46 || tc0 === 0x2026) {
+        // dots without a number, alone or before a black move ("...Nf6")
+        tok = tok.replace(/^[.…]+/, '');
+        if (!tok) continue;
       }
-      if (tok === '..' || tok === '...' || tok === '…') continue;
       const nag = textToNag(tok);
       if (nag && !/^[a-hNBRQKO]/.test(tok)) {
         this.nag = nag;

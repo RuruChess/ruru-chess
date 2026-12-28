@@ -2099,5 +2099,7 @@
   "Say": "Dites",
   "Say yes or no, or click it": "Dites yes ou no, ou cliquez dessus",
   "While it is off, it does not show anywhere in Ruru.": "Tant qu’il est désactivé, il n’apparaît nulle part dans Ruru.",
-  "Something went wrong on this page.": "Un problème est survenu sur cette page."
+  "Something went wrong on this page.": "Un problème est survenu sur cette page.",
+  "This is not a game (PGN) or a position (FEN).": "Ce n'est ni une partie (PGN) ni une position (FEN).",
+  "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Le navigateur n'autorise pas la lecture du presse-papiers. Appuyez sur Ctrl+V sur l'échiquier."
 }

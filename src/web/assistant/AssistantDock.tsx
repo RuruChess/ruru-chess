@@ -15,6 +15,7 @@ import type {
 import { parseSpokenMoves } from '../../core/assistant/voiceChess.ts';
 import type { PersonalizedEndgameDrill } from '../../core/repertoire/endgames.ts';
 import { api, onServerEvent, type DbInfo } from '../api.ts';
+import { shortcutKey } from '../commands.ts';
 import { L, language } from '../i18n.ts';
 import { useSocial } from '../social/social.ts';
 import { setUiLater } from '../tactics/store.ts';
@@ -360,7 +361,7 @@ function Dock() {
   useEffect(() => {
     if (!open || !voice.available) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm' && isChatField(document.activeElement)) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && shortcutKey(e) === 'm' && isChatField(document.activeElement)) {
         e.preventDefault();
         voice.toggle();
       }

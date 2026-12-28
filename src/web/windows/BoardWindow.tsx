@@ -27,10 +27,11 @@ import { autoSaveOn, saveFor, sendOnExit } from '../autosave.ts';
 import { lichessLogin } from '../watch/account.ts';
 import { Position, START_FEN, F_CASTLE, F_NULL, NULL_MOVE, castleRookSquare, moveFrom, movePromo, moveTo } from '../../core/chess.ts';
 import type { GameNode, Shape } from '../../core/game.ts';
-import { writeGame } from '../../core/pgn.ts';
+import { parseGames, writeGame } from '../../core/pgn.ts';
 import { rememberStudy, type StudyRecord } from '../study.ts';
 import { MENU_NAGS, NAG_GROUPS, NAG_NAMES, isNagTextPrefix, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../../core/nag.ts';
 import { api, type PvLine } from '../api.ts';
+import { shortcutKey } from '../commands.ts';
 import { L, Lo, Lt, language } from '../i18n.ts';
 import { speakMove } from '../speech.ts';
 import { controllerFor, dropController, GameController, useController, useMoveSounds } from '../gameModel.ts';
@@ -1445,13 +1446,18 @@ export function BoardWindow({
     }
   };
 
-  const paste = async () => {
+  const pasteText = (copied: string) => {
+    const text = copied.trim();
+    if (!text) return;
     try {
-      const text = (await navigator.clipboard.readText()).trim();
-      if (!text) return;
       if (/^([pnbrqkPNBRQK1-8]+\/){7}[pnbrqkPNBRQK1-8]+(\s|$)/.test(text)) {
         Position.fromFen(text);
         newGame(text);
+        return;
+      }
+      // any other text must not empty the board
+      if (!text.startsWith('[') && !parseGames(text)[0]?.game.root.children.length) {
+        toast(L('Αυτό δεν είναι παρτίδα (PGN) ούτε θέση (FEN).', 'This is not a game (PGN) or a position (FEN).'), 'error');
         return;
       }
       if (!confirmDiscard()) return;
@@ -1462,6 +1468,11 @@ export function BoardWindow({
       reportError(e);
     }
   };
+  /** The button: it needs the permission of the browser, unlike Ctrl+V. */
+  const paste = () =>
+    navigator.clipboard.readText().then(pasteText, () =>
+      toast(L('Το πρόγραμμα περιήγησης δεν επιτρέπει την ανάγνωση του προχείρου. Πάτησε Ctrl+V πάνω στη σκακιέρα.', 'The browser does not allow reading the clipboard. Press Ctrl+V on the board.'), 'error'),
+    );
 
   /** The board as a standalone SVG (with embedded pieces). */
   const diagramSvg = async (): Promise<string | null> => {
@@ -1704,7 +1715,7 @@ export function BoardWindow({
       if (nag) ctrl.setNag(ctrl.node, nag);
       return;
     }
-    switch (e.key) {
+    switch (shortcutKey(e)) {
       case 'ArrowRight':
         goForward();
         break;
@@ -1733,7 +1744,6 @@ export function BoardWindow({
         ctrl.toEnd();
         break;
       case 'z':
-      case 'Z':
         if (ctrlKey) (e.shiftKey ? ctrl.redo() : ctrl.undo());
         else return;
         break;
@@ -1742,7 +1752,7 @@ export function BoardWindow({
         else return;
         break;
       case 's':
-        if (ctrlKey) void requestSave(false);
+        if (ctrlKey && !e.shiftKey) void requestSave(false);
         else return;
         break;
       case 'f':
@@ -1769,11 +1779,26 @@ export function BoardWindow({
     }
     e.preventDefault();
   };
+  const pasteRef = useRef<(e: ClipboardEvent) => void>(() => {});
+  pasteRef.current = (e: ClipboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (dialog || closeRequest === tab.id || training || practice || play || document.querySelector('.modal-backdrop')) return;
+    const text = e.clipboardData?.getData('text/plain');
+    if (!text) return;
+    e.preventDefault();
+    pasteText(text);
+  };
   useEffect(() => {
     if (!active) return;
     const fn = (e: KeyboardEvent) => keyRef.current(e);
+    const onPaste = (e: ClipboardEvent) => pasteRef.current(e);
     window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('keydown', fn);
+      window.removeEventListener('paste', onPaste);
+    };
   }, [active]);
 
   // ---------------------------------------------------------------------

@@ -18,6 +18,7 @@ import { Segmented } from '../components/ui/Segmented.tsx';
 import { Switch } from '../components/ui/Switch.tsx';
 import { api, type PvLine } from '../api.ts';
 import { GameController, useController } from '../gameModel.ts';
+import { shortcutKey } from '../commands.ts';
 import { L, Lv, language } from '../i18n.ts';
 import { playMoveSound, playSound } from '../sounds.ts';
 import { cancelSpeech, speakMove, speakPrompt, unlockSpeech } from '../speech.ts';
@@ -562,7 +563,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     else if (e.key === 'ArrowRight') ctrl.forward();
     else if (e.key === 'Home') ctrl.toStart();
     else if (e.key === 'End') ctrl.goTo(tip);
-    else if (e.key === 'f' || e.key === 'F') setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+    else if (shortcutKey(e) === 'f') setOrientation((o) => (o === 'white' ? 'black' : 'white'));
     else return false;
     return true;
   });

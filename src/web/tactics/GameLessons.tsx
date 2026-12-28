@@ -12,6 +12,7 @@ import { Notation, displaySan, type NotationStyle } from '../components/Notation
 import { PgnLine, VariationChooser, pgnStep, variationRoot } from '../components/PgnLine.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { GameController, useController } from '../gameModel.ts';
+import { shortcutKey } from '../commands.ts';
 import { L, fmtNum } from '../i18n.ts';
 import { playMoveSound } from '../sounds.ts';
 import { reportError, useApp } from '../store.ts';
@@ -384,7 +385,7 @@ function GameLessonView({
     } else if (e.key === 'Escape' && !ctrl.node.isMainline()) backToGame();
     else if (e.key === 'Home') toStart();
     else if (e.key === 'End') toEnd();
-    else if (e.key.toLowerCase() === 'f') setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+    else if (shortcutKey(e) === 'f') setOrientation((o) => (o === 'white' ? 'black' : 'white'));
     else return;
     return true;
   });

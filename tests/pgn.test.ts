@@ -163,3 +163,27 @@ describe('codec', () => {
     expect(g.root.children.map((n) => n.san)).toEqual(['e4', 'd4']);
   });
 });
+
+describe('moves copied from a page or a book', () => {
+  const moves = (text: string) => {
+    const [r] = parseGames(text);
+    return { sans: r.game.mainline().map((n) => n.san), error: r.error };
+  };
+
+  it('reads figurines as pieces, and never as pawn moves', () => {
+    expect(moves('1. ♘f3 d5 2. g3 ♞f6 3. ♗g2 e6 4. O-O ♝e7').sans).toEqual(['Nf3', 'd5', 'g3', 'Nf6', 'Bg2', 'e6', 'O-O', 'Be7']);
+    expect(moves('1.♙e4 ♟e5 2.♘\uFE0Ef3').sans).toEqual(['e4', 'e5', 'Nf3']);
+  });
+
+  it('reads a black move after dots without a number', () => {
+    expect(moves('1. d4 ...Nf6 2. c4 …e6').sans).toEqual(['d4', 'Nf6', 'c4', 'e6']);
+  });
+
+  it('stops at an unknown letter instead of playing a pawn move', () => {
+    for (const text of ['1. e4 e5 2. \u0399f3', '1. e4 e5 2. nf3', '1. e4 e5 2. zf3']) {
+      const r = moves(text);
+      expect(r.sans).toEqual(['e4', 'e5']);
+      expect(r.error).toContain('f3');
+    }
+  });
+});

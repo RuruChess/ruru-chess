@@ -4647,5 +4647,7 @@
   "Say": "Diga",
   "Say yes or no, or click it": "Diga yes ou no, ou clique",
   "While it is off, it does not show anywhere in Ruru.": "Enquanto está desligado, ele não aparece em nenhum lugar do Ruru.",
-  "Something went wrong on this page.": "Algo deu errado nesta página."
+  "Something went wrong on this page.": "Algo deu errado nesta página.",
+  "This is not a game (PGN) or a position (FEN).": "Isto não é uma partida (PGN) nem uma posição (FEN).",
+  "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "O navegador não permite ler a área de transferência. Pressione Ctrl+V no tabuleiro."
 }

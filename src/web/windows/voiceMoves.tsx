@@ -16,6 +16,7 @@ import { api, isAbortError, onServerEvent } from '../api.ts';
 import { openMoveMic, type MoveMic } from '../assistant/moveMic.ts';
 import { isChatField, useAssistantStore } from '../assistant/store.ts';
 import type { GameController } from '../gameModel.ts';
+import { shortcutKey } from '../commands.ts';
 import { L, Lv, language } from '../i18n.ts';
 import { playSayAgain, tellSounds } from '../sounds.ts';
 import {
@@ -445,7 +446,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Tab') clicked = false;
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'm' && !isChatField(document.activeElement)) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && shortcutKey(e) === 'm' && !isChatField(document.activeElement)) {
         e.preventDefault();
         toggle();
         return;

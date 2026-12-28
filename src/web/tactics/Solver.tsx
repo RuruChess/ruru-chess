@@ -12,7 +12,7 @@ import { useDrawnShapes } from '../components/drawnShapes.ts';
 import { VariationChooser, pgnStep } from '../components/PgnLine.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { Keys } from '../components/ui/Kbd.tsx';
-import type { Command } from '../commands.ts';
+import { shortcutKey, type Command } from '../commands.ts';
 import { tacticsApi, type AttemptResult, type Puzzle } from './api.ts';
 import { boardUci, fenAt, moveLabels, moveText, playUci } from './logic.ts';
 import { SourceInfo, Variations } from './Extras.tsx';
@@ -348,7 +348,7 @@ export function SolverView({ feed, mode, angle, active, commandsRef, side, empty
 
   useScreenKeys(active, (e) => {
     if (!s || pick) return;
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const k = shortcutKey(e);
     if (k === 'h' && s.phase === 'play') session.hint();
     else if ((k === 'n' || k === 'Enter') && done) void next();
     else if (k === 'Enter' && s.phase === 'play') inputRef.current?.focus();

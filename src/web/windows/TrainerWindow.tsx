@@ -23,6 +23,7 @@ import {
   type TrainTree,
 } from '../../core/training.ts';
 import { api } from '../api.ts';
+import { shortcutKey } from '../commands.ts';
 import { L, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp, type Tab } from '../store.ts';
 import { Board } from '../components/Board.tsx';
@@ -414,7 +415,7 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
     if (line?.ended && (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight')) {
       e.preventDefault();
       continueTraining();
-    } else if (e.key === 'h' || e.key === 'H') showHint((line?.hint ?? 0) + 1);
+    } else if (shortcutKey(e) === 'h') showHint((line?.hint ?? 0) + 1);
   };
   useEffect(() => {
     if (!active) return;
