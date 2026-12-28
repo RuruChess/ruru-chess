@@ -3,6 +3,7 @@
  * Handles both top-level app navigation (`useApp`) and live board mutations (`BoardWindow` bridge),
  * automatically opening a fresh board tab and queueing actions if no board tab is currently active.
  */
+import { START_FEN } from '../../core/chess.ts';
 import type { AssistantAppTab, AssistantUiAction } from '../../core/assistant/types.ts';
 import type { OtbFilters } from '../../core/otb.ts';
 import { api, type SearchCriteria } from '../api.ts';
@@ -150,6 +151,17 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
     }
 
     if (action.kind === 'open_book_study') {
+      if (action.pdf || !action.dbId || action.gameId === undefined) {
+        app.openTab({
+          id: newTabId('game'),
+          kind: 'game',
+          title: action.title && action.title !== 'Study a book' ? action.title : L('Μελέτη με βιβλίο', 'Study a book'),
+          fen: START_FEN,
+          pdf: true,
+        });
+        openedNewBoard = true;
+        continue;
+      }
       app.openTab({
         id: newTabId('game'),
         kind: 'game',

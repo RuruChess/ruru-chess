@@ -3,7 +3,7 @@
  * moves on, which nobody else sees and no engine watches. Rules in `core/quiz.ts`; the relay holds the answers and the clock.
  */
 import { useEffect, useState } from 'react';
-import { Check, ChevronLeft, Eye, Feather, FlipVertical2, Minus, RotateCcw, SkipForward, Trophy, X } from 'lucide-react';
+import { Check, ChevronLeft, Copy, ExternalLink, Eye, Feather, FlipVertical2, Minus, RotateCcw, SkipForward, Trophy, X } from 'lucide-react';
 import { Position, moveFrom, moveTo } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { legalUci } from '../../core/puzzle.ts';
@@ -84,7 +84,19 @@ function lineText(fen: string, sans: string[]): string {
   return sans.map((san, i) => ((i + turn) % 2 === 0 ? `${fullmove + (i + turn) / 2}. ` : i === 0 ? `${fullmove}… ` : '') + figSan(san)).join(' ');
 }
 
-export function QuizStage({ conn, onNext, more }: { conn: ShareConn; onNext: () => void; more: boolean }) {
+export function QuizStage({
+  conn,
+  link,
+  remaining = 0,
+  onNext,
+  more,
+}: {
+  conn: ShareConn;
+  link?: string;
+  remaining?: number;
+  onNext: () => void;
+  more: boolean;
+}) {
   const quiz = conn.quiz;
   /** the question the player put aside for a while */
   const [aside, setAside] = useState(0);
@@ -99,13 +111,30 @@ export function QuizStage({ conn, onNext, more }: { conn: ShareConn; onNext: () 
       </StageFloating>
     );
   }
-  return <Question conn={conn} quiz={quiz} onNext={onNext} more={more} onAside={() => (quiz.phase === 'over' ? conn.closeQuiz() : setAside(quiz.n))} />;
+  return <Question conn={conn} quiz={quiz} link={link} remaining={remaining} onNext={onNext} more={more} onAside={() => (quiz.phase === 'over' ? conn.closeQuiz() : setAside(quiz.n))} />;
 }
 
-function Question({ conn, quiz, onNext, more, onAside }: { conn: ShareConn; quiz: LiveQuiz; onNext: () => void; more: boolean; onAside: () => void }) {
+function Question({
+  conn,
+  quiz,
+  link,
+  remaining,
+  onNext,
+  more,
+  onAside,
+}: {
+  conn: ShareConn;
+  quiz: LiveQuiz;
+  link?: string;
+  remaining: number;
+  onNext: () => void;
+  more: boolean;
+  onAside: () => void;
+}) {
   const { isHost, host, pid } = conn;
   const trial = useTrial(quiz);
   const [flipped, setFlipped] = useState(false);
+  const [copied, setCopied] = useState(false);
   const { phase, options, mine } = quiz;
   // the time also ends here, without waiting for the relay
   const [late, setLate] = useState(false);
@@ -152,7 +181,12 @@ function Question({ conn, quiz, onNext, more, onAside }: { conn: ShareConn; quiz
       <div className="quiz-title">
         <span className="quiz-n">
           {wiseOwl()}
-          {phase !== 'over' && ` · ${Lv('Ερώτηση {n}', 'Question {n}', { n: quiz.n })}`}
+          {phase !== 'over' &&
+            ` · ${
+              isHost && remaining > 0
+                ? Lv('Ερώτηση {n} από {total}', 'Question {n} of {total}', { n: quiz.n, total: quiz.n + remaining })
+                : Lv('Ερώτηση {n}', 'Question {n}', { n: quiz.n })
+            }`}
         </span>
         <h1>{phase === 'over' ? L('Τελική κατάταξη', 'Final standings') : quiz.text || bestMoveQuestion()}</h1>
       </div>
@@ -287,7 +321,35 @@ function Question({ conn, quiz, onNext, more, onAside }: { conn: ShareConn; quiz
                   </span>
                 );
               })}
-              {!players.length && <p className="muted">{L('Κανείς δεν μπήκε ακόμη: στείλε το link.', 'Nobody is here yet: send the link.')}</p>}
+              {!players.length && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
+                  <p className="muted" style={{ margin: 0 }}>{L('Κανείς δεν μπήκε ακόμη: στείλε το link.', 'Nobody is here yet: send the link.')}</p>
+                  {isHost && link && (
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(link).catch(() => {});
+                          setCopied(true);
+                          setTimeout(() => setCopied(false), 1800);
+                        }}
+                      >
+                        {copied ? <Check className="ic" aria-hidden /> : <Copy className="ic" aria-hidden />}
+                        {copied ? L('Αντιγράφηκε', 'Copied') : L('Αντιγραφή link', 'Copy link')}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => window.open(link, '_blank', 'noopener')}
+                      >
+                        <ExternalLink className="ic" aria-hidden />
+                        {L('Άνοιγμα ως καλεσμένος', 'Open guest view')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

@@ -499,7 +499,7 @@ function ShareLive({
   return (
     <div className="sa-panel">
       <ShareHead conn={conn} link={shareLink(room)} video={video} onStop={stop} onAskQuiz={() => setAskOpen(true)} />
-      <QuizStage conn={conn} onNext={askNext} more={quizQueue.length > 0} />
+      <QuizStage conn={conn} link={shareLink(room)} remaining={quizQueue.length} onNext={askNext} more={quizQueue.length > 0} />
       {askOpen && (
         <QuizAskDialog
           fen={fen}

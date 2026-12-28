@@ -2093,5 +2093,7 @@
   "Not available for this computer ({target}).": "Недоступно для этого компьютера ({target}).",
   "Local voice for AI chat (Whisper)": "Локальный голос для ИИ-чата (Whisper)",
   "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Эти модели Whisper предназначены только для ИИ-чата Ruru Assistant (100% локально через whisper.cpp, греческий и английский). Голосовые ходы на доске и в игре вслепую используют отдельную лёгкую модель, которая ставится в 1 клик с микрофона доски.",
-  "Normal": "Обычный"
+  "Normal": "Обычный",
+  "Open guest view": "Открыть как гость",
+  "Question {n} of {total}": "Вопрос {n} из {total}"
 }

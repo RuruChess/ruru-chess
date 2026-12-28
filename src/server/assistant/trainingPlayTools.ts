@@ -128,18 +128,35 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'open_book_study',
         description:
-          'Opens a chess book from the user\'s library directly in Book Study view right next to the board. Match by bookId or book title query (defaults to the most recently added book). Optionally pick a 1-based chapter/entry index.',
+          'Opens a book next to the chess board in one of two modes: (1) mode="pdf" opens the side-by-side PDF/EPUB Study viewer beside the board so the user can read an original PDF or EPUB file next to the board (use this whenever the user asks for "the PDF next to the board", "Study a book", or an original PDF/EPUB); (2) mode="database" (default) opens an already-converted library book from list_books in Book Study view beside the board.',
         parameters: {
           type: 'object',
           properties: {
-            bookId: { type: 'string', description: 'Optional exact database id of the book (from list_books)' },
+            mode: {
+              type: 'string',
+              enum: ['database', 'pdf'],
+              description: 'Use "pdf" to open the PDF/EPUB viewer right beside the board; use "database" (default) to open a converted library book.',
+            },
+            bookId: { type: 'string', description: 'Optional exact database id of a converted book (from list_books)' },
             query: { type: 'string', description: 'Optional partial book title to match (case/accent insensitive)' },
-            gameIndex: { type: 'number', description: 'Optional 1-based game/chapter index inside the book (default 1)' },
+            gameIndex: { type: 'number', description: 'Optional 1-based game/chapter index inside a converted book (default 1)' },
           },
           required: [],
         },
       },
       execute: async (args, ctx) => {
+        const mode = args.mode === 'pdf' ? 'pdf' : 'database';
+        if (mode === 'pdf') {
+          const title = typeof args.query === 'string' && args.query.trim() ? args.query.trim() : 'Study a book';
+          pushUi(ctx, { kind: 'open_book_study', pdf: true, title });
+          return {
+            ok: true,
+            mode: 'pdf',
+            openedPdfPanel: true,
+            note: 'Opened the side-by-side PDF/EPUB panel next to the board. Tell the user they can pick or drop their PDF/EPUB file right in that panel (browsers require picking the local file directly).',
+          };
+        }
+
         const allBooks = services.lib.entries.filter((d) => d.origin === 'book').sort((a, b) => b.created - a.created);
         const bookId = typeof args.bookId === 'string' ? args.bookId.trim() : '';
         const query = normText(typeof args.query === 'string' ? args.query : '');
@@ -483,7 +500,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_night_flight',
         description:
-          'Starts a Night Flight tactics puzzle race (solo or live with friends + optional friend/team invites) with N auto-selected puzzles (3-50, e.g. 30) and chosen difficulty level.',
+          'Starts Night Flight: the minigame where owls fly and climb toward the moon solving tactics puzzles (solo or live with friends + optional friend/team invites), with N auto-selected puzzles (3-50, e.g. 20 or 30) and chosen difficulty level. ALWAYS use this tool (not Wise Owl / Shared Analysis) when the user asks for the owl-climbing tactics race minigame.',
         parameters: {
           type: 'object',
           properties: {

@@ -2093,5 +2093,7 @@
   "Not available for this computer ({target}).": "No disponible para este ordenador ({target}).",
   "Local voice for AI chat (Whisper)": "Voz local para el chat IA (Whisper)",
   "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Estos modelos Whisper son solo para el chat IA de Ruru Assistant (100 % local con whisper.cpp, en griego e inglés). Las jugadas por voz en el tablero y a la ciega usan un modelo ligero propio instalado en 1 clic desde el micrófono del tablero.",
-  "Normal": "Normal"
+  "Normal": "Normal",
+  "Open guest view": "Abrir como invitado",
+  "Question {n} of {total}": "Pregunta {n} de {total}"
 }

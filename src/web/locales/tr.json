@@ -2093,5 +2093,7 @@
   "Not available for this computer ({target}).": "Bu bilgisayar için kullanılamıyor ({target}).",
   "Local voice for AI chat (Whisper)": "Yapay zeka sohbeti için yerel ses (Whisper)",
   "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Bu Whisper modelleri yalnızca Ruru Assistant yapay zeka sohbeti içindir (whisper.cpp ile %100 yerel, Yunanca ve İngilizce). Tahtada ve Körleme satrançta sesli hamleler, tahta mikrofonundan tek tıkla kurulan ayrı ve hafif bir model kullanır.",
-  "Normal": "Normal"
+  "Normal": "Normal",
+  "Open guest view": "Konuk olarak aç",
+  "Question {n} of {total}": "Soru {n} / {total}"
 }
