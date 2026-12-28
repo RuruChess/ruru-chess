@@ -174,7 +174,11 @@ export function PrepWindow({ active }: { active: boolean }) {
   const showForm = form !== null || (loaded && !prep);
 
   // no games: remove its empty database too; otherwise the database stays in Databases
-  const forget = (p: PrepInfo) =>
+  const forget = (p: PrepInfo) => {
+    // its page closes at once: it must not ask for the report of something that is gone
+    const rest = preps.filter((x) => x.id !== p.id);
+    setPreps(rest);
+    setSel((s) => (s === p.id ? (rest[0]?.id ?? null) : s));
     void api
       .post<{ emptyDb: string | null }>(`/api/prep/${p.id}/forget`)
       .then(async ({ emptyDb }) => {
@@ -184,7 +188,11 @@ export function PrepWindow({ active }: { active: boolean }) {
         void refreshLibrary();
         return load();
       })
-      .catch(reportError);
+      .catch((e) => {
+        reportError(e);
+        return load();
+      });
+  };
 
   return (
     <div className="tx bots prep">

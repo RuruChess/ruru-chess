@@ -96,10 +96,11 @@ export function dbBadges(db: DbInfo, referenceDb: string | null | undefined): Ba
 
 const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
 
-/** A folder Ruru made in its databases folder, named in the UI language (in Portuguese); the folder keeps its name on disk. */
+/** A folder Ruru made in its databases folder, named in the UI language (the ones with an English name only in Portuguese); the folder keeps its name on disk. */
 export function folderLabel(name: string, dir: string, databasesDir: string | undefined): string {
-  if (language() !== 'pt' || !databasesDir || !samePath(dir, databasesDir)) return name;
+  if (!databasesDir || !samePath(dir, databasesDir)) return name;
   if (name === 'Τακτική') return L('Τακτική', 'Tactics');
+  if (language() !== 'pt') return name;
   if (name === 'engines') return L('Μηχανές', 'Engines');
   if (name === '_downloads') return L('Λήψεις', 'Downloads');
   return name;

@@ -766,7 +766,7 @@ describe('folders Ruru makes in its databases folder', () => {
     await loadLanguage('en');
   });
 
-  it('are named in Portuguese there; elsewhere, and in other languages, folders keep their names', async () => {
+  it('are named in Portuguese there; elsewhere, and in other languages, folders with an English name keep it', async () => {
     const db = 'C:/Users/u/Documents/Ruru';
     setLocaleDict('pt', JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, 'pt.json'), 'utf8')) as Record<string, string>);
     await loadLanguage('pt');
@@ -777,5 +777,9 @@ describe('folders Ruru makes in its databases folder', () => {
     expect(folderLabel('Τακτική', db, undefined)).toBe('Τακτική');
     await loadLanguage('en');
     expect(folderLabel('engines', db, db)).toBe('engines');
+    // the one with a Greek name on disk, in every language
+    expect(folderLabel('Τακτική', db, db)).toBe('Tactics');
+    await loadLanguage('el');
+    expect(folderLabel('Τακτική', db, db)).toBe('Τακτική');
   });
 });

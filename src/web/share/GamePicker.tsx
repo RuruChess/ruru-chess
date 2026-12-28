@@ -227,27 +227,31 @@ export function DbPicker({ onPick }: { onPick: (pgn: string) => void }) {
 
       <div className="gp">
       <div className="gx-title">{current ? current.name : L('Διάλεξε βάση', 'Choose a database')}</div>
-      <label className="gp-search">
-        <Search size={14} aria-hidden />
-        <input className="kb-input" value={player} placeholder={L('Όνομα παίκτη (π.χ. Carlsen)', 'Player name (e.g. Carlsen)')} onChange={(e) => setPlayer(e.target.value)} />
-      </label>
-      <div className="gp-list" role="listbox" aria-label={L('Παρτίδες', 'Games')} aria-busy={loading}>
-        {rows === null || (loading && !rows.length) ? (
-          <div className="faint small gp-empty">{L('Φόρτωση…', 'Loading…')}</div>
-        ) : !rows.length ? (
-          <div className="faint small gp-empty">{L('Δεν βρέθηκαν παρτίδες.', 'No games found.')}</div>
-        ) : (
-          rows.map((r) => (
-            <button key={r.id} type="button" role="option" aria-selected={opening === r.id} className="gp-row" disabled={opening !== null} onClick={() => void open(r.id)}>
-              <span className="gp-players">{rowText(r.white, r.black)}</span>
-              <b className="gp-res tnum">{resultText(r.result)}</b>
-              <span className="gp-meta">
-                {[fmtDate(r.date), r.event, r.eco].filter(Boolean).join(' · ')}
-              </span>
-            </button>
-          ))
-        )}
-      </div>
+      {dbId && (
+        <>
+          <label className="gp-search">
+            <Search size={14} aria-hidden />
+            <input className="kb-input" value={player} placeholder={L('Όνομα παίκτη (π.χ. Carlsen)', 'Player name (e.g. Carlsen)')} onChange={(e) => setPlayer(e.target.value)} />
+          </label>
+          <div className="gp-list" role="listbox" aria-label={L('Παρτίδες', 'Games')} aria-busy={loading}>
+            {rows === null || (loading && !rows.length) ? (
+              <div className="faint small gp-empty">{L('Φόρτωση…', 'Loading…')}</div>
+            ) : !rows.length ? (
+              <div className="faint small gp-empty">{L('Δεν βρέθηκαν παρτίδες.', 'No games found.')}</div>
+            ) : (
+              rows.map((r) => (
+                <button key={r.id} type="button" role="option" aria-selected={opening === r.id} className="gp-row" disabled={opening !== null} onClick={() => void open(r.id)}>
+                  <span className="gp-players">{rowText(r.white, r.black)}</span>
+                  <b className="gp-res tnum">{resultText(r.result)}</b>
+                  <span className="gp-meta">
+                    {[fmtDate(r.date), r.event, r.eco].filter(Boolean).join(' · ')}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </>
+      )}
       {count > LIST && (
         <div className="gp-more">{L(`Οι ${LIST} πιο πρόσφατες από ${fmtNum(count)}· γράψε όνομα για να βρεις άλλη.`, `The ${LIST} most recent of ${fmtNum(count)}; type a name to find another.`)}</div>
       )}
