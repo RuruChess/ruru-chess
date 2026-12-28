@@ -415,13 +415,15 @@ export async function runAssistantTurn(
   }
 
   // Unwrap any ⟨...⟩ tag whose content is NOT a chess move or move sequence (e.g. player names like ⟨GM Nihal Sarin (2712)⟩)
-  finalText = finalText.replace(/⟨([^⟩]+)⟩/g, (full, inner: string) => {
+  finalText = finalText.replace(/⟨([^⟩⟨]+)⟩/g, (full, inner: string) => {
     const trimmed = inner.trim();
     const isMoveLike = /^(?:\d+\.{1,3}\s*)?(?:(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#!?]*(?:\s+(?:\d+\.{1,3}\s*)?(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#!?]*)*)$/.test(
       trimmed,
     );
     return isMoveLike ? full : trimmed;
   });
+  // Strip any stray unclosed angle brackets left by small LLMs (e.g. "⟨. Nxe5 ⟨d4")
+  finalText = finalText.replace(/⟨(?![^⟩⟨]+⟩)/g, '').replace(/(?<!⟨[^⟩⟨]+)⟩/g, '');
 
   finalText = sanitizeAssistantProse(finalText || (effectiveLang === 'el' ? 'Έτοιμο.' : 'Done.'), {
     preserveNewlines: true,

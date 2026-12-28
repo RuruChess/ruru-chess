@@ -266,18 +266,48 @@ export function buildOpponentScoutingReport(
   const target = resolveDbForCoach(lib, { dbId: opts.dbId, dbName: opts.dbName, preferIndexed: true });
   if (!target) return null;
   const h = lib.handle(target.id);
-  const criteria: SearchCriteria = {
-    deleted: false,
-    player: opts.playerName,
-    ...(opts.minYear ? { yearFrom: opts.minYear } : {}),
-  };
-  const ids = h.db.search(criteria);
+
+  // Chess databases store names as "Last, First" (e.g. "Sarana, Alexey").
+  // Automatically try "First Last" -> "Last, First" -> "Last" so natural prompts always hit on the first call!
+  const rawName = opts.playerName.trim();
+  const candidates: string[] = [rawName];
+  if (!rawName.includes(',')) {
+    const parts = rawName.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      const last = parts[parts.length - 1];
+      const first = parts.slice(0, -1).join(' ');
+      candidates.push(`${last}, ${first}`);
+      candidates.push(last);
+    }
+  }
+
+  let matchedQuery = rawName;
+  let ids: Int32Array = new Int32Array(0);
+  for (const cand of candidates) {
+    const criteria: SearchCriteria = {
+      deleted: false,
+      player: cand,
+      ...(opts.minYear ? { yearFrom: opts.minYear } : {}),
+    };
+    const found = h.db.search(criteria);
+    if (found.length > ids.length) {
+      ids = found;
+      matchedQuery = cand;
+      if (ids.length >= 10) break;
+    }
+  }
   if (!ids.length) return null;
 
   const sampleCap = Math.max(20, Math.min(400, opts.maxSample ?? 250));
   const recentIds = Array.from(ids).reverse().slice(0, sampleCap);
   const rows = h.db.rows(recentIds).filter((r) => !(r.flags & GF_DELETED));
-  const q = normText(opts.playerName);
+  const qTokens = normText(matchedQuery)
+    .split(/[^a-z0-9\u0370-\u03ff\u0400-\u04ff]+/i)
+    .filter((t) => t.length >= 2);
+  const matchesPlayerName = (name: string): boolean => {
+    const n = normText(name);
+    return qTokens.length > 0 ? qTokens.every((tok) => n.includes(tok)) : n.includes(normText(matchedQuery));
+  };
 
   const nameCounts = new Map<string, number>();
   const wTot = { games: 0, wins: 0, draws: 0, losses: 0 };
@@ -292,8 +322,8 @@ export function buildOpponentScoutingReport(
 
   for (let idx = 0; idx < rows.length; idx++) {
     const r = rows[idx];
-    const isW = normText(r.white).includes(q);
-    const isB = normText(r.black).includes(q);
+    const isW = matchesPlayerName(r.white);
+    const isB = matchesPlayerName(r.black);
     if (!isW && !isB) continue;
     const matchedName = isW ? r.white : r.black;
     nameCounts.set(matchedName, (nameCounts.get(matchedName) ?? 0) + 1);
@@ -484,6 +514,7 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
             minYear: { type: 'number', description: 'Optional minimum year for recent repertoire focus (e.g. 2022)' },
             openPrepTab: { type: 'boolean', description: 'If true, also launches the Prepare for Opponent screen for this player' },
             openRecentLoss: { type: 'boolean', description: 'If true, opens one of their recent losses on the board' },
+            lossSide: { type: 'string', enum: ['white', 'black', 'any'], description: 'Optional side filter when opening a recent loss (default "any")' },
           },
           required: ['playerName'],
         },
@@ -504,16 +535,19 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
         if (args.openPrepTab === true) {
           pushUi(ctx, { kind: 'start_prep', name: report.canonicalName });
         }
-        if (args.openRecentLoss === true && report.recentLosses[0]) {
-          const loss = report.recentLosses[0];
-          const title = loss.side === 'white' ? `${report.canonicalName} - ${loss.opponent}` : `${loss.opponent} - ${report.canonicalName}`;
-          pushUi(ctx, { kind: 'open_db_game', dbId: report.dbId, gameId: loss.gameId, title });
+        const lossSide = args.lossSide === 'white' || args.lossSide === 'black' ? args.lossSide : 'any';
+        const chosenLoss =
+          (lossSide !== 'any' ? report.recentLosses.find((l) => l.side === lossSide) : undefined) ?? report.recentLosses[0];
+        if (args.openRecentLoss === true && chosenLoss) {
+          const title = chosenLoss.side === 'white' ? `${report.canonicalName} - ${chosenLoss.opponent}` : `${chosenLoss.opponent} - ${report.canonicalName}`;
+          pushUi(ctx, { kind: 'open_db_game', dbId: report.dbId, gameId: chosenLoss.gameId, title });
         }
         return {
           ok: true,
           ...report,
           openedPrepTab: args.openPrepTab === true,
-          openedRecentLoss: args.openRecentLoss === true && Boolean(report.recentLosses[0]),
+          openedRecentLoss: args.openRecentLoss === true && Boolean(chosenLoss),
+          ...(args.openRecentLoss === true && chosenLoss ? { openedLossGame: chosenLoss } : {}),
         };
       },
     },
@@ -1063,6 +1097,7 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
         }
 
         const turningPoints: TurningPoint[] = [];
+        let fallbackWorst: TurningPoint | null = null;
         for (let i = 1; i < evalsWhiteCp.length; i++) {
           const node = nodes[i];
           const prev = nodes[i - 1];
@@ -1084,9 +1119,9 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
 
           const best = bestMoveAtPly[i - 1];
           const dropProb = winProbFromCp(beforeMover) - winProbFromCp(afterMover);
-          if (best.san && best.san !== node.san && rawLoss >= 90) {
+          if (best.san && best.san !== node.san && rawLoss >= 15) {
             const mn = Math.ceil(i / 2);
-            turningPoints.push({
+            const tp: TurningPoint = {
               ply: i,
               side: isWhite ? 'white' : 'black',
               moveLabel: `${mn}${isWhite ? '.' : '...'} ${node.san}`,
@@ -1099,10 +1134,15 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
               dropProb,
               phase,
               fenBefore: prev.fen,
-            });
+            };
+            if (!fallbackWorst || tp.dropProb > fallbackWorst.dropProb || (tp.dropProb === fallbackWorst.dropProb && tp.dropCp > fallbackWorst.dropCp)) {
+              fallbackWorst = tp;
+            }
+            if (rawLoss >= 65) turningPoints.push(tp);
           }
         }
 
+        if (!turningPoints.length && fallbackWorst) turningPoints.push(fallbackWorst);
         turningPoints.sort((a, b) => b.dropProb - a.dropProb || b.dropCp - a.dropCp);
         const top3 = turningPoints.slice(0, 3);
         const top = top3[0] ?? null;

@@ -69,6 +69,11 @@ describe('Wave 3 Grandmaster Coach & Trip Superpowers', () => {
         handle: () => ({ db, index: null }),
       } as unknown as Library;
 
+      // "First Last" natural query must automatically resolve "Last, First" in chess DBs!
+      const repNatural = buildOpponentScoutingReport(fakeLib, { playerName: 'Tim Target' });
+      expect(repNatural).not.toBeNull();
+      expect(repNatural!.canonicalName).toBe('Target, Tim');
+
       const rep = buildOpponentScoutingReport(fakeLib, { playerName: 'Target' });
       expect(rep).not.toBeNull();
       expect(rep!.canonicalName).toBe('Target, Tim');
