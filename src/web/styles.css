@@ -313,22 +313,6 @@ button:focus-visible,
 .ic.spin {
   animation: spin 1s linear infinite;
 }
-.mg-sync .mg-left {
-  font-variant-numeric: tabular-nums;
-  min-width: 2.5em;
-}
-.mg-card-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-}
-.db-card .mg-sync {
-  margin-top: 0;
-  font-size: 12px;
-  padding: 3px 8px;
-}
 .mg-acc-pill {
   display: inline-flex;
   align-items: center;
@@ -587,7 +571,6 @@ button:focus-visible,
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 12px;
   align-content: start;
-  align-items: start;
 }
 
 .db-card {
@@ -597,10 +580,10 @@ button:focus-visible,
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--panel);
-  cursor: default;
-  align-items: flex-start;
+  cursor: pointer;
+  align-items: center;
   content-visibility: auto;
-  contain-intrinsic-size: auto 92px;
+  contain-intrinsic-size: auto 72px;
 }
 
 .db-card:hover {
@@ -629,40 +612,87 @@ button:focus-visible,
   color: var(--ok);
 }
 
+/* Three rows of one height each: badges, a source, the accounts or a running import never make a card taller than the rest */
 .db-info {
   flex: 1;
   min-width: 0;
+  display: grid;
+  grid-template: 26px 20px 26px / minmax(0, 1fr);
+}
+
+.db-row,
+.db-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.db-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.db-name,
+.db-count,
+.db-source,
+.db-badge > span,
+.db-card .progress span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .db-name {
   font-weight: 600;
   font-size: 15px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .db-meta,
 .db-source {
   font-size: 12px;
   color: var(--muted);
+}
+
+.db-meta {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.db-count {
+  flex: none;
+  max-width: 100%;
+}
+
+.db-card .progress span {
+  display: block;
+}
+
+.db-accounts {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.db-accounts:hover:not(:disabled) {
+  background: none;
+  color: var(--accent);
 }
 
 .db-actions {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: flex-end;
+  gap: 2px;
+}
+
+.db-actions .icon-btn {
+  color: var(--muted);
 }
 
 .job-line {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 6px;
 }
 
 .progress {
@@ -4956,6 +4986,8 @@ button.support:hover:not(:disabled) {
 }
 
 .db-badge.group {
+  flex: 0 1 auto;
+  min-width: 0;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
@@ -4987,15 +5019,9 @@ button.support:hover:not(:disabled) {
   gap: 8px;
 }
 
-.db-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 3px 0 2px;
-}
-
 .db-badge {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 3px;
   padding: 1px 7px;
@@ -5043,22 +5069,8 @@ button.support:hover:not(:disabled) {
   color: #8fd694;
 }
 
-.db-actions-top {
-  display: flex;
-  gap: 2px;
-}
-
-.db-fav,
-.db-send {
-  color: var(--muted);
-}
-
-.db-fav.on {
+.db-actions .db-fav.on {
   color: #e0a800;
-}
-
-.db-card {
-  cursor: pointer;
 }
 
 .db-card.selected {

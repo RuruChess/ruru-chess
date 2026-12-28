@@ -2097,5 +2097,7 @@
   "Open guest view": "Открыть как гость",
   "Question {n} of {total}": "Вопрос {n} из {total}",
   "Could not open the book file. Pick it manually.": "Не удалось открыть файл книги. Выберите его вручную.",
-  "Created tournament:": "Турнир создан:"
+  "Created tournament:": "Турнир создан:",
+  "Checked a moment ago. Try again in a minute.": "Проверено только что. Попробуйте снова через минуту.",
+  "Fetch your new games from Lichess and Chess.com now": "Загрузить новые партии с Lichess и Chess.com сейчас"
 }

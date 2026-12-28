@@ -137,7 +137,7 @@ export function MyGamesSetting({ value, saved, onChange }: { value: MyGames | un
   const myAcc = useSocial((s) => s.myAcc);
   const lichess = useLichess((s) => (s.connected ? s.username : null));
   const hasDb = useApp((s) => s.library.some((d) => d.kind === 'mygames'));
-  const { status, busy, left, sync, history, stopHistory } = useMyGamesSync();
+  const { status, busy, syncNow, history, stopHistory } = useMyGamesSync();
   const [histDialog, setHistDialog] = useState(false);
 
   useEffect(() => {
@@ -191,15 +191,9 @@ export function MyGamesSetting({ value, saved, onChange }: { value: MyGames | un
                 ? L(`Τελευταίος έλεγχος ${fmtSyncTime(status.at)}: ${status.added} νέες (σύνολο ${status.total}).`, `Last check ${fmtSyncTime(status.at)}: ${status.added} new (total ${status.total}).`)
                 : L('Ο πρώτος έλεγχος γίνεται σε λίγα δευτερόλεπτα.', 'The first check runs in a few seconds.')}
               {status.error && <span className="mygames-bad"> {L(`Σφάλμα (${status.error}): θα ξαναδοκιμάσει.`, `Error (${status.error}): will retry.`)}</span>}{' '}
-              <button
-                type="button"
-                className="small-btn mg-sync"
-                disabled={busy || left > 0}
-                onClick={sync}
-                title={left > 0 ? L('Έως μία φορά το λεπτό (όρια του Lichess / Chess.com)', 'Up to once a minute (Lichess / Chess.com limits)') : undefined}
-              >
+              <button type="button" className="small-btn mg-sync" aria-busy={busy} onClick={syncNow}>
                 <RefreshCw size={14} className={busy ? 'mg-spin' : undefined} aria-hidden />
-                <span>{syncLabel(left)}</span>
+                <span>{syncLabel()}</span>
               </button>{' '}
               <button
                 type="button"

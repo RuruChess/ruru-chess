@@ -4,7 +4,7 @@
  * Friends in the right column (or, via a toggle button, local computer files).
  */
 import { useEffect, useRef, useState } from 'react';
-import { FolderOpen, Plus, FilePlus2, Database, Star, Clipboard, FileText, Archive, MoreVertical, X, Folder, ChevronRight, HardDrive, Download, Search, PanelRightClose, PanelRightOpen, BookOpen, Users, Send, Settings2, RefreshCw, GraduationCap, FolderKanban } from 'lucide-react';
+import { FolderOpen, Plus, FilePlus2, Database, Star, Clipboard, FileText, Archive, MoreVertical, X, Folder, ChevronRight, HardDrive, Download, Search, PanelRightClose, PanelRightOpen, BookOpen, Users, Send, RefreshCw, GraduationCap, FolderKanban } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
 import { api, pickFiles, type DbInfo, type JobInfo } from '../api.ts';
 import { L, fmtBytes, fmtNum } from '../i18n.ts';
@@ -142,6 +142,7 @@ export function LibraryWindow() {
   const [mgDialog, setMgDialog] = useState(false);
   const hasMyGames = library.some((d) => d.kind === 'mygames');
   const mg = useMyGamesSync(hasMyGames || mgDialog);
+  const accounts = [myGames?.lichess && `Lichess: ${myGames.lichess}`, myGames?.chesscom && `Chess.com: ${myGames.chesscom}`].filter(Boolean).join(' · ');
   const refresh = useApp((s) => s.refreshLibrary);
   const toast = useApp((s) => s.toast);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -565,7 +566,8 @@ export function LibraryWindow() {
           {shown.map((db) => {
             const job = runningJobs.find((j) => j.dbId === db.id) ?? db.busy;
             const fav = favorites.includes(db.id);
-            const badges = dbBadges(db, referenceDb);
+            // a label that only repeats the name (“My games”) says nothing
+            const badges = dbBadges(db, referenceDb).filter((b) => BADGE[b]() !== db.name);
             return (
               <div
                 key={db.id}
@@ -585,86 +587,66 @@ export function LibraryWindow() {
                   <DbIcon db={db} />
                 </div>
                 <div className="db-info">
-                  <div className="db-name" title={db.file}>
-                    {db.name}
-                  </div>
-                  {(badges.length > 0 || dbGroups[db.id]) && (
-                    <div className="db-badges">
-                      {badges.map((b) => (
-                        <span key={b} className={`db-badge ${b}`}>
-                          {b === 'book' && <BookOpen size={11} aria-hidden />}
-                          {b === 'reference' && <Database size={11} aria-hidden />}
-                          {BADGE[b]()}
-                        </span>
-                      ))}
-                      {dbGroups[db.id] && (
-                        <span className="db-badge group">
-                          <FolderKanban size={11} aria-hidden />
-                          {groupDisplayLabel(dbGroups[db.id])}
-                        </span>
-                      )}
+                  <div className="db-row">
+                    <div className="db-name" title={db.file}>
+                      {db.name}
                     </div>
-                  )}
+                    <div className="db-actions" onDoubleClick={(e) => e.stopPropagation()}>
+                      {db.kind === 'mygames' && <MyGamesSyncButton icon onConfigure={() => setMgDialog(true)} />}
+                      <button className={`icon-btn db-fav${fav ? ' on' : ''}`} aria-pressed={fav} onClick={() => toggleFavorite(db)} title={fav ? L('Αγαπημένη: πάτα για αφαίρεση', 'Favourite: click to remove') : L('Στις αγαπημένες', 'Add to favourites')}>
+                        <Star size={15} fill={fav ? 'currentColor' : 'none'} />
+                      </button>
+                      {SOCIAL && <button className="icon-btn db-send" disabled={!db.games || db.busy?.kind === 'import'} onClick={() => openSend({ dbId: db.id })} title={L('Αποστολή σε φίλο ή ομάδα…', 'Send to a friend or team…')} aria-label={L('Αποστολή σε φίλο ή ομάδα', 'Send to a friend or team')}>
+                        <Send size={15} />
+                      </button>}
+                      <button className="icon-btn" onClick={(e) => dbMenu(db, e.clientX, e.clientY)} title={L('Περισσότερα', 'More')}>
+                        <MoreVertical size={16} />
+                      </button>
+                    </div>
+                  </div>
                   <div className="db-meta">
-                    {job && job.kind === 'import' ? L('εισαγωγή…', 'importing…') : job && job.kind === 'convert' ? L('μετατροπή…', 'converting…') : `${fmtNum(db.games)} ${db.games === 1 ? L('παρτίδα', 'game') : L('παρτίδες', 'games')}`} · {fmtBytes(db.size)}
-                    {db.indexStale && !job ? ` · ${L('ευρετήριο σε αναμονή', 'index pending')}` : ''}
+                    <span className="db-count">
+                      {job && job.kind === 'import' ? L('εισαγωγή…', 'importing…') : job && job.kind === 'convert' ? L('μετατροπή…', 'converting…') : `${fmtNum(db.games)} ${db.games === 1 ? L('παρτίδα', 'game') : L('παρτίδες', 'games')}`} · {fmtBytes(db.size)}
+                      {db.indexStale && !job ? ` · ${L('ευρετήριο σε αναμονή', 'index pending')}` : ''}
+                    </span>
+                    {badges.map((b) => (
+                      <span key={b} className={`db-badge ${b}`}>
+                        {b === 'book' && <BookOpen size={11} aria-hidden />}
+                        {b === 'reference' && <Database size={11} aria-hidden />}
+                        <span>{BADGE[b]()}</span>
+                      </span>
+                    ))}
+                    {dbGroups[db.id] && (
+                      <span className="db-badge group">
+                        <FolderKanban size={11} aria-hidden />
+                        <span>{groupDisplayLabel(dbGroups[db.id])}</span>
+                      </span>
+                    )}
                   </div>
-                  {db.source && (
-                    <div className="db-source" title={db.source.path}>
-                      {L('από', 'from')} {db.source.path.split(/[\\/]/).slice(-2).join('\\')}
-                    </div>
-                  )}
-                  {job && <JobLine job={job as JobInfo} />}
-                  {db.kind === 'mygames' && (
-                    <div
-                      className="mg-card-bar"
-                      onClick={(e) => e.stopPropagation()}
-                      onDoubleClick={(e) => e.stopPropagation()}
-                    >
-                      {(myGames?.lichess || myGames?.chesscom) && (
-                        <button
-                          type="button"
-                          className="mg-acc-pill"
-                          onClick={() => setMgDialog(true)}
-                          title={L('Ρύθμιση λογαριασμών Lichess / Chess.com', 'Configure Lichess / Chess.com accounts')}
-                        >
-                          {myGames.lichess && (
-                            <span className="mg-acc-item">
-                              <b>Lichess:</b> {myGames.lichess}
-                            </span>
-                          )}
-                          {myGames.lichess && myGames.chesscom && (
-                            <span className="mg-acc-dot" aria-hidden>
-                              ·
-                            </span>
-                          )}
-                          {myGames.chesscom && (
-                            <span className="mg-acc-item">
-                              <b>Chess.com:</b> {myGames.chesscom}
-                            </span>
-                          )}
-                          <Settings2 size={12} className="mg-acc-ic" aria-hidden />
-                        </button>
-                      )}
-                      <MyGamesSyncButton short onConfigure={() => setMgDialog(true)} />
-                    </div>
-                  )}
-                </div>
-                <div className="db-actions">
-                  <div className="db-actions-top">
-                    <button className={`icon-btn db-fav${fav ? ' on' : ''}`} aria-pressed={fav} onClick={() => toggleFavorite(db)} title={fav ? L('Αγαπημένη: πάτα για αφαίρεση', 'Favourite: click to remove') : L('Στις αγαπημένες', 'Add to favourites')}>
-                      <Star size={15} fill={fav ? 'currentColor' : 'none'} />
-                    </button>
-                    {SOCIAL && <button className="icon-btn db-send" disabled={!db.games || db.busy?.kind === 'import'} onClick={() => openSend({ dbId: db.id })} title={L('Αποστολή σε φίλο ή ομάδα…', 'Send to a friend or team…')} aria-label={L('Αποστολή σε φίλο ή ομάδα', 'Send to a friend or team')}>
-                      <Send size={15} />
-                    </button>}
-                    <button className="icon-btn" onClick={(e) => dbMenu(db, e.clientX, e.clientY)} title={L('Περισσότερα', 'More')}>
-                      <MoreVertical size={16} />
+                  <div className="db-row">
+                    {job ? (
+                      <JobLine job={job as JobInfo} />
+                    ) : db.kind === 'mygames' ? (
+                      <button
+                        type="button"
+                        className="db-source db-accounts"
+                        title={`${accounts ? `${accounts}\n` : ''}${L('Ρύθμιση λογαριασμών Lichess / Chess.com', 'Configure Lichess / Chess.com accounts')}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMgDialog(true);
+                        }}
+                      >
+                        {accounts || L('Σύνδεση Lichess / Chess.com', 'Connect Lichess / Chess.com')}
+                      </button>
+                    ) : (
+                      <div className="db-source" title={db.source?.path}>
+                        {db.source && `${L('από', 'from')} ${db.source.path.split(/[\\/]/).slice(-2).join('\\')}`}
+                      </div>
+                    )}
+                    <button className="small-btn" disabled={job?.kind === 'convert'} onClick={() => openDb(db)}>
+                      {L('Άνοιγμα', 'Open')}
                     </button>
                   </div>
-                  <button disabled={job?.kind === 'convert'} onClick={() => openDb(db)}>
-                    {L('Άνοιγμα', 'Open')}
-                  </button>
                 </div>
               </div>
             );

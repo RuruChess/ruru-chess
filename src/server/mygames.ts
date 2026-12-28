@@ -210,7 +210,6 @@ export function registerMyGames(r: Router, lib: Library, opts: RegisterMyGamesOp
 
   const status = () => {
     const s = readState(stateFile);
-    const cooldownSec = syncCooldownSec(lastStart, Date.now());
     return {
       on: Boolean(myGamesOf(lib.settings.myGames)),
       at: s.at ?? null,
@@ -219,8 +218,7 @@ export function registerMyGames(r: Router, lib: Library, opts: RegisterMyGamesOp
       error: s.error ?? null,
       running: Boolean(running),
       importingHistory: Boolean(running) && importingHistory,
-      cooldownSec,
-      nextAllowedAt: cooldownSec ? lastStart + MANUAL_COOLDOWN_MS : null,
+      cooldownSec: syncCooldownSec(lastStart, Date.now()),
     };
   };
 
@@ -345,9 +343,11 @@ export function registerMyGames(r: Router, lib: Library, opts: RegisterMyGamesOp
   }
 
   r.get('/api/mygames', () => status());
-  // one minute after the previous sync (or coalesces with an active one): never excess requests to Lichess / Chess.com
+  // one minute after the previous sync (or coalesces with an active one): never excess requests to Lichess / Chess.com.
+  // Accounts that changed since then have not been checked at all, so they do not wait
   r.post('/api/mygames/sync', async () => {
-    if (!running && syncCooldownSec(lastStart, Date.now())) return { ...status(), added: 0, cooldown: true };
+    const changed = JSON.stringify(myGamesOf(lib.settings.myGames)) !== lastCfg;
+    if (!running && !changed && syncCooldownSec(lastStart, Date.now())) return { ...status(), added: 0, cooldown: true };
     const added = await run();
     return { ...status(), added };
   });

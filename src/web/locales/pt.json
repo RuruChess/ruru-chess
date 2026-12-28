@@ -186,7 +186,6 @@
   "Again from the same position": "De novo a partir da mesma posição",
   "Again from the source (updates the positions, keeps your progress)": "De novo a partir da fonte (atualiza as posições, mantém seu progresso)",
   "Again from the start": "De novo desde o início",
-  "Again in {0}s (up to once a minute, for Lichess / Chess.com limits)": "De novo em {0}s (no máximo uma vez por minuto, pelos limites do Lichess / Chess.com)",
   "Age group": "Faixa etária",
   "Age {0}": "Idade {0}",
   "Aggressive": "Agressivo",
@@ -2552,7 +2551,6 @@
   "Set up this position on the board": "Montar esta posição no tabuleiro",
   "Set up…": "Montar…",
   "Set your Elo, FIDE title, age, and gender locally (nothing leaves your device): each card automatically calculates your personal entry fee (including early-bird deadlines), matching sections and prizes (excluding unrelated age, women-only, side blitz/rapid, or closed norm sections), plus an “Offers for me” filter and sort (free entry, free accommodation with limited-spot notes, hotel discounts, and women’s prizes).": "Defina seu Elo, título FIDE, idade e gênero localmente (nada sai do seu dispositivo): cada cartão calcula automaticamente a sua taxa de inscrição pessoal (incluindo os prazos de inscrição antecipada), as categorias e os prêmios que se aplicam a você (excluindo categorias de outras idades, só femininas, blitz/rápidas paralelas ou fechadas de norma), além de um filtro e uma ordenação “Ofertas para mim” (inscrição grátis, hospedagem grátis com aviso de vagas limitadas, descontos em hotéis e prêmios femininos).",
-  "Set your usernames (Settings → “My games”)": "Defina seus nomes de usuário (Configurações → “Minhas Partidas”)",
   "Settings": "Configurações",
   "Settings are now organized into 9 clear sections with a quick-jump sidebar (Appearance & Language, Notation, Board, Windows & Tabs, Sound, Databases & Online, Engines, System, About), alongside balanced 2-column layout and checkbox sizing fixes.": "As Configurações agora estão organizadas em 9 seções claras com uma barra lateral de acesso rápido (Aparência e idioma, Notação, Tabuleiro, Janelas e abas, Som, Bancos de dados e online, Motores, Sistema, Sobre), além de layout equilibrado em 2 colunas e correções no tamanho das caixas de seleção.",
   "Settings categories": "Categorias de configurações",
@@ -3183,7 +3181,6 @@
   "Up / down a line in notation (variations & wrapped lines)": "Subir / descer uma linha na notação (variantes e linhas quebradas)",
   "Up one folder": "Subir uma pasta",
   "Up to 10 sends a day; try again tomorrow.": "Até 10 envios por dia; tente novamente amanhã.",
-  "Up to once a minute (Lichess / Chess.com limits)": "No máximo uma vez por minuto (limites do Lichess / Chess.com)",
   "Up to {0} pages at a time (a chapter or a game).": "Até {0} páginas por vez (um capítulo ou uma partida).",
   "Up to {0} snips at a time.": "Até {0} recortes por vez.",
   "Up/Down notation navigation, endgame lessons, external links & OTB fixes": "Navegação na notação com Cima/Baixo, lições de finais, links externos e correções nos torneios presenciais",
@@ -4651,5 +4648,6 @@
   "Open guest view": "Abrir como convidado",
   "Question {n} of {total}": "Pergunta {n} de {total}",
   "Could not open the book file. Pick it manually.": "Não foi possível abrir o arquivo do livro. Escolha manualmente.",
-  "Created tournament:": "Torneio criado:"
+  "Created tournament:": "Torneio criado:",
+  "Checked a moment ago. Try again in a minute.": "Verificado há instantes. Tente de novo em um minuto."
 }

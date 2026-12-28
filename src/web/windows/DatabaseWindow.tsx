@@ -354,7 +354,7 @@ export function DatabaseWindow({ tab }: { tab: DbTab }) {
               </button>
               {isMyGames && (
                 <>
-                  <MyGamesSyncButton prominent onConfigure={() => setDialog('mygames')} />
+                  <MyGamesSyncButton onConfigure={() => setDialog('mygames')} />
                   {myGames?.lichess || myGames?.chesscom ? (
                     <>
                       <button

@@ -2097,5 +2097,7 @@
   "Open guest view": "Ouvrir en tant qu'invité",
   "Question {n} of {total}": "Question {n} sur {total}",
   "Could not open the book file. Pick it manually.": "Impossible d'ouvrir le fichier du livre. Choisissez-le manuellement.",
-  "Created tournament:": "Tournoi créé :"
+  "Created tournament:": "Tournoi créé :",
+  "Checked a moment ago. Try again in a minute.": "Vérifié il y a un instant. Réessayez dans une minute.",
+  "Fetch your new games from Lichess and Chess.com now": "Récupérer maintenant vos nouvelles parties de Lichess et Chess.com"
 }
