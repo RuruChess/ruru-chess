@@ -1520,7 +1520,6 @@
   "Custom Opening": "Maxsus debyut",
   "Depth:": "Chuqurlik:",
   "Detect models": "Modellarni aniqlash",
-  "Disabled in Settings": "Sozlamalarda o'chirilgan",
   "Double-click to edit comment": "Izohni tahrirlash uchun ikki marta bosing",
   "Empty section.": "Bo‘sh bo‘lim.",
   "Enable AI Assistant (Ruru Assistant)": "AI yordamchini yoqish (Ruru Assistant)",
@@ -2102,5 +2101,6 @@
   "Fetch your new games from Lichess and Chess.com now": "Yangi partiyalaringizni Lichess va Chess.com'dan hozir olish",
   "{move}?": "{move}?",
   "Say": "Ayting:",
-  "Say yes or no, or click it": "yes yoki no deb ayting yoki bosing"
+  "Say yes or no, or click it": "yes yoki no deb ayting yoki bosing",
+  "While it is off, it does not show anywhere in Ruru.": "O‘chirilgan bo‘lsa, Ruru’da hech qayerda ko‘rinmaydi."
 }

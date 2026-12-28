@@ -787,7 +787,6 @@
   "Digital PDFs and EPUBs work best · scanned ones are experimental": "PDFs digitais e EPUBs funcionam melhor · os escaneados são experimentais",
   "Digital or scanned PDF, or DRM-free EPUB · opens locally, no internet needed": "PDF digital ou escaneado, ou EPUB sem DRM · abre localmente, sem precisar de internet",
   "Disable GPU hardware acceleration for stability (requires restart)": "Desativar a aceleração de hardware da GPU para mais estabilidade (requer reinício)",
-  "Disabled in Settings": "Desativado nas Configurações",
   "Discard changes": "Descartar alterações",
   "Disconnect": "Desconectar",
   "Disconnect (also revokes the token on Lichess)": "Desconectar (também revoga o token no Lichess)",
@@ -4652,5 +4651,6 @@
   "Checked a moment ago. Try again in a minute.": "Verificado há instantes. Tente de novo em um minuto.",
   "{move}?": "{move}?",
   "Say": "Diga",
-  "Say yes or no, or click it": "Diga yes ou no, ou clique"
+  "Say yes or no, or click it": "Diga yes ou no, ou clique",
+  "While it is off, it does not show anywhere in Ruru.": "Enquanto está desligado, ele não aparece em nenhum lugar do Ruru."
 }

@@ -1520,7 +1520,6 @@
   "Custom Opening": "Свой дебют",
   "Depth:": "Глубина:",
   "Detect models": "Найти модели",
-  "Disabled in Settings": "Отключено в Настройках",
   "Double-click to edit comment": "Двойной клик для редактирования комментария",
   "Empty section.": "Пустой раздел.",
   "Enable AI Assistant (Ruru Assistant)": "Включить ИИ-помощника (Ruru Assistant)",
@@ -2102,5 +2101,6 @@
   "Fetch your new games from Lichess and Chess.com now": "Загрузить новые партии с Lichess и Chess.com сейчас",
   "{move}?": "{move}?",
   "Say": "Скажите",
-  "Say yes or no, or click it": "Скажите yes или no либо нажмите"
+  "Say yes or no, or click it": "Скажите yes или no либо нажмите",
+  "While it is off, it does not show anywhere in Ruru.": "Пока он выключен, в Ruru его нигде не видно."
 }

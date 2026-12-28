@@ -199,6 +199,7 @@ export function BoardWindow({
   );
   /** Book View: clean book-page reading layout inside the notation column */
   const [bookView, setBookView] = useState(Boolean(tab.bookView));
+  const assistantOn = useAssistantStore((s) => s.enabled);
   const neighborBusyRef = useRef(false);
   const [neighborInfo, setNeighborInfo] = useState<{ prev: number | null; next: number | null; index: number; count: number } | null>(null);
   useEffect(() => {
@@ -2026,22 +2027,24 @@ export function BoardWindow({
         )
       )}
       <span className="spacer" />
-      <button
-        className="bw-tb"
-        title={L('Άνοιγμα Βοηθού AI για αυτή τη θέση', 'Open AI Assistant for this position')}
-        onClick={() =>
-          useAssistantStore.getState().openDock({
-            fen,
-            eco: opening?.eco,
-            openingName: opening?.name,
-            tabId: tab.id,
-            onPlayUci: playFromAssistant,
-          })
-        }
-      >
-        <Bot size={15} />
-        <span>{L('Βοηθός AI', 'AI Assistant')}</span>
-      </button>
+      {assistantOn && (
+        <button
+          className="bw-tb"
+          title={L('Άνοιγμα Βοηθού AI για αυτή τη θέση', 'Open AI Assistant for this position')}
+          onClick={() =>
+            useAssistantStore.getState().openDock({
+              fen,
+              eco: opening?.eco,
+              openingName: opening?.name,
+              tabId: tab.id,
+              onPlayUci: playFromAssistant,
+            })
+          }
+        >
+          <Bot size={15} />
+          <span>{L('Βοηθός AI', 'AI Assistant')}</span>
+        </button>
+      )}
       {hasClocks && (
         <button
           className={`bw-tb ic${clocksOn ? ' on' : ''}`}

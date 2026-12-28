@@ -67,6 +67,8 @@ export interface PendingWatchRequest {
 }
 
 interface AssistantUiState {
+  /** switched on in Settings; until then nothing of the Assistant shows */
+  enabled: boolean;
   open: boolean;
   messages: AssistantChatMessage[];
   board: ActiveBoardBridge | null;
@@ -119,6 +121,7 @@ interface AssistantUiState {
 export const isChatField = (el: Element | null): boolean => Boolean(el?.closest('.ra-foot'));
 
 export const useAssistantStore = create<AssistantUiState>((set, get) => ({
+  enabled: false,
   open: false,
   messages: [],
   board: null,

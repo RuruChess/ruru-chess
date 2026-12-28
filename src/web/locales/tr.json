@@ -1520,7 +1520,6 @@
   "Custom Opening": "Özel açılış",
   "Depth:": "Derinlik:",
   "Detect models": "Modelleri algıla",
-  "Disabled in Settings": "Ayarlarda devre dışı",
   "Double-click to edit comment": "Yorumu düzenlemek için çift tıklayın",
   "Empty section.": "Boş bölüm.",
   "Enable AI Assistant (Ruru Assistant)": "Yapay Zeka Asistanını etkinleştir (Ruru Assistant)",
@@ -2102,5 +2101,6 @@
   "Fetch your new games from Lichess and Chess.com now": "Yeni oyunlarını Lichess ve Chess.com'dan şimdi getir",
   "{move}?": "{move}?",
   "Say": "Söyle:",
-  "Say yes or no, or click it": "yes ya da no de veya tıkla"
+  "Say yes or no, or click it": "yes ya da no de veya tıkla",
+  "While it is off, it does not show anywhere in Ruru.": "Kapalıyken Ruru’nun hiçbir yerinde görünmez."
 }

@@ -70,7 +70,19 @@ function renderTextWithMoveChips(
   });
 }
 
+/** Nothing shows until the Assistant is switched on in Settings. */
 export function AssistantDock() {
+  const enabled = useAssistantStore((s) => s.enabled);
+  useEffect(() => {
+    const read = ({ config }: { config: AssistantPublicConfig }) => useAssistantStore.setState({ enabled: config.enabled });
+    const off = onServerEvent('assistantConfig', read);
+    api.get<{ config: AssistantPublicConfig }>('/api/assistant/config').then(read, reportError);
+    return off;
+  }, []);
+  return enabled ? <Dock /> : null;
+}
+
+function Dock() {
   const open = useAssistantStore((s) => s.open);
   const messages = useAssistantStore((s) => s.messages);
   const board = useAssistantStore((s) => s.board);
@@ -836,11 +848,7 @@ export function AssistantDock() {
               </div>
               <span title={whisperReady ? `Local Whisper (${whisperModel ?? 'small'})` : undefined}>
                 {whisperReady ? `Whisper · ` : ''}
-                {ready && cfg
-                  ? `${cfg.provider} · ${cfg.model}`
-                  : cfg?.hasKey && !cfg.enabled
-                    ? L('Απενεργοποιημένο στις Ρυθμίσεις', 'Disabled in Settings')
-                    : L('Offline / Χωρίς κλειδί', 'Offline / No key')}
+                {ready && cfg ? `${cfg.provider} · ${cfg.model}` : L('Offline / Χωρίς κλειδί', 'Offline / No key')}
               </span>
             </div>
           </footer>

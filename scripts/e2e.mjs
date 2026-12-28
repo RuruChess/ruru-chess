@@ -534,6 +534,28 @@ async function main() {
     await win().getByRole('button', { name: 'Αντιγραφή κλειδιού' }).waitFor({ state: 'detached' });
   });
 
+  await check('Ο Βοηθός AI δεν φαίνεται πουθενά ώσπου να τον ανοίξω στις Ρυθμίσεις, και φεύγει με ένα κλικ', async () => {
+    const dock = page.locator('.ra-launcher');
+    const onBoard = () => win().getByRole('button', { name: 'Βοηθός AI', exact: true });
+    const onOff = async () => {
+      await page.getByRole('button', { name: 'Ρυθμίσεις', exact: true }).click();
+      await win().getByRole('checkbox', { name: /Ruru Assistant/ }).click();
+    };
+    await keys('Control+n');
+    await waitFen(FEN.start);
+    assert((await dock.count()) + (await onBoard().count()) === 0, 'ο Βοηθός φαίνεται χωρίς να τον ανοίξω');
+    await onOff();
+    await dock.waitFor();
+    await win().getByText('Πάροχος AI').waitFor();
+    await page.locator('.tab', { hasText: 'Νέα παρτίδα' }).last().click();
+    await onBoard().waitFor();
+    await onOff();
+    await dock.waitFor({ state: 'detached' });
+    await page.locator('.tab', { hasText: 'Νέα παρτίδα' }).last().click();
+    await onBoard().waitFor({ state: 'detached' });
+    await page.locator('.tab.active .tab-close').click();
+  });
+
   await check('Καρτέλα «Παίξε»: Φίλος, Bots, Τουρνουά και Minigames, τελευταία κατηγορία, απόκρυψη', async () => {
     const playTab = () => page.locator('.tab .tab-title', { hasText: /^Παίξε$/ });
     const cat = (name) => win().getByRole('tab', { name, exact: true });

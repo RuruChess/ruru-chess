@@ -1520,7 +1520,6 @@
   "Custom Opening": "Apertura personalizada",
   "Depth:": "Profundidad:",
   "Detect models": "Detectar modelos",
-  "Disabled in Settings": "Desactivado en Ajustes",
   "Double-click to edit comment": "Haz doble clic para editar el comentario",
   "Empty section.": "Sección vacía.",
   "Enable AI Assistant (Ruru Assistant)": "Activar Asistente IA (Ruru Assistant)",
@@ -2102,5 +2101,6 @@
   "Fetch your new games from Lichess and Chess.com now": "Traer ahora tus partidas nuevas de Lichess y Chess.com",
   "{move}?": "¿{move}?",
   "Say": "Di",
-  "Say yes or no, or click it": "Di yes o no, o haz clic"
+  "Say yes or no, or click it": "Di yes o no, o haz clic",
+  "While it is off, it does not show anywhere in Ruru.": "Mientras está desactivado, no aparece en ninguna parte de Ruru."
 }

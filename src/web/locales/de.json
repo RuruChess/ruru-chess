@@ -1520,7 +1520,6 @@
   "Custom Opening": "Eigene Eröffnung",
   "Depth:": "Tiefe:",
   "Detect models": "Modelle erkennen",
-  "Disabled in Settings": "In den Einstellungen deaktiviert",
   "Double-click to edit comment": "Doppelklicken, um den Kommentar zu bearbeiten",
   "Empty section.": "Leerer Abschnitt.",
   "Enable AI Assistant (Ruru Assistant)": "KI-Assistent aktivieren (Ruru Assistant)",
@@ -2102,5 +2101,6 @@
   "Fetch your new games from Lichess and Chess.com now": "Neue Partien jetzt von Lichess und Chess.com holen",
   "{move}?": "{move}?",
   "Say": "Sag",
-  "Say yes or no, or click it": "Sag yes oder no, oder klicke darauf"
+  "Say yes or no, or click it": "Sag yes oder no, oder klicke darauf",
+  "While it is off, it does not show anywhere in Ruru.": "Solange er aus ist, erscheint er nirgends in Ruru."
 }

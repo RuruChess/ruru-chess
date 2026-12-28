@@ -1520,7 +1520,6 @@
   "Custom Opening": "自定义开局",
   "Depth:": "深度：",
   "Detect models": "检测模型",
-  "Disabled in Settings": "已在设置中禁用",
   "Double-click to edit comment": "双击编辑注释",
   "Empty section.": "空白章节。",
   "Enable AI Assistant (Ruru Assistant)": "启用 AI 助手 (Ruru Assistant)",
@@ -2102,5 +2101,6 @@
   "Fetch your new games from Lichess and Chess.com now": "立即从 Lichess 和 Chess.com 获取你的新对局",
   "{move}?": "{move}？",
   "Say": "请说",
-  "Say yes or no, or click it": "说 yes 或 no，或直接点击"
+  "Say yes or no, or click it": "说 yes 或 no，或直接点击",
+  "While it is off, it does not show anywhere in Ruru.": "关闭时，它不会出现在 Ruru 的任何地方。"
 }

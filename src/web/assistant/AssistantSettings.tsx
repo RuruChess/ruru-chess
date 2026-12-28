@@ -51,7 +51,7 @@ export function AssistantSettings() {
   const [provider, setProvider] = useState<AssistantProviderId>('gemini');
   const [model, setModel] = useState('gemini-3.5-flash-lite');
   const [baseUrl, setBaseUrl] = useState('https://generativelanguage.googleapis.com');
-  const [enabled, setEnabled] = useState(false);
+  const enabled = useAssistantStore((s) => s.enabled);
 
   // Write-only API key input (NEVER prefilled with stored secret, NEVER has a "Show" button!)
   const [newKey, setNewKey] = useState('');
@@ -74,7 +74,6 @@ export function AssistantSettings() {
       setProvider(r.config.provider);
       setModel(r.config.model);
       setBaseUrl(r.config.baseUrl);
-      setEnabled(r.config.enabled);
     } catch {
       // Ignore transient load error
     }
@@ -129,18 +128,18 @@ export function AssistantSettings() {
   }, []);
 
   useEffect(() => {
-    if (provider === 'ollama') {
+    if (enabled && provider === 'ollama') {
       void fetchOllamaModels(baseUrl || 'http://127.0.0.1:11434');
     }
-  }, [provider, baseUrl, fetchOllamaModels]);
+  }, [enabled, provider, baseUrl, fetchOllamaModels]);
 
   const hasStoredKeyForActive = Boolean(cfg && cfg.provider === provider && cfg.hasKey);
 
   useEffect(() => {
-    if (provider === 'gemini' && hasStoredKeyForActive) {
+    if (enabled && provider === 'gemini' && hasStoredKeyForActive) {
       void fetchGeminiModels(undefined, true);
     }
-  }, [provider, hasStoredKeyForActive, fetchGeminiModels]);
+  }, [enabled, provider, hasStoredKeyForActive, fetchGeminiModels]);
 
   const preset = providerPreset(provider);
   const modelOptions =
@@ -161,15 +160,19 @@ export function AssistantSettings() {
     setModelsError(null);
   };
 
+  /** One click shows the Assistant everywhere, one click takes it away. */
+  const switchOn = (on: boolean) =>
+    api.post('/api/assistant/config', { enabled: on }).then(() => {
+      useAssistantStore.setState({ enabled: on });
+      useAssistantStore.getState().bumpConfig();
+    }, reportError);
+
   const handleSave = async (extra?: { clearKey?: boolean }) => {
     if (saving) return;
     setSaving(true);
     setTestResult(null);
     try {
-      // Auto-enable when saving a freshly pasted API key so chat unlocks immediately
-      const effectiveEnabled = !extra?.clearKey && newKey.trim().length > 0 ? true : enabled;
       const payload: Record<string, unknown> = {
-        enabled: effectiveEnabled,
         provider,
         model: model.trim() || preset.defaultModel,
         ...(preset.needsBaseUrl ? { baseUrl: baseUrl.trim() || preset.defaultBaseUrl } : {}),
@@ -181,7 +184,6 @@ export function AssistantSettings() {
       }
       const r = await api.post<{ config: AssistantPublicConfig; ready: boolean }>('/api/assistant/config', payload);
       setCfg(r.config);
-      setEnabled(r.config.enabled);
       setModel(r.config.model);
       setBaseUrl(r.config.baseUrl);
       setNewKey('');
@@ -269,19 +271,32 @@ export function AssistantSettings() {
   );
   const dlPct = dl && dl.total > 0 ? Math.min(100, Math.round((dl.got / dl.total) * 100)) : 0;
 
+  const onOff = (
+    <label className="rw-chk">
+      <input type="checkbox" checked={enabled} onChange={(e) => void switchOn(e.target.checked)} />
+      <span>{L('Ενεργοποίηση Βοηθού AI (Ruru Assistant)', 'Enable AI Assistant (Ruru Assistant)')}</span>
+    </label>
+  );
+  if (!enabled) {
+    return (
+      <div className="ras-box">
+        {onOff}
+        <p className="muted small" style={{ margin: 0 }}>
+          {L('Όσο είναι κλειστός, δεν φαίνεται πουθενά στο Ruru.', 'While it is off, it does not show anywhere in Ruru.')}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="ras-box">
+      {onOff}
       <p className="muted small" style={{ margin: 0 }}>
         {L(
           '100% προαιρετικό (opt-in). Το Ruru Chess λειτουργεί πλήρως offline χωρίς AI. Αν συνδέσεις δικό σου API key (π.χ. δωρεάν Gemini tier) ή τοπικό Ollama, το κλειδί μένει μόνο στον τοπικό server και δεν επιστρέφεται ποτέ στον browser.',
           '100% optional (opt-in). Ruru Chess works fully offline without AI. If you connect your own API key (such as free Gemini tier) or local Ollama, the key stays only on the local server and is never returned to the browser.',
         )}
       </p>
-
-      <label className="rw-chk">
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-        <span>{L('Ενεργοποίηση Βοηθού AI (Ruru Assistant)', 'Enable AI Assistant (Ruru Assistant)')}</span>
-      </label>
 
       <Field label={L('Πάροχος AI', 'AI Provider')}>
         <select
