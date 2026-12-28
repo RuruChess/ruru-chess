@@ -159,6 +159,32 @@ describe('Phase 1 Full-Hands Assistant: board & navigation tools', () => {
     const c2 = await tools.get('open_app_section')!.execute({ section: 'otb' }, ctx);
     expect(c2.ok).toBe(true);
     expect(ctx.uiActions[1]).toEqual({ kind: 'open_app_tab', tab: 'otb' });
+
+    const ctxLayout = makeCtx();
+    const c3 = await tools.get('board_controls')!.execute(
+      { layoutMode: 'below', boardSize: 'max', gameHeader: false, pdfPanel: true },
+      ctxLayout,
+    );
+    expect(c3.ok).toBe(true);
+    expect(ctxLayout.uiActions[0]).toEqual({
+      kind: 'board_view',
+      layoutMode: 'below',
+      boardSize: 'max',
+      pdfPanel: true,
+      uiPatch: { gameHeader: false },
+    });
+
+    const ctxSet = makeCtx();
+    const c4 = await tools.get('change_app_settings')!.execute(
+      { theme: 'dark', showCoordinates: true, notation: 'figurine' },
+      ctxSet,
+    );
+    expect(c4.ok).toBe(true);
+    expect(ctxSet.uiActions[0]).toEqual({
+      kind: 'update_settings',
+      patch: { showCoordinates: true },
+      uiPatch: { theme: 'dark', notation: 'figurine' },
+    });
   });
 
   it('save_active_game NEVER auto-executes and always emits a 1-click ConfirmationCard', async () => {

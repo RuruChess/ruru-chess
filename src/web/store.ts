@@ -40,6 +40,8 @@ export type Tab =
       engine?: boolean;
       /** opens with the "PDF Book" panel ready (from "Books") */
       pdf?: boolean;
+      /** optional server-served local PDF/EPUB file to open automatically inside PdfPanel */
+      pdfFile?: { url: string; name: string };
       /** opens directly in Book Study view beside the board (for imported books) */
       bookView?: boolean;
       /** opens "Setup position" immediately (e.g. fixing a diagram from a screen snip) */

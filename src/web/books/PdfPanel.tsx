@@ -295,6 +295,7 @@ export function PdfPanel({
   headers,
   onHeaders,
   study,
+  initialFile,
 }: {
   onClose: () => void;
   onPosition: (fen: string, edit: boolean) => void;
@@ -305,6 +306,8 @@ export function PdfPanel({
   headers: () => Record<string, string>;
   onHeaders: (h: Record<string, string>) => void;
   study: StudyLink;
+  /** optional local PDF/EPUB URL to auto-load immediately (e.g. opened by Ruru Assistant) */
+  initialFile?: { url: string; name: string } | null;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -498,6 +501,36 @@ export function PdfPanel({
       setBusyMsg('');
     }
   };
+
+  const lastInitialUrl = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialFile?.url || lastInitialUrl.current === initialFile.url) return;
+    lastInitialUrl.current = initialFile.url;
+    let alive = true;
+    setBusy(true);
+    setBusyMsg(L('Άνοιγμα…', 'Opening…'));
+    setError('');
+    fetch(initialFile.url)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        if (!alive || closed.current) return;
+        const mime = /\.epub$/i.test(initialFile.name) ? 'application/epub+zip' : 'application/pdf';
+        const f = new File([blob], initialFile.name, { type: mime });
+        await open(f);
+      })
+      .catch(() => {
+        if (alive && !closed.current) {
+          setBusy(false);
+          setBusyMsg('');
+          setError(L('Δεν άνοιξε το αρχείο βιβλίου. Διάλεξέ το χειροκίνητα.', 'Could not open the book file. Pick it manually.'));
+        }
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFile?.url, initialFile?.name]);
 
   // page state: input field, scrolled to top, and saved for reopening the same PDF
   useEffect(() => {

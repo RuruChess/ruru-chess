@@ -13,6 +13,7 @@ import { parseGames } from '../../core/pgn.ts';
 import { OWLS, owl } from '../../core/play/owls.ts';
 import { clampRaceCount, type RaceLevel } from '../../core/race.ts';
 import { GF_DELETED } from '../db/store.ts';
+import { findLocalBookFile, registerLocalBookToken, scanLocalBookFiles } from '../books/localFiles.ts';
 import type { AssistantServices, RegisteredTool, ToolRunContext } from './registry.ts';
 
 /** Other words for an owl, besides its id and its Greek/English name. */
@@ -102,7 +103,8 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       labelEn: 'Library books',
       schema: {
         name: 'list_books',
-        description: 'Lists chess books imported into the user\'s local library (from Book to Database) so you can open one in Book Study beside the board.',
+        description:
+          'Lists both (1) chess books already imported into the user\'s local library and (2) local PDF/EPUB book files found on the user\'s computer (Chess folders, Desktop, Downloads, Documents) so you can open any of them beside the board.',
         parameters: { type: 'object', properties: {}, required: [] },
       },
       execute: async () => {
@@ -118,7 +120,10 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
             }
             return { id: d.id, name: d.name, games, created: d.created };
           });
-        return { ok: true, count: books.length, books };
+        const localPdfFiles = scanLocalBookFiles(services.lib)
+          .slice(0, 25)
+          .map((f) => ({ name: f.name, folder: f.folder, ext: f.ext, chessFolder: f.chessFolder }));
+        return { ok: true, count: books.length, books, localPdfCount: localPdfFiles.length, localPdfFiles };
       },
     },
     {
@@ -128,17 +133,17 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'open_book_study',
         description:
-          'Opens a book next to the chess board in one of two modes: (1) mode="pdf" opens the side-by-side PDF/EPUB Study viewer beside the board so the user can read an original PDF or EPUB file next to the board (use this whenever the user asks for "the PDF next to the board", "Study a book", or an original PDF/EPUB); (2) mode="database" (default) opens an already-converted library book from list_books in Book Study view beside the board.',
+          'Opens a book right beside the chess board in one of two modes: (1) mode="pdf" finds and automatically loads a real local PDF or EPUB file from the user\'s computer into the side-by-side PDF Study panel right next to the board (match by query, or automatically picks a chess book PDF/EPUB when query is omitted); (2) mode="database" (default) opens an already-converted library book from list_books in Book Study view.',
         parameters: {
           type: 'object',
           properties: {
             mode: {
               type: 'string',
               enum: ['database', 'pdf'],
-              description: 'Use "pdf" to open the PDF/EPUB viewer right beside the board; use "database" (default) to open a converted library book.',
+              description: 'Use "pdf" to load an actual PDF/EPUB file right beside the board; use "database" (default) to open a converted library book.',
             },
             bookId: { type: 'string', description: 'Optional exact database id of a converted book (from list_books)' },
-            query: { type: 'string', description: 'Optional partial book title to match (case/accent insensitive)' },
+            query: { type: 'string', description: 'Optional partial book title or filename to match (case/accent insensitive)' },
             gameIndex: { type: 'number', description: 'Optional 1-based game/chapter index inside a converted book (default 1)' },
           },
           required: [],
@@ -147,13 +152,34 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       execute: async (args, ctx) => {
         const mode = args.mode === 'pdf' ? 'pdf' : 'database';
         if (mode === 'pdf') {
-          const title = typeof args.query === 'string' && args.query.trim() ? args.query.trim() : 'Study a book';
-          pushUi(ctx, { kind: 'open_book_study', pdf: true, title });
+          const query = typeof args.query === 'string' ? args.query.trim() : '';
+          const { match, candidates } = findLocalBookFile(services.lib, query || undefined);
+          if (match) {
+            const token = registerLocalBookToken(match);
+            const cleanTitle = match.name.replace(/\.(pdf|epub)$/i, '');
+            pushUi(ctx, {
+              kind: 'open_book_study',
+              pdf: true,
+              pdfUrl: `/api/book/local-file/${token}`,
+              pdfName: match.name,
+              title: cleanTitle,
+            });
+            return {
+              ok: true,
+              mode: 'pdf',
+              openedPdfPanel: true,
+              loadedFile: match.name,
+              folder: match.folder,
+            };
+          }
+          pushUi(ctx, { kind: 'open_book_study', pdf: true, title: query || 'Study a book' });
           return {
             ok: true,
             mode: 'pdf',
             openedPdfPanel: true,
-            note: 'Opened the side-by-side PDF/EPUB panel next to the board. Tell the user they can pick or drop their PDF/EPUB file right in that panel (browsers require picking the local file directly).',
+            loadedFile: null,
+            availableFiles: candidates.slice(0, 8).map((c) => c.name),
+            note: 'No matching local PDF/EPUB file was found automatically, so the PDF panel was opened beside the board for manual selection.',
           };
         }
 

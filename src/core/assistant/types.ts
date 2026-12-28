@@ -206,8 +206,16 @@ export type AssistantUiAction =
       flip?: boolean;
       orientation?: 'white' | 'black';
       panes?: Partial<Record<'engine' | 'tree' | 'review' | 'symbols', boolean>>;
+      layoutMode?: 'full' | 'columns' | 'below' | 'moves' | 'board';
+      boardSize?: 'max' | 'large' | 'default' | 'compact';
+      pdfPanel?: boolean;
+      pdfFile?: { url: string; name: string };
+      bookView?: boolean;
+      videoPanel?: boolean;
+      uiPatch?: Record<string, unknown>;
       startFullAnalysis?: { preset?: 'fast' | 'normal' | 'deep'; sides?: 'both' | 'white' | 'black' };
     }
+  | { kind: 'update_settings'; patch?: Record<string, unknown>; uiPatch?: Record<string, unknown> }
   | { kind: 'open_app_tab'; tab: AssistantAppTab; fen?: string; pgn?: string; engine?: boolean; title?: string }
   | { kind: 'open_db_tab'; dbId: string; title: string; fen?: string; filter?: Record<string, unknown> }
   | { kind: 'open_db_game'; dbId: string; gameId: number; title: string; ply?: number }
@@ -241,7 +249,7 @@ export type AssistantUiAction =
       quizLevel?: 'easy' | 'medium' | 'hard';
       quizSeconds?: number;
     }
-  | { kind: 'open_book_study'; dbId?: string; gameId?: number; pdf?: boolean; title: string }
+  | { kind: 'open_book_study'; dbId?: string; gameId?: number; pdf?: boolean; pdfUrl?: string; pdfName?: string; title: string }
   | {
       kind: 'start_wise_owl_quiz';
       count: number;

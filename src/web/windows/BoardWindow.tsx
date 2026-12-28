@@ -189,7 +189,8 @@ export function BoardWindow({
   const [videoOpen, setVideoOpen] = useState(false);
   const [videoId, setVideoId] = useState<string | null>(null);
   /** PDF book in a column left of the board (mutually exclusive with video: opening one closes the other) */
-  const [pdfOpen, setPdfOpen] = useState(Boolean(tab.pdf));
+  const [pdfOpen, setPdfOpen] = useState(Boolean(tab.pdf || tab.pdfFile));
+  const [pdfFile, setPdfFile] = useState<{ url: string; name: string } | null>(tab.pdfFile ?? null);
   /** Book View: clean book-page reading layout inside the notation column */
   const [bookView, setBookView] = useState(Boolean(tab.bookView));
   const neighborBusyRef = useRef(false);
@@ -708,6 +709,51 @@ export function BoardWindow({
             setHints({});
             setRunning({});
           }
+        }
+        const willPdfOpen = action.pdfFile ? true : typeof action.pdfPanel === 'boolean' ? action.pdfPanel : pdfOpen;
+        if (action.pdfFile) {
+          setVideoOpen(false);
+          setPdfOpen(true);
+          setPdfFile(action.pdfFile);
+        } else if (typeof action.pdfPanel === 'boolean') {
+          if (action.pdfPanel) setVideoOpen(false);
+          setPdfOpen(action.pdfPanel);
+        }
+        if (typeof action.videoPanel === 'boolean') {
+          if (action.videoPanel) setPdfOpen(false);
+          setVideoOpen(action.videoPanel);
+        }
+        if (typeof action.bookView === 'boolean') {
+          setBookView(action.bookView);
+        }
+        if (action.layoutMode || action.boardSize) {
+          const cur = layoutRef.current;
+          const nextMode = action.layoutMode ?? cur.mode;
+          let next: Layout = { ...cur, mode: nextMode };
+          if (action.boardSize === 'default') {
+            next = { mode: nextMode };
+          } else if (action.boardSize === 'max') {
+            next = {
+              ...next,
+              leftW: 9999,
+              boardH: 9999,
+              ...(willPdfOpen ? { pdfW: Math.round(window.innerWidth * 0.42), bottomH: 130 } : {}),
+            };
+          } else if (action.boardSize === 'large') {
+            next = {
+              ...next,
+              leftW: Math.round(window.innerWidth * 0.56),
+              boardH: Math.round(window.innerHeight * 0.68),
+              ...(willPdfOpen ? { pdfW: Math.round(window.innerWidth * 0.45) } : {}),
+            };
+          } else if (action.boardSize === 'compact') {
+            next = { ...next, leftW: 360, boardH: 320 };
+          }
+          setLayout(next);
+          saveLayout(next);
+        }
+        if (action.uiPatch && Object.keys(action.uiPatch).length) {
+          void useApp.getState().saveUi(action.uiPatch).catch(() => {});
         }
         if (action.startFullAnalysis) {
           setPanes((prev) => ({ ...prev, review: true }));
@@ -2315,6 +2361,7 @@ export function BoardWindow({
         <>
           <div className="bw-pdf" style={{ width: pdfW || undefined }}>
             <PdfPanel
+              initialFile={pdfFile}
               onClose={() => setPdfOpen(false)}
               onPosition={(f, edit) => {
                 // book diagram: load onto board, or open "Setup position" (when requested or when the position is invalid)

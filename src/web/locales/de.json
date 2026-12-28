@@ -2095,5 +2095,6 @@
   "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Diese Whisper-Modelle dienen nur dem KI-Chat von Ruru Assistant (100 % lokal mit whisper.cpp, auf Griechisch und Englisch). Gesprochene Züge am Brett und im Blindschach nutzen ein eigenes leichtes Modell, das per 1-Klick am Brett-Mikrofon installiert wird.",
   "Normal": "Normal",
   "Open guest view": "Als Gast öffnen",
-  "Question {n} of {total}": "Frage {n} von {total}"
+  "Question {n} of {total}": "Frage {n} von {total}",
+  "Could not open the book file. Pick it manually.": "Die Buchdatei konnte nicht geöffnet werden. Bitte manuell auswählen."
 }

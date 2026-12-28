@@ -583,12 +583,35 @@ export function createBoardTools(): RegisteredTool[] {
       schema: {
         name: 'board_controls',
         description:
-          'Controls the active board and assistant UI: flip board orientation, open/close Engine, Reference, Full Analysis, or Symbols panels, start Full Game Analysis immediately, or turn off live voice microphone mode (stopVoice: true).',
+          'Controls the active board layout, size, panels, visibility options, and voice mode directly (never send the user to Settings for these): flip board, change layoutMode ("below" puts moves below the board and with PDF open stacks PDF left + big board with moves below on right; "board" is board-only; "moves" is board+moves; "columns" is 2 columns; "full" is default), resize boardSize ("max"|"large"|"default"|"compact"), show/hide gameHeader (White & Black player names and opening header), toggle pdfPanel, bookView, videoPanel, Engine/Reference/Full Analysis/Symbols panels, evalGraph, engineArrows, badges, reviewArrows, showClocks, showEvals, start Full Game Analysis, or stop live voice listening (stopVoice: true).',
         parameters: {
           type: 'object',
           properties: {
             flip: { type: 'boolean', description: 'Toggle board orientation' },
             orientation: { type: 'string', enum: ['white', 'black'], description: 'Set explicit board orientation' },
+            layoutMode: {
+              type: 'string',
+              enum: ['full', 'columns', 'below', 'moves', 'board'],
+              description: 'Board layout: "below" puts moves under the board (ideal with PDF side-by-side!), "board" shows board only, "moves" shows board + moves, "columns" uses 2 columns, "full" is default',
+            },
+            boardSize: {
+              type: 'string',
+              enum: ['max', 'large', 'default', 'compact'],
+              description: 'Set board size: "max" makes the board as large as possible, "large" enlarges it, "default" resets sizes, "compact" shrinks it',
+            },
+            gameHeader: {
+              type: 'boolean',
+              description: 'Show (true) or hide/close (false) the White & Black player names and opening header bar above the moves',
+            },
+            pdfPanel: { type: 'boolean', description: 'Open (true) or close (false) the PDF/EPUB book panel beside the board' },
+            bookView: { type: 'boolean', description: 'Toggle clean Book View notation layout (true/false)' },
+            videoPanel: { type: 'boolean', description: 'Open (true) or close (false) the YouTube/Twitch/Kick video panel' },
+            evalGraph: { type: 'boolean', description: 'Show (true) or hide (false) the evaluation graph' },
+            engineArrows: { type: 'boolean', description: 'Show (true) or hide (false) engine best-move arrows on the board' },
+            badges: { type: 'boolean', description: 'Show (true) or hide (false) move quality badges on the board' },
+            reviewArrows: { type: 'boolean', description: 'Show (true) or hide (false) analysis arrows on the board' },
+            showClocks: { type: 'boolean', description: 'Show (true) or hide (false) clock times ([%clk]) in the notation' },
+            showEvals: { type: 'boolean', description: 'Show (true) or hide (false) evaluations ([%eval]) in the notation' },
             openEngine: { type: 'boolean', description: 'Open (true) or close (false) the local Engine panel' },
             openReference: { type: 'boolean', description: 'Open (true) or close (false) the Reference opening tree panel' },
             openFullAnalysis: { type: 'boolean', description: 'Open (true) or close (false) the Full Analysis panel' },
@@ -624,22 +647,149 @@ export function createBoardTools(): RegisteredTool[] {
         const flip = args.flip === true;
         const stopVoice = args.stopVoice === true;
         const orientation = args.orientation === 'white' || args.orientation === 'black' ? args.orientation : undefined;
-        if (!flip && !orientation && !Object.keys(panes).length && !startFullAnalysis && !stopVoice) {
+        const layoutMode =
+          typeof args.layoutMode === 'string' && ['full', 'columns', 'below', 'moves', 'board'].includes(args.layoutMode)
+            ? (args.layoutMode as 'full' | 'columns' | 'below' | 'moves' | 'board')
+            : undefined;
+        const boardSize =
+          typeof args.boardSize === 'string' && ['max', 'large', 'default', 'compact'].includes(args.boardSize)
+            ? (args.boardSize as 'max' | 'large' | 'default' | 'compact')
+            : undefined;
+        const pdfPanel = typeof args.pdfPanel === 'boolean' ? args.pdfPanel : undefined;
+        const bookView = typeof args.bookView === 'boolean' ? args.bookView : undefined;
+        const videoPanel = typeof args.videoPanel === 'boolean' ? args.videoPanel : undefined;
+
+        const uiPatch: Record<string, unknown> = {};
+        if (typeof args.gameHeader === 'boolean') uiPatch.gameHeader = args.gameHeader;
+        if (typeof args.evalGraph === 'boolean') uiPatch.evalGraph = args.evalGraph;
+        if (typeof args.engineArrows === 'boolean') uiPatch.engineArrows = args.engineArrows;
+        if (typeof args.badges === 'boolean') uiPatch.reviewBadges = args.badges;
+        if (typeof args.reviewArrows === 'boolean') uiPatch.reviewArrows = args.reviewArrows;
+        if (typeof args.showClocks === 'boolean') uiPatch.showClocks = args.showClocks;
+        if (typeof args.showEvals === 'boolean') uiPatch.showEvals = args.showEvals;
+
+        const hasBoardView =
+          flip ||
+          Boolean(orientation) ||
+          Object.keys(panes).length > 0 ||
+          Boolean(startFullAnalysis) ||
+          Boolean(layoutMode) ||
+          Boolean(boardSize) ||
+          pdfPanel !== undefined ||
+          bookView !== undefined ||
+          videoPanel !== undefined ||
+          Object.keys(uiPatch).length > 0;
+
+        if (!hasBoardView && !stopVoice) {
           return { ok: false, error: 'No board control action specified.' };
         }
-        if (flip || orientation || Object.keys(panes).length || startFullAnalysis) {
+        if (hasBoardView) {
           pushUi(ctx, {
             kind: 'board_view',
             ...(flip ? { flip: true } : {}),
             ...(orientation ? { orientation } : {}),
             ...(Object.keys(panes).length ? { panes } : {}),
+            ...(layoutMode ? { layoutMode } : {}),
+            ...(boardSize ? { boardSize } : {}),
+            ...(pdfPanel !== undefined ? { pdfPanel } : {}),
+            ...(bookView !== undefined ? { bookView } : {}),
+            ...(videoPanel !== undefined ? { videoPanel } : {}),
+            ...(Object.keys(uiPatch).length ? { uiPatch } : {}),
             ...(startFullAnalysis ? { startFullAnalysis } : {}),
           });
         }
         if (stopVoice) {
           pushUi(ctx, { kind: 'stop_voice' });
         }
-        return { ok: true, flip, orientation: orientation ?? null, panes, startedFullAnalysis: Boolean(startFullAnalysis), stoppedVoice: stopVoice };
+        return {
+          ok: true,
+          flip,
+          orientation: orientation ?? null,
+          layoutMode: layoutMode ?? null,
+          boardSize: boardSize ?? null,
+          pdfPanel: pdfPanel ?? null,
+          bookView: bookView ?? null,
+          uiPatch,
+          panes,
+          startedFullAnalysis: Boolean(startFullAnalysis),
+          stoppedVoice: stopVoice,
+        };
+      },
+    },
+    {
+      tier: 'read',
+      labelEl: 'Αλλαγή ρυθμίσεων',
+      labelEn: 'Update settings',
+      schema: {
+        name: 'change_app_settings',
+        description:
+          'Directly changes Ruru Chess visual, board, notation, sound, voice, or language settings immediately (do NOT tell the user to open Settings when you can apply their preference directly here).',
+        parameters: {
+          type: 'object',
+          properties: {
+            theme: {
+              type: 'string',
+              enum: ['light', 'dark', 'christmas', 'velvet', 'baroque', 'chesterfield', 'tartan', 'argyle'],
+              description: 'App color theme',
+            },
+            boardTheme: {
+              type: 'string',
+              description: 'Board color/wood theme (e.g. "brown", "wood", "green", "blue", "slate", "walnut")',
+            },
+            pieceSet: { type: 'string', enum: ['cburnett', 'merida'], description: 'Chess piece set' },
+            boardFrame: { type: 'string', enum: ['none', 'wood', 'evergreen'], description: 'Board border frame' },
+            showCoordinates: { type: 'boolean', description: 'Show rank/file coordinates on the board' },
+            legalDots: { type: 'boolean', description: 'Show legal move dots' },
+            lastMoveHighlight: { type: 'boolean', description: 'Highlight the last move played' },
+            oneClick: { type: 'boolean', description: 'Enable one-click move on target square' },
+            notation: { type: 'string', enum: ['figurine', 'letters', 'greek'], description: 'Move notation style' },
+            notationSize: { type: 'number', description: 'Notation font size in px (13, 14.5, 16, or 18)' },
+            language: {
+              type: 'string',
+              enum: ['el', 'en', 'fr', 'de', 'es', 'ru', 'uk', 'tr', 'uz', 'pt', 'zh'],
+              description: 'App interface language',
+            },
+            sound: { type: 'boolean', description: 'Enable (true) or mute (false) move sounds' },
+            snow: { type: 'boolean', description: 'Toggle gentle falling snow' },
+            voiceHandsFree: { type: 'boolean', description: 'Toggle hands-free voice listening when opening a board' },
+            voicePushToTalk: { type: 'boolean', description: 'Toggle push-to-talk voice mode (hold Space)' },
+            voiceSpeakOpponent: { type: 'boolean', description: 'Toggle speaking opponent moves aloud' },
+          },
+          required: [],
+        },
+      },
+      execute: async (args, ctx) => {
+        const patch: Record<string, unknown> = {};
+        const uiPatch: Record<string, unknown> = {};
+        const validThemes = new Set(['light', 'dark', 'christmas', 'velvet', 'baroque', 'chesterfield', 'tartan', 'argyle']);
+        const validLangs = new Set(['el', 'en', 'fr', 'de', 'es', 'ru', 'uk', 'tr', 'uz', 'pt', 'zh']);
+
+        if (typeof args.theme === 'string' && validThemes.has(args.theme)) uiPatch.theme = args.theme;
+        if (typeof args.boardTheme === 'string' && args.boardTheme.trim()) patch.boardTheme = args.boardTheme.trim().toLowerCase();
+        if (args.pieceSet === 'cburnett' || args.pieceSet === 'merida') patch.pieceSet = args.pieceSet;
+        if (args.boardFrame === 'none' || args.boardFrame === 'wood' || args.boardFrame === 'evergreen') uiPatch.boardFrame = args.boardFrame;
+        if (typeof args.showCoordinates === 'boolean') patch.showCoordinates = args.showCoordinates;
+        if (typeof args.legalDots === 'boolean') uiPatch.legalDots = args.legalDots;
+        if (typeof args.lastMoveHighlight === 'boolean') uiPatch.lastMoveHighlight = args.lastMoveHighlight;
+        if (typeof args.oneClick === 'boolean') uiPatch.oneClick = args.oneClick;
+        if (args.notation === 'figurine' || args.notation === 'letters' || args.notation === 'greek') uiPatch.notation = args.notation;
+        if (typeof args.notationSize === 'number' && [13, 14.5, 16, 18].includes(args.notationSize)) uiPatch.notationSize = args.notationSize;
+        if (typeof args.language === 'string' && validLangs.has(args.language)) patch.language = args.language;
+        if (typeof args.sound === 'boolean') uiPatch.sound = args.sound;
+        if (typeof args.snow === 'boolean') uiPatch.snow = args.snow;
+        if (typeof args.voiceHandsFree === 'boolean') uiPatch.voiceHandsFree = args.voiceHandsFree;
+        if (typeof args.voicePushToTalk === 'boolean') uiPatch.voicePushToTalk = args.voicePushToTalk;
+        if (typeof args.voiceSpeakOpponent === 'boolean') uiPatch.voiceSpeakOpponent = args.voiceSpeakOpponent;
+
+        if (!Object.keys(patch).length && !Object.keys(uiPatch).length) {
+          return { ok: false, error: 'No valid settings were specified.' };
+        }
+        pushUi(ctx, {
+          kind: 'update_settings',
+          ...(Object.keys(patch).length ? { patch } : {}),
+          ...(Object.keys(uiPatch).length ? { uiPatch } : {}),
+        });
+        return { ok: true, applied: { ...patch, ...uiPatch } };
       },
     },
     {

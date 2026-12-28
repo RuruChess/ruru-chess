@@ -7,7 +7,8 @@ import { START_FEN } from '../../core/chess.ts';
 import type { AssistantAppTab, AssistantUiAction } from '../../core/assistant/types.ts';
 import type { OtbFilters } from '../../core/otb.ts';
 import { api, type SearchCriteria } from '../api.ts';
-import { L } from '../i18n.ts';
+import { L, loadLanguage } from '../i18n.ts';
+import type { AppLang } from '../../core/lang.ts';
 import { requestPrep } from '../prep/request.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { newTabId, useApp, type Tab } from '../store.ts';
@@ -150,14 +151,33 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
       continue;
     }
 
+    if (action.kind === 'update_settings') {
+      if (action.patch && Object.keys(action.patch).length) {
+        const lang = action.patch.language;
+        if (typeof lang === 'string') void loadLanguage(lang as AppLang);
+        void app.saveSettings(action.patch as Parameters<typeof app.saveSettings>[0]).catch(() => {});
+      }
+      if (action.uiPatch && Object.keys(action.uiPatch).length) {
+        void app.saveUi(action.uiPatch).catch(() => {});
+      }
+      continue;
+    }
+
     if (action.kind === 'open_book_study') {
       if (action.pdf || !action.dbId || action.gameId === undefined) {
+        const pdfFile = action.pdfUrl && action.pdfName ? { url: action.pdfUrl, name: action.pdfName } : undefined;
+        const activeBoard = useAssistantStore.getState().board;
+        if (!openedNewBoard && activeBoard?.onExecuteAction && activeBoard.tabId === app.active) {
+          activeBoard.onExecuteAction({ kind: 'board_view', pdfPanel: true, ...(pdfFile ? { pdfFile } : {}) });
+          continue;
+        }
         app.openTab({
           id: newTabId('game'),
           kind: 'game',
           title: action.title && action.title !== 'Study a book' ? action.title : L('Μελέτη με βιβλίο', 'Study a book'),
           fen: START_FEN,
           pdf: true,
+          ...(pdfFile ? { pdfFile } : {}),
         });
         openedNewBoard = true;
         continue;

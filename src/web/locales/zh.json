@@ -2095,5 +2095,6 @@
   "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "这些 Whisper 模型仅用于 Ruru Assistant 的 AI 聊天（通过 whisper.cpp 100% 本地运行，支持希腊语和英语）。棋盘与盲棋语音走子使用独立的轻量模型，可在棋盘麦克风处一键安装。",
   "Normal": "常规",
   "Open guest view": "以访客身份打开",
-  "Question {n} of {total}": "第 {n} / {total} 题"
+  "Question {n} of {total}": "第 {n} / {total} 题",
+  "Could not open the book file. Pick it manually.": "无法打开书籍文件，请手动选择。"
 }

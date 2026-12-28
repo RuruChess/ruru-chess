@@ -36,6 +36,7 @@ import { headerOcr } from './headerOcr.ts';
 import { decodePng } from './imgdecode.ts';
 import { ocrRuntimeAvailable } from './ocr.ts';
 import { pageDiagrams, warmReader } from './pagediagrams.ts';
+import { resolveLocalBookToken } from './localFiles.ts';
 import { pdfjsDir, readPdfBook, readPdfClips, type PdfBook, type PdfClip } from './pdf.ts';
 import { parseWithBoards } from './pieces.ts';
 import { findPpocr } from './ppocr.ts';
@@ -818,6 +819,18 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
     },
     { stream: true },
   );
+
+  r.get('/api/book/local-file/:token', (req) => {
+    const entry = resolveLocalBookToken(req.params.token);
+    if (!entry) throw new HttpError(404, 'Δεν βρέθηκε');
+    const contentType = entry.ext === '.epub' ? 'application/epub+zip' : 'application/pdf';
+    req.res.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': 'no-store',
+    });
+    fs.createReadStream(entry.path).pipe(req.res);
+    return HANDLED;
+  });
 
   r.get('/api/pdfjs/:dir/:file', (req) => {
     const { dir, file } = req.params;
