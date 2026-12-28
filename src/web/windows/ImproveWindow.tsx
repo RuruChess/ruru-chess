@@ -1,26 +1,24 @@
 /**
- * "Improve" tab: opens on a clean Visual Hub with 5 large illustrated cards (Tactics, Openings,
- * Endgames, Strategy, Coordinates) and live progress badges. Entering any section replaces the
+ * "Improve" tab: opens on a hub of 5 cards (Tactics, Openings, Endgames, Strategy, Coordinates), each with
+ * a corner of a real board and the progress of the user. Entering any section replaces the
  * stacked bars with a single compact row: "<- Improve" + subtle quick-switcher + section tools.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   BookOpen,
   Compass,
   Crown,
-  Flame,
   GraduationCap,
   Grid3x3,
   Puzzle,
-  RotateCcw,
   Swords,
-  Trophy,
 } from 'lucide-react';
 import { L, Lv, fmtNum } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
 import { useAssistantStore } from '../assistant/store.ts';
+import { BOARD_THEMES, DEFAULT_BOARD_THEME, pieceUrl } from '../components/Board.tsx';
 import { sectionName, sectionNote, type Section } from '../tactics/sections.ts';
 import { Coordinates } from '../tactics/Coordinates.tsx';
 import { GameLessons } from '../tactics/GameLessons.tsx';
@@ -57,129 +55,60 @@ function pageNote(p: ImprovePage): string {
   return sectionNote(p as Section);
 }
 
-/** Custom lightweight SVG chess scenes for the 5 Improve Hub cards. */
-function TacticsArt() {
-  return (
-    <svg className="imp-art-svg is-wide" viewBox="0 0 220 120" aria-hidden>
-      <g opacity="0.9">
-        {Array.from({ length: 16 }, (_, i) => {
-          const r = Math.floor(i / 4);
-          const c = i % 4;
-          const dark = (r + c) % 2 === 1;
-          return <rect key={i} x={108 + c * 24} y={12 + r * 24} width="24" height="24" rx="2" fill={dark ? 'rgba(147,197,253,0.22)' : 'rgba(255,255,255,0.06)'} />;
-        })}
-      </g>
-      <rect x="132" y="36" width="24" height="24" rx="2" fill="rgba(255,212,71,0.34)" stroke="#ffd447" strokeWidth="1.4" />
-      <rect x="180" y="12" width="24" height="24" rx="2" fill="rgba(248,113,113,0.32)" />
-      <rect x="180" y="60" width="24" height="24" rx="2" fill="rgba(248,113,113,0.32)" />
-      <path d="M120 84 L120 48 L140 48" fill="none" stroke="#ffd447" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-      <polygon points="148,48 138,42 138,54" fill="#ffd447" />
-      <line x1="154" y1="42" x2="186" y2="26" stroke="#93c5fd" strokeWidth="2.2" strokeDasharray="4 3" />
-      <line x1="154" y1="54" x2="186" y2="70" stroke="#93c5fd" strokeWidth="2.2" strokeDasharray="4 3" />
-      <circle cx="144" cy="48" r="7" fill="#ffd447" />
-      <text x="192" y="29" textAnchor="middle" fill="#fecaca" fontSize="14" fontWeight="700">♔</text>
-      <text x="192" y="77" textAnchor="middle" fill="#fecaca" fontSize="14" fontWeight="700">♕</text>
-      <g transform="translate(20, 26)">
-        <rect x="0" y="0" width="70" height="26" rx="13" fill="rgba(15,23,42,0.55)" stroke="rgba(147,197,253,0.45)" />
-        <text x="35" y="17" textAnchor="middle" fill="#ffd447" fontSize="12" fontWeight="700" fontFamily="system-ui, sans-serif">Nf7+!</text>
-        <rect x="10" y="38" width="60" height="24" rx="12" fill="rgba(15,23,42,0.45)" stroke="rgba(255,255,255,0.22)" />
-        <text x="40" y="54" textAnchor="middle" fill="#bfdbfe" fontSize="11" fontWeight="600" fontFamily="system-ui, sans-serif">Glicko-2</text>
-      </g>
-    </svg>
-  );
+function pageText(p: ImprovePage): string {
+  if (p === 'tactics') return L('Puzzles με βαθμολογία Glicko-2, έξυπνη επανάληψη, κύκλοι Woodpecker και γύροι χρόνου', 'Solve Glicko-2 puzzles, spaced review, cycles, and timed runs');
+  if (p === 'openings') return L('Χτίσε ρεπερτόριο με Leela + Maia ή εξασκήσου στις δικές σου γραμμές', 'Build your repertoire with Leela + Maia or drill your own lines');
+  if (p === 'endgame') return L('Μάθε βασικά ματ και φινάλε ή παίξε κρίσιμες θέσεις ενάντια στη μηχανή', 'Master essential checkmates and endgames, or play them vs engine');
+  if (p === 'strategy') return L('Σχολιασμένες παρτίδες με διαδραστικές στιγμές «τι θα έπαιζες;»', 'Annotated master games with interactive “what would you play?” moments');
+  return L('Βρες και ονόμασε τετράγωνα γρήγορα στη σκακιέρα', 'Find & name squares fast on the board');
 }
 
-function OpeningsArt() {
-  return (
-    <svg className="imp-art-svg" viewBox="0 0 160 116" aria-hidden>
-      <path d="M24 58 C48 58 52 28 76 28" fill="none" stroke="#5eead4" strokeWidth="2.4" />
-      <path d="M24 58 C48 58 52 88 76 88" fill="none" stroke="rgba(255,255,255,0.4)" strokeWidth="2" />
-      <path d="M76 28 C100 28 104 18 128 18" fill="none" stroke="#ffd447" strokeWidth="2.4" />
-      <path d="M76 28 C100 28 104 46 128 46" fill="none" stroke="#5eead4" strokeWidth="2" opacity="0.7" />
-      <path d="M76 88 C100 88 104 76 128 76" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.8" />
-      <rect x="6" y="47" width="34" height="22" rx="11" fill="#ffd447" />
-      <text x="23" y="62" textAnchor="middle" fill="#06282a" fontSize="11" fontWeight="700" fontFamily="system-ui, sans-serif">e4</text>
-      <rect x="60" y="17" width="34" height="22" rx="11" fill="rgba(13,148,136,0.75)" stroke="#5eead4" />
-      <text x="77" y="32" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="700" fontFamily="system-ui, sans-serif">c5</text>
-      <rect x="60" y="77" width="34" height="22" rx="11" fill="rgba(6,36,40,0.68)" stroke="rgba(255,255,255,0.3)" />
-      <text x="77" y="92" textAnchor="middle" fill="#ccfbf1" fontSize="11" fontWeight="600" fontFamily="system-ui, sans-serif">e5</text>
-      <rect x="114" y="7" width="38" height="22" rx="11" fill="rgba(255,212,71,0.22)" stroke="#ffd447" />
-      <text x="133" y="22" textAnchor="middle" fill="#ffd447" fontSize="11" fontWeight="700" fontFamily="system-ui, sans-serif">Nf3</text>
-      <rect x="114" y="35" width="38" height="22" rx="11" fill="rgba(6,36,40,0.68)" stroke="rgba(94,234,212,0.5)" />
-      <text x="133" y="50" textAnchor="middle" fill="#99f6e4" fontSize="11" fontWeight="600" fontFamily="system-ui, sans-serif">Nc3</text>
-      <rect x="114" y="65" width="38" height="22" rx="11" fill="rgba(6,36,40,0.55)" stroke="rgba(255,255,255,0.25)" />
-      <text x="133" y="80" textAnchor="middle" fill="#ccfbf1" fontSize="11" fontWeight="600" fontFamily="system-ui, sans-serif">Bb5</text>
-    </svg>
-  );
+interface Corner {
+  /** from the top rank, one character a square (FEN letters, a dot for empty) */
+  rows: string[];
+  /** the square at the top left: file 0 is a */
+  file: number;
+  rank: number;
+  marks: string[];
+  /** write the names of the marked squares */
+  named?: boolean;
 }
 
-function EndgameArt() {
-  return (
-    <svg className="imp-art-svg" viewBox="0 0 150 116" aria-hidden>
-      {Array.from({ length: 16 }, (_, i) => {
-        const r = Math.floor(i / 4);
-        const c = i % 4;
-        const dark = (r + c) % 2 === 1;
-        return <rect key={i} x={34 + c * 24} y={10 + r * 24} width="24" height="24" rx="2" fill={dark ? 'rgba(253,224,71,0.18)' : 'rgba(255,255,255,0.06)'} />;
-      })}
-      <rect x="82" y="10" width="24" height="24" rx="2" fill="rgba(255,212,71,0.34)" stroke="#ffd447" strokeWidth="1.4" />
-      <line x1="94" y1="80" x2="94" y2="30" stroke="#ffd447" strokeWidth="3" strokeLinecap="round" />
-      <polygon points="94,20 88,31 100,31" fill="#ffd447" />
-      <text x="94" y="99" textAnchor="middle" fill="#fef08a" fontSize="16" fontWeight="700">♙</text>
-      <text x="70" y="75" textAnchor="middle" fill="#fff" fontSize="17" fontWeight="700">♔</text>
-      <text x="118" y="51" textAnchor="middle" fill="#fed7aa" fontSize="17" fontWeight="700">♚</text>
-      <text x="94" y="27" textAnchor="middle" fill="#ffd447" fontSize="14" fontWeight="700">♕</text>
-    </svg>
-  );
-}
+const CORNERS: Record<ImprovePage, Corner> = {
+  // the knight came from g5 and attacks the king and the queen
+  tactics: { rows: ['r.bq...k', 'pp...Npp', '..n.....', '..b.p...'], file: 0, rank: 8, marks: ['g5', 'f7'] },
+  openings: { rows: ['p....', '..P..', '...N.', 'PP.PP'], file: 2, rank: 5, marks: ['f3'] },
+  // the king goes in front of its pawn
+  endgame: { rows: ['..k..', '.....', '..K..', '..P..'], file: 2, rank: 8, marks: ['d5', 'e6'] },
+  // a square that no pawn can take back
+  strategy: { rows: ['p...p', '..p..', '..Np.', '...P.'], file: 1, rank: 7, marks: ['d5'] },
+  coordinates: { rows: ['.....', '.....', '.....', '.....'], file: 2, rank: 6, marks: ['e4'], named: true },
+};
 
-function StrategyArt() {
+/** The corner of a real board on a card, with the board and pieces of the user. */
+function BoardCorner({ rows, file, rank, marks, named }: Corner) {
+  const boardTheme = useApp((s) => s.settings?.boardTheme);
+  const pieceSet = useApp((s) => s.settings?.pieceSet) ?? 'cburnett';
+  const theme = BOARD_THEMES[boardTheme ?? DEFAULT_BOARD_THEME] ?? BOARD_THEMES[DEFAULT_BOARD_THEME];
   return (
-    <svg className="imp-art-svg" viewBox="0 0 156 116" aria-hidden>
-      {Array.from({ length: 16 }, (_, i) => {
-        const r = Math.floor(i / 4);
-        const c = i % 4;
-        const dark = (r + c) % 2 === 1;
-        return <rect key={i} x={38 + c * 24} y={10 + r * 24} width="24" height="24" rx="2" fill={dark ? 'rgba(196,181,253,0.19)' : 'rgba(255,255,255,0.05)'} />;
-      })}
-      <circle cx="98" cy="46" r="9" fill="none" stroke="#ffd447" strokeWidth="2.4" />
-      <line x1="50" y1="94" x2="122" y2="22" stroke="#c4b5fd" strokeWidth="2.6" strokeLinecap="round" strokeDasharray="5 4" />
-      <polygon points="126,18 116,20 124,28" fill="#c4b5fd" />
-      <text x="98" y="52" textAnchor="middle" fill="#ffd447" fontSize="15" fontWeight="700">♘</text>
-      <text x="74" y="76" textAnchor="middle" fill="#e9d5ff" fontSize="14" fontWeight="700">♙</text>
-      <text x="122" y="76" textAnchor="middle" fill="#e9d5ff" fontSize="14" fontWeight="700">♙</text>
-      <text x="50" y="100" textAnchor="middle" fill="#ddd6fe" fontSize="15" fontWeight="700">♗</text>
-    </svg>
-  );
-}
-
-function CoordinatesArt() {
-  return (
-    <svg className="imp-art-svg" viewBox="0 0 156 116" aria-hidden>
-      {Array.from({ length: 16 }, (_, i) => {
-        const r = Math.floor(i / 4);
-        const c = i % 4;
-        const dark = (r + c) % 2 === 1;
-        return (
-          <rect
-            key={i}
-            x={38 + c * 24}
-            y={10 + r * 24}
-            width="24"
-            height="24"
-            rx="2"
-            fill={dark ? 'rgba(103,232,249,0.18)' : 'rgba(255,255,255,0.05)'}
-            stroke="rgba(255,255,255,0.1)"
-            strokeWidth="0.7"
-          />
-        );
-      })}
-      <rect x="86" y="34" width="24" height="24" rx="3" fill="rgba(255,212,71,0.28)" stroke="#ffd447" strokeWidth="1.6" />
-      <circle cx="98" cy="46" r="18" fill="none" stroke="rgba(255,212,71,0.35)" strokeWidth="1.2" />
-      <text x="98" y="50" textAnchor="middle" fill="#ffd447" fontSize="11" fontWeight="700" fontFamily="system-ui, sans-serif">e4</text>
-      <text x="74" y="74" textAnchor="middle" fill="#a5f3fc" fontSize="10" fontWeight="600" fontFamily="system-ui, sans-serif">d5</text>
-      <text x="122" y="26" textAnchor="middle" fill="#a5f3fc" fontSize="10" fontWeight="600" fontFamily="system-ui, sans-serif">f6</text>
-    </svg>
+    <span className="imp-corner" style={{ gridTemplateColumns: `repeat(${rows[0].length}, 1fr)` }} aria-hidden>
+      {rows.flatMap((row, r) =>
+        [...row].map((ch, c) => {
+          const square = `${'abcdefgh'[file + c]}${rank - r}`;
+          const marked = marks.includes(square);
+          const piece = ' PNBRQK'.indexOf(ch.toUpperCase());
+          return (
+            <span
+              key={square}
+              style={{ background: (file + c + rank - r) % 2 === 1 ? theme.dark : theme.light, boxShadow: marked ? `inset 0 0 0 40px ${theme.lastFrom}` : undefined }}
+            >
+              {piece > 0 && <img src={pieceUrl(pieceSet, piece + (ch === ch.toLowerCase() ? 8 : 0))} alt="" draggable={false} />}
+              {marked && named && square}
+            </span>
+          );
+        }),
+      )}
+    </span>
   );
 }
 
@@ -212,7 +141,7 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
     if (next !== 'tactics' || !Object.keys(rest).length) useAssistantStore.getState().setPendingTraining(null);
   }, [pendingTraining]);
 
-  // Live progress metrics for the Visual Hub
+  // the progress on the cards
   const { puzzles, ratings, due, streak } = useTactics();
   const endgameSeen = useEndgameSeen();
   const gameProgress = useGameProgress();
@@ -242,6 +171,34 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
     const vals = Object.values(coordsBestMap).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
     return vals.length ? Math.max(...vals) : 0;
   }, [coordsBestMap]);
+
+  const lessons = (done: number, total: number) => (
+    <span className="imp-part">
+      <i style={{ ['--at' as string]: `${(100 * done) / Math.max(1, total)}%` }} />
+      {Lv('{done}/{total} μαθήματα', '{done}/{total} lessons', { done, total })}
+    </span>
+  );
+  const progress: Record<ImprovePage, ReactNode> = {
+    tactics: (
+      <>
+        {(puzzles ?? 0) > 0 && ratings?.standard && <span>{Lv('Βαθμός {n}', 'Rating {n}', { n: Math.round(ratings.standard.rating) })}</span>}
+        {due > 0 && <span className="is-due">{Lv('{n} για επανάληψη', '{n} for review', { n: fmtNum(due) })}</span>}
+        {streak > 0 && (
+          <span>
+            {L('Σερί ημερών', 'Day streak')} {fmtNum(streak)}
+          </span>
+        )}
+      </>
+    ),
+    openings: openingsCount > 0 && (
+      <span>
+        {L('Βάσεις', 'Databases')} {fmtNum(openingsCount)}
+      </span>
+    ),
+    endgame: lessons(endgameDone, endgameTotal),
+    strategy: lessons(strategyDone, strategyTotal),
+    coordinates: coordsBest > 0 && <span>{Lv('Καλύτερο {n}', 'Best {n}', { n: coordsBest })}</span>,
+  };
 
   const openPage = (next: ImprovePage | 'hub') => {
     setPage(next);
@@ -300,133 +257,22 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
               </header>
 
               <div className="imp-hub-grid">
-                <button type="button" className="imp-card is-tactics is-featured" data-guide="nav-tactics" onClick={() => openPage('tactics')}>
-                  <TacticsArt />
-                  <span className="imp-card-txt">
-                    <span className="imp-card-title">
-                      <Puzzle size={20} aria-hidden />
-                      {pageName('tactics')}
-                    </span>
-                    <span className="imp-card-desc">
-                      {L(
-                        'Puzzles με βαθμολογία Glicko-2, έξυπνη επανάληψη, κύκλοι Woodpecker και γύροι χρόνου',
-                        'Solve Glicko-2 puzzles, spaced review, cycles, and timed runs',
-                      )}
-                    </span>
-                    <span className="imp-card-badges">
-                      {(puzzles ?? 0) > 0 && ratings?.standard && (
-                        <span className="imp-hub-pill tnum">
-                          <Trophy size={13} aria-hidden />
-                          {Lv('Βαθμός {n}', 'Rating {n}', { n: Math.round(ratings.standard.rating) })}
+                {PAGES.map((p) => {
+                  const Icon = ICONS[p];
+                  return (
+                    <button key={p} type="button" className={`imp-card is-${p}`} data-guide={`nav-${p}`} onClick={() => openPage(p)}>
+                      <span className="imp-card-txt">
+                        <span className="imp-card-title">
+                          <Icon size={18} strokeWidth={1.75} aria-hidden />
+                          {pageName(p)}
                         </span>
-                      )}
-                      {due > 0 && (
-                        <span className="imp-hub-pill is-accent tnum">
-                          <RotateCcw size={13} aria-hidden />
-                          {Lv('{n} για επανάληψη', '{n} for review', { n: fmtNum(due) })}
-                        </span>
-                      )}
-                      {streak > 0 && (
-                        <span className="imp-hub-pill tnum">
-                          <Flame size={13} aria-hidden />
-                          {fmtNum(streak)} {streak === 1 ? L('μέρα', 'day') : L('μέρες', 'days')}
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                </button>
-
-                <button type="button" className="imp-card is-openings" data-guide="nav-openings" onClick={() => openPage('openings')}>
-                  <OpeningsArt />
-                  <span className="imp-card-txt">
-                    <span className="imp-card-title">
-                      <BookOpen size={19} aria-hidden />
-                      {pageName('openings')}
-                    </span>
-                    <span className="imp-card-desc">
-                      {L(
-                        'Χτίσε ρεπερτόριο με Leela + Maia ή εξασκήσου στις δικές σου γραμμές',
-                        'Build your repertoire with Leela + Maia or drill your own lines',
-                      )}
-                    </span>
-                    <span className="imp-card-badges">
-                      {openingsCount > 0 && (
-                        <span className="imp-hub-pill tnum">
-                          <BookOpen size={13} aria-hidden />
-                          {openingsCount === 1 ? L('1 βάση', '1 database') : L(`${fmtNum(openingsCount)} βάσεις`, `${fmtNum(openingsCount)} databases`)}
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                </button>
-
-                <button type="button" className="imp-card is-endgame" data-guide="nav-endgame" onClick={() => openPage('endgame')}>
-                  <EndgameArt />
-                  <span className="imp-card-txt">
-                    <span className="imp-card-title">
-                      <Crown size={19} aria-hidden />
-                      {pageName('endgame')}
-                    </span>
-                    <span className="imp-card-desc">
-                      {L(
-                        'Μάθε βασικά ματ και φινάλε ή παίξε κρίσιμες θέσεις ενάντια στη μηχανή',
-                        'Master essential checkmates and endgames, or play them vs engine',
-                      )}
-                    </span>
-                    <span className="imp-card-badges">
-                      <span className="imp-hub-pill tnum">
-                        <GraduationCap size={13} aria-hidden />
-                        {Lv('{done}/{total} μαθήματα', '{done}/{total} lessons', { done: endgameDone, total: endgameTotal })}
+                        <span className="imp-card-desc">{pageText(p)}</span>
+                        <span className="imp-card-progress tnum">{progress[p]}</span>
                       </span>
-                    </span>
-                  </span>
-                </button>
-
-                <button type="button" className="imp-card is-strategy" data-guide="nav-strategy" onClick={() => openPage('strategy')}>
-                  <StrategyArt />
-                  <span className="imp-card-txt">
-                    <span className="imp-card-title">
-                      <Compass size={19} aria-hidden />
-                      {pageName('strategy')}
-                    </span>
-                    <span className="imp-card-desc">
-                      {L(
-                        'Σχολιασμένες παρτίδες με διαδραστικές στιγμές «τι θα έπαιζες;»',
-                        'Annotated master games with interactive “what would you play?” moments',
-                      )}
-                    </span>
-                    <span className="imp-card-badges">
-                      <span className="imp-hub-pill tnum">
-                        <GraduationCap size={13} aria-hidden />
-                        {Lv('{done}/{total} μαθήματα', '{done}/{total} lessons', { done: strategyDone, total: strategyTotal })}
-                      </span>
-                    </span>
-                  </span>
-                </button>
-
-                <button type="button" className="imp-card is-coords" data-guide="nav-coordinates" onClick={() => openPage('coordinates')}>
-                  <CoordinatesArt />
-                  <span className="imp-card-txt">
-                    <span className="imp-card-title">
-                      <Grid3x3 size={19} aria-hidden />
-                      {pageName('coordinates')}
-                    </span>
-                    <span className="imp-card-desc">
-                      {L(
-                        'Βρες και ονόμασε τετράγωνα γρήγορα στη σκακιέρα',
-                        'Find & name squares fast on the board',
-                      )}
-                    </span>
-                    <span className="imp-card-badges">
-                      {coordsBest > 0 && (
-                        <span className="imp-hub-pill tnum">
-                          <Trophy size={13} aria-hidden />
-                          {Lv('Καλύτερο {n}', 'Best {n}', { n: coordsBest })}
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                </button>
+                      <BoardCorner {...CORNERS[p]} />
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
