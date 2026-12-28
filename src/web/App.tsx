@@ -12,6 +12,7 @@ import { isDarkUiTheme, isPatternTheme, snowOf, themeOf } from './themes.ts';
 import { applyNotationVars, hiddenTabsOf, notationPrefsOf } from './uiPrefs.ts';
 import { SnowOverlay } from './components/SnowOverlay.tsx';
 import { dropController } from './gameModel.ts';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Toasts } from './components/ui.tsx';
 import { Guide, restartGuide } from './components/Guide.tsx';
 import { FeedbackButton } from './components/FeedbackButton.tsx';
@@ -32,7 +33,6 @@ import { PlayWindow } from './windows/PlayWindow.tsx';
 import { ShareWindow } from './windows/ShareWindow.tsx';
 import { WatchWindow } from './watch/WatchWindow.tsx';
 import { PrepWindow } from './prep/PrepWindow.tsx';
-import { OtbErrorBoundary } from './otb/OtbErrorBoundary.tsx';
 
 const LazyOtbWindow = lazy(() => import('./otb/OtbWindow.tsx'));
 import { markEventsSeen, unseenEvents, useBigEvents, useBigEventsPoll } from './watch/events.ts';
@@ -126,25 +126,25 @@ function useNewVersion(): boolean {
 const TabPane = memo(function TabPane({ tab, isActive, visited }: { tab: Tab; isActive: boolean; visited: boolean }) {
   return (
     <section className={`window${isActive ? ' active' : ''}`}>
-      {tab.kind === 'library' && <LibraryWindow />}
-      {tab.kind === 'db' && <DatabaseWindow tab={tab} />}
-      {tab.kind === 'game' && <BoardWindow tab={tab} active={isActive} />}
-      {tab.kind === 'settings' && <SettingsWindow />}
-      {tab.kind === 'trainer' && <TrainerWindow tab={tab} active={isActive} />}
-      {tab.kind === 'tactics' && visited && <ImproveWindow tab={tab} active={isActive} />}
-      {tab.kind === 'books' && visited && <BooksWindow active={isActive} />}
-      {tab.kind === 'friend' && visited && <PlayWindow active={isActive} />}
-      {tab.kind === 'share' && visited && <ShareWindow active={isActive} />}
-      {tab.kind === 'watch' && visited && <WatchWindow active={isActive} />}
-      {tab.kind === 'prep' && visited && <PrepWindow active={isActive} />}
-      {tab.kind === 'otb' && visited && (
-        <OtbErrorBoundary>
+      <ErrorBoundary>
+        {tab.kind === 'library' && <LibraryWindow />}
+        {tab.kind === 'db' && <DatabaseWindow tab={tab} />}
+        {tab.kind === 'game' && <BoardWindow tab={tab} active={isActive} />}
+        {tab.kind === 'settings' && <SettingsWindow />}
+        {tab.kind === 'trainer' && <TrainerWindow tab={tab} active={isActive} />}
+        {tab.kind === 'tactics' && visited && <ImproveWindow tab={tab} active={isActive} />}
+        {tab.kind === 'books' && visited && <BooksWindow active={isActive} />}
+        {tab.kind === 'friend' && visited && <PlayWindow active={isActive} />}
+        {tab.kind === 'share' && visited && <ShareWindow active={isActive} />}
+        {tab.kind === 'watch' && visited && <WatchWindow active={isActive} />}
+        {tab.kind === 'prep' && visited && <PrepWindow active={isActive} />}
+        {tab.kind === 'otb' && visited && (
           <Suspense fallback={<div className="loading-screen">{L('Φόρτωση τουρνουά OTB…', 'Loading OTB Tournaments…')}</div>}>
             <LazyOtbWindow active={isActive} />
           </Suspense>
-        </OtbErrorBoundary>
-      )}
-      {tab.kind === 'notes' && visited && <ReleaseNotesWindow active={isActive} />}
+        )}
+        {tab.kind === 'notes' && visited && <ReleaseNotesWindow active={isActive} />}
+      </ErrorBoundary>
     </section>
   );
 });
@@ -428,16 +428,20 @@ export function App() {
           <TabPane key={t.id} tab={t} isActive={t.id === active} visited={visited.current.has(t.id)} />
         ))}
       </main>
-      {SOCIAL && !OPEN_KEY && <ChatDock />}
-      {!OPEN_KEY && <AssistantDock />}
-      <McpHost />
-      {SOCIAL && !OPEN_KEY && <SocialNotices />}
-      {SOCIAL && !OPEN_KEY && <InviteGameDialog />}
-      {SOCIAL && !OPEN_KEY && <InviteAnalysisDialog />}
-      {SOCIAL && !OPEN_KEY && <TeamDialogs />}
-      {SOCIAL && <SendFileDialog />}
-      {SOCIAL && !OPEN_KEY && <SafetyDialogs />}
-      <ScreenSnipHost />
+      <ErrorBoundary quiet>{SOCIAL && !OPEN_KEY && <ChatDock />}</ErrorBoundary>
+      <ErrorBoundary quiet>
+        <AssistantDock />
+        <McpHost />
+      </ErrorBoundary>
+      <ErrorBoundary quiet>
+        {SOCIAL && !OPEN_KEY && <SocialNotices />}
+        {SOCIAL && !OPEN_KEY && <InviteGameDialog />}
+        {SOCIAL && !OPEN_KEY && <InviteAnalysisDialog />}
+        {SOCIAL && !OPEN_KEY && <TeamDialogs />}
+        {SOCIAL && <SendFileDialog />}
+        {SOCIAL && !OPEN_KEY && <SafetyDialogs />}
+        <ScreenSnipHost />
+      </ErrorBoundary>
       <Toasts />
       <Guide />
     </div>

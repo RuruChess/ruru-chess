@@ -228,7 +228,6 @@
   "An endgame with only rooks and pawns.": "Um final só com torres e peões.",
   "An opponent's piece is left undefended or not defended enough.": "Uma peça adversária ficou sem defesa ou mal defendida.",
   "An optional download inside “Book to database”. It reads scanned PDFs better than Windows OCR. It needs about 1 GB of memory and is slower (a few seconds per page). Scanned books remain less reliable than digital PDFs.": "Um download opcional dentro de “Livro para banco de dados”. Ele lê PDFs escaneados melhor que o OCR do Windows. Precisa de cerca de 1 GB de memória e é mais lento (alguns segundos por página). Livros escaneados continuam menos confiáveis que PDFs digitais.",
-  "An unexpected error occurred.": "Ocorreu um erro inesperado.",
   "Analyse": "Analisar",
   "Analyse a game together, live, with a link. Your guest joins from their browser with no account and sees moves, variations, arrows, comments and your engine in real time. Includes encrypted voice, multiple cameras, Raise Hand, chat, Owl Emotes and synced video (YouTube, Twitch, Kick).": "Analisem uma partida juntos, ao vivo, com um link. Seu convidado entra pelo navegador, sem conta, e vê lances, variantes, setas, comentários e o seu motor em tempo real. Inclui voz criptografada, várias câmeras, Levantar a mão, chat, Owl Emotes e vídeo sincronizado (YouTube, Twitch, Kick).",
   "Analyse a game together, live. The other person opens the link in their browser and sees what you see: variations, comments, arrows and your engine.": "Analisem uma partida juntos, ao vivo. A outra pessoa abre o link no navegador e vê o que você vê: variantes, comentários, setas e o seu motor.",
@@ -1869,7 +1868,6 @@
   "OK": "OK",
   "OTB Tournaments": "Torneios presenciais",
   "OTB Tournaments & Scouting": "Torneios presenciais e observação de adversários",
-  "OTB Tournaments view error": "Erro na tela de Torneios presenciais",
   "Oceania": "Oceania",
   "Of the day": "Do dia",
   "Offer a draw": "Propor empate",
@@ -4648,5 +4646,6 @@
   "{move}?": "{move}?",
   "Say": "Diga",
   "Say yes or no, or click it": "Diga yes ou no, ou clique",
-  "While it is off, it does not show anywhere in Ruru.": "Enquanto está desligado, ele não aparece em nenhum lugar do Ruru."
+  "While it is off, it does not show anywhere in Ruru.": "Enquanto está desligado, ele não aparece em nenhum lugar do Ruru.",
+  "Something went wrong on this page.": "Algo deu errado nesta página."
 }

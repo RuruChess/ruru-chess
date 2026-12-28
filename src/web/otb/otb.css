@@ -1802,9 +1802,8 @@
   border-top: 1px solid var(--border);
 }
 
-/* Empty states & ErrorBoundary */
-.otb-empty,
-.otb-error-boundary {
+/* Empty states */
+.otb-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1816,15 +1815,13 @@
   color: var(--text-2);
 }
 
-.otb-empty h3,
-.otb-error-card h3 {
+.otb-empty h3 {
   margin: 0;
   font-size: 16px;
   color: var(--text);
 }
 
-.otb-empty p,
-.otb-error-card p {
+.otb-empty p {
   margin: 0;
   max-width: 460px;
   font-size: 13px;
@@ -1836,22 +1833,10 @@
   margin-top: 4px;
 }
 
-.otb-empty-actions button.primary,
-.otb-error-card button.primary {
+.otb-empty-actions button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
-}
-
-.otb-error-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 24px 28px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  background: var(--panel);
 }
 
 .otb-disclaimer {

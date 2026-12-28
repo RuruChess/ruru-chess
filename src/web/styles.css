@@ -278,6 +278,35 @@ button:focus-visible,
   margin-right: auto;
 }
 
+/* a page that could not be drawn (ErrorBoundary.tsx) */
+.page-error {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 36px;
+}
+.page-error-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 460px;
+  padding: 24px 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  text-align: center;
+}
+.page-error-card h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.page-error-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
 .loading-screen {
   display: grid;
   place-items: center;
