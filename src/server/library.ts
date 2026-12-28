@@ -650,7 +650,7 @@ export class Library {
         invalidateTreeCache(e.file);
         job.status = 'done';
       } catch (err) {
-        job.status = 'error';
+        job.status = job.abort.signal.aborted ? 'cancelled' : 'error';
         job.error = (err as Error).message;
       }
       this.onJob(job);
@@ -708,7 +708,7 @@ export class Library {
         invalidateTreeCache(db.file);
         job.status = job.abort.signal.aborted ? 'cancelled' : 'done';
       } catch (err) {
-        job.status = 'error';
+        job.status = job.abort.signal.aborted ? 'cancelled' : 'error';
         job.error = (err as Error).message;
       }
       this.onJob(job);

@@ -44,6 +44,25 @@ describe('detectEncoding', () => {
     expect(detectEncoding(latin1('[Event "Championship of the city"]\n[White "Müller, Karsten"]\n[Black "Anderssen, Adolf"]\n\n1. e4 e5 *\n'))).toBe('windows-1252');
   });
 
+  it('windows-1252: a few accented letters are enough, in a small file too', () => {
+    for (const text of ['[White "M\u00fcller"]\n[Black "Nu\u00f1ez"]\n\n1. e4 {sch\u00f6n} *\n', '1. e4 {\u00e0 c\u00f4t\u00e9, d\u00e9j\u00e0 vu} *', '{M\u00e4ki-Uuro, H\u00e4m\u00e4l\u00e4inen}', '{\u00e9 bom, n\u00e3o \u00e9?}'])
+      expect(detectEncoding(latin1(text)), text).toBe('windows-1252');
+  });
+
+  it('windows-1253: Greek comments between English tags', () => {
+    expect(detectEncoding(greek('[Event "Open tournament of the city"]\n[White "Smith, John"]\n\n1. e4 e5 2. Nf3 Nc6 {καλή κίνηση} *\n'))).toBe('windows-1253');
+  });
+
+  it('windows-1251: Russian and Ukrainian', () => {
+    // letters А-я are offset by 0x350 from their byte value; і and ї have their own
+    const cyrillic = (s: string) => Uint8Array.from(s, (c) => (c === '\u0456' ? 0xb3 : c === '\u0457' ? 0xbf : c.charCodeAt(0) < 128 ? c.charCodeAt(0) : c.charCodeAt(0) - 0x350));
+    const words = (codes: number[][]) => codes.map((w) => String.fromCharCode(...w)).join(' ');
+    // Карпов Анатолий, белые выиграли / Іванчук Василь, гарна партія
+    const russian = words([[0x41a, 0x430, 0x440, 0x43f, 0x43e, 0x432], [0x410, 0x43d, 0x430, 0x442, 0x43e, 0x43b, 0x438, 0x439], [0x431, 0x435, 0x43b, 0x44b, 0x435], [0x432, 0x44b, 0x438, 0x433, 0x440, 0x430, 0x43b, 0x438]]);
+    const ukrainian = words([[0x432, 0x430, 0x43d, 0x447, 0x443, 0x43a], [0x412, 0x430, 0x441, 0x438, 0x43b, 0x44c], [0x433, 0x430, 0x440, 0x43d, 0x430], [0x43f, 0x430, 0x440, 0x442, 0x456, 0x44f]]);
+    for (const text of [russian, ukrainian]) expect(detectEncoding(cyrillic(`[White "${text}"]\n\n1. e4 *\n`))).toBe('windows-1251');
+  });
+
   it('σκέτο ASCII και κενό: UTF-8', () => {
     expect([...atEveryCut(utf8('1. e4 e5 *\n'))]).toEqual(['utf-8']);
   });

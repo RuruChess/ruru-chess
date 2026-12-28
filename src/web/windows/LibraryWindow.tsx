@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FolderOpen, Plus, FilePlus2, Database, Star, Clipboard, FileText, Archive, MoreVertical, X, Folder, ChevronRight, HardDrive, Download, Search, PanelRightClose, PanelRightOpen, BookOpen, Users, Send, RefreshCw, GraduationCap, FolderKanban } from 'lucide-react';
 import { START_FEN } from '../../core/chess.ts';
 import { api, pickFiles, type DbInfo, type JobInfo } from '../api.ts';
-import { L, fmtBytes, fmtNum } from '../i18n.ts';
+import { L, Lv, fmtBytes, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { ContextMenu, Dialog, Field, Progress, type MenuItem } from '../components/ui.tsx';
 import { BookDialog, ImproveDialog, ReferenceDownload, ReindexDialog, UnannotateDialog } from '../components/DbTools.tsx';
@@ -260,13 +260,17 @@ export function LibraryWindow() {
       if (j.kind === 'import' && j.status === 'done') {
         const db = library.find((d) => d.id === j.dbId);
         if (!db) continue; // retry when the list refreshes
+        const { games, skipped } = j.progress;
         toast(
-          j.progress.games === 1
-            ? L(`Έτοιμο: ${db.name} (${fmtNum(j.progress.games)} παρτίδα)`, `Done: ${db.name} (${fmtNum(j.progress.games)} game)`)
-            : L(`Έτοιμο: ${db.name} (${fmtNum(j.progress.games)} παρτίδες)`, `Done: ${db.name} (${fmtNum(j.progress.games)} games)`),
-          'ok',
+          (!games
+            ? Lv('Δεν βρέθηκαν παρτίδες: {name}.', 'No games found: {name}.', { name: db.name })
+            : games === 1
+              ? L(`Έτοιμο: ${db.name} (${fmtNum(games)} παρτίδα)`, `Done: ${db.name} (${fmtNum(games)} game)`)
+              : L(`Έτοιμο: ${db.name} (${fmtNum(games)} παρτίδες)`, `Done: ${db.name} (${fmtNum(games)} games)`)) +
+            (skipped ? ` ${Lv('Έμειναν έξω: {n} (Chess960 ή άλλη παραλλαγή, ή χαλασμένη θέση).', 'Left out: {n} (Chess960 or another variant, or a broken position).', { n: fmtNum(skipped) })}` : ''),
+          games ? 'ok' : 'error',
         );
-        if (mine) openDb(db);
+        if (mine && games) openDb(db);
       } else if (j.kind === 'convert' && j.status === 'done') {
         toast(L(`Η βάση μετατράπηκε στη νέα μορφή: ${j.progress.message ?? ''}`, `Database converted to the new format: ${j.progress.message ?? ''}`), 'ok');
       } else if (j.status === 'error') toast(j.error ?? L('Σφάλμα εισαγωγής', 'Import error'), 'error');

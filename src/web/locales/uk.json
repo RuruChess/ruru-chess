@@ -2101,5 +2101,7 @@
   "While it is off, it does not show anywhere in Ruru.": "Доки він вимкнений, у Ruru його ніде не видно.",
   "Something went wrong on this page.": "На цій сторінці щось пішло не так.",
   "This is not a game (PGN) or a position (FEN).": "Це не партія (PGN) і не позиція (FEN).",
-  "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Браузер не дозволяє читати буфер обміну. Натисніть Ctrl+V на дошці."
+  "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Браузер не дозволяє читати буфер обміну. Натисніть Ctrl+V на дошці.",
+  "No games found: {name}.": "Партій не знайдено: {name}.",
+  "Left out: {n} (Chess960 or another variant, or a broken position).": "Пропущено: {n} (шахи-960 чи інший варіант або пошкоджена позиція)."
 }

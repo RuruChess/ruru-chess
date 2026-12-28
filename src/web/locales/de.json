@@ -2101,5 +2101,7 @@
   "While it is off, it does not show anywhere in Ruru.": "Solange er aus ist, erscheint er nirgends in Ruru.",
   "Something went wrong on this page.": "Auf dieser Seite ist etwas schiefgelaufen.",
   "This is not a game (PGN) or a position (FEN).": "Das ist weder eine Partie (PGN) noch eine Stellung (FEN).",
-  "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Der Browser erlaubt das Lesen der Zwischenablage nicht. Drücke Strg+V auf dem Brett."
+  "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Der Browser erlaubt das Lesen der Zwischenablage nicht. Drücke Strg+V auf dem Brett.",
+  "No games found: {name}.": "Keine Partien gefunden: {name}.",
+  "Left out: {n} (Chess960 or another variant, or a broken position).": "Ausgelassen: {n} (Chess960 oder eine andere Variante, oder eine fehlerhafte Stellung)."
 }

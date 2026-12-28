@@ -2101,5 +2101,7 @@
   "While it is off, it does not show anywhere in Ruru.": "Kapalıyken Ruru’nun hiçbir yerinde görünmez.",
   "Something went wrong on this page.": "Bu sayfada bir şeyler ters gitti.",
   "This is not a game (PGN) or a position (FEN).": "Bu bir oyun (PGN) ya da konum (FEN) değil.",
-  "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Tarayıcı panonun okunmasına izin vermiyor. Tahtanın üzerinde Ctrl+V tuşlarına basın."
+  "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Tarayıcı panonun okunmasına izin vermiyor. Tahtanın üzerinde Ctrl+V tuşlarına basın.",
+  "No games found: {name}.": "Oyun bulunamadı: {name}.",
+  "Left out: {n} (Chess960 or another variant, or a broken position).": "Dışarıda kalan: {n} (Chess960 veya başka bir varyant ya da bozuk bir konum)."
 }

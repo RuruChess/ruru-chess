@@ -181,6 +181,8 @@ class WorkerPool {
   }
 }
 
+const RUSSIAN_BYTES = new Set([0xc0, 0xe0, 0xfb, 0xff, 0xd2]);
+
 /**
  * Detects PGN text encoding from a sample. The sample may cut a multi-byte character in half: with `stream`, a trailing
  * half-character is not treated as invalid (until 22/11 the last 4 bytes were dropped, and if the cut landed inside a
@@ -191,16 +193,37 @@ export function detectEncoding(sample: Uint8Array): string {
     new TextDecoder('utf-8', { fatal: true }).decode(sample, { stream: true });
     return 'utf-8';
   } catch {
-    // not UTF-8: Greek (1253) or Western (1252)?
+    // not UTF-8: Western (1252), Greek (1253) or Russian (1251)?
   }
-  let high = 0;
-  let letters = 0;
+  // Western words mix a few accented letters with plain ones (Müller), Greek and Russian words have no plain ones
+  let mixed = 0;
+  let whole = 0;
+  let greek = 0;
+  let russian = 0;
   for (let i = 0; i < sample.length; i++) {
-    const c = sample[i];
-    if (c >= 0xc1 && c <= 0xfe) high++;
-    else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) letters++;
+    let plain = 0;
+    const from = i;
+    for (; i < sample.length; i++) {
+      const c = sample[i];
+      if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) plain++;
+      else if (c < 0xc0) break;
+    }
+    const high = i - from - plain;
+    if (!high || high + plain < 2) continue;
+    if (plain) {
+      mixed += high;
+      continue;
+    }
+    whole += high;
+    for (let k = from; k < i; k++) {
+      // the stressed vowels of Greek; in Russian the same bytes are rare letters
+      if ((sample[k] >= 0xdc && sample[k] <= 0xdf) || (sample[k] >= 0xfc && sample[k] <= 0xfe)) greek++;
+      // a, y, ya and T of Russian; in Greek the same bytes are rare or do not exist
+      else if (RUSSIAN_BYTES.has(sample[k])) russian++;
+    }
   }
-  return high > letters * 0.05 ? 'windows-1253' : 'windows-1252';
+  if (whole <= mixed) return 'windows-1252';
+  return russian > greek ? 'windows-1251' : 'windows-1253';
 }
 
 /** Offset where the last (possibly incomplete) game in the buffer starts. */

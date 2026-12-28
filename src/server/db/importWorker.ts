@@ -119,6 +119,9 @@ const isStandardVariant = (v: string | undefined) => !v || /^(standard|chess|nor
 function processPgn(seq: number, bytes: Uint8Array, encoding: string, maxPly: number): { msg: BatchResult; transfer: ArrayBuffer[] } {
   const text = new TextDecoder(encoding).decode(bytes);
   const starts = findGameStarts(text);
+  // a file with moves only, without any tags: one game
+  const bare = !starts.length;
+  if (bare) starts.push(0);
   const out = new Collector();
   const sink = createIndexSink(maxPly);
   let skipped = 0;
@@ -127,7 +130,7 @@ function processPgn(seq: number, bytes: Uint8Array, encoding: string, maxPly: nu
     const e = k + 1 < starts.length ? starts[k + 1] : text.length;
     try {
     const { headers, bodyStart } = parseHeaderBlock(text, s, e);
-    if (!Object.keys(headers).length) {
+    if (!bare && !Object.keys(headers).length) {
       skipped++;
       continue;
     }
@@ -147,6 +150,7 @@ function processPgn(seq: number, bytes: Uint8Array, encoding: string, maxPly: nu
       }
     }
     const enc = encodeMovetext(text, bodyStart, e, fen, pos, sink);
+    if (bare && !enc.plies) continue;
     if (!headers.Result || headers.Result === '?') headers.Result = enc.result || '*';
     if (!headers.ECO && eco && !fen) {
       const o = eco.classifyHashes(sink.hashHi, sink.hashLo, sink.count);
