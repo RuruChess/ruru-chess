@@ -120,7 +120,7 @@ const THINKING_ROOM = 8000;
 
 const RETRYABLE_HTTP = new Set([429, 502, 503, 504]);
 
-function sleepAbortable(ms: number, signal?: AbortSignal | null): Promise<void> {
+export function sleepAbortable(ms: number, signal?: AbortSignal | null): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
@@ -138,6 +138,14 @@ function sleepAbortable(ms: number, signal?: AbortSignal | null): Promise<void> 
   });
 }
 
+const RETRY_IN = /(?:retry|try again) in\s+(\d+(?:\.\d+)?)\s*s/i;
+const DAY_LIMIT = /per ?day/i;
+
+/** Free keys have a limit for every minute. Its error says how many seconds are left, and here they are; 0 for any other error. */
+export function limitWait(err: unknown): number {
+  return (err as { waitSeconds?: number }).waitSeconds ?? 0;
+}
+
 /** What the user reads when a request is refused: what to do about it, and the code. */
 function refusal(status: number, detail: string, raw: string): string {
   if (status === 401 || status === 403 || /api key not valid/i.test(detail)) {
@@ -148,7 +156,8 @@ function refusal(status: number, detail: string, raw: string): string {
   }
   if (status === 404) return 'Το μοντέλο AI δεν βρέθηκε. Διάλεξε άλλο στις Ρυθμίσεις. (HTTP 404)';
   if (status === 429) {
-    const seconds = /retry in\s+(\d+(?:\.\d+)?)s/i.exec(detail)?.[1];
+    if (DAY_LIMIT.test(raw)) return 'Έφτασες το όριο της ημέρας στον πάροχο AI. Διάλεξε άλλο μοντέλο στις Ρυθμίσεις ή δοκίμασε αύριο. (HTTP 429)';
+    const seconds = RETRY_IN.exec(detail)?.[1];
     return seconds
       ? `Έφτασες το όριο του παρόχου AI. Δοκίμασε ξανά σε ${Math.ceil(Number(seconds))} δευτερόλεπτα. (HTTP 429)`
       : 'Έφτασες το όριο του παρόχου AI. Δοκίμασε ξανά σε λίγο. (HTTP 429)';
@@ -186,6 +195,10 @@ async function fetchJsonWithTimeout(
           // plain text error
         }
         const err = new Error(scrubSecret(refusal(res.status, detail, text), apiKey));
+        // the limit of the day: more requests now would not help
+        if (res.status === 429 && DAY_LIMIT.test(text)) throw err;
+        const seconds = res.status === 429 ? Math.ceil(Number(RETRY_IN.exec(detail)?.[1] ?? res.headers.get('retry-after')) || 0) : 0;
+        if (seconds > 0 && seconds <= 60) throw Object.assign(err, { waitSeconds: seconds });
         const shouldRetry =
           RETRYABLE_HTTP.has(res.status) &&
           (res.status !== 429 || opts.retry429 !== false) &&
@@ -202,7 +215,7 @@ async function fetchJsonWithTimeout(
       return JSON.parse(text) as Record<string, unknown>;
     } catch (err) {
       const e = err as Error;
-      if (e.name === 'AbortError' && init.signal?.aborted) throw e;
+      if (limitWait(e) || (e.name === 'AbortError' && init.signal?.aborted)) throw e;
       if (e.name === 'AbortError') throw new Error('Λήξη χρόνου αναμονής από τον πάροχο AI.');
       if (attempt < MAX_ATTEMPTS - 1 && /fetch failed|ECONNRESET|ETIMEDOUT/i.test(e.message) && !init.signal?.aborted) {
         lastErr = e;

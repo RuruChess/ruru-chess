@@ -30,7 +30,7 @@ import { parseGames, writeGame } from '../../core/pgn.ts';
 import { extractPositionFacts, type RepertoireSide } from '../../core/repertoire/index.ts';
 import { findLeelaEngine, findStockfishEngine } from '../repertoire.ts';
 import type { AssistantConfigStore } from './config.ts';
-import { callLlmProvider, type LlmTurnMessage } from './providers.ts';
+import { callLlmProvider, limitWait, sleepAbortable, type LlmTurnMessage } from './providers.ts';
 import { createToolRegistry, fitArguments, type AssistantServices, type ToolRunContext } from './registry.ts';
 import { resolveNagToken } from './boardTools.ts';
 import { moreTools, selectToolsForTurn } from './routing.ts';
@@ -269,15 +269,19 @@ export async function runAssistantTurn(
     const left = [...registry.keys()].filter((name) => !offered.has(name));
     tools = [...offered.values()].map((t) => t.schema);
     if (left.length) tools.push(moreTools(left));
-    const res = await llmCall({
-      provider: cfg.provider,
-      model: cfg.model,
-      baseUrl: cfg.baseUrl,
-      apiKey: cfg.apiKey,
-      messages,
-      tools,
-      signal: input.signal,
-    });
+    const request = { provider: cfg.provider, model: cfg.model, baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, messages, tools, signal: input.signal };
+    let res = null;
+    for (let waits = 0; !res; waits++) {
+      try {
+        res = await llmCall(request);
+      } catch (err) {
+        // The steps so far are not lost when a free key reaches the limit of the minute: the turn goes on when the minute is over
+        const seconds = limitWait(err);
+        if (!seconds || waits === 2) throw err;
+        input.onProgress?.({ step: stepCounter + 1, maxSteps: MAX_ROUNDS, tool: 'wait', labelEl: 'Περιμένω το AI', labelEn: 'Waiting for the AI', status: 'running', summary: `${seconds} s` });
+        await sleepAbortable(seconds * 1000, input.signal);
+      }
+    }
 
     if (!res.toolCalls.length) {
       // Now and then a model answers with nothing at all: it gets a second chance
@@ -571,7 +575,7 @@ export async function annotateRepertoireWithAi(
         if ((firstErr as Error).name === 'AbortError' && opts.signal?.aborted) throw firstErr;
         // Single polite retry on HTTP 429 rate-limit before gracefully falling back to clean Phase 1 chapter
         if (/HTTP 429|rate limit|quota/i.test((firstErr as Error).message)) {
-          await sleepMs(1200, opts.signal);
+          await sleepMs(Math.max(1200, limitWait(firstErr) * 1000), opts.signal);
           rawText = await invokeChapter();
         } else {
           throw firstErr;

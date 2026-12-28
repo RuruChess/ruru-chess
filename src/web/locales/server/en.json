@@ -494,6 +494,7 @@
   "Το μοντέλο AI δεν βρέθηκε. Διάλεξε άλλο στις Ρυθμίσεις. (HTTP 404)": "The AI model was not found. Choose another one in Settings. (HTTP 404)",
   "Έφτασες το όριο του παρόχου AI. Δοκίμασε ξανά σε {0} δευτερόλεπτα. (HTTP 429)": "You reached the limit of the AI service. Try again in {0} seconds. (HTTP 429)",
   "Έφτασες το όριο του παρόχου AI. Δοκίμασε ξανά σε λίγο. (HTTP 429)": "You reached the limit of the AI service. Try again in a little while. (HTTP 429)",
+  "Έφτασες το όριο της ημέρας στον πάροχο AI. Διάλεξε άλλο μοντέλο στις Ρυθμίσεις ή δοκίμασε αύριο. (HTTP 429)": "You reached today's limit of the AI service. Choose another model in Settings, or try again tomorrow. (HTTP 429)",
   "Ο πάροχος AI έχει πρόβλημα αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο. (HTTP {0})": "The AI service has a problem right now. Try again in a little while. (HTTP {0})",
   "Το πρόγραμμα AI σε αυτόν τον υπολογιστή δεν απαντά. Άνοιξέ το και δοκίμασε ξανά.": "The AI program on this computer does not answer. Open it and try again.",
   "Δεν υπάρχει σύνδεση με τον πάροχο AI. Έλεγξε το internet και δοκίμασε ξανά.": "No connection to the AI service. Check your internet and try again."

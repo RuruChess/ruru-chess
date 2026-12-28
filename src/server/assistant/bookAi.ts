@@ -52,7 +52,7 @@ import { PositionIndex } from '../db/posindex.ts';
 import { GF_DELETED } from '../db/store.ts';
 import type { Library } from '../library.ts';
 import type { AssistantConfigStore } from './config.ts';
-import { callLlmProvider, type LlmImagePart } from './providers.ts';
+import { callLlmProvider, limitWait, type LlmImagePart } from './providers.ts';
 
 export type BookAiStage = 'exercises' | 'vision' | 'repairs' | 'translating';
 
@@ -129,7 +129,7 @@ async function callJsonBatch(
   } catch (err) {
     if ((err as Error).name === 'AbortError' && opts.signal?.aborted) throw err;
     if (/HTTP 429|rate limit|quota/i.test((err as Error).message)) {
-      await sleepMs(1200, opts.signal);
+      await sleepMs(Math.max(1200, limitWait(err) * 1000), opts.signal);
       return await runOnce();
     }
     throw err;

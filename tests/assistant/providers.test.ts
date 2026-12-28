@@ -209,6 +209,7 @@ describe('what the user reads when the service refuses', () => {
       [400, { error: { message: 'API key not valid. Please pass a valid API key.' } }, 'κλειδί'],
       [400, { error: { message: 'Your credit balance is too low' } }, 'υπόλοιπο'],
       [404, { error: { message: 'model: claude-sonnet-4-5' } }, 'μοντέλο'],
+      [429, { error: { message: 'Requests per day limit exceeded on Free Tier. Please retry in 21.5s.' } }, 'αύριο'],
       [200, '<html>Welcome to the hotel WiFi</html>', 'επικοινωνίας'],
     ];
     for (const [status, body, word] of cases) {
