@@ -1575,7 +1575,6 @@
   "Previous": "Précédent",
   "Previous chapter": "Chapitre précédent",
   "Queen endgames": "Finales de dames",
-  "Quick": "Rapide",
   "Reading fidelity": "Fidélité de lecture",
   "Rebuild": "Recréer",
   "Reference database (GM Specialists):": "Base de référence (spécialistes GM) :",
@@ -1970,7 +1969,6 @@
   "Peek at the board": "Jeter un œil à l'échiquier",
   "Hide board again": "Cacher l'échiquier",
   "Speak last move": "Annoncer le dernier coup",
-  "Tournament (Full)": "Tournoi (Complet)",
   "First owl on the moon!": "Première chouette sur la lune !",
   "peeks: {n}": "coups d'œil : {n}",
   "Blindfold": "À l'aveugle",
@@ -2094,5 +2092,6 @@
   "The speech model is missing: press the microphone": "Il manque le modèle vocal : appuie sur le micro",
   "Not available for this computer ({target}).": "Pas disponible pour cet ordinateur ({target}).",
   "Local voice for AI chat (Whisper)": "Voix locale pour le chat IA (Whisper)",
-  "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Ces modèles Whisper servent uniquement au chat IA de Ruru Assistant (100 % local avec whisper.cpp, en grec et en anglais). Les coups vocaux sur l'échiquier et à l'aveugle utilisent un modèle léger distinct installé en 1 clic depuis le micro de l'échiquier."
+  "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Ces modèles Whisper servent uniquement au chat IA de Ruru Assistant (100 % local avec whisper.cpp, en grec et en anglais). Les coups vocaux sur l'échiquier et à l'aveugle utilisent un modèle léger distinct installé en 1 clic depuis le micro de l'échiquier.",
+  "Normal": "Normal"
 }

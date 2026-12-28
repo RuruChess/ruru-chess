@@ -175,8 +175,10 @@ export class LichessExplorerClient {
   private saveTimer: NodeJS.Timeout | null = null;
   /** Cooldown timestamp after a 429 response so we stop hammering Lichess. */
   private backoffUntil = 0;
-  /** Remember token state that got 401 so we short-circuit cleanly instead of retrying 401s on every node. */
-  private authRejectedFor: string | null | undefined = undefined;
+  /** Remember token state that got 401 on /lichess so we fall back cleanly to public /masters instead of retrying 401s. */
+  private lichessAuthRejectedFor: string | null | undefined = undefined;
+  /** Remember token state that got 401 on /masters so we short-circuit cleanly if masters ever requires auth too. */
+  private mastersAuthRejectedFor: string | null | undefined = undefined;
 
   constructor(opts: ExplorerClientOptions = {}) {
     this.cacheFile = opts.cacheFile === undefined ? path.join(appLocalDir(), 'cache', 'explorer-v1.json') : opts.cacheFile;
@@ -268,12 +270,25 @@ export class LichessExplorerClient {
     opts: { masters?: boolean; speeds?: string; signal?: AbortSignal } = {},
   ): Promise<ExplorerResponse | null> {
     if (opts.signal?.aborted) throw abortError();
-    const { endpoint, ratings, band } = eloToExplorerRatings(elo, Boolean(opts.masters));
+    const token = this.getToken();
+    const forceMasters =
+      Boolean(opts.masters) ||
+      (this.lichessAuthRejectedFor !== undefined && this.lichessAuthRejectedFor === token);
+    const { endpoint, ratings, band } = eloToExplorerRatings(elo, forceMasters);
     const speeds = opts.speeds ?? 'blitz,rapid,classical';
     const key = `${band}|${endpoint === 'lichess' ? speeds : 'otb'}|${normalizeFenKey(fen)}`;
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.ts < CACHE_TTL_MS) {
       return { ...hit.data, cached: true };
+    }
+
+    // If /masters itself rejected this exact auth state, skip live HTTP cleanly
+    if (endpoint === 'masters' && this.mastersAuthRejectedFor !== undefined && this.mastersAuthRejectedFor === token) {
+      return null;
+    }
+    // If currently in 429 cooldown, skip immediately so builds never stall waiting on rate limits
+    if (Date.now() < this.backoffUntil) {
+      return null;
     }
 
     const params = new URLSearchParams({
@@ -287,23 +302,15 @@ export class LichessExplorerClient {
       params.set('speeds', speeds);
       params.set('ratings', ratings);
     }
-    const token = this.getToken();
-    // If this exact auth state (no token or same token) already received 401, skip live HTTP cleanly
-    if (this.authRejectedFor !== undefined && this.authRejectedFor === token) {
-      return null;
-    }
-    // If currently in 429 cooldown, skip immediately so builds never stall waiting on rate limits
-    if (Date.now() < this.backoffUntil) {
-      return null;
-    }
 
     const url = `${this.baseUrl}/${endpoint}?${params.toString()}`;
     const headers: Record<string, string> = {
       Accept: 'application/json',
-      'User-Agent': 'RuruChess/4.2 (+https://ruruchess.com)',
+      'User-Agent': 'RuruChess/4.3 (+https://ruruchess.com)',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
 
+    let fallbackToMasters = false;
     for (let attempt = 0; attempt < 2; attempt++) {
       await this.waitTurn(opts.signal);
       const ac = new AbortController();
@@ -317,7 +324,12 @@ export class LichessExplorerClient {
           signal: ac.signal,
         });
         if (res.status === 401 || res.status === 403) {
-          this.authRejectedFor = token;
+          if (endpoint === 'lichess') {
+            this.lichessAuthRejectedFor = token;
+            fallbackToMasters = true;
+            break;
+          }
+          this.mastersAuthRejectedFor = token;
           return null;
         }
         if (res.status === 429) {
@@ -342,6 +354,9 @@ export class LichessExplorerClient {
         clearTimeout(timer);
         opts.signal?.removeEventListener('abort', onOuterAbort);
       }
+    }
+    if (fallbackToMasters) {
+      return this.query(fen, elo, { ...opts, masters: true });
     }
     return null;
   }

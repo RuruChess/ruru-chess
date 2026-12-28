@@ -1575,7 +1575,6 @@
   "Previous": "Önceki",
   "Previous chapter": "Önceki bölüm",
   "Queen endgames": "Vezir oyunsonları",
-  "Quick": "Hızlı",
   "Reading fidelity": "Okuma doğruluğu",
   "Rebuild": "Yeniden oluştur",
   "Reference database (GM Specialists):": "Referans veritabanı (GM uzmanları):",
@@ -1970,7 +1969,6 @@
   "Peek at the board": "Tahtaya göz at",
   "Hide board again": "Tahtayı tekrar gizle",
   "Speak last move": "Son hamleyi sesli oku",
-  "Tournament (Full)": "Turnuva (Tam)",
   "First owl on the moon!": "Aya ilk varan baykuş!",
   "peeks: {n}": "bakış: {n}",
   "Blindfold": "Körleme",
@@ -2094,5 +2092,6 @@
   "The speech model is missing: press the microphone": "Konuşma modeli eksik: mikrofona bas",
   "Not available for this computer ({target}).": "Bu bilgisayar için kullanılamıyor ({target}).",
   "Local voice for AI chat (Whisper)": "Yapay zeka sohbeti için yerel ses (Whisper)",
-  "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Bu Whisper modelleri yalnızca Ruru Assistant yapay zeka sohbeti içindir (whisper.cpp ile %100 yerel, Yunanca ve İngilizce). Tahtada ve Körleme satrançta sesli hamleler, tahta mikrofonundan tek tıkla kurulan ayrı ve hafif bir model kullanır."
+  "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Bu Whisper modelleri yalnızca Ruru Assistant yapay zeka sohbeti içindir (whisper.cpp ile %100 yerel, Yunanca ve İngilizce). Tahtada ve Körleme satrançta sesli hamleler, tahta mikrofonundan tek tıkla kurulan ayrı ve hafif bir model kullanır.",
+  "Normal": "Normal"
 }

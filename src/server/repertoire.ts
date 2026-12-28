@@ -489,8 +489,8 @@ export function createServerSignals(
   const engines = lib.settings.engines;
   const sfCfg = opts.useStockfish !== false ? findStockfishEngine(engines, lib.settings.defaultEngine) : null;
   const leelaCfg = opts.useLeela !== false ? findLeelaEngine(engines) : null;
-  const sfDepth = Math.max(8, Math.min(20, opts.stockfishDepth ?? 11));
-  const leelaNodes = Math.max(40, Math.min(1200, opts.leelaNodes ?? 65));
+  const sfDepth = Math.max(8, Math.min(20, opts.stockfishDepth ?? 12));
+  const leelaNodes = Math.max(40, Math.min(1200, opts.leelaNodes ?? 80));
 
   const sfCache = new Map<string, SignalStockfish>();
   const leelaCache = new Map<string, Awaited<ReturnType<NonNullable<RepertoireSignals['leela']>>>>();
@@ -554,10 +554,10 @@ export function createServerSignals(
           if (cached) return cached;
           const pos = Position.fromFen(fen);
           const whiteToMove = pos.turn === 0;
-          // Depth + movetime cap: targeted searchmoves checks finish in ~30-80ms; full positions cap at 220ms
+          // Depth + movetime cap: targeted searchmoves checks finish in ~40-100ms; full positions cap at 260ms
           const limits = {
             depth: sfDepth,
-            movetime: cleanMoves ? 160 : 220,
+            movetime: cleanMoves ? 190 : 260,
             ...(cleanMoves ? { searchmoves: cleanMoves } : {}),
           };
           let u: AnalysisUpdate;

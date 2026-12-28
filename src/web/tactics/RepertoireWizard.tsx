@@ -19,7 +19,7 @@ import {
 import { api, onServerEvent, type DbInfo } from '../api.ts';
 import { Lc0Install } from '../components/Lc0Install.tsx';
 import { Dialog, Progress } from '../components/ui.tsx';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, Lt, fmtNum, language, type Texts } from '../i18n.ts';
 import { useLc0 } from '../play/lc0.ts';
 import { reportError } from '../store.ts';
 import { useAssistantStore } from '../assistant/store.ts';
@@ -44,6 +44,20 @@ interface BuildJobPayload {
   result?: RepertoireBuildResult;
   error?: string;
 }
+
+const DEPTH_LIGHT: Texts = {
+  el: 'Ελαφρύ',
+  en: 'Light',
+  de: 'Leicht',
+  es: 'Ligero',
+  fr: 'Léger',
+  pt: 'Leve',
+  ru: 'Лёгкий',
+  tr: 'Hafif',
+  uk: 'Легкий',
+  uz: 'Yengil',
+  zh: '轻量',
+};
 
 const DEFAULT_OPENING: OpeningCatalogEntry = {
   eco: 'C60',
@@ -153,7 +167,8 @@ export function RepertoireWizard({
       setCaps(c);
       setRefDbId((prev) => {
         if (prev && c.referenceDbs.some((d) => d.id === prev)) return prev;
-        const indexed = [...c.referenceDbs].filter((d) => d.indexed).sort((a, b) => b.games - a.games);
+        // Only auto-pick a genuine reference collection (200+ games), never a small generated repertoire
+        const indexed = [...c.referenceDbs].filter((d) => d.indexed && d.games >= 200).sort((a, b) => b.games - a.games);
         return indexed[0]?.id ?? '';
       });
     } catch {
@@ -522,10 +537,9 @@ export function RepertoireWizard({
             <span className="muted small" style={{ alignSelf: 'center', marginRight: 4 }}>{L('Βάθος:', 'Depth:')}</span>
             {(
               [
-                ['quick', L('Γρήγορο', 'Quick')],
-                ['standard', L('Κανονικό', 'Standard')],
-                ['deep', L('Βαθύ', 'Deep')],
-                ['tournament', L('Τουρνουά (Πλήρες)', 'Tournament (Full)')],
+                ['quick', Lt(DEPTH_LIGHT)],
+                ['standard', L('Κανονικό', 'Normal')],
+                ['tournament', L('Βαθύ', 'Deep')],
               ] as Array<[RepertoireDepthMode, string]>
             ).map(([k, label]) => (
               <button

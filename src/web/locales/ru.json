@@ -1575,7 +1575,6 @@
   "Previous": "Назад",
   "Previous chapter": "Предыдущая глава",
   "Queen endgames": "Ферзевые эндшпили",
-  "Quick": "Быстрый",
   "Reading fidelity": "Точность чтения",
   "Rebuild": "Пересобрать",
   "Reference database (GM Specialists):": "Справочная база (GM-специалисты):",
@@ -1970,7 +1969,6 @@
   "Peek at the board": "Взглянуть на доску",
   "Hide board again": "Снова скрыть доску",
   "Speak last move": "Озвучить последний ход",
-  "Tournament (Full)": "Турнир (Полный)",
   "First owl on the moon!": "Первая сова на луне!",
   "peeks: {n}": "взглядов на доску: {n}",
   "Blindfold": "Вслепую",
@@ -2094,5 +2092,6 @@
   "The speech model is missing: press the microphone": "Нет модели речи: нажми на микрофон",
   "Not available for this computer ({target}).": "Недоступно для этого компьютера ({target}).",
   "Local voice for AI chat (Whisper)": "Локальный голос для ИИ-чата (Whisper)",
-  "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Эти модели Whisper предназначены только для ИИ-чата Ruru Assistant (100% локально через whisper.cpp, греческий и английский). Голосовые ходы на доске и в игре вслепую используют отдельную лёгкую модель, которая ставится в 1 клик с микрофона доски."
+  "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Эти модели Whisper предназначены только для ИИ-чата Ruru Assistant (100% локально через whisper.cpp, греческий и английский). Голосовые ходы на доске и в игре вслепую используют отдельную лёгкую модель, которая ставится в 1 клик с микрофона доски.",
+  "Normal": "Обычный"
 }

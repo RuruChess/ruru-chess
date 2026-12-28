@@ -183,4 +183,48 @@ describe('Lichess Explorer client (cache, pacing, 429 retry, AbortController)', 
     expect(fs.existsSync(cacheFile)).toBe(true);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
+
+  it('automatically falls back to /masters when /lichess returns 401 without a token and caches the masters result', async () => {
+    const requestedUrls: string[] = [];
+    const mockFetch: typeof fetch = (async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.includes('/lichess?')) {
+        return new Response(JSON.stringify({ error: 'Missing bearer token' }), { status: 401 });
+      }
+      if (url.includes('/masters?')) {
+        return new Response(
+          JSON.stringify({
+            white: 1200,
+            draws: 800,
+            black: 500,
+            moves: [{ uci: 'e2e4', san: 'e4', white: 700, draws: 500, black: 300 }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('', { status: 404 });
+    }) as typeof fetch;
+
+    const client = new LichessExplorerClient({ cacheFile: null, minGapMs: 0, fetchImpl: mockFetch });
+    const r1 = await client.query(START_FEN, 1600);
+    expect(r1?.band).toBe('masters');
+    expect(r1?.total).toBe(2500);
+    expect(r1?.moves[0].san).toBe('e4');
+    expect(requestedUrls).toHaveLength(2);
+    expect(requestedUrls[0]).toContain('/lichess?');
+    expect(requestedUrls[1]).toContain('/masters?');
+
+    // Second query on same FEN returns cached /masters with 0 extra HTTP calls
+    const r2 = await client.query(START_FEN, 1600);
+    expect(r2?.cached).toBe(true);
+    expect(r2?.band).toBe('masters');
+    expect(requestedUrls).toHaveLength(2);
+
+    // Different FEN skips /lichess directly and queries /masters once
+    const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    await client.query(afterE4, 1600);
+    expect(requestedUrls).toHaveLength(3);
+    expect(requestedUrls[2]).toContain('/masters?');
+  });
 });

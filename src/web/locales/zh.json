@@ -1575,7 +1575,6 @@
   "Previous": "上一节",
   "Previous chapter": "上一章",
   "Queen endgames": "后残局",
-  "Quick": "快速",
   "Reading fidelity": "识别保真度",
   "Rebuild": "重新生成",
   "Reference database (GM Specialists):": "参考棋谱库 (特级大师专家)：",
@@ -1970,7 +1969,6 @@
   "Peek at the board": "偷看棋盘",
   "Hide board again": "再次隐藏棋盘",
   "Speak last move": "播报上一步着法",
-  "Tournament (Full)": "锦标赛（完整）",
   "First owl on the moon!": "第一只登上月亮的猫头鹰！",
   "peeks: {n}": "偷看次数：{n}",
   "Blindfold": "盲棋",
@@ -2094,5 +2092,6 @@
   "The speech model is missing: press the microphone": "缺少语音模型：请点击麦克风",
   "Not available for this computer ({target}).": "不适用于这台电脑（{target}）。",
   "Local voice for AI chat (Whisper)": "AI 聊天本地语音 (Whisper)",
-  "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "这些 Whisper 模型仅用于 Ruru Assistant 的 AI 聊天（通过 whisper.cpp 100% 本地运行，支持希腊语和英语）。棋盘与盲棋语音走子使用独立的轻量模型，可在棋盘麦克风处一键安装。"
+  "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "这些 Whisper 模型仅用于 Ruru Assistant 的 AI 聊天（通过 whisper.cpp 100% 本地运行，支持希腊语和英语）。棋盘与盲棋语音走子使用独立的轻量模型，可在棋盘麦克风处一键安装。",
+  "Normal": "常规"
 }

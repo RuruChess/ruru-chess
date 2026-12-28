@@ -1575,7 +1575,6 @@
   "Previous": "Oldingi",
   "Previous chapter": "Oldingi bob",
   "Queen endgames": "Farzin endshpillari",
-  "Quick": "Tez",
   "Reading fidelity": "O‘qish aniqligi",
   "Rebuild": "Qayta yaratish",
   "Reference database (GM Specialists):": "Ma'lumot bazasi (GM mutaxassislari):",
@@ -1970,7 +1969,6 @@
   "Peek at the board": "Taxtaga bir qarash",
   "Hide board again": "Taxtani yana yashirish",
   "Speak last move": "Oxirgi yurishni aytish",
-  "Tournament (Full)": "Turnir (To'liq)",
   "First owl on the moon!": "Oyga birinchi yetgan boyo'g'li!",
   "peeks: {n}": "taxtaga qarashlar: {n}",
   "Blindfold": "Ko'rmasdan",
@@ -2094,5 +2092,6 @@
   "The speech model is missing: press the microphone": "Nutq modeli yo‘q: mikrofonni bosing",
   "Not available for this computer ({target}).": "Bu kompyuter uchun mavjud emas ({target}).",
   "Local voice for AI chat (Whisper)": "AI chat uchun mahalliy ovoz (Whisper)",
-  "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Ushbu Whisper modellari faqat Ruru Assistant AI chati uchun mo'ljallangan (whisper.cpp bilan 100% mahalliy, grek va ingliz tillarida). Taxtadagi va Ko'r-ko'rona shaxmatdagi ovozli yurishlar taxta mikrofonidan 1 klikda o'rnatiladigan alohida yengil modeldan foydalanadi."
+  "These Whisper models are only for Ruru Assistant AI chat (100% local with whisper.cpp, in Greek and English). Spoken chess moves on the board and in Blindfold use a separate lightweight model installed in 1 click from the board microphone.": "Ushbu Whisper modellari faqat Ruru Assistant AI chati uchun mo'ljallangan (whisper.cpp bilan 100% mahalliy, grek va ingliz tillarida). Taxtadagi va Ko'r-ko'rona shaxmatdagi ovozli yurishlar taxta mikrofonidan 1 klikda o'rnatiladigan alohida yengil modeldan foydalanadi.",
+  "Normal": "Oddiy"
 }
