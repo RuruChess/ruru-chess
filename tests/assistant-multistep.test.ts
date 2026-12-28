@@ -150,6 +150,36 @@ describe('Ruru Assistant multi-step tool chains (4+ sequential steps + confirmat
     expect(lib.entries.some((d) => d.id === oldDb.id)).toBe(true);
   });
 
+  it('asks Stockfish before drawing its own idea arrows, even when the AI skips that step', async () => {
+    const { runAssistantTurn } = await import('../src/server/assistant/agent.ts');
+    const { services, configStore } = await makeEnv();
+    const arrows = { arrows: [{ from: 'e2', to: 'e4' }, { from: 'g1', to: 'f3', color: 'blue' }] };
+    const steps = [
+      { id: 'a1', name: 'board_draw_shapes', arguments: arrows },
+      { id: 'a2', name: 'verify_with_stockfish', arguments: {} },
+      { id: 'a3', name: 'board_draw_shapes', arguments: arrows },
+    ];
+    const results: string[] = [];
+    let offered: string[] = [];
+    const out = await runAssistantTurn(configStore, services, {
+      history: [],
+      message: 'Δείξε μου 2 ιδέες με βελάκια πάνω στη σκακιέρα',
+      lang: 'el',
+      board: { fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1' },
+      callLlm: async ({ messages, tools }): Promise<LlmCallResult> => {
+        offered = (tools ?? []).map((t) => t.name);
+        const last = messages.at(-1)!;
+        if (last.role === 'tool') results.push(last.content);
+        const next = steps.shift();
+        return next ? { text: '', toolCalls: [next] } : { text: 'Δύο ιδέες: ⟨e4⟩ και ⟨Nf3⟩.', toolCalls: [] };
+      },
+    });
+    expect(offered).toContain('verify_with_stockfish');
+    expect(JSON.parse(results[0])).toMatchObject({ ok: false, needsEngineCheck: true });
+    expect(JSON.parse(results[2])).toMatchObject({ ok: true, drawn: 2 });
+    expect(out.reply.uiActions?.map((a) => a.kind)).toEqual(['draw_shapes']);
+  });
+
   it('supports Night Flight (30 puzzles with friends) and all 16 owl bots with Human Play & Blindfold', async () => {
     const { createToolRegistry } = await import('../src/server/assistant/registry.ts');
     const { resolveBotSelection } = await import('../src/server/assistant/trainingPlayTools.ts');

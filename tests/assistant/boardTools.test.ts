@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { START_FEN } from '../../src/core/chess.ts';
 import { detectMessageLanguage, verifySanMentions } from '../../src/core/assistant/verify.ts';
@@ -120,6 +121,50 @@ describe('Phase 1 Full-Hands Assistant: board & navigation tools', () => {
     const bad = await tools.get('board_draw_shapes')!.execute({ squares: [{ square: 'z9' }] }, ctxBad);
     expect(bad.ok).toBe(false);
     expect(ctxBad.uiActions).toEqual([]);
+  });
+
+  it('board_draw_shapes draws its own ideas only after an engine looked at the position', async () => {
+    const draw = tools.get('board_draw_shapes')!;
+    const idea = { arrows: [{ from: 'g1', to: 'f3' }] };
+    for (const userMessage of ['Δείξε μου 2 ιδέες με βελάκια πάνω στη σκακιέρα', 'δείξε μου με βελάκια τι να παίξω', 'show me two ideas with arrows on the board']) {
+      const ctx = makeCtx({ userMessage });
+      const early = await draw.execute(idea, ctx);
+      expect(early, userMessage).toMatchObject({ ok: false, needsEngineCheck: true });
+      expect(ctx.uiActions).toEqual([]);
+      ctx.badges.push({ name: 'verify_with_stockfish', labelEl: 'Stockfish', labelEn: 'Stockfish', ok: true });
+      expect((await draw.execute(idea, ctx)).drawn, userMessage).toBe(1);
+      expect(ctx.uiActions.length).toBe(1);
+    }
+    // the user named the squares, only highlights, or only cleaning: nothing to check
+    expect((await draw.execute({ arrows: [{ from: 'e4', to: 'd5' }] }, makeCtx({ userMessage: 'Βάλε πράσινο βελάκι από e4 στο d5' }))).drawn).toBe(1);
+    expect((await draw.execute({ squares: [{ square: 'd5' }] }, makeCtx({ userMessage: 'δείξε μου τα αδύναμα τετράγωνα στη θέση' }))).drawn).toBe(1);
+    expect((await draw.execute({ clearFirst: true }, makeCtx({ userMessage: 'σβήσε τα βελάκια' }))).ok).toBe(true);
+  });
+
+  it('change_app_settings knows the real board themes and sends dark/light to the app theme', async () => {
+    const set = tools.get('change_app_settings')!;
+    // the web component cannot be loaded without a browser: its theme names are read from the source
+    const source = fs.readFileSync(new URL('../../src/web/components/Board.tsx', import.meta.url), 'utf8');
+    const ids = [...source.split('export const BOARD_THEMES')[1].split('\n};')[0].matchAll(/^  '?([\w-]+)'?: \{/gm)].map((m) => m[1]);
+    expect(ids.length).toBeGreaterThan(5);
+    const schema = set.schema.parameters as { properties: { boardTheme: { enum: string[] } } };
+    expect(schema.properties.boardTheme.enum).toEqual(ids);
+    for (const id of ids) {
+      const ctx = makeCtx();
+      expect((await set.execute({ boardTheme: id }, ctx)).ok).toBe(true);
+      expect(ctx.uiActions).toEqual([{ kind: 'update_settings', patch: { boardTheme: id } }]);
+    }
+    const dark = makeCtx();
+    await set.execute({ boardTheme: 'Dark' }, dark);
+    expect(dark.uiActions).toEqual([{ kind: 'update_settings', uiPatch: { theme: 'dark' } }]);
+    const both = makeCtx();
+    await set.execute({ theme: 'velvet', boardTheme: 'dark' }, both);
+    expect(both.uiActions).toEqual([{ kind: 'update_settings', uiPatch: { theme: 'velvet' } }]);
+    const unknown = makeCtx();
+    const res = await set.execute({ boardTheme: 'walnut', sound: false }, unknown);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('wood-grain');
+    expect(unknown.uiActions).toEqual([]);
   });
 
   it('board_edit_game validates FEN/PGN, filters headers, and supports tree ops', async () => {

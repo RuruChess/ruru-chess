@@ -93,6 +93,8 @@ export interface ToolRunContext {
   rejectedMoveTokens?: Set<string>;
   /** Combined user messages in the conversation (for deterministic missing-Elo / missing-side guards) */
   userTranscript?: string;
+  /** The user's latest message (missing for programs connected over MCP) */
+  userMessage?: string;
 }
 
 /** Deterministic piece-square summary from a FEN so LLMs never misread FEN strings or hallucinate phantom pieces. */

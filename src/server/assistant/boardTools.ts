@@ -15,6 +15,13 @@ import type {
   ConfirmationCard,
 } from '../../core/assistant/types.ts';
 import type { RegisteredTool, ToolRunContext } from './registry.ts';
+import { picksOwnMoves } from './routing.ts';
+
+/** The board themes of Settings (`BOARD_THEMES` in `web/components/Board.tsx`). */
+const BOARD_THEME_IDS = ['wood-grain', 'classic', 'blue', 'green', 'slate', 'wood', 'gray'];
+
+/** Tools that ask an engine about the position. */
+const ENGINE_CHECKS = new Set(['verify_with_stockfish', 'compare_moves_deep', 'audit_game_report', 'analyze_last_game_blunder', 'ask_leela_analysis']);
 
 const SHAPE_COLORS: Record<string, AssistantShapeColor> = {
   r: 'R',
@@ -615,6 +622,14 @@ export function createBoardTools(): RegisteredTool[] {
         if (!shapes.length && !clearFirst) {
           return { ok: false, error: 'No valid arrows or squares provided.', invalid };
         }
+        // Arrows the user did not spell out are the assistant's own ideas: an engine has to look at the position first
+        if (ctx.userMessage && picksOwnMoves(ctx.userMessage) && shapes.some((s) => s.from !== s.to) && !ctx.badges.some((b) => ENGINE_CHECKS.has(b.name))) {
+          return {
+            ok: false,
+            needsEngineCheck: true,
+            instruction: 'Nothing was drawn yet. Call `verify_with_stockfish` for this position first, then call `board_draw_shapes` again with moves from its lines.',
+          };
+        }
         pushUi(ctx, { kind: 'draw_shapes', shapes, ...(clearFirst ? { clearFirst: true } : {}) });
         return { ok: true, drawn: shapes.length, clearedFirst: clearFirst, ...(invalid.length ? { invalid } : {}) };
       },
@@ -975,7 +990,9 @@ export function createBoardTools(): RegisteredTool[] {
             },
             boardTheme: {
               type: 'string',
-              description: 'Board color/wood theme (e.g. "brown", "wood", "green", "blue", "slate", "walnut")',
+              enum: BOARD_THEME_IDS,
+              description:
+                'Colors of the board squares: "wood-grain" (textured wood, the default), "wood" (flat wood), "classic" (plain brown), "blue", "green", "slate" (blue-gray), "gray". For a dark or light app use `theme`.',
             },
             pieceSet: { type: 'string', enum: ['cburnett', 'merida'], description: 'Chess piece set' },
             boardFrame: { type: 'string', enum: ['none', 'wood', 'evergreen'], description: 'Board border frame' },
@@ -1008,7 +1025,13 @@ export function createBoardTools(): RegisteredTool[] {
         const validLangs = new Set(['el', 'en', 'fr', 'de', 'es', 'ru', 'uk', 'tr', 'uz', 'pt', 'zh']);
 
         if (typeof args.theme === 'string' && validThemes.has(args.theme)) uiPatch.theme = args.theme;
-        if (typeof args.boardTheme === 'string' && args.boardTheme.trim()) patch.boardTheme = args.boardTheme.trim().toLowerCase();
+        if (typeof args.boardTheme === 'string' && args.boardTheme.trim()) {
+          const board = args.boardTheme.trim().toLowerCase();
+          if (BOARD_THEME_IDS.includes(board)) patch.boardTheme = board;
+          // "dark", "light", "velvet"... are themes of the whole app
+          else if (validThemes.has(board)) uiPatch.theme ??= board;
+          else return { ok: false, error: `Unknown boardTheme "${board}". Choose one of: ${BOARD_THEME_IDS.join(', ')}.` };
+        }
         if (args.pieceSet === 'cburnett' || args.pieceSet === 'merida') patch.pieceSet = args.pieceSet;
         if (args.boardFrame === 'none' || args.boardFrame === 'wood' || args.boardFrame === 'evergreen') uiPatch.boardFrame = args.boardFrame;
         if (typeof args.showCoordinates === 'boolean') patch.showCoordinates = args.showCoordinates;

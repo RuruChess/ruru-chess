@@ -203,6 +203,13 @@ describe('Phase 3 Full-Hands Assistant: Training, Bots, Shared Analysis, Tournam
     const pureFlip = selectToolsForTurn('Flip the board', [], registry);
     expect(pureFlip.length).toBe(8);
 
+    // A question for a move always gets Stockfish, a colour for the board always gets the settings
+    const offered = (prompt: string) => selectToolsForTurn(prompt, [], registry).map((t) => t.schema.name);
+    for (const prompt of ['τι να παίξω εδώ;', 'δείξε μου με βελάκια τι να παίξω', 'δείξε μου 2 κινήσεις με βελάκια', 'what should I play here?', 'show me two moves on the board', 'arrows for what black should do'])
+      expect(offered(prompt), prompt).toContain('verify_with_stockfish');
+    for (const prompt of ['Κάνε τη σκακιέρα καφέ', 'θέλω πράσινη σκακιέρα', 'make the board green', 'dark mode please'])
+      expect(offered(prompt), prompt).toContain('change_app_settings');
+
     // Safety invariant: every destructive/write DB/game tool MUST be strictly confirm-tier
     const mustBeConfirm = [
       'save_active_game',
