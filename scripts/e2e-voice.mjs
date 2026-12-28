@@ -100,13 +100,17 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     await newBoard();
     page.on('request', note);
     await mic().click();
-    await page.locator('.toast', { hasText: '146 MB' }).waitFor();
+    const box = page.getByRole('dialog', { name: 'Κινήσεις με τη φωνή' });
+    await box.getByText('Πακέτο σκαναρισμένων βιβλίων').waitFor();
+    await box.getByRole('button', { name: /^Λήψη \(1\d\d(\.\d)? MB\)$/ }).waitFor();
     await mic('off').waitFor();
+    await box.getByRole('button', { name: 'Όχι τώρα' }).click();
+    await box.waitFor({ state: 'detached' });
     page.off('request', note);
-    assert(!sent.some((u) => /transcribe|moves/.test(u)), `στάλθηκε ήχος: ${sent.join(', ')}`);
+    assert(!sent.some((u) => /transcribe|moves|install/.test(u)), `στάλθηκε ήχος ή ξεκίνησε λήψη: ${sent.join(', ')}`);
   });
 
-  await page.route('**/api/assistant/moves', (r) => r.fulfill({ json: { ready: true, missingModelMb: 0, missingRuntime: false, learned: false } }));
+  await page.route('**/api/assistant/moves', (r) => r.fulfill({ json: { ready: true, missingModelBytes: 0, missingRuntime: false, learned: false } }));
   await page.route('**/api/assistant/moves/open', (r) => r.fulfill({ json: {} }));
   await page.route('**/api/assistant/moves/learn', (r) => {
     learned.push(r.request().postDataJSON().uci);
@@ -384,8 +388,9 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
   });
 
   await check('Φωνή «Πάτα και μίλα»: ακούει μόνο όσο κρατάω το Space, και το Space μένει για τα κείμενα', async () => {
-    const { ui } = await ok('GET', '/api/settings');
-    await ok('PUT', '/api/settings', { ui: { ...ui, voicePushToTalk: true } });
+    const { ui, showCoordinates } = await ok('GET', '/api/settings');
+    // (the coordinates show which side is below)
+    await ok('PUT', '/api/settings', { showCoordinates: true, ui: { ...ui, voicePushToTalk: true } });
     await page.reload();
     await win().waitFor();
     await newBoard();
@@ -429,7 +434,7 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     page.off('request', note);
     await page.locator('#e2e-text').evaluate((el) => el.remove());
     await leave();
-    await ok('PUT', '/api/settings', { ui });
+    await ok('PUT', '/api/settings', { showCoordinates, ui });
     await page.reload();
     await win().waitFor();
   });

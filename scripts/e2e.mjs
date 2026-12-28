@@ -562,9 +562,16 @@ async function main() {
     await win().getByText('καλείς φίλους και ομάδες', { exact: false }).waitFor();
     assert((await win().getByRole('button', { name: 'Φτιάξε link' }).count()) === 0, 'το «Φτιάξε link» φαίνεται στην Ομάδα');
     await via('Link').click();
-    // Minigames: without the main collection it offers the download
+    // Minigames: a card for each game; without the main collection the race offers the download and cannot start
     await cat('Minigames').click();
-    await win().getByText('Τα παιχνίδια θέλουν puzzles').waitFor();
+    for (const name of ['Σοφή κουκουβάγια', 'Τυφλό Σκάκι']) await win().getByRole('button', { name }).waitFor();
+    await win().getByRole('button', { name: 'Νυχτερινή πτήση' }).click();
+    for (const [mode, begin] of [['Με φίλους', 'Φτιάξε αγώνα με link'], ['Σόλο', 'Ξεκίνα']]) {
+      await win().getByRole('group', { name: 'Τρόπος' }).getByRole('button', { name: mode }).click();
+      await win().getByRole('button', { name: 'Λήψη puzzles' }).waitFor();
+      assert(await win().getByRole('button', { name: begin }).isDisabled(), `το «${begin}» πατιέται χωρίς puzzles`);
+    }
+    await win().getByRole('button', { name: 'Minigames', exact: true }).click();
     // Tournaments: the private tournaments home, without Friend
     await cat('Τουρνουά').click();
     await win().getByRole('heading', { name: 'Ιδιωτικά τουρνουά' }).waitFor();
@@ -612,6 +619,7 @@ async function main() {
       await win().getByRole('tab', { name: 'Minigames', exact: true }).click();
       const card = win().getByRole('button', { name: 'Νυχτερινή πτήση' });
       await card.click();
+      await win().getByRole('button', { name: 'Σόλο' }).click();
       await win().getByRole('button', { name: 'Ξεκίνα' }).click();
       const input = win().getByLabel('Πληκτρολόγηση κίνησης');
       const play = async (id, san) => {
