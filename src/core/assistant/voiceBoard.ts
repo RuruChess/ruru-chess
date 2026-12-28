@@ -4,7 +4,8 @@
  * On a free board it never asks. It plays the best answer, and "no" takes it back and plays the next one. Where a wrong
  * move costs something (mistakes practice, training, a game against the engine) it asks when two answers are close (with
  * a slightly wider margin in Blindfold mode so borderline b/d/e/p files ask aloud instead of silently playing wrong).
- * When it does not know, it asks to hear it again.
+ * A move that was not clear enough to play is asked about anywhere: "d3?", yes or no, or simply the move once more.
+ * When it does not know at all, it asks to hear it again.
  */
 import { Position, moveFrom, moveTo } from '../chess.ts';
 import { LIMIT, type Scored, type SpokenCommand, type SpokenOption } from './spokenMove.ts';
@@ -39,7 +40,8 @@ interface RejectedMove {
 export interface VoiceBoardState {
   asleep: boolean;
   last: SaidMove | null;
-  question: { fen: string; options: SpokenOption[]; heard: Scored[] } | null;
+  /** `confirm`: only the first option is asked, yes or no; the others are what "no" asks next */
+  question: { fen: string; options: SpokenOption[]; heard: Scored[]; confirm?: boolean } | null;
   /** the moves that "no" took back in this position */
   refused: { fen: string; ucis: string[] } | null;
   /** original misheard phrase after undo / takeBack so the immediately re-spoken move teaches learnLetters */
@@ -52,6 +54,8 @@ export type VoiceAct =
   | { do: 'play'; move: SpokenOption; takeBack: boolean; next: SpokenOption | null }
   | { do: 'takeBack' }
   | { do: 'ask'; options: SpokenOption[] }
+  /** "d3?", yes or no */
+  | { do: 'confirm'; move: SpokenOption }
   /** the answer to a list that the board itself has open */
   | { do: 'pick'; index: number }
   | { do: 'command'; command: Exclude<SpokenCommand, 'no' | 'yes'> }
@@ -87,18 +91,33 @@ export interface Rules {
   canTakeBack: boolean;
 }
 
-/** What to do with what was heard, the state after it, and what it teaches about this voice. */
-export function react(s: VoiceBoardState, fen: string, heardNow: readonly Scored[], { careful, strict = false, handsFree, canTakeBack }: Rules): Reaction {
+/**
+ * What to do with what was heard, the state after it, and what it teaches about this voice. `maybe`: the moves it may
+ * have been when nothing was clear.
+ */
+export function react(s: VoiceBoardState, fen: string, heardNow: readonly Scored[], { careful, strict = false, handsFree, canTakeBack }: Rules, maybe: readonly Scored[] = []): Reaction {
   const refusedAt = (at: string) => (s.refused?.fen === at ? s.refused.ucis : []);
   const old = refusedAt(fen);
+  const asked = s.question?.confirm && s.question.fen === fen ? s.question : null;
+  const confirm = (state: VoiceBoardState, options: SpokenOption[], heard: Scored[]): Reaction =>
+    options.length ? { act: { do: 'confirm', move: options[0] }, state: { ...state, question: { fen, options, heard, confirm: true } } } : { act: { do: 'again' }, state: { ...state, question: null } };
   const said = old.length ? heardNow.map((t) => (t.kind === 'move' && old.includes(t.uci) ? { ...t, score: t.score - REFUSED } : t)).sort((a, b) => b.score - a.score) : heardNow;
   const best = said[0];
   const ignore: Reaction = { act: { do: 'nothing' }, state: s };
   if (s.asleep && !(best?.kind === 'command' && best.command === 'wake')) return ignore;
-  if (!best || best.score < LIMIT) return { act: { do: 'again' }, state: s };
+  if (!best || best.score < LIMIT) {
+    const options = maybe.filter(isMove).map(option).filter((o) => !old.includes(o.uci)).slice(0, TRIES);
+    // the same move once more is a yes
+    if (asked && options[0]?.uci === asked.options[0].uci) return answer(s, 0);
+    return options.length ? confirm(s, options, asMoves(maybe)) : { act: { do: 'again' }, state: s };
+  }
+  if (asked && best.kind === 'command' && best.command === 'no') {
+    const [move, ...rest] = asked.options;
+    return confirm({ ...s, refused: { fen, ucis: [...old, move.uci] } }, rest, asked.heard);
+  }
   if (best.kind === 'command' && best.command !== 'no') {
-    // the move stays anyway
-    if (best.command === 'yes') return ignore;
+    // otherwise the move stays anyway
+    if (best.command === 'yes') return asked ? answer(s, 0) : ignore;
     const command = best.command === 'stop' && handsFree ? 'sleep' : best.command;
     const act: VoiceAct = { do: 'command', command };
     if (command === 'wake') return s.asleep ? { act, state: { ...s, asleep: false } } : ignore;
@@ -115,8 +134,8 @@ export function react(s: VoiceBoardState, fen: string, heardNow: readonly Scored
         : (s.rejected ?? null);
       return { act, state: { ...s, last: null, rejected } };
     }
-    // a move taken back is not a move to learn from
-    return { act, state: command === 'back' ? { ...s, last: null } : s };
+    // a move taken back is not a move to learn from, and what was refused there before may be meant this time
+    return { act, state: command === 'back' ? { ...s, last: null, refused: null } : s };
   }
   if (best.kind === 'answer') {
     const q = s.question;
@@ -169,7 +188,7 @@ export function react(s: VoiceBoardState, fen: string, heardNow: readonly Scored
   const [move, ...rest] = tries(moves);
   return {
     act: { do: 'play', move, takeBack: false, next: rest[0] ?? null },
-    state: { ...s, refused, rejected: null, last: { before: fen, after: '', uci: best.uci, rest, heard } },
+    state: { ...s, question: null, refused, rejected: null, last: { before: fen, after: '', uci: best.uci, rest, heard } },
     learn,
   };
 }

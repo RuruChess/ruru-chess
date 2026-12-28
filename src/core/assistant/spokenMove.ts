@@ -110,12 +110,14 @@ export interface Situation {
   before?: string | null;
   /** the options of an open question */
   question?: readonly SpokenOption[] | null;
+  /** "d3?" is open: everything can be said, and "no, golf five" is a move of this position */
+  confirming?: boolean;
   /** it only listens for "wake up" */
   asleep?: boolean;
 }
 
 /** Everything that can be said in this situation. */
-export function sayable({ fen, before, question, asleep }: Situation): Sayable[] {
+export function sayable({ fen, before, question, confirming, asleep }: Situation): Sayable[] {
   // asleep, the other commands are there only to compare: "wake up" must be the best of them
   if (asleep) return [nothing(), ...(['wake', 'undo', 'back', 'forward', 'sleep', 'no', 'stop'] as const).map(command)];
   if (question) {
@@ -135,10 +137,11 @@ export function sayable({ fen, before, question, asleep }: Situation): Sayable[]
       nothing([]),
     ];
   }
+  const withNo = (say: string[]) => say.flatMap((s) => [`no ${s}`, `no, ${s}`]);
   return [
-    ...sayableMoves(fen),
+    ...sayableMoves(fen).map((m) => (confirming ? { ...m, say: [...m.say, ...withNo(m.say)] } : m)),
     // "no, golf five"
-    ...(before ? sayableMoves(before).map((m): Sayable => ({ ...m, kind: 'fix', say: m.say.flatMap((s) => [`no ${s}`, `no, ${s}`]) })) : []),
+    ...(before && !confirming ? sayableMoves(before).map((m): Sayable => ({ ...m, kind: 'fix', say: withNo(m.say) })) : []),
     ...(['no', 'yes', 'undo', 'back', 'forward', 'flip', 'repeat', 'stop', 'sleep', 'wake'] as const).map(command),
     { kind: 'half', say: HALF },
     nothing(),
@@ -198,10 +201,15 @@ const NOTHING_AHEAD = 1;
 const HALF_AHEAD = 3.5;
 /** "Nothing" above this is a breath or a noise (-1 to -4.1), not a move that was not understood (-4.3 or lower). */
 const NOISE = -4.2;
+/** A move that is not clear enough to play is worth the question "d3?" above this, with "nothing" at most so much ahead. */
+const ASK_LIMIT = -18;
+const ASK_NOTHING_AHEAD = 3.5;
 
 export interface Heard {
   /** what it can be, best first; empty when it is no move and no command */
   said: Scored[];
+  /** when `said` is empty: the moves it may have been, best first, to ask about */
+  maybe: Scored[];
   /** it sounds like half a move: the rest may still come */
   half: boolean;
   /** nothing was said, so there is nothing to ask for again */
@@ -213,10 +221,12 @@ export function readScores(things: readonly Sayable[], sentences: readonly strin
   const at = new Map(sentences.map((s, i) => [s, scores[i]]));
   const all = things.map(({ say, ...t }): Scored => ({ ...t, score: sum(say.map((s) => at.get(s) ?? -Infinity)) }));
   const of = (kind: Meaning['kind']) => Math.max(-Infinity, ...all.filter((t) => t.kind === kind).map((t) => t.score));
-  const said = all.filter((t) => t.kind !== 'nothing' && t.kind !== 'half' && t.score > -Infinity);
-  const best = Math.max(-Infinity, ...said.map((t) => t.score));
+  const heard = all.filter((t) => t.kind !== 'nothing' && t.kind !== 'half' && t.score > -Infinity);
+  const best = Math.max(-Infinity, ...heard.map((t) => t.score));
   const [half, none] = [of('half'), of('nothing')];
   const waits = half > Math.max(best, none, LIMIT);
-  if (best < LIMIT || none > best + NOTHING_AHEAD || half > best + HALF_AHEAD) return { said: [], half: waits, noise: none > NOISE };
-  return { half: waits, noise: false, said: said.map((t) => ({ ...t, score: t.score + (letters[letterOf(t)] ?? 0) / TRUST })).sort((a, b) => b.score - a.score) };
+  const said = heard.map((t) => ({ ...t, score: t.score + (letters[letterOf(t)] ?? 0) / TRUST })).sort((a, b) => b.score - a.score);
+  if (best >= LIMIT && none <= best + NOTHING_AHEAD && half <= best + HALF_AHEAD) return { said, maybe: [], half: waits, noise: false };
+  const ask = said[0]?.kind === 'move' && best > ASK_LIMIT && none <= best + ASK_NOTHING_AHEAD && half <= best + HALF_AHEAD;
+  return { said: [], maybe: ask ? said.filter((t) => t.kind === 'move') : [], half: waits, noise: none > NOISE };
 }

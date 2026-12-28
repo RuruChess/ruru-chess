@@ -2099,5 +2099,8 @@
   "Could not open the book file. Pick it manually.": "Не вдалося відкрити файл книги. Виберіть його вручну.",
   "Created tournament:": "Турнір створено:",
   "Checked a moment ago. Try again in a minute.": "Щойно перевірено. Спробуйте ще раз за хвилину.",
-  "Fetch your new games from Lichess and Chess.com now": "Завантажити нові партії з Lichess і Chess.com зараз"
+  "Fetch your new games from Lichess and Chess.com now": "Завантажити нові партії з Lichess і Chess.com зараз",
+  "{move}?": "{move}?",
+  "Say": "Скажіть",
+  "Say yes or no, or click it": "Скажіть yes або no чи натисніть"
 }

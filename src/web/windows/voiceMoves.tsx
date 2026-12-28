@@ -37,6 +37,8 @@ const CLOSE_AFTER_MS = 5 * 60_000;
 const SOUND_TAIL_MS = 250;
 /** People talking in the room should not make it ask all the time. */
 const ASK_AGAIN_IN_A_ROW = 3;
+/** "d3?" goes away by itself: a "yes" much later was for somebody else. */
+const CONFIRM_MS = 12_000;
 
 /** The board, as the voice uses it: everything under the rules of the mouse and the keys. */
 export interface VoiceBoard {
@@ -74,7 +76,8 @@ type Line =
   | { kind: 'played'; san: string; next?: string }
   | { kind: 'text'; text: string }
   | { kind: 'again'; text: string }
-  | { kind: 'ask'; options: SpokenOption[] };
+  | { kind: 'ask'; options: SpokenOption[] }
+  | { kind: 'confirm'; san: string };
 
 export interface VoiceMoves {
   state: 'off' | 'opening' | 'on' | 'asleep' | 'standby' | 'ptt';
@@ -97,6 +100,8 @@ export interface VoiceMoves {
   pushUp: () => void;
   /** by key or mouse; null closes the question. False when there is none */
   answer: (index: number | null) => boolean;
+  /** "d3?" answered with the mouse, like the spoken yes and no */
+  confirm: (yes: boolean) => void;
   /** shows the voice level */
   levelRef: React.RefObject<HTMLSpanElement | null>;
 }
@@ -152,7 +157,12 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   const show = useCallback((l: Line | null, ms = 6000) => {
     clearTimeout(lineTimer.current);
     setLine(l);
-    if (l && l.kind !== 'ask') lineTimer.current = setTimeout(() => setLine(null), ms);
+    if (l?.kind === 'confirm')
+      lineTimer.current = setTimeout(() => {
+        voice.current = { ...voice.current, question: null };
+        setLine(null);
+      }, CONFIRM_MS);
+    else if (l && l.kind !== 'ask') lineTimer.current = setTimeout(() => setLine(null), ms);
   }, []);
 
   const close = useCallback(() => {
@@ -178,6 +188,10 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   }, [refreshStatus]);
 
   const canTakeBack = useCallback(() => mine.current?.node === ctrl.node && mine.current.edits === ctrl.edits, [ctrl]);
+  const rules = useCallback(() => {
+    const { careful, strict, handsFree: free } = now.current;
+    return { careful, strict: Boolean(strict), handsFree: free, canTakeBack: canTakeBack() };
+  }, [canTakeBack]);
 
   const carryOut = useCallback(
     ({ act, state: next, learn }: Reaction) => {
@@ -216,13 +230,18 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
       } else if (act.do === 'ask') {
         show({ kind: 'ask', options: act.options });
         if (b.spokenFeedback) speakAskOptions(act.options.map((o) => o.san), language());
+      } else if (act.do === 'confirm') {
+        show({ kind: 'confirm', san: act.move.san });
+        if (b.spokenFeedback) speakAskOptions([act.move.san], language());
+        else playSayAgain();
       } else if (act.do === 'pick') b.pick(act.index);
       else if (act.do === 'command') {
         const { command } = act;
         if (command === 'stop') return close();
         if (command === 'repeat') {
-          if (voice.current.question && b.spokenFeedback) {
-            speakAskOptions(voice.current.question.options.map((o) => o.san), language());
+          const { question } = voice.current;
+          if (question && b.spokenFeedback) {
+            speakAskOptions(question.options.slice(0, question.confirm ? 1 : undefined).map((o) => o.san), language());
           } else {
             b.repeat?.();
           }
@@ -309,24 +328,21 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
           const { asleep, question, last } = voice.current;
           const before = canTakeBack() && last?.after === node.fen ? last.before : null;
           const wav = bytesToBase64(encodePcm16kWav([sound], rate));
-          const heard = await api.post<Heard>('/api/assistant/moves/hear', { wav, fen: node.fen, before, question: choices ?? question?.options ?? null, asleep }, { signal });
+          const confirming = Boolean(question?.confirm) && !choices;
+          const heard = await api.post<Heard>('/api/assistant/moves/hear', { wav, fen: node.fen, before, question: choices ?? (confirming ? null : question?.options) ?? null, confirming, asleep }, { signal });
           return { heard, node, choices };
         },
         unfinished: ({ heard }) => heard.half,
         done: ({ heard, node, choices }) => {
           // the board changed while it was thinking: the answer was for another position
           if (stopped || node !== ctrl.node || Boolean(choices) !== Boolean(now.current.choices)) return;
-          const { careful, strict, handsFree: free, spokenFeedback } = now.current;
-          const reaction = react(voice.current, ctrl.node.fen, heard.said, {
-            careful,
-            strict: Boolean(strict),
-            handsFree: free,
-            canTakeBack: canTakeBack(),
-          });
+          const { spokenFeedback } = now.current;
+          const reaction = react(voice.current, ctrl.node.fen, heard.said, rules(), misses.current < ASK_AGAIN_IN_A_ROW ? heard.maybe : []);
           if (reaction.act.do !== 'again') {
-            misses.current = 0;
+            misses.current = reaction.act.do === 'confirm' && !heard.said.length ? misses.current + 1 : 0;
             return carryOut(reaction);
           }
+          voice.current = reaction.state;
           const loud = !heard.noise && ++misses.current <= ASK_AGAIN_IN_A_ROW;
           if (loud) {
             if (spokenFeedback) speakPrompt("Didn't catch that, say again.", 'Δεν το κατάλαβα, πες το ξανά.', language());
@@ -361,7 +377,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     } catch (e) {
       fail((e as Error).message);
     }
-  }, [ctrl, canTakeBack, carryOut, close, show]);
+  }, [ctrl, canTakeBack, carryOut, close, rules, show]);
 
   const toggle = useCallback(() => {
     if (mic.current) close();
@@ -465,7 +481,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   const answer = useCallback(
     (index: number | null) => {
       const { question } = voice.current;
-      if (!question || (index !== null && !question.options[index])) return false;
+      if (!question || (index !== null && (!question.options[index] || (question.confirm && index > 0)))) return false;
       if (index === null) {
         voice.current = { ...voice.current, question: null };
         show(null);
@@ -473,6 +489,16 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
       return true;
     },
     [carryOut, show],
+  );
+
+  const confirm = useCallback(
+    (yes: boolean) => {
+      const reaction = react(voice.current, ctrl.node.fen, [{ kind: 'command', command: yes ? 'yes' : 'no', score: 0 }], rules());
+      if (reaction.act.do !== 'again') return carryOut(reaction);
+      voice.current = reaction.state;
+      show(null);
+    },
+    [ctrl, carryOut, rules, show],
   );
 
   const numbers = line?.kind === 'ask' && voice.current.question ? questionSquares(voice.current.question.fen, line.options) : undefined;
@@ -494,6 +520,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
     pushDown,
     pushUp,
     answer,
+    confirm,
     levelRef,
   };
 }
@@ -624,8 +651,18 @@ export function SpeechVoiceSelect({
 
 /** What stands in the place of "White to move" for a while, always in one line. `message`: what the board says itself. */
 export function VoiceLine({ voice, sanOf, message }: { voice: VoiceMoves; sanOf: (san: string) => string; message?: string }) {
-  const { line, answer, numbers } = voice;
+  const { line, answer, confirm, numbers } = voice;
   if (!line) return null;
+  if (line.kind === 'confirm') {
+    return (
+      <span className="voice-line confirm" role="status" title={L('Πες yes ή no στα αγγλικά, ή πάτα το', 'Say yes or no, or click it')}>
+        <b>{Lv('{move};', '{move}?', { move: sanOf(line.san) })}</b>
+        <span className="rest">{L('Πες', 'Say')}</span>
+        <button onClick={() => confirm(true)}>yes</button>
+        <button onClick={() => confirm(false)}>no</button>
+      </span>
+    );
+  }
   if (line.kind === 'ask') {
     return (
       <span className={`voice-line ask${numbers ? ' marked' : ''}`} role="status">

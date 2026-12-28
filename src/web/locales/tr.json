@@ -2099,5 +2099,8 @@
   "Could not open the book file. Pick it manually.": "Kitap dosyası açılamadı. Lütfen elle seçin.",
   "Created tournament:": "Turnuva oluşturuldu:",
   "Checked a moment ago. Try again in a minute.": "Az önce kontrol edildi. Bir dakika sonra tekrar dene.",
-  "Fetch your new games from Lichess and Chess.com now": "Yeni oyunlarını Lichess ve Chess.com'dan şimdi getir"
+  "Fetch your new games from Lichess and Chess.com now": "Yeni oyunlarını Lichess ve Chess.com'dan şimdi getir",
+  "{move}?": "{move}?",
+  "Say": "Söyle:",
+  "Say yes or no, or click it": "yes ya da no de veya tıkla"
 }

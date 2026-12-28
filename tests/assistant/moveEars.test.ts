@@ -117,6 +117,24 @@ describe('spoken moves on this computer', () => {
     expect(said[1]).toMatchObject({ san: 'Nc3' });
   });
 
+  it('one unclear piece does not drop every move: a branch is measured against its own length', async () => {
+    const file = path.join(dir, 'say.onnx');
+    const table = fs.readFileSync(file, 'utf8');
+    const { pieces } = JSON.parse(fs.readFileSync(path.join(dir, 'words.json'), 'utf8')) as { pieces: Record<string, number> };
+    const unclear = JSON.parse(table) as Record<string, Record<string, number>>;
+    unclear[pieces[' knight']] = { [pieces[' f']]: -9.5, [pieces[' c']]: -10.5 };
+    fs.writeFileSync(file, JSON.stringify(unclear));
+    try {
+      open();
+      const { said, maybe } = await ears!.hear(sound, { fen: START_FEN }, never);
+      expect(said).toEqual([]);
+      expect(maybe.slice(0, 2)).toMatchObject([{ san: 'Nf3' }, { san: 'Nc3' }]);
+      expect(maybe[0].score).toBeCloseTo(-0.5 - 9.5 - 0.1 - 0.1, 1);
+    } finally {
+      fs.writeFileSync(file, table);
+    }
+  });
+
   it('a request that is thrown away stops, and the next one is not late', async () => {
     open();
     await ears!.open();

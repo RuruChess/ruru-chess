@@ -121,7 +121,7 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     if (a) asked = r.request().postDataJSON();
     a?.took();
     await a?.until;
-    await r.fulfill(a?.error ? { status: 503, json: { error: a.error } } : { json: { said: a?.said ?? [], half: false, noise: a?.noise ?? !a } }).catch(() => {});
+    await r.fulfill(a?.error ? { status: 503, json: { error: a.error } } : { json: { said: a?.said ?? [], maybe: a?.maybe ?? [], half: false, noise: a?.noise ?? !a } }).catch(() => {});
   });
 
   await check('Φωνή στην ανάλυση: δεν ρωτάει, το «no» παίζει τη δεύτερη, το «no, c4» ό,τι είπα', async () => {
@@ -181,8 +181,43 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     await waitFen(C4);
   });
 
+  await check('Φωνή: κίνηση που δεν ακούστηκε καθαρά τη ρωτάει· «yes» ή ξανά η ίδια την παίζει, «no» ρωτάει την επόμενη', async () => {
+    const maybe = [{ ...d4, score: -15 }, { ...e4, score: -16 }];
+    const confirm = (text) => win().locator('.voice-line.confirm', { hasText: text }).waitFor();
+    const back = async () => {
+      await heard([command('back')]);
+      await waitFen(START);
+    };
+    await back();
+    await heard([], { maybe });
+    await confirm('d4;');
+    await waitFen(START);
+    await heard([command('yes')]);
+    await waitFen(D4);
+    assert(asked.confirming && asked.question === null, 'όσο ρωτάει πρέπει να ακούει και τις άλλες κινήσεις');
+    assert(learned.at(-1) === 'd2d4', `έμαθε ${learned.join(', ')}, όχι την κίνηση που επιβεβαίωσα`);
+    await back();
+    await heard([], { maybe });
+    await confirm('d4;');
+    await heard([], { maybe: maybe.slice(0, 1) });
+    await waitFen(D4);
+    await back();
+    await heard([], { maybe });
+    await heard([command('no')]);
+    await confirm('e4;');
+    await win().locator('.voice-line.confirm').getByRole('button', { name: 'yes' }).click();
+    await waitFen(E4);
+    await back();
+    await heard([], { maybe });
+    await confirm('d4;');
+    await win().locator('.voice-line.confirm').getByRole('button', { name: 'no' }).click();
+    await confirm('e4;');
+    await heard([command('no')]);
+    await line('Δεν το κατάλαβα. Πες το ξανά');
+    await waitFen(START);
+  });
+
   await check('Φωνή: το «no» δεν αγγίζει ό,τι άλλαξε με το ποντίκι, και η καθυστερημένη απάντηση πετιέται', async () => {
-    await heard([command('back')]);
     await waitFen(START);
     await clickMove('e2', 'e4');
     await waitFen(E4);
@@ -199,6 +234,8 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     await waitFen(E4E5);
   });
 
+  // (the chat of the Assistant is one more place with a microphone)
+  await ok('POST', '/api/assistant/config', { enabled: true });
   await check('Φωνή: μία δουλειά κάθε μικρόφωνο, Alt+M κατά το πεδίο, κλείσιμο με την καρτέλα', async () => {
     // (the chat may use the browser's own recognition: here an empty one)
     await page.evaluate(() => {

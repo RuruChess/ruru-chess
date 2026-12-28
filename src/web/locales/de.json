@@ -2099,5 +2099,8 @@
   "Could not open the book file. Pick it manually.": "Die Buchdatei konnte nicht geöffnet werden. Bitte manuell auswählen.",
   "Created tournament:": "Turnier erstellt:",
   "Checked a moment ago. Try again in a minute.": "Gerade erst geprüft. Versuche es in einer Minute erneut.",
-  "Fetch your new games from Lichess and Chess.com now": "Neue Partien jetzt von Lichess und Chess.com holen"
+  "Fetch your new games from Lichess and Chess.com now": "Neue Partien jetzt von Lichess und Chess.com holen",
+  "{move}?": "{move}?",
+  "Say": "Sag",
+  "Say yes or no, or click it": "Sag yes oder no, oder klicke darauf"
 }

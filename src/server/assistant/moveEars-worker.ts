@@ -29,8 +29,8 @@ interface Node {
 
 /** 30 s: the model hears worse with a shorter window, even when the rest of it is silence */
 const WINDOW = 480_000;
-/** a branch this far behind the best is dropped, and at most so many go on */
-const DROP = 8;
+/** a branch this far behind the best one of the same length is dropped, and at most so many go on */
+const DROP = 16;
 const WIDTH = 24;
 
 const die = (): never => {
@@ -123,7 +123,6 @@ async function score(id: number, pcm: Float32Array, hint: string, sentences: str
   };
 
   const scores = sentences.map(() => -Infinity);
-  let best = -Infinity;
   let open: Array<{ node: Node; sum: number; sees: number[] }> = [{ node: treeOf(sentences), sum: 0, sees: head.map((_, i) => i) }];
   let ids = head;
   let pos = head.map((_, i) => i);
@@ -135,8 +134,9 @@ async function score(id: number, pcm: Float32Array, hint: string, sentences: str
     next.forEach((n, i) => {
       n.sum = n.o.sum + lp[i];
       if (n.token === end) scores[n.node.sentence] = n.sum;
-      best = Math.max(best, n.sum);
     });
+    // only against its own length: a short beginning always looks better, and one unclear square would drop every move
+    const best = Math.max(...next.map((n) => n.sum));
     const go = next.filter((n) => n.token !== end && n.sum > best - DROP).sort((a, b) => b.sum - a.sum).slice(0, WIDTH);
     open = go.map((n, i) => ({ node: n.node, sum: n.sum, sees: [...n.o.sees, seen + i] }));
     ids = go.map((n) => n.token);

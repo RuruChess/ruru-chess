@@ -124,6 +124,61 @@ describe('where a wrong move costs something', () => {
   });
 });
 
+describe('a move that was not clear enough', () => {
+  const MAYBE = [move('d3', -15.9), move('Bd3', -16.4), move('e3', -17.4), move('f3', -17.9)];
+  const ask = (rules = FREE, s = newVoiceBoard()) => react(s, 'A', [], rules, MAYBE);
+
+  it('is asked about on every board; "yes" plays it and learns from it', () => {
+    for (const rules of [FREE, CAREFUL, STRICT]) {
+      const { act, state } = ask(rules);
+      expect(act).toEqual({ do: 'confirm', move: { uci: 'd3', san: 'd3' } });
+      const yes = react(state, 'A', [command('yes')], rules);
+      expect(yes.act).toEqual({ do: 'play', move: { uci: 'd3', san: 'd3' }, takeBack: false, next: null });
+      expect(yes.state.question).toBeNull();
+      expect(yes.learn).toEqual({ uci: 'd3', heard: MAYBE });
+    }
+  });
+
+  it('the same move once more is a yes, clear or not; another one is asked or played instead', () => {
+    const { state } = ask();
+    expect(react(state, 'A', [], FREE, [move('d3', -12), move('e3', -12.5)]).act).toMatchObject({ do: 'play', move: { san: 'd3' } });
+    expect(react(state, 'A', [], FREE, [move('e3', -12)]).act).toEqual({ do: 'confirm', move: { uci: 'e3', san: 'e3' } });
+    const clear = react(state, 'A', [move('e4', -0.5)], FREE);
+    expect(clear.act).toMatchObject({ do: 'play', move: { san: 'e4' } });
+    expect(clear.state.question).toBeNull();
+  });
+
+  it('"no" asks the next, three at most, and does not touch the move before', () => {
+    const before = say(newVoiceBoard(), 'Z', [move('d4', -1)], 'A');
+    let r = ask(FREE, before.state);
+    r = react(r.state, 'A', [command('no')], FREE);
+    expect(r.act).toEqual({ do: 'confirm', move: { uci: 'Bd3', san: 'Bd3' } });
+    r = react(r.state, 'A', [command('no')], FREE);
+    expect(r.act).toMatchObject({ do: 'confirm', move: { san: 'e3' } });
+    r = react(r.state, 'A', [command('no')], FREE);
+    expect(r.act).toEqual({ do: 'again' });
+    expect(r.state.question).toBeNull();
+    // none of the three is asked again here, and one more "no" is about the move before
+    expect(react(r.state, 'A', [], FREE, MAYBE).act).toMatchObject({ do: 'confirm', move: { san: 'f3' } });
+    expect(react(r.state, 'A', [command('no')], FREE).act).toEqual({ do: 'takeBack' });
+  });
+
+  it('what was refused can be meant after going back there', () => {
+    let r = react(ask().state, 'A', [command('no')], FREE);
+    r = say(r.state, 'A', [command('yes')], 'B');
+    r = react(r.state, 'B', [command('back')], FREE);
+    expect(react(r.state, 'A', [], FREE, MAYBE).act).toMatchObject({ do: 'confirm', move: { san: 'd3' } });
+  });
+
+  it('noise leaves the question open, cancel and another position close it', () => {
+    const { state } = ask();
+    expect(react(state, 'A', [], FREE)).toEqual({ act: { do: 'again' }, state });
+    expect(react(state, 'A', [command('cancel')], FREE).state.question).toBeNull();
+    expect(moved(state, ['A', 'B']).question).toBeNull();
+    expect(react({ ...state, asleep: true }, 'A', [], FREE, MAYBE).act.do).toBe('nothing');
+  });
+});
+
 describe('sleep', () => {
   it('hears only "wake up"', () => {
     const asleep = react(newVoiceBoard(), 'A', [command('sleep')], FREE).state;

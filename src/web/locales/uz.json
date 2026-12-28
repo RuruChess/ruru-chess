@@ -2099,5 +2099,8 @@
   "Could not open the book file. Pick it manually.": "Kitob faylini ochib bo'lmadi. Uni qo'lda tanlang.",
   "Created tournament:": "Turnir yaratildi:",
   "Checked a moment ago. Try again in a minute.": "Hozirgina tekshirildi. Bir daqiqadan keyin qayta urinib ko‘ring.",
-  "Fetch your new games from Lichess and Chess.com now": "Yangi partiyalaringizni Lichess va Chess.com'dan hozir olish"
+  "Fetch your new games from Lichess and Chess.com now": "Yangi partiyalaringizni Lichess va Chess.com'dan hozir olish",
+  "{move}?": "{move}?",
+  "Say": "Ayting:",
+  "Say yes or no, or click it": "yes yoki no deb ayting yoki bosing"
 }

@@ -1818,7 +1818,8 @@ button:focus-visible,
   display: none;
 }
 
-.voice-line.ask button {
+.voice-line.ask button,
+.voice-line.confirm button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1831,6 +1832,14 @@ button:focus-visible,
   background: var(--panel);
   font-size: 12.5px;
   font-weight: 600;
+}
+
+.voice-line.confirm button {
+  padding: 0 9px;
+}
+
+.voice-line.confirm b {
+  font-size: 14px;
 }
 
 .voice-line.ask i {

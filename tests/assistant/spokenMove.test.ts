@@ -11,7 +11,7 @@ function hear(situation: Situation, scores: Record<string, number>, letters?: Vo
   const sentences = sentencesOf(things);
   for (const s of Object.keys(scores)) expect(sentences, s).toContain(s);
   const heard = readScores(things, sentences, sentences.map((s) => scores[s] ?? -Infinity), letters);
-  return { half: heard.half, said: heard.said.map(nameOf), scores: heard.said.map((t) => t.score) };
+  return { half: heard.half, said: heard.said.map(nameOf), scores: heard.said.map((t) => t.score), maybe: heard.maybe.map(nameOf) };
 }
 const TWO_KNIGHTS = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 0 6';
 const PROMOTION = '8/2P5/8/8/5k2/8/1K6/8 w - - 0 1';
@@ -110,6 +110,24 @@ describe('reading the scores', () => {
   it('a move that was not said well is still a move', () => {
     // measured: "c takes d4"
     expect(hear({ fen: START_FEN }, { d4: -7.7, '': -7.2 }).said).toEqual(['d4']);
+  });
+
+  it('a move that is not clear enough to play is one to ask about, unless "nothing" is far ahead or a command fits better', () => {
+    // measured: "d3" and "pawn takes on f6"
+    expect(hear({ fen: START_FEN }, { d3: -15.9, e3: -17.4, '': -19.9 })).toMatchObject({ said: [], maybe: ['d3', 'e3'] });
+    expect(hear({ fen: START_FEN }, { f3: -8.6, '': -5.3 })).toMatchObject({ said: [], maybe: ['f3'] });
+    expect(hear({ fen: START_FEN }, { f3: -8.6, '': -4.9 }).maybe).toEqual([]);
+    expect(hear({ fen: START_FEN }, { f3: -18.5 }).maybe).toEqual([]);
+    expect(hear({ fen: START_FEN }, { undo: -12, h3: -13 }).maybe).toEqual([]);
+    expect(hear({ fen: START_FEN }, { d3: -1 }).maybe).toEqual([]);
+    expect(hear({ fen: START_FEN, asleep: true }, { undo: -12 }).maybe).toEqual([]);
+  });
+
+  it('while it asks "d3?", "no, golf four" is a move of the same position', () => {
+    const situation = { fen: START_FEN, before: START_FEN, confirming: true };
+    expect(hear(situation, { 'no, golf four': -2, no: -7 }).said).toEqual(['g4', 'no']);
+    expect(hear(situation, { yes: -1 }).said).toEqual(['yes']);
+    expect(hear(situation, { d3: -1 }).said).toEqual(['d3']);
   });
 
   it('half a move waits, and alone it is nothing', () => {

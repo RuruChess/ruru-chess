@@ -47,10 +47,12 @@ describe('sanToSpeech', () => {
     }
   });
 
-  it('askPromptSpeech formats 2 and 3 candidate moves clearly in English and Greek', () => {
+  it('askPromptSpeech formats 1 to 3 candidate moves clearly; the words to answer with are English in both languages', () => {
+    expect(askPromptSpeech(['d3'], 'en')).toBe('Did you mean d 3? Say yes or no.');
+    expect(askPromptSpeech(['d3'], 'el')).toBe('Εννοούσες δέλτα 3; Πες yes ή no.');
     expect(askPromptSpeech(['Bb4', 'Bd4'], 'en')).toBe('Did you mean Bishop b 4 or Bishop d 4? Say one or two.');
     expect(askPromptSpeech(['b4', 'd4', 'g4'], 'en')).toBe('Did you mean b 4, d 4, or g 4? Say one, two, or three.');
-    expect(askPromptSpeech(['Bb4', 'Bd4'], 'el')).toBe('Εννοούσες Αξιωματικός βήτα 4 ή Αξιωματικός δέλτα 4; Πες ένα ή δύο.');
+    expect(askPromptSpeech(['Bb4', 'Bd4'], 'el')).toBe('Εννοούσες Αξιωματικός βήτα 4 ή Αξιωματικός δέλτα 4; Πες one ή two.');
   });
 });
 

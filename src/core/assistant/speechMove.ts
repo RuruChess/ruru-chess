@@ -67,16 +67,16 @@ export function sanToSpeech(san: string, lang: 'el' | 'en' = 'en'): string {
   return parts.join(' ') + check;
 }
 
-/** Builds a spoken disambiguation prompt for 2-3 candidate SAN moves (e.g. "Did you mean Bishop b 4 or Bishop d 4? Say one or two."). */
+/** Builds a spoken question for 1-3 candidate SAN moves (e.g. "Did you mean Bishop b 4 or Bishop d 4? Say one or two."). The answer is always in English. */
 export function askPromptSpeech(sans: readonly string[], lang: 'el' | 'en' = 'en'): string {
   const items = sans.slice(0, 3).map((s) => sanToSpeech(s, lang)).filter(Boolean);
   if (!items.length) return '';
   if (lang === 'el') {
-    if (items.length === 1) return `Εννοούσες ${items[0]}; Πες ένα ή ακύρωση.`;
-    if (items.length === 2) return `Εννοούσες ${items[0]} ή ${items[1]}; Πες ένα ή δύο.`;
-    return `Εννοούσες ${items[0]}, ${items[1]} ή ${items[2]}; Πες ένα, δύο ή τρία.`;
+    if (items.length === 1) return `Εννοούσες ${items[0]}; Πες yes ή no.`;
+    if (items.length === 2) return `Εννοούσες ${items[0]} ή ${items[1]}; Πες one ή two.`;
+    return `Εννοούσες ${items[0]}, ${items[1]} ή ${items[2]}; Πες one, two ή three.`;
   }
-  if (items.length === 1) return `Did you mean ${items[0]}? Say one or cancel.`;
+  if (items.length === 1) return `Did you mean ${items[0]}? Say yes or no.`;
   if (items.length === 2) return `Did you mean ${items[0]} or ${items[1]}? Say one or two.`;
   return `Did you mean ${items[0]}, ${items[1]}, or ${items[2]}? Say one, two, or three.`;
 }

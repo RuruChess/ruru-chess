@@ -84,12 +84,13 @@ export function VoiceCalibrationDialog({ onDone, onClose }: { onDone: () => void
             if (!alive || at !== stepRef.current) return;
             const cur = CALIBRATION_STEPS[at];
             // only the letter may be heard wrong: another move is not what we asked for
-            const [best] = heard.said;
+            const said = heard.said.length ? heard.said : heard.maybe;
+            const [best] = said;
             if (best?.kind !== 'move' || best.san.length !== cur.san.length || best.san[1] !== cur.san[1]) {
               setNote(L('Δεν ακούστηκε καθαρά. Πες το ξανά.', 'Not clear enough. Say it again.'));
               return;
             }
-            void api.post('/api/assistant/moves/learn', { heard: heard.said, uci: cur.uci }).catch(() => {});
+            void api.post('/api/assistant/moves/learn', { heard: said, uci: cur.uci }).catch(() => {});
             learned.current++;
             playSound('notify');
             next();

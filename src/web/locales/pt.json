@@ -4649,5 +4649,8 @@
   "Question {n} of {total}": "Pergunta {n} de {total}",
   "Could not open the book file. Pick it manually.": "Não foi possível abrir o arquivo do livro. Escolha manualmente.",
   "Created tournament:": "Torneio criado:",
-  "Checked a moment ago. Try again in a minute.": "Verificado há instantes. Tente de novo em um minuto."
+  "Checked a moment ago. Try again in a minute.": "Verificado há instantes. Tente de novo em um minuto.",
+  "{move}?": "{move}?",
+  "Say": "Diga",
+  "Say yes or no, or click it": "Diga yes ou no, ou clique"
 }
