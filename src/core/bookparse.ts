@@ -4948,8 +4948,8 @@ const WEAK_RES = [
   /\b([a-h][1-8])[- ](?:pawn|square)\s+(?:is|was|becomes|became|remains|will\s+be)\s+(?:very\s+|quite\s+|a\s+|rather\s+)?(?:weak|vulnerable|a\s+target)/gi,
   /\b(?:backward|isolated|hanging|weak|vulnerable)\s+([a-h][1-8])\b/gi,
   /\bhole\s+(?:on|at)\s+([a-h][1-8])\b/gi,
-  /\bαδυναμ\w*\s+(?:στο\s+|στα\s+|του\s+)?([a-h][1-8])/gi,
-  /\bαδύναμ\w*\s+(?:τετράγωνο\s+|πιόνι\s+)?([a-h][1-8])/gi,
+  /(?<!\p{L})αδυναμ\p{L}*\s+(?:στο\s+|στα\s+|του\s+)?([a-h][1-8])/giu,
+  /(?<!\p{L})αδύναμ\p{L}*\s+(?:τετράγωνο\s+|πιόνι\s+)?([a-h][1-8])/giu,
   /\bSchwäche\w*\s+(?:auf\s+)?([a-h][1-8])/gi,
   /\bschwach\w*\s+(?:Feld\s+|Bauer\s+|Punkt\s+)?([a-h][1-8])/gi,
 ];

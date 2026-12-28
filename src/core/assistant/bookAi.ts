@@ -117,7 +117,7 @@ export interface CommentTranslationSlot {
   text: string;
 }
 
-const SOLUTION_HEAD_RE = /\b(?:solutions?|answers?|keys?|λύσεις|απαντήσεις|l[oö]sungen|soluciones|r[eé]ponses|решения|ответы)\b/i;
+const SOLUTION_HEAD_RE = /(?<!\p{L})(?:solutions?|answers?|keys?|λύσεις|απαντήσεις|l[oö]sungen|soluciones|r[eé]ponses|решения|ответы)(?!\p{L})/iu;
 const MOVE_HINT_RE = /\b\d{1,3}\s?\.(?:\s?\.\.)?\s?(?:O-O(?:-O)?|[KQRBN♔-♟]?[a-h]?[1-8]?x?[a-h][1-8])/;
 
 export function langDisplayName(code: AppLang): string {

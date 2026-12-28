@@ -80,8 +80,8 @@ export function detectRepertoireSide(
     const ev = (meta?.event ?? game.headers.Event ?? '').toLowerCase();
     const w = (meta?.white ?? game.headers.White ?? '').toLowerCase();
     const b = (meta?.black ?? game.headers.Black ?? '').toLowerCase();
-    if (/\b(white|λευκ|blanc|weiß|weiss|blancas|бел)\b/.test(ev)) whiteVotes += 4;
-    if (/\b(black|μα[ύυ]ρ|noir|schwarz|negras|черн|чёрн)\b/.test(ev)) blackVotes += 4;
+    if (/(?<!\p{L})(?:(?:white|blanc|weiß|weiss|blancas)(?!\p{L})|λευκ|бел)/u.test(ev)) whiteVotes += 4;
+    if (/(?<!\p{L})(?:(?:black|noir|schwarz|negras)(?!\p{L})|μα[ύυ]ρ|черн|чёрн)/u.test(ev)) blackVotes += 4;
     if (/ρεπερτ|repert/i.test(w) && !/ρεπερτ|repert/i.test(b)) whiteVotes += 3;
     if (/ρεπερτ|repert/i.test(b) && !/ρεπερτ|repert/i.test(w)) blackVotes += 3;
   }

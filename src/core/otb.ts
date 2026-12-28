@@ -983,13 +983,13 @@ const RAPID_SIDE_RE =
   /(?<![\p{L}\p{N}])(rapid|rapide|rapidas|schnellschach|السريع)(?![\p{L}\p{N}])/iu;
 
 const CLOSED_SECTION_NAME_RE =
-  /(?<![a-zα-ω0-9])(uzavren\w*|closed|invitational|ferme\w*|cerrad\w*|geschlossen\w*|κλειστ\w*)(?![a-zα-ω0-9])/i;
+  /(?<![a-zα-ω0-9])(uzavren\w*|closed|invitational|ferme\w*|cerrad\w*|geschlossen\w*|κλειστ[α-ω]*)(?![a-zα-ω0-9])/i;
 
 const CLOSED_SECTION_BASIS_RE =
   /(?<![a-zα-ω0-9])(invitational|closed\s+round[\s-]?robin)(?![a-zα-ω0-9])/i;
 
 const WOMEN_SECTION_RE =
-  /(?<![a-zα-ω0-9])(women|woman|female|ladies|girls?|w50\+|w65\+|feminin\w*|damen|femenin\w*|γυναικ\w*|κοριτσ\w*)(?![a-zα-ω0-9])/i;
+  /(?<![a-zα-ω0-9])(women|woman|female|ladies|girls?|w50\+|w65\+|feminin\w*|damen|femenin\w*|γυναικ[α-ω]*|κοριτσ[α-ω]*)(?![a-zα-ω0-9])/i;
 
 /**
  * Whether the section is a parallel Blitz/Rapid/Lightning/Solving side-event within a classical tournament

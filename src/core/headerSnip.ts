@@ -32,7 +32,7 @@ export function notNameWord(w: string): boolean {
   return NOT_NAME_RE.test(w) || OPENING_WORD_RE.test(w.replace(/[’‘`]/g, "'"));
 }
 /** words that mean an event and not a site ("USSR Championship", "Moscow ol") */
-const EVENT_WORD_RE = /\b(?:ch|chp|champ|championship|campeonato|meisterschaft|championnat|cup|copa|coupe|pokal|open|aberto|abierto|ol|olympiad|olimp[ií]ada|olympiade|tournament|torneio|torneo|turnier|tournoi|memorial|match|zt|izt|zonal|interzonal|candidates|candidatos|kandidaten|corr|simul|blitz|rapid|r[aá]pido|festival|congress|league|liga|bundesliga|team|world|mundial|wm|em|grand\s?prix|gp|τουρνουά|πρωτάθλημα|ολυμπιάδα)\b/i;
+const EVENT_WORD_RE = /(?<!\p{L})(?:ch|chp|champ|championship|campeonato|meisterschaft|championnat|cup|copa|coupe|pokal|open|aberto|abierto|ol|olympiad|olimp[ií]ada|olympiade|tournament|torneio|torneo|turnier|tournoi|memorial|match|zt|izt|zonal|interzonal|candidates|candidatos|kandidaten|corr|simul|blitz|rapid|r[aá]pido|festival|congress|league|liga|bundesliga|team|world|mundial|wm|em|grand\s?prix|gp|τουρνουά|πρωτάθλημα|ολυμπιάδα)(?!\p{L})/iu;
 
 const LABELS: Array<[RegExp, HeaderTag]> = [
   [/^(?:white|brancas|blancas|weiß|weiss|blancs|λευκά|λευκός)$/i, 'White'],
