@@ -252,6 +252,7 @@ export async function runAssistantTurn(
     virtualFen: input.board?.fen,
     rejectedMoveTokens,
     userTranscript,
+    lastAnswer,
     askedForSideOrElo: namesColour(lastAnswer) || /elo|эло|рейтинг|rating|等级分/i.test(lastAnswer),
     userMessage: input.message,
   };

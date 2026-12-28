@@ -142,6 +142,9 @@ export interface SearchCriteria {
   annotator?: string;
   yearFrom?: number;
   yearTo?: number;
+  /** first and last day, as 20251231 */
+  dateFrom?: number;
+  dateTo?: number;
   eloFrom?: number;
   eloTo?: number;
   /** minimum Elo of both / either player */
@@ -1105,6 +1108,10 @@ export class GameDatabase {
     if (c.yearTo) {
       where.push('date < ?');
       args.push((c.yearTo + 1) * 10000);
+    }
+    if (c.dateFrom || c.dateTo) {
+      where.push('date BETWEEN ? AND ?');
+      args.push(c.dateFrom ?? 1, c.dateTo ?? 99999999);
     }
     if (c.eloFrom) {
       where.push(c.eloBoth ? 'welo >= ? AND belo >= ?' : '(welo >= ? OR belo >= ?)');

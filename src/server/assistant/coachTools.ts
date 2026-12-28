@@ -521,7 +521,7 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
       schema: {
         name: 'build_mistake_puzzle_deck',
         description:
-          'Scans the user\'s recent games in My Games with Stockfish, extracts their biggest concrete tactical turning-point blunders, builds a valid multi-game PGN training/Woodpecker puzzle deck with verified solutions, and emits a 1-click Confirmation Card to save it as a new local puzzle database (never writes without user approval).',
+          'The user wants to solve or retry their own mistakes ("puzzles from my mistakes", "let me retry my blunders"). Scans the user\'s recent games in My Games with Stockfish, extracts their biggest concrete tactical turning-point blunders, builds a valid multi-game PGN training/Woodpecker puzzle deck with verified solutions, and emits a 1-click Confirmation Card to save it as a new local puzzle database (never writes without user approval).',
         parameters: {
           type: 'object',
           properties: {

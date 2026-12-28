@@ -131,7 +131,7 @@ export const moreTools = (left: string[]): LlmToolSchema => ({
 });
 
 /** How many letters of tools fit in the context of a model on this computer, next to the board and the conversation. */
-const TOOLS_LIMIT = 24_000;
+const TOOLS_LIMIT = 25_000;
 
 /**
  * The board always, then the groups whose words are in the message or in the last two, those with the most words first,

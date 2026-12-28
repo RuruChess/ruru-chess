@@ -94,6 +94,8 @@ export interface ToolRunContext {
   rejectedMoveTokens?: Set<string>;
   /** Combined user messages in the conversation (for deterministic missing-Elo / missing-side guards) */
   userTranscript?: string;
+  /** The last answer of the Assistant */
+  lastAnswer?: string;
   /** The last answer of the Assistant asked for the colour or the rating of a repertoire */
   askedForSideOrElo?: boolean;
   /** The user's latest message (missing for programs connected over MCP) */

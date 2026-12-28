@@ -369,6 +369,57 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
     expect(await search({ player: 'Alpha', result: 'loss' })).toBe(0);
     expect(await search({ player: 'Gamma', result: 'lost' })).toBe(1);
     expect(await search({ player: 'Alpha', result: 'great' })).toContain('Unknown result');
+    // and its score too: the wins of White are not the wins of the player
+    expect(await tools.get('search_games')!.execute({ player: 'Alex Alpha' }, makeCtx())).toMatchObject({
+      summarySampled: { whiteWins: 1, draws: 1, blackWins: 1 },
+      scoreOfPlayer: { player: 'Alex Alpha', wins: 2, draws: 1, losses: 0, scorePct: 83.3 },
+    });
+  });
+
+  it('search_games knows days, the length of a game and the Elo of the opponent', async () => {
+    const search = async (args: object) => {
+      const ctx = makeCtx();
+      const r = (await tools.get('search_games')!.execute({ openInDbTab: true, ...args }, ctx)) as { games: Array<{ gameId: number }> };
+      const shown = ctx.uiActions[0] as { filter: { ids?: number[] } } | undefined;
+      return [r.games.map((g) => g.gameId), shown?.filter.ids];
+    };
+    // the newest first
+    expect(await search({})).toEqual([[2, 1, 3], undefined]);
+    expect(await search({ dateFrom: '2025-05-11' })).toEqual([[2], [2]]);
+    expect(await search({ dateFrom: '2024-11-01', dateTo: '2024-11-30' })).toEqual([[3], [3]]);
+    expect(await search({ maxMoves: 3 })).toEqual([[2, 3], undefined]);
+    expect(await search({ minMoves: 4 })).toEqual([[1], undefined]);
+    expect(await search({ player: 'Alpha', opponentEloFrom: 2100, opponentEloTo: 2199 })).toEqual([[3], [3]]);
+    expect(await search({ player: 'Alpha', opponentEloFrom: 2100, result: 'win' })).toEqual([[2], [2]]);
+    // nothing found: no empty list opens, and the model hears that there is none
+    expect(await search({ player: 'Carlsen' })).toEqual([[], undefined]);
+    expect((await tools.get('search_games')!.execute({ player: 'Carlsen' }, makeCtx())).note).toContain('no such game in "My Games", which has 3 games');
+  });
+
+  it('open_game_from_db opens the last game without a number, and never guesses one', async () => {
+    const open = (args: object) => tools.get('open_game_from_db')!.execute({ ...args }, makeCtx());
+    expect(await open({ pick: 'latest' })).toMatchObject({ ok: true, gameId: 2, date: '2025.05.11' });
+    expect(await open({ pick: 'random' })).toMatchObject({ ok: true });
+    expect(await open({})).toMatchObject({ ok: false });
+  });
+
+  it('get_player_stats counts only the opponents and the days that were asked for', async () => {
+    const stats = (args: object) => tools.get('get_player_stats')!.execute({ player: 'Alpha', ...args }, makeCtx());
+    expect(await stats({})).toMatchObject({ sampledGames: 3, score: { wins: 2, draws: 1, losses: 0 } });
+    expect(await stats({ opponentEloFrom: 2100, opponentEloTo: 2199 })).toMatchObject({ sampledGames: 1, score: { wins: 0, draws: 1, losses: 0 } });
+    expect(await stats({ dateFrom: '2025-01-01' })).toMatchObject({ sampledGames: 2, score: { wins: 2 } });
+    expect(await stats({ opponentEloFrom: 2700 })).toMatchObject({ totalGames: 0 });
+  });
+
+  it('renames and deletes only a database that the user spoke of', async () => {
+    const rename = async (userTranscript: string, lastAnswer = '') => {
+      const ctx = makeCtx({ userTranscript, lastAnswer });
+      const r = await tools.get('rename_database')!.execute({ dbId: 'mygames-id', newName: 'Training' }, ctx);
+      return r.error ?? ctx.confirmations.length;
+    };
+    expect(await rename('the database Test should be called Training')).toContain('did not speak of "My Games"');
+    expect(await rename('call my games Training')).toBe(1);
+    expect(await rename('the first one', 'You have one database: My Games.')).toBe(1);
   });
 
   it('tryFastPathBoardMoves plays bare legal chess sequences instantly and rejects questions or illegal moves', () => {

@@ -24,7 +24,8 @@ import { parseGames } from '../../core/pgn.ts';
 import { evalToCp, resolveUserNames } from '../../core/repertoire/index.ts';
 import type { AssistantUiAction, ConfirmationCard } from '../../core/assistant/types.ts';
 import { PositionIndex } from '../db/posindex.ts';
-import { GF_DELETED, type GameRow, type SearchCriteria } from '../db/store.ts';
+import { SPEED_BLITZ, SPEED_CLASSICAL, SPEED_CORR, SPEED_RAPID } from '../db/speed.ts';
+import { GF_DELETED, type GameDatabase, type GameRow, type SearchCriteria } from '../db/store.ts';
 import { treeQuery } from '../db/treePool.ts';
 import type { Library } from '../library.ts';
 import { myGamesOf } from '../mygames.ts';
@@ -87,6 +88,8 @@ const COUNTRY_NAME_TO_ISO: Record<string, string> = {
   uae: 'AE',
 };
 
+const SPEEDS: Record<string, number> = { classical: SPEED_CLASSICAL, rapid: SPEED_RAPID, blitz: SPEED_BLITZ, correspondence: SPEED_CORR };
+
 const OTB_TITLES = new Set<OtbTitle>(['GM', 'IM', 'FM', 'CM', 'WGM', 'WIM', 'WFM', 'WCM']);
 
 function pushUi(ctx: ToolRunContext, ...actions: AssistantUiAction[]): void {
@@ -107,6 +110,15 @@ function normalizeCountryCode(raw: string): string {
   if (/^[A-Za-z]{2}$/.test(t)) return t.toUpperCase();
   return COUNTRY_NAME_TO_ISO[normStr(t)] ?? '';
 }
+
+/** 20250511 -> "2025-05-11", and "2025" when the month is not known. */
+function formatGameDate(dateNum: number): string {
+  const [y, m, d] = [Math.floor(dateNum / 10000), Math.floor(dateNum / 100) % 100, dateNum % 100];
+  return y ? [y, ...(m ? [m, ...(d ? [d] : [])] : [])].map((n) => String(n).padStart(2, '0')).join('-') : '';
+}
+
+/** "2025-05-11" -> 20250511; 0 when it is not a date. */
+const dateNumber = (iso: unknown): number => Number(/^(\d{4})-(\d\d)-(\d\d)$/.exec(String(iso ?? '').trim())?.slice(1).join('')) || 0;
 
 function formatGameYear(dateNum: number): string {
   if (!dateNum) return '';
@@ -174,12 +186,22 @@ export function noDb(lib: Library, ...names: unknown[]) {
   };
 }
 
+/** The user wrote a part of its name, read it in the last answer, or means the database of the open game. */
+function userSpokeOf(db: DbRef, ctx: ToolRunContext): boolean {
+  if (ctx.userTranscript === undefined || db.id === ctx.board?.sourceDbId) return true;
+  const said = normStr(`${ctx.userTranscript}\n${ctx.lastAnswer ?? ''}`);
+  const name = normStr(db.name);
+  const words = name.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
+  return said.includes(name) || words.some((w) => said.includes(w)) || (db.kind === 'mygames' && said.includes('my games'));
+}
+
 /** The database to rename or delete: named by the user, and only one can be meant. */
-function dbToChange(lib: Library, args: Record<string, unknown>): DbRef | ReturnType<typeof noDb> {
+function dbToChange(lib: Library, args: Record<string, unknown>, ctx: ToolRunContext): DbRef | ReturnType<typeof noDb> {
   const asked = askedDb(args.dbId, args.dbName);
   if (!asked.length) return { ...noDb(lib), error: 'Which database? Ask the user, and give its dbId or dbName.' };
   const target = resolveDb(lib, args);
   if (!target) return noDb(lib, ...asked);
+  if (!userSpokeOf(target, ctx)) return { ...noDb(lib), error: `The user did not speak of "${target.name}". Do not take another database in place of the one they named: say which ones there are, and ask.` };
   if (asked.some((n) => n === target.id || normStr(n) === normStr(target.name))) return target;
   const all = lib.list().filter((d) => !d.missing);
   const alike = all.filter((d) => asked.some((n) => normStr(d.name).includes(normStr(n)))).map((d) => d.name);
@@ -209,10 +231,34 @@ function summarizeRows(rows: GameRow[]) {
     result: RESULT_TEXT[r.result] ?? '*',
     eco: r.eco || '',
     event: r.event || '',
-    year: formatGameYear(r.date),
-    plies: r.plies,
+    date: formatGameDate(r.date),
+    moves: Math.ceil(r.plies / 2),
   }));
 }
+
+/** The names of the user in "My Games". */
+function myNames(lib: Library, target: DbRef, db: GameDatabase, ids: ArrayLike<number>): string[] {
+  const { lichess, chesscom } = lib.settings.myGames ?? {};
+  return target.kind === 'mygames' ? resolveUserNames(db.rows(Array.from(ids).slice(-500)), [lichess ?? '', chesscom ?? '']) : [];
+}
+
+/** Is this one of the players? Words in any order, like the search: "Magnus Carlsen" is "Carlsen, Magnus". */
+const isOneOf = (names: string[]) => (name: string) => names.some((n) => normStr(n).split(/[\s,]+/).every((w) => normStr(name).includes(w)));
+
+/** Won, drawn and lost, as the player sees it. */
+function scoreOf(rows: GameRow[], isPlayer: (name: string) => boolean) {
+  const n = { wins: 0, draws: 0, losses: 0 };
+  for (const r of rows) {
+    if (r.result === 2) n.draws++;
+    else if (r.result === 1 || r.result === 3) n[(r.result === 1) === isPlayer(r.white) ? 'wins' : 'losses']++;
+  }
+  const games = n.wins + n.draws + n.losses;
+  return { ...n, scorePct: games ? Math.round(((n.wins + 0.5 * n.draws) / games) * 1000) / 10 : 0 };
+}
+
+/** The newest games first. A huge list stays in the order of its database: sorting it takes too long. */
+const newestFirst = (db: GameDatabase, ids: ArrayLike<number>): number[] =>
+  ids.length > 50_000 ? Array.from(ids).reverse() : Array.from(db.sortIds(Int32Array.from(ids), 'date', true));
 
 function fen4Key(fen: string): string {
   const parts = fen.split(' ');
@@ -501,7 +547,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
       schema: {
         name: 'search_games',
         description:
-          'Searches games inside a local database by player, White/Black, event, ECO code, year range, Elo range, result, annotated flag, or board position FEN. Can also open the filtered database tab in the UI.',
+          'Searches games inside a local database by player, White/Black, event, ECO code, dates, Elo, result, length, speed, annotated flag, or board position FEN. Without a database it searches "My Games", and for a player that is not there also the reference database. Can also open the filtered database tab in the UI.',
         parameters: {
           type: 'object',
           properties: {
@@ -515,7 +561,14 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
             ecoTo: { type: 'string', description: 'End ECO code (e.g. "B19")' },
             yearFrom: { type: 'number', description: 'Minimum year' },
             yearTo: { type: 'number', description: 'Maximum year' },
-            eloFrom: { type: 'number', description: 'Minimum Elo' },
+            dateFrom: { type: 'string', description: 'First day, "YYYY-MM-DD"' },
+            dateTo: { type: 'string', description: 'Last day' },
+            eloFrom: { type: 'number', description: 'Minimum Elo of either player' },
+            opponentEloFrom: { type: 'number', description: 'Minimum Elo of the opponent of `player` (or of the user)' },
+            opponentEloTo: { type: 'number', description: 'Maximum Elo of the opponent' },
+            minMoves: { type: 'number', description: 'Minimum length in moves' },
+            maxMoves: { type: 'number', description: 'Maximum length in moves' },
+            speed: { type: 'string', enum: ['classical', 'rapid', 'blitz', 'correspondence'] },
             result: {
               type: 'string',
               description: 'Result filter: "1-0", "0-1", "1/2-1/2" or "*"; or "win" / "loss" as seen by `player` (in "My Games", by the user)',
@@ -528,7 +581,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           required: [],
         },
       },
-      execute: async (args, ctx) => {
+      execute: async function searchGames(args, ctx) {
         const hasFen = typeof args.fen === 'string' && args.fen.trim().length > 0;
         const target = resolveDb(lib, {
           dbId: args.dbId,
@@ -548,6 +601,11 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         if (typeof args.yearFrom === 'number' && Number.isFinite(args.yearFrom)) criteria.yearFrom = Math.round(args.yearFrom);
         if (typeof args.yearTo === 'number' && Number.isFinite(args.yearTo)) criteria.yearTo = Math.round(args.yearTo);
         if (typeof args.eloFrom === 'number' && Number.isFinite(args.eloFrom)) criteria.eloFrom = Math.round(args.eloFrom);
+        criteria.dateFrom = dateNumber(args.dateFrom) || undefined;
+        criteria.dateTo = dateNumber(args.dateTo) || undefined;
+        if (typeof args.minMoves === 'number' && args.minMoves > 0) criteria.minPlies = Math.round(args.minMoves) * 2 - 1;
+        if (typeof args.maxMoves === 'number' && args.maxMoves > 0) criteria.maxPlies = Math.round(args.maxMoves) * 2;
+        if (typeof args.speed === 'string' && args.speed) criteria.speeds = SPEEDS[args.speed];
         const results = parseResultCodes(args.result);
         const outcome = typeof args.result === 'string' ? /^(win|won|loss|lost|lose)s?$/i.exec(args.result.trim())?.[1][0].toLowerCase() : undefined;
         if (results) criteria.results = results;
@@ -577,21 +635,28 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         }
 
         let matchedIds = h.db.search(criteria);
-        if (outcome) {
+        const who = criteria.player ? [criteria.player] : myNames(lib, target, h.db, matchedIds);
+        const rival = [Number(args.opponentEloFrom) || 1, Number(args.opponentEloTo) || 9999];
+        const byRival = rival[0] > 1 || rival[1] < 9999;
+        if (outcome || byRival) {
           // won or lost: with White one result, with Black the other
-          const { lichess, chesscom } = lib.settings.myGames ?? {};
-          const mine = target.kind === 'mygames' ? resolveUserNames(h.db.rows(Array.from(matchedIds).slice(-500)), [lichess ?? '', chesscom ?? '']) : [];
-          const who = criteria.player ? [criteria.player] : mine;
-          if (!who.length) return { ok: false, error: '"win" and "loss" need the player: give `player`.' };
-          const [asWhite, asBlack] = outcome === 'w' ? [1, 3] : [3, 1];
+          if (!who.length) return { ok: false, error: '"win", "loss" and the Elo of the opponent need the player: give `player`.' };
+          const [asWhite, asBlack] = outcome === 'w' ? [[1], [3]] : outcome ? [[3], [1]] : [criteria.results, criteria.results];
+          const withRival = (ids: Int32Array, elo: 'welo' | 'belo') =>
+            byRival ? h.db.rows(Array.from(ids)).filter((r) => r[elo] >= rival[0] && r[elo] <= rival[1]).map((r) => r.id) : Array.from(ids);
           const ids = who.flatMap((name) => [
-            ...h.db.search({ ...criteria, white: name, results: [asWhite] }),
-            ...h.db.search({ ...criteria, black: name, results: [asBlack] }),
+            ...withRival(h.db.search({ ...criteria, white: name, results: asWhite }), 'belo'),
+            ...withRival(h.db.search({ ...criteria, black: name, results: asBlack }), 'welo'),
           ]);
           matchedIds = Int32Array.from(new Set(ids)).sort();
         }
+        if (!matchedIds.length) {
+          const reference = !hasFen && !askedDb(args.dbId, args.dbName).length && (criteria.player || criteria.white || criteria.black || criteria.event) ? resolveDb(lib, { preferIndexed: true }) : null;
+          if (reference && reference.id !== target.id) return searchGames({ ...args, dbId: reference.id }, ctx);
+          return { ok: true, dbId: target.id, dbName: target.name, totalMatches: 0, games: [], note: `There is no such game in "${target.name}", which has ${target.games} games. Tell the user, and do not repeat the search.` };
+        }
         const limit = typeof args.limit === 'number' ? Math.max(1, Math.min(25, Math.round(args.limit))) : 12;
-        const recentFirst = Array.from(matchedIds).reverse();
+        const recentFirst = newestFirst(h.db, matchedIds);
         const topIds = recentFirst.slice(0, limit);
         const rows = topIds.length ? h.db.rows(topIds).filter((r) => !(r.flags & GF_DELETED)) : [];
 
@@ -610,8 +675,8 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         if (args.openInDbTab === true) {
           const uiFilter: Record<string, unknown> = { ...criteria };
           delete uiFilter.ids;
-          // (the list of games has no filter for "won" and "lost")
-          if (outcome) uiFilter.ids = Array.from(matchedIds).slice(-5000);
+          // (the list of games has no filter for won and lost, days, and the Elo of the opponent)
+          if (outcome || byRival || criteria.dateFrom || criteria.dateTo) uiFilter.ids = Array.from(matchedIds).slice(-5000);
           pushUi(ctx, {
             kind: 'open_db_tab',
             dbId: target.id,
@@ -627,6 +692,8 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           dbName: target.name,
           totalMatches: matchedIds.length,
           summarySampled: { whiteWins: wWins, draws, blackWins: bWins, sampled: statRows.length },
+          // the wins of White are not the wins of the player
+          ...(who.length ? { scoreOfPlayer: { player: who.join(', '), ...scoreOf(statRows, isOneOf(who)) } } : {}),
           games: summarizeRows(rows),
         };
       },
@@ -637,24 +704,30 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
       labelEn: 'Open game',
       schema: {
         name: 'open_game_from_db',
-        description: 'Opens a specific game from a local database directly in a Board tab so the user can view or analyze it.',
+        description: 'Opens a game from a local database directly in a Board tab so the user can view or analyze it: by its gameId from a result that you have already seen, or the newest one, or any one.',
         parameters: {
           type: 'object',
           properties: {
             dbId: { type: 'string', description: 'Database ID' },
             dbName: { type: 'string', description: 'Database name (if dbId omitted)' },
-            gameId: { type: 'number', description: 'Numeric game ID from search_games' },
+            gameId: { type: 'number', description: 'Numeric game ID that search_games gave. Never a guess: the third game of a list is not game 3' },
+            pick: { type: 'string', enum: ['latest', 'random'], description: 'In place of gameId: "latest" for "my last game", "random" for any game' },
             ply: { type: 'number', description: 'Optional starting ply to jump to on open' },
           },
-          required: ['gameId'],
+          required: [],
         },
       },
       execute: async (args, ctx) => {
-        const gameId = typeof args.gameId === 'number' ? Math.round(args.gameId) : parseInt(String(args.gameId ?? ''), 10);
-        if (!Number.isFinite(gameId) || gameId <= 0) return { ok: false, error: 'Invalid gameId.' };
         const target = resolveDb(lib, { dbId: args.dbId, dbName: args.dbName, preferMyGames: !args.dbId && !args.dbName });
         if (!target) return noDb(lib, args.dbId, args.dbName);
         const h = lib.handle(target.id);
+        let gameId = typeof args.gameId === 'number' ? Math.round(args.gameId) : parseInt(String(args.gameId ?? ''), 10);
+        if (args.pick === 'latest' || args.pick === 'random') {
+          const ids = h.db.search({ deleted: false });
+          if (!ids.length) return { ok: false, error: `"${target.name}" has no games.` };
+          gameId = args.pick === 'latest' ? newestFirst(h.db, ids)[0] : ids[crypto.randomInt(ids.length)];
+        }
+        if (!Number.isFinite(gameId) || gameId <= 0) return { ok: false, error: 'Give the gameId from search_games, or pick.' };
         const stored = h.db.getGame(gameId);
         if (!stored) return { ok: false, error: `Game #${gameId} not found in ${target.name}.` };
         const w = stored.headers.White || '?';
@@ -731,29 +804,38 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
       labelEn: 'Player stats',
       schema: {
         name: 'get_player_stats',
-        description: 'Computes performance statistics for a player inside a local database (White/Black win rates, top ECO openings, best and weakest openings). Defaults to "My Games".',
+        description: 'Computes performance statistics for a player inside a local database (White/Black win rates, top, best and weakest openings), also against a rating or in a period. Defaults to the user in "My Games".',
         parameters: {
           type: 'object',
           properties: {
-            player: { type: 'string', description: 'Player name or username' },
+            player: { type: 'string', description: 'Player name or username. Leave it out for the user' },
+            opponentEloFrom: { type: 'number', description: 'Minimum Elo of the opponents (1800 for "1800s")' },
+            opponentEloTo: { type: 'number', description: 'Maximum Elo of the opponents (1899 for "1800s")' },
+            dateFrom: { type: 'string', description: 'First day, "YYYY-MM-DD"' },
+            dateTo: { type: 'string', description: 'Last day' },
             dbId: { type: 'string', description: 'Optional database ID' },
             dbName: { type: 'string', description: 'Optional database name (defaults to My Games)' },
           },
-          required: ['player'],
+          required: [],
         },
       },
       execute: async (args) => {
-        const player = String(args.player ?? '').trim();
-        if (!player) return { ok: false, error: 'Player name is required.' };
         const target = resolveDb(lib, { dbId: args.dbId, dbName: args.dbName, preferMyGames: !args.dbId && !args.dbName });
         if (!target) return noDb(lib, args.dbId, args.dbName);
         const h = lib.handle(target.id);
-        const ids = h.db.search({ player, deleted: false });
-        if (!ids.length) return { ok: true, dbName: target.name, player, totalGames: 0 };
-        const sampled = Array.from(ids).reverse().slice(0, 1200);
-        const rows = h.db.rows(sampled).filter((r) => !(r.flags & GF_DELETED));
-        const qNorm = normStr(player);
-        const isMatch = (name: string) => normStr(name).includes(qNorm) || qNorm.split(/\s+/).every((w) => normStr(name).includes(w));
+        const asked = String(args.player ?? '').trim();
+        const names = asked ? [asked] : myNames(lib, target, h.db, h.db.search({ deleted: false }));
+        if (!names.length) return { ok: false, error: 'Whose statistics? Give `player`.' };
+        const player = names.join(', ');
+        const isMatch = isOneOf(names);
+        const period = { dateFrom: dateNumber(args.dateFrom) || undefined, dateTo: dateNumber(args.dateTo) || undefined };
+        const rival = [Number(args.opponentEloFrom) || 0, Number(args.opponentEloTo) || 9999];
+        const ids = newestFirst(h.db, [...new Set(names.flatMap((name) => Array.from(h.db.search({ player: name, deleted: false, ...period }))))]);
+        const rows = h.db.rows(ids.slice(0, 5000)).filter((r) => {
+          const elo = isMatch(r.white) ? r.belo : r.welo;
+          return elo >= rival[0] && elo <= rival[1];
+        }).slice(0, 1200);
+        if (!rows.length) return { ok: true, dbName: target.name, player, totalGames: 0 };
 
         const white = { games: 0, wins: 0, draws: 0, losses: 0 };
         const black = { games: 0, wins: 0, draws: 0, losses: 0 };
@@ -804,6 +886,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           player,
           totalGames: ids.length,
           sampledGames: white.games + black.games,
+          score: scoreOf(rows, isMatch),
           asWhite: { ...white, scorePct: pct(white) },
           asBlack: { ...black, scorePct: pct(black) },
           topOpenings: topPlayed,
@@ -1056,7 +1139,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
       execute: async (args, ctx) => {
         const newName = String(args.newName ?? '').trim();
         if (!newName) return { ok: false, error: 'newName is required.' };
-        const target = dbToChange(lib, args);
+        const target = dbToChange(lib, args, ctx);
         if (!('id' in target)) return target;
         const card: ConfirmationCard = {
           id: crypto.randomUUID().slice(0, 10),
@@ -1099,7 +1182,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         },
       },
       execute: async (args, ctx) => {
-        const target = dbToChange(lib, args);
+        const target = dbToChange(lib, args, ctx);
         if (!('id' in target)) return target;
         const gameIds = Array.isArray(args.gameIds)
           ? args.gameIds.map((x) => Math.round(Number(x))).filter((n) => Number.isFinite(n) && n > 0)
