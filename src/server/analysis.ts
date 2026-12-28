@@ -275,10 +275,10 @@ export class AnalysisManager {
   private sessions = new Map<string, Session>();
   /** per-session start/stop sequence: a start waiting for engine startup will not overtake a newer stop/start */
   private seq = new Map<string, number>();
+  private last = 0;
   private bump(sessionId: string): number {
-    const n = (this.seq.get(sessionId) ?? 0) + 1;
-    this.seq.set(sessionId, n);
-    return n;
+    this.seq.set(sessionId, ++this.last);
+    return this.last;
   }
   readonly jobs = new Map<string, GameAnalysisJob>();
   /** running full-game analyses: their engine instance and immediate abort callback */
@@ -322,9 +322,17 @@ export class AnalysisManager {
   /** Starts (or updates the position for) an infinite analysis. */
   async start(sessionId: string, engineId: string, fen: string, multipv: number): Promise<{ engine: string }> {
     const my = this.bump(sessionId);
-    const s = await this.session(sessionId, engineId);
+    const current = () => this.seq.get(sessionId) === my;
+    let s: Session;
+    try {
+      s = await this.session(sessionId, engineId);
+    } catch (e) {
+      // its engine closed while it was starting, because the window closed or chose another engine: nothing went wrong
+      if (!current()) return { engine: '' };
+      throw e;
+    }
     const name = s.engine.identity.name;
-    if (this.seq.get(sessionId) !== my) return { engine: name };
+    if (!current()) return { engine: name };
     s.now = { fen, multipv: Math.max(1, Math.min(10, multipv)) };
     if (!this.pauses) this.run(s);
     return { engine: name };

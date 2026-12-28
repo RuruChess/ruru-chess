@@ -80,3 +80,24 @@ describe('pausing the live analysis', () => {
     expect(steps()).toBe('w stop');
   });
 });
+
+describe('an engine that is still starting', () => {
+  it('closes without an error when its window closes or chooses another engine', async () => {
+    const other = { ...config, id: 'other' } as EngineConfig;
+    m = new AnalysisManager(() => [config, other]);
+    const closed = m.start('board', 'fake', START, 1);
+    m.close('board');
+    await expect(closed).resolves.toEqual({ engine: '' });
+
+    const first = m.start('board', 'fake', START, 1);
+    const second = m.start('board', 'other', AFTER_E4, 1);
+    await expect(first).resolves.toEqual({ engine: '' });
+    await expect(second).resolves.toEqual({ engine: 'Fake' });
+    await until('b');
+  });
+
+  it('still says when it does not start by itself', async () => {
+    m = new AnalysisManager(() => [{ ...config, path: path.join(dir, 'missing.exe') } as EngineConfig]);
+    await expect(m.start('board', 'fake', START, 1)).rejects.toThrow('missing.exe');
+  });
+});
