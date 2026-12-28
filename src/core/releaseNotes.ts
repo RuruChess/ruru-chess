@@ -43,21 +43,21 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     version: '5.0.0',
     date: { el: 'Δεκέμβριος 2026', en: 'December 2026' },
     headline: {
-      el: 'Ruru Chess 5.0: 16 Κουκουβάγιες με Maia-2, Τυφλό Σκάκι με Φωνή, Minigames, Ιδιωτικά Τουρνουά, Visual Hub & Βοηθός AI',
-      en: 'Ruru Chess 5.0: 16 Owl Bots with Maia-2, Blindfold Voice Chess, Minigames, Private Tournaments, Visual Hub & AI Assistant',
+      el: 'Ruru Chess 5.0: 16 Κουκουβάγιες με Maia-2, Τυφλό Σκάκι με Φωνή, Minigames, Ιδιωτικά Τουρνουά & Νέα Βελτίωση',
+      en: 'Ruru Chess 5.0: 16 Owl Bots with Maia-2, Blindfold Voice Chess, Minigames, Private Tournaments & a New Improve Hub',
     },
     subtitle: {
-      el: '16 κουκουβάγιες bots με προαιρετικό πακέτο Ανθρώπινου Παιξίματος (Maia-2), Τυφλό Σκάκι με τοπική φωνή και εκφώνηση, 2 νέα κοινωνικά minigames («Νυχτερινή πτήση» και «Σοφή Κουκουβάγια»), ιδιωτικά τουρνουά, νέο Improve Visual Hub, χτίσιμο ρεπερτορίου με έλεγχο αποκλίσεων, Βοηθός AI που γίνεται και προπονητής, σύνδεση MCP, Προβολή Βιβλίου, βάσεις HIARCS (.hce) και Πορτογαλικά Βραζιλίας.',
-      en: '16 owl bots with optional Human Play (Maia-2), Blindfold Chess with local voice moves and speech, 2 new social minigames (Night Flight and Wise Owl), private tournaments, a new Improve Visual Hub, a repertoire builder with a deviation check, an AI Assistant that is also a coach, an MCP connection, Book View, HIARCS databases (.hce), and Brazilian Portuguese.',
+      el: '16 κουκουβάγιες bots με προαιρετικό πακέτο Ανθρώπινου Παιξίματος (Maia-2), Τυφλό Σκάκι με τοπική φωνή και εκφώνηση, 2 νέα κοινωνικά minigames («Νυχτερινή πτήση» και «Σοφή Κουκουβάγια»), ιδιωτικά τουρνουά, νέο Improve Visual Hub, χτίσιμο ρεπερτορίου με έλεγχο αποκλίσεων, Προβολή Βιβλίου, βάσεις HIARCS (.hce) και Πορτογαλικά Βραζιλίας. Και, μόνο αν τον ανοίξεις από τις Ρυθμίσεις, Βοηθός AI με σύνδεση MCP.',
+      en: '16 owl bots with optional Human Play (Maia-2), Blindfold Chess with local voice moves and speech, 2 new social minigames (Night Flight and Wise Owl), private tournaments, a new Improve Visual Hub, a repertoire builder with a deviation check, Book View, HIARCS databases (.hce), and Brazilian Portuguese. And, only if you turn it on in Settings, an AI Assistant with an MCP connection.',
     },
     devNote: [
       {
-        el: 'Γεια σε όλους. Αυτή η έκδοση συγκεντρώνει πολλές από τις ιδέες που στείλατε στο Feedback και στο GitHub. Τα ιδιωτικά τουρνουά για φίλους, ομίλους και τάξεις ήρθαν από δικό σας μήνυμα, και δίπλα τους μπήκαν 16 κουκουβάγιες bots με προαιρετικό πακέτο Maia-2, το Τυφλό Σκάκι με τοπική αναγνώριση φωνής, η Νυχτερινή πτήση με φίλους και το κουίζ Σοφή Κουκουβάγια. Οι βάσεις, τα ονόματα και τα αποτελέσματα μένουν πάντα στον υπολογιστή σας.',
-        en: 'Hello everyone. This release brings together many of the ideas you sent via Feedback and GitHub. Private tournaments for friends, clubs and classes came from one of your messages, and alongside them are 16 owl bots with an optional Maia-2 pack, Blindfold Chess with local voice moves, Night Flight with friends and the Wise Owl quiz. Your databases, names and results always stay on your computer.',
+        el: 'Γεια σε όλους. Αυτή η έκδοση συγκεντρώνει πολλές από τις ιδέες που στείλατε στο Feedback και στο GitHub. Τα ιδιωτικά τουρνουά για φίλους, ομίλους και τάξεις ήρθαν από δικό σας μήνυμα, και δίπλα τους μπήκαν 16 κουκουβάγιες bots με προαιρετικό πακέτο Maia-2, το Τυφλό Σκάκι με τοπική αναγνώριση φωνής, η Νυχτερινή πτήση με φίλους και το κουίζ Σοφή Κουκουβάγια. Οι βάσεις, τα ονόματα και τα αποτελέσματα μένουν στον υπολογιστή σας.',
+        en: 'Hello everyone. This release brings together many of the ideas you sent via Feedback and GitHub. Private tournaments for friends, clubs and classes came from one of your messages, and alongside them are 16 owl bots with an optional Maia-2 pack, Blindfold Chess with local voice moves, Night Flight with friends and the Wise Owl quiz. Your databases, names and results stay on your computer.',
       },
       {
-        el: 'Ο Βοηθός AI είναι προαιρετικός και μένει κλειστός ώσπου να τον ανοίξετε. Για να σας απαντήσει ψάχνει στις βάσεις σας και ρωτά τη μηχανή, εκτελεί αλυσίδες βημάτων με καθαρή πρόοδο, ελέγχει τις κινήσεις στη σκακιέρα και ζητά πάντα επιβεβαίωση πριν από κάθε διαγραφή. Αν δεν θέλετε AI, το Ruru δουλεύει όπως πριν.',
-        en: 'The AI Assistant is optional and stays off until you turn it on. To answer you it searches your databases and asks the engine, runs multi-step chains with clear progress, checks moves on the board first and always asks for confirmation before any deletion. If you do not want AI, Ruru works as before.',
+        el: 'Ο Βοηθός AI είναι προαιρετικός: δεν τον βλέπετε πουθενά ώσπου να τον ανοίξετε εσείς από τις Ρυθμίσεις. Για να σας απαντήσει ψάχνει στις βάσεις σας και ρωτά τη μηχανή, εκτελεί αλυσίδες βημάτων με καθαρή πρόοδο, ελέγχει τις κινήσεις στη σκακιέρα και ζητά πάντα επιβεβαίωση πριν από κάθε διαγραφή. Με υπηρεσία AI στο internet στέλνει εκεί όσα χρειάζεται η απάντηση, ενώ με μοντέλο στον υπολογιστή σας δεν φεύγει τίποτα από αυτόν. Αν δεν θέλετε AI, το Ruru δουλεύει όπως πριν.',
+        en: 'The AI Assistant is optional: you do not see it anywhere until you turn it on in Settings. To answer you it searches your databases and asks the engine, runs multi-step chains with clear progress, checks moves on the board first and always asks for confirmation before any deletion. With an AI service on the internet it sends there what the answer needs, while with a model on your own computer nothing leaves it. If you do not want AI, Ruru works as before.',
       },
       {
         el: 'Ένα μεγάλο ευχαριστώ στους R. L., @DarcioAlberico, @kadron141, @vashisht-k και @Mycroft-47 για τη συμβολή τους σε αυτή την έκδοση, και σε όλους σας για τις αναφορές σφαλμάτων, τις ιδέες και το feedback.',
@@ -82,19 +82,19 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
         },
       },
       {
-        icon: 'app',
-        title: { el: 'Πολυβηματικός Βοηθός AI & Τοπικό MCP', en: 'Multi-Step AI Assistant & Local MCP' },
-        desc: {
-          el: 'Έως 8 διαδοχικά βήματα από μία πρόταση (βιβλία, κοινή ανάλυση, κουίζ, bots, ρεπερτόριο, προπόνηση στα λάθη σου) με δικό σου κλειδί ή τοπικό Ollama/LM Studio, και MCP με έγκριση αλλαγών.',
-          en: 'Up to 8 chained steps from one prompt (books, shared analysis, quizzes, bots, repertoire, training on your mistakes) with your own key or local Ollama/LM Studio, plus approval-gated MCP.',
-        },
-      },
-      {
         icon: 'db',
         title: { el: 'Βιβλία, HIARCS (.hce), Ομάδες & Θέση από Εικόνα', en: 'Books, HIARCS (.hce), Groups & Image Setup' },
         desc: {
           el: 'Προβολή Βιβλίου δίπλα στη σκακιέρα, βάσεις .hce, ομάδες βάσεων, στήλες με αλλαγή πλάτους, θέση από εικόνα και Πορτογαλικά Βραζιλίας.',
           en: 'Book View next to the board, .hce databases, Library groups, resizable columns, position setup from an image and Brazilian Portuguese.',
+        },
+      },
+      {
+        icon: 'app',
+        title: { el: 'Προαιρετικός Βοηθός AI & Τοπικό MCP', en: 'Optional AI Assistant & Local MCP' },
+        desc: {
+          el: 'Κρυφός ώσπου να τον ανοίξεις από τις Ρυθμίσεις. Έως 8 διαδοχικά βήματα από μία πρόταση (βιβλία, κοινή ανάλυση, κουίζ, bots, ρεπερτόριο, προπόνηση στα λάθη σου) με δικό σου κλειδί ή τοπικό Ollama/LM Studio, και MCP με έγκριση αλλαγών.',
+          en: 'Hidden until you turn it on in Settings. Up to 8 chained steps from one prompt (books, shared analysis, quizzes, bots, repertoire, training on your mistakes) with your own key or local Ollama/LM Studio, plus approval-gated MCP.',
         },
       },
     ],
@@ -131,8 +131,8 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
             kind: 'new',
             title: { el: 'Τυφλό Σκάκι & τοπικές φωνητικές κινήσεις', en: 'Blindfold Chess & local spoken moves' },
             desc: {
-              el: 'Διαθέσιμο ως 3ο minigame και μέσα στα Bots (Άδεια σκακιέρα ή Χωρίς σκακιέρα, με μετρητή ματιών). Πλήρης φωνητικός διάλογος με τοπική αναγνώριση κινήσεων χωρίς internet, εκφώνηση κινήσεων αντιπάλου με αυτόματο mute μικροφώνου, επιλογή φυσικής φωνής, push-to-talk, βαθμονόμηση 15 δευτερολέπτων, φωνητικές εντολές repeat/undo και εγκατάσταση πακέτων φωνής/Scan Pack με 1 κλικ από το μικρόφωνο.',
-              en: 'Available as the 3rd minigame and inside Bots (Empty board or No board, with a peek counter). Full voice dialogue with offline move recognition, spoken opponent moves with automatic mic mute, natural speech voice picker, push-to-talk, 15s voice calibration, repeat/undo commands and 1-click speech model/Scan Pack install right from the board mic.',
+              el: 'Διαθέσιμο ως 3ο minigame και μέσα στα Bots (Άδεια σκακιέρα ή Χωρίς σκακιέρα, με μετρητή ματιών). Πλήρης φωνητικός διάλογος με τοπική αναγνώριση κινήσεων χωρίς internet, εκφώνηση κινήσεων αντιπάλου με αυτόματο mute μικροφώνου, επιλογή φυσικής φωνής, push-to-talk, βαθμονόμηση 15 δευτερολέπτων, φωνητικές εντολές repeat/undo, ήσυχη ερώτηση («d3;») όταν δεν είναι σίγουρο για μια κίνηση και εγκατάσταση πακέτων φωνής/Scan Pack με 1 κλικ από το μικρόφωνο.',
+              en: 'Available as the 3rd minigame and inside Bots (Empty board or No board, with a peek counter). Full voice dialogue with offline move recognition, spoken opponent moves with automatic mic mute, natural speech voice picker, push-to-talk, 15s voice calibration, repeat/undo commands, a quiet question (“d3?”) when it is not sure about a move, and 1-click speech model/Scan Pack install right from the board mic.',
             },
           },
           {
@@ -186,8 +186,8 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
             kind: 'new',
             title: { el: 'Νέο Improve Visual Hub με κάρτες προόδου', en: 'New Improve Visual Hub with progress cards' },
             desc: {
-              el: 'Μία καθαρή αρχική οθόνη με 5 εικονογραφημένες κάρτες SVG για Τακτικά, Ανοίγματα, Φινάλε, Στρατηγική και Συντεταγμένες, ζωντανά badges προόδου και ενιαία πλοήγηση χωρίς διπλές μπάρες.',
-              en: 'One clean Hub screen with 5 custom SVG cards for Tactics, Openings, Endgames, Strategy and Coordinates, live progress badges and streamlined navigation without stacked bars.',
+              el: 'Μία καθαρή αρχική οθόνη με 5 κάρτες για Τακτικά, Ανοίγματα, Φινάλε, Στρατηγική και Συντεταγμένες, ζωντανά badges προόδου και ενιαία πλοήγηση χωρίς διπλές μπάρες.',
+              en: 'One clean Hub screen with 5 cards for Tactics, Openings, Endgames, Strategy and Coordinates, live progress badges and streamlined navigation without stacked bars.',
             },
           },
           {
@@ -234,52 +234,6 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
         ],
       },
       {
-        category: 'app',
-        title: { el: 'Βοηθός AI & προγράμματα AI', en: 'AI Assistant & AI programs' },
-        items: [
-          {
-            kind: 'new',
-            title: { el: 'Πολυβηματικός Βοηθός AI (Ruru Assistant)', en: 'Multi-step AI Assistant (Ruru Assistant)' },
-            desc: {
-              el: 'Ρωτάς με απλά λόγια και εκτελεί έως 8 διαδοχικά βήματα με ζωντανή πρόοδο: ψάχνει βάσεις, εξηγεί θέσεις με μηχανή, ανοίγει βιβλία στο Book Study, στήνει Κοινή Ανάλυση με προσκλήσεις φίλων και αυτόματο κουίζ Σοφή Κουκουβάγια, ξεκινά Νυχτερινή πτήση, παρτίδα με οποιαδήποτε κουκουβάγια (και Τυφλό Σκάκι) ή ρεπερτόριο, και ζητά επιβεβαίωση για διαγραφές. Δουλεύει με δικό σου κλειδί ή τοπικά (Ollama, LM Studio).',
-              en: 'Ask in plain words and it runs up to 8 chained steps with live progress: searches databases, explains positions with the engine, opens books in Book Study, creates Shared Analysis rooms with friend invites and auto Wise Owl quizzes, starts Night Flight, launches any of the 16 owl bots (including Blindfold) or builds a repertoire, and confirms deletions first. Works with your own key or locally (Ollama, LM Studio).',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Ο Βοηθός ως προπονητής', en: 'The Assistant as your coach' },
-            desc: {
-              el: 'Βρίσκει πού χάθηκε η τελευταία σου παρτίδα, ελέγχει την ανοιχτή παρτίδα φάση προς φάση, συγκρίνει έως 5 κινήσεις με Stockfish, Leela και Maia, δείχνει πού έφυγες από το ρεπερτόριό σου, βρίσκει τα αδύναμα σημεία ενός αντιπάλου στις βάσεις σου και φτιάχνει ασκήσεις από τα δικά σου λάθη. Αν του πεις «δοκίμασέ με», ρωτά χωρίς να πει τη λύση.',
-              en: 'It finds where your last game was lost, checks the open game phase by phase, compares up to 5 moves with Stockfish, Leela and Maia, shows where you left your repertoire, finds the weak spots of an opponent in your databases and makes exercises from your own mistakes. Tell it “test me” and it asks questions without giving away the answer.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Ο Βοηθός στη σκακιέρα και σε όλη την εφαρμογή', en: 'The Assistant on the board and around the app' },
-            desc: {
-              el: 'Με μία φράση παίζει κινήσεις, βάζει βελάκια, σχόλια και σύμβολα, αλλάζει διάταξη, χρώματα και ρυθμίσεις, ανοίγει ένα PDF του υπολογιστή σου στη σελίδα ή στη λέξη που ζητάς, φτιάχνει ιδιωτικό τουρνουά ή link για παρτίδα, και βρίσκει τουρνουά OTB με χώρα, ημερομηνίες και κόστος. Πριν δείξει δικές του ιδέες με βελάκια, ρωτά πρώτα το Stockfish.',
-              en: 'In one sentence it plays moves, draws arrows, adds comments and symbols, changes the layout, colours and settings, opens a PDF on your computer at the page or the word you ask for, makes a private tournament or a game link, and finds OTB tournaments by country, dates and cost. Before it shows ideas of its own with arrows, it asks Stockfish.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Φωνή στον υπολογιστή σου με Whisper (για το AI chat)', en: 'Offline voice with Whisper (for AI chat)' },
-            desc: {
-              el: 'Μιλάς στον Βοηθό AI αντί να γράφεις, με προαιρετική τοπική μεταγραφή Whisper (ξεχωριστή από το μοντέλο φωνητικών κινήσεων της σκακιέρας).',
-              en: 'Speak to the AI Assistant instead of typing, with optional local Whisper transcription (separate from the board spoken-moves model).',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Σύνδεση με προγράμματα AI (MCP), ιδέα του R. L.', en: 'Connection for AI programs (MCP), an idea by R. L.' },
-            desc: {
-              el: 'Ένα πρόγραμμα AI που υποστηρίζει MCP μπορεί να διαβάζει τις βάσεις σου, τη θέση στη σκακιέρα και τις απαντήσεις των μηχανών σου. Κλειστό από την αρχή, μόνο από αυτόν τον υπολογιστή και με δικό του κλειδί. Για κάθε αλλαγή ή δράση στην εφαρμογή (βάση, ρεπερτόριο, βιβλίο, δωμάτιο ή παρτίδα) το Ruru ζητά πρώτα την άδειά σου.',
-              en: 'An AI program that supports MCP can read your databases, the position on the board and the answers of your engines. Off by default, only from this computer and with a key of its own. For every change or app action (database, repertoire, book, room or game) Ruru asks for your permission first.',
-            },
-          },
-        ],
-      },
-      {
         category: 'db',
         title: { el: 'Βάσεις & Βιβλία', en: 'Databases & Books' },
         items: [
@@ -298,6 +252,14 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
             desc: {
               el: 'Οργάνωσε τις βάσεις της Βιβλιοθήκης σε ομάδες (Με Λευκά, Με Μαύρα ή δικές σου κατηγορίες) με φίλτρο στην κορυφή, άλλαξε το πλάτος των στηλών στη λίστα παρτίδων με σύρσιμο (αποθηκεύεται), και μετακινήσου σε προηγούμενη/επόμενη παρτίδα ακόμα και όταν την ανοίγεις σε ξεχωριστό παράθυρο.',
               en: 'Organize Library databases into groups (With White, With Black or your own categories) with a top-bar filter, drag column borders in the game list to resize and save widths, and step to the previous or next game even when opened in a separate window.',
+            },
+          },
+          {
+            kind: 'improved',
+            title: { el: 'Πιο ήρεμη Βιβλιοθήκη', en: 'A calmer Library' },
+            desc: {
+              el: 'Όλες οι κάρτες των βάσεων έχουν το ίδιο ύψος, και το κουμπί συγχρονισμού στο «Οι παρτίδες μου» πατιέται πάντα, χωρίς αντίστροφη μέτρηση. Στο τέλος μιας εισαγωγής βλέπεις πόσες παρτίδες έμειναν έξω και γιατί, και η εφαρμογή δεν κολλά όσο αντιγράφεις ή εξάγεις μεγάλες λίστες.',
+              en: 'All database cards have the same height, and the sync button of “My games” can always be pressed, with no countdown. At the end of an import you see how many games were left out and why, and the app no longer freezes while you copy or export long lists.',
             },
           },
           {
@@ -337,6 +299,52 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       },
       {
         category: 'app',
+        title: { el: 'Βοηθός AI & προγράμματα AI', en: 'AI Assistant & AI programs' },
+        items: [
+          {
+            kind: 'new',
+            title: { el: 'Πολυβηματικός Βοηθός AI (Ruru Assistant)', en: 'Multi-step AI Assistant (Ruru Assistant)' },
+            desc: {
+              el: 'Τον ανοίγεις από τις Ρυθμίσεις, αλλιώς δεν φαίνεται πουθενά. Ρωτάς με απλά λόγια και εκτελεί έως 8 διαδοχικά βήματα με ζωντανή πρόοδο: ψάχνει βάσεις, εξηγεί θέσεις με μηχανή, ανοίγει βιβλία στο Book Study, στήνει Κοινή Ανάλυση με προσκλήσεις φίλων και αυτόματο κουίζ Σοφή Κουκουβάγια, ξεκινά Νυχτερινή πτήση, παρτίδα με οποιαδήποτε κουκουβάγια (και Τυφλό Σκάκι) ή ρεπερτόριο, και ζητά επιβεβαίωση για διαγραφές. Δουλεύει με δικό σου κλειδί ή τοπικά (Ollama, LM Studio).',
+              en: 'You turn it on in Settings, otherwise you do not see it anywhere. Ask in plain words and it runs up to 8 chained steps with live progress: searches databases, explains positions with the engine, opens books in Book Study, creates Shared Analysis rooms with friend invites and auto Wise Owl quizzes, starts Night Flight, launches any of the 16 owl bots (including Blindfold) or builds a repertoire, and confirms deletions first. Works with your own key or locally (Ollama, LM Studio).',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Ο Βοηθός ως προπονητής', en: 'The Assistant as your coach' },
+            desc: {
+              el: 'Βρίσκει πού χάθηκε η τελευταία σου παρτίδα, ελέγχει την ανοιχτή παρτίδα φάση προς φάση, συγκρίνει έως 5 κινήσεις με Stockfish, Leela και Maia, δείχνει πού έφυγες από το ρεπερτόριό σου, βρίσκει τα αδύναμα σημεία ενός αντιπάλου στις βάσεις σου και φτιάχνει ασκήσεις από τα δικά σου λάθη. Αν του πεις «δοκίμασέ με», ρωτά χωρίς να πει τη λύση.',
+              en: 'It finds where your last game was lost, checks the open game phase by phase, compares up to 5 moves with Stockfish, Leela and Maia, shows where you left your repertoire, finds the weak spots of an opponent in your databases and makes exercises from your own mistakes. Tell it “test me” and it asks questions without giving away the answer.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Ο Βοηθός στη σκακιέρα και σε όλη την εφαρμογή', en: 'The Assistant on the board and around the app' },
+            desc: {
+              el: 'Με μία φράση παίζει κινήσεις, βάζει βελάκια, σχόλια και σύμβολα, αλλάζει διάταξη, χρώματα και ρυθμίσεις, ανοίγει ένα PDF του υπολογιστή σου στη σελίδα ή στη λέξη που ζητάς, φτιάχνει ιδιωτικό τουρνουά ή link για παρτίδα, και βρίσκει τουρνουά OTB με χώρα, ημερομηνίες και κόστος. Πριν δείξει δικές του ιδέες με βελάκια, ρωτά πρώτα το Stockfish.',
+              en: 'In one sentence it plays moves, draws arrows, adds comments and symbols, changes the layout, colours and settings, opens a PDF on your computer at the page or the word you ask for, makes a private tournament or a game link, and finds OTB tournaments by country, dates and cost. Before it shows ideas of its own with arrows, it asks Stockfish.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Φωνή στον υπολογιστή σου με Whisper (για το AI chat)', en: 'Offline voice with Whisper (for AI chat)' },
+            desc: {
+              el: 'Μιλάς στον Βοηθό AI αντί να γράφεις, με προαιρετική τοπική μεταγραφή Whisper (ξεχωριστή από το μοντέλο φωνητικών κινήσεων της σκακιέρας).',
+              en: 'Speak to the AI Assistant instead of typing, with optional local Whisper transcription (separate from the board spoken-moves model).',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Σύνδεση με προγράμματα AI (MCP), ιδέα του R. L.', en: 'Connection for AI programs (MCP), an idea by R. L.' },
+            desc: {
+              el: 'Ένα πρόγραμμα AI που υποστηρίζει MCP μπορεί να διαβάζει τις βάσεις σου, τη θέση στη σκακιέρα και τις απαντήσεις των μηχανών σου. Κλειστό από την αρχή, μόνο από αυτόν τον υπολογιστή και με δικό του κλειδί. Για κάθε αλλαγή ή δράση στην εφαρμογή (βάση, ρεπερτόριο, βιβλίο, δωμάτιο ή παρτίδα) το Ruru ζητά πρώτα την άδειά σου.',
+              en: 'An AI program that supports MCP can read your databases, the position on the board and the answers of your engines. Off by default, only from this computer and with a key of its own. For every change or app action (database, repertoire, book, room or game) Ruru asks for your permission first.',
+            },
+          },
+        ],
+      },
+      {
+        category: 'app',
         title: { el: 'Εφαρμογή & Διορθώσεις', en: 'App & Fixes' },
         items: [
           {
@@ -353,6 +361,14 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
             desc: {
               el: 'Το κομμάτι ακολουθεί το ποντίκι χωρίς κολλήματα, η δεξιά στήλη μεγαλώνει όσο θέλεις, και με Ctrl+↓ και Ctrl+↑ πας στην επόμενη και στην προηγούμενη παρτίδα.',
               en: 'The piece follows the mouse without stutter, the right column can be as wide as you like, and Ctrl+↓ and Ctrl+↑ go to the next and the previous game.',
+            },
+          },
+          {
+            kind: 'fix',
+            title: { el: 'Επικόλληση, πληκτρολόγιο και παλιά αρχεία', en: 'Pasting, keyboard and old files' },
+            desc: {
+              el: 'Το Ctrl+V στη σκακιέρα ανοίγει παρτίδα ή θέση, και οι κινήσεις με σύμβολα κομματιών (♘f3) διαβάζονται σωστά. Οι συντομεύσεις δουλεύουν και με ελληνικό, ρωσικό ή ουκρανικό πληκτρολόγιο. Παλιά αρχεία PGN με ευρωπαϊκά ή ρωσικά ονόματα δείχνουν τα σωστά γράμματα, αρχεία χωρίς ετικέτες ανοίγουν κι αυτά, και ένα λάθος σε μια σελίδα δεν αδειάζει πια όλο το παράθυρο.',
+              en: 'Ctrl+V on the board opens a game or a position, and moves with piece symbols (♘f3) are read correctly. Shortcuts also work with a Greek, Russian or Ukrainian keyboard. Old PGN files with European or Russian names show the right letters, files without tags open too, and an error on one page no longer empties the whole window.',
             },
           },
           {
