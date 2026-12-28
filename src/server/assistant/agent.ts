@@ -555,6 +555,12 @@ export async function annotateRepertoireWithAi(
 
       const parsed = parseAiAnnotationJson(rawText);
       if (parsed) {
+        // Clear any prior comments on this chapter so regenerating AI notes stays crisp and never stacks duplicates
+        const clearComments = (n: typeof game.root) => {
+          n.comment = '';
+          for (const ch of n.children) clearComments(ch);
+        };
+        clearComments(game.root);
         const applied = applyVerifiedAiAnnotations(game, parsed, opts.side);
         totalApplied += applied.applied;
         totalRejected += applied.rejected;

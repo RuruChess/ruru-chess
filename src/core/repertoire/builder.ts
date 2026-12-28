@@ -12,12 +12,7 @@ import { BLACK, F_CAPTURE, Position, START_FEN, WHITE, moveFrom, moveTo } from '
 import { Game, type GameNode, type Shape } from '../game.ts';
 import { writeGame } from '../pgn.ts';
 import { verifyAnnotationAtNode } from './audit.ts';
-import {
-  buildAlternativeRefutationComment,
-  buildPunishmentLeafComment,
-  buildTrapRefutationComment,
-  isPositionUnsettled,
-} from './facts.ts';
+import { isPositionUnsettled } from './facts.ts';
 import { combineOpponentDistribution, evalNagFromWhiteCp, evalToCp, scoreCandidateMoves, type OpponentReply } from './scoring.ts';
 import { specialistMoveBonus } from './specialists.ts';
 import {
@@ -147,25 +142,20 @@ function styleLabel(style: RepertoireStyle, lang: 'el' | 'en'): string {
 }
 
 /**
- * Clean Phase 1 annotation for our move: accurate NAGs, optional verified red trap arrow,
- * and sharp board-verified refutation/trap/threat comments ONLY on real tactical turning points
- * (zero robotic template prose on routine moves!).
+ * Clean Phase 1 annotation for our move: accurate NAGs and optional verified red trap arrow,
+ * with zero robotic template prose (natural human explanations belong to optional Phase 2 AI Coach notes).
  */
 function annotateOurMoveClean(
   node: TreeNode,
-  fenBefore: string,
   side: RepertoireSide,
-  lang: 'el' | 'en',
   isLeaf: boolean,
   parentWasMistake: boolean,
-  mistakeOriginFen: string | undefined,
   ply: number,
   lastOnlyMovePly: number,
 ): { nags: number[]; shapes: Shape[]; comment: string; emittedOnlyMove: boolean } {
   const c = node.chosen;
   const nags: number[] = [];
   const shapes: Shape[] = [];
-  let comment = '';
   let emittedOnlyMove = false;
 
   if (c) {
@@ -177,32 +167,13 @@ function annotateOurMoveClean(
       nags.push(1); // !
     }
 
-    // Subtle verified red trap arrow + concrete trap refutation comment when a popular opponent reply is a confirmed blunder
+    // Subtle verified red trap arrow when a popular opponent reply is a confirmed blunder
     if (c.trap) {
       const posAfter = Position.fromFen(node.fen);
       const trapMove = posAfter.parseUci(c.trap.replyUci);
       if (trapMove && posAfter.parseSan(c.trap.replySan)) {
         shapes.push({ color: 'R', from: moveFrom(trapMove), to: moveTo(trapMove) });
-        const trapNote = buildTrapRefutationComment(node.fen, side, c.trap, lang);
-        if (trapNote) comment = trapNote;
       }
-    }
-
-    // Concrete alternative refutation comment on critical non-obvious moves (real >= 110cp/160cp or mate refutation)
-    if (
-      !comment &&
-      !parentWasMistake &&
-      c.refutation &&
-      !c.isRecapture &&
-      (emittedOnlyMove || c.refutation.lossCp >= 160 || c.refutation.allowsMate)
-    ) {
-      const refNote = buildAlternativeRefutationComment(fenBefore, c.san, c.refutation, lang);
-      if (refNote) comment = refNote;
-    }
-
-    // Settled punishment conclusion comment on the leaf of a refuted opponent mistake
-    if (!comment && isLeaf && mistakeOriginFen && !parentWasMistake) {
-      comment = buildPunishmentLeafComment(mistakeOriginFen, node.fen, side, lang);
     }
 
     // Clean leaf evaluation NAG (=, ⩲, ⩱, ±, ∓, ∞)
@@ -213,7 +184,7 @@ function annotateOurMoveClean(
     }
   }
 
-  return { nags, shapes, comment, emittedOnlyMove };
+  return { nags, shapes, comment: '', emittedOnlyMove };
 }
 
 /**
@@ -334,12 +305,9 @@ function populateGameTree(
     if (child.isOurs) {
       const ann = annotateOurMoveClean(
         child,
-        parent.fen,
         side,
-        lang,
         isLeaf,
         tree.oppMistake === 'mistake',
-        mistakeOriginFen,
         node.ply,
         lastOnlyMovePly,
       );
@@ -1494,7 +1462,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       if (m) {
         cursor = game.addMove(cursor, m, p);
         if (chapterParent.chosen) {
-          const ann = annotateOurMoveClean(chapterParent, parentFen, req.side, lang, false, false, undefined, cursor.ply, lastOnlyMovePly);
+          const ann = annotateOurMoveClean(chapterParent, req.side, false, false, cursor.ply, lastOnlyMovePly);
           if (ann.emittedOnlyMove) lastOnlyMovePly = cursor.ply;
           applyVerifiedAnnotation(cursor, parentFen, chapterParent.uci, undefined, ann.nags, ann.shapes, ann.comment, chStats);
         }
@@ -1513,7 +1481,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       cursor = game.addMove(cursor, m, p);
       chStats.positions++;
       if (step.isOurs) {
-        const ann = annotateOurMoveClean(step.node, parentFen, req.side, lang, false, false, prefixMistakeOrigin, cursor.ply, lastOnlyMovePly);
+        const ann = annotateOurMoveClean(step.node, req.side, false, false, cursor.ply, lastOnlyMovePly);
         if (ann.emittedOnlyMove) lastOnlyMovePly = cursor.ply;
         applyVerifiedAnnotation(cursor, parentFen, step.node.uci, lastUci, ann.nags, ann.shapes, ann.comment, chStats);
       } else {

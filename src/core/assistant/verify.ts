@@ -407,13 +407,28 @@ export function buildAnnotationPromptNodes(
         const moveNum = `${Math.ceil(child.ply / 2)}${child.ply % 2 === 1 ? '.' : '...'}`;
         const factParts: string[] = [];
         if (threats.length) factParts.push(`threats=${threats.join(', ')}`);
+        if (hasTrapArrow) {
+          const afterPos = child.position();
+          const trapSans: string[] = [];
+          for (const s of child.shapes) {
+            if (s.color !== 'R' || s.to === undefined) continue;
+            const mv = afterPos.legalMoves().find((m) => moveFrom(m) === s.from && moveTo(m) === s.to);
+            if (mv) trapSans.push(afterPos.san(mv));
+          }
+          if (trapSans.length) factParts.push(`trapArrow=${trapSans.join(', ')}`);
+        }
         if (hasExistingRefutation) factParts.push(`verifiedRefutation=${child.comment.trim()}`);
-        // Surface concrete sibling mistake refutations right on the main move so the coach explains WHY it works
+        // Surface concrete sibling mistake refutations (up to 3 plies) so the coach explains WHY a trap or mistake fails
         if (i === 0 && parent.children.length > 1) {
           const sibRefs: string[] = [];
           for (const sib of parent.children.slice(1)) {
             if (sib.nags.some((n) => n === 2 || n === 6) && sib.children[0]) {
-              sibRefs.push(`${sib.san} refuted by ${sib.children[0].san}`);
+              const tail: string[] = [sib.children[0].san];
+              if (sib.children[0].children[0]) {
+                tail.push(sib.children[0].children[0].san);
+                if (sib.children[0].children[0].children[0]) tail.push(sib.children[0].children[0].children[0].san);
+              }
+              sibRefs.push(`${sib.san} refuted by ${tail.join(' ')}`);
             }
           }
           if (sibRefs.length) factParts.push(`refutations=${sibRefs.slice(0, 2).join('; ')}`);

@@ -1008,15 +1008,18 @@ describe('Wave 4b Repertoire Builder (Tournament preset, local DB priority, para
     });
 
     expect(res.stats.auditStripped).toBe(0);
-    // Must contain real verified refutation prose (either alternative refutation or practical trap / punishment conclusion)
-    expect(res.combinedPgn).toMatch(/Avoids 4\.\.\. Ng6 5\. d4|Practical trap: 5\. Nxe5 Nxe5|Completes the refutation/);
+    // Phase 1 stays clean (NAGs + verified trap arrows, ZERO repetitive canned prose templates)
+    expect(res.combinedPgn).not.toMatch(/Avoids |Practical trap:|Completes the refutation/);
+    expect(res.combinedPgn).toMatch(/\[%cal R/);
 
     const parsed = parseGames(res.combinedPgn);
     expect(parsed.length).toBeGreaterThanOrEqual(1);
     for (const g of parsed) {
       expect(auditGameComments(g.game, 'black').issues).toEqual([]);
       const prompt = buildAnnotationPromptNodes(g.game, 'black', 12);
-      expect(prompt.nodes.some((n) => n.factsSummary.includes('verifiedRefutation='))).toBe(true);
+      expect(
+        prompt.nodes.some((n) => n.factsSummary.includes('trapArrow=') || n.factsSummary.includes('refutations=')),
+      ).toBe(true);
     }
   });
 });
