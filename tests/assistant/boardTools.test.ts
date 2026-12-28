@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { START_FEN } from '../../src/core/chess.ts';
+import { verifySanMentions } from '../../src/core/assistant/verify.ts';
 import type { AssistantUiAction, ConfirmationCard } from '../../src/core/assistant/types.ts';
-import { createBoardTools, parseMoveTokens, resolveNagToken } from '../../src/server/assistant/boardTools.ts';
+import { buildFenFromPieces, createBoardTools, parseMoveTokens, resolveNagToken } from '../../src/server/assistant/boardTools.ts';
 import type { ToolRunContext } from '../../src/server/assistant/registry.ts';
 
 function makeCtx(overrides: Partial<ToolRunContext> = {}): ToolRunContext & { uiActions: AssistantUiAction[] } {
@@ -199,5 +200,69 @@ describe('Phase 1 Full-Hands Assistant: board & navigation tools', () => {
     const ctxNoBoard = makeCtx({ board: undefined });
     const resNo = await tools.get('save_active_game')!.execute({}, ctxNoBoard);
     expect(resNo.ok).toBe(false);
+  });
+
+  it('buildFenFromPieces & board_edit_game({ pieces }) build 100% exact FENs and reject invalid setups', async () => {
+    const lucena = buildFenFromPieces({
+      white: ['Ke5', 'Pe6', 'Ra1'],
+      black: ['Ke7', 'Rb6'],
+      turn: 'w',
+    });
+    expect(lucena).toEqual({ ok: true, fen: '8/4k3/1r2P3/4K3/8/8/8/R7 w - - 0 1' });
+
+    // Bare square defaults to Pawn, Greek piece words work too
+    const greek = buildFenFromPieces({
+      white: ['Βασιλιάς e5', 'e6', 'Πύργος a1'],
+      black: ['Ke7', 'Rb6'],
+      turn: 'black',
+    });
+    expect(greek).toEqual({ ok: true, fen: '8/4k3/1r2P3/4K3/8/8/8/R7 b - - 0 1' });
+
+    // Reject duplicate square, pawn on rank 8, missing king
+    expect(buildFenFromPieces({ white: ['Ke5', 'Ra1'], black: ['Ke7', 'Ra1'] }).ok).toBe(false);
+    expect(buildFenFromPieces({ white: ['Ke5', 'Pe8'], black: ['Ke7'] }).ok).toBe(false);
+    expect(buildFenFromPieces({ white: ['Ra1'], black: ['Ke7'] }).ok).toBe(false);
+
+    // board_edit_game prefers `pieces` over potentially miscounted `loadFen`
+    const ctx = makeCtx();
+    const res = await tools.get('board_edit_game')!.execute(
+      {
+        pieces: { white: ['Ke5', 'Pe6', 'Ra1'], black: ['Ke7', 'Rb6'], turn: 'w' },
+        loadFen: '8/4k3/4P3/8/8/8/8/4K3 w - - 0 1',
+      },
+      ctx,
+    );
+    expect(res.ok).toBe(true);
+    expect(res.resultingFen).toBe('8/4k3/1r2P3/4K3/8/8/8/R7 w - - 0 1');
+    expect(ctx.uiActions[0]).toEqual({ kind: 'load_game', fen: '8/4k3/1r2P3/4K3/8/8/8/R7 w - - 0 1' });
+  });
+
+  it('supports strip_comments / strip_variations / strip_all and pdfSearch in board tools', async () => {
+    const ctx = makeCtx();
+    const rStrip = await tools.get('board_edit_game')!.execute({ treeOp: 'strip_all' }, ctx);
+    expect(rStrip.ok).toBe(true);
+    expect(ctx.uiActions[0]).toEqual({ kind: 'edit_tree', op: 'strip_all' });
+
+    const rSearch = await tools.get('board_controls')!.execute({ pdfSearch: 'Lucena' }, ctx);
+    expect(rSearch.ok).toBe(true);
+    expect(rSearch.pdfSearch).toBe('Lucena');
+    expect(ctx.uiActions[1]).toEqual({ kind: 'board_view', pdfPanel: true, pdfSearch: 'Lucena' });
+  });
+
+  it('tracks rejectedMoveTokens in board_play_moves so plain-text illegal move explanations pass verifySanMentions while ⟨...⟩ still rejects', async () => {
+    const rejected = new Set<string>();
+    const ctx = makeCtx({ rejectedMoveTokens: rejected });
+    const bad = await tools.get('board_play_moves')!.execute({ moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Rxh8'] }, ctx);
+    expect(bad.ok).toBe(false);
+    expect(rejected.has('Rxh8')).toBe(true);
+
+    const fen = 'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4';
+    // Plain-text explanation of why 4. Rxh8 is illegal passes when Rxh8 is in allowedRejectedTokens
+    const okExplain = verifySanMentions('4. Rxh8 is illegal here because the rook on h1 is blocked. Try ⟨Ng5⟩ instead.', [fen], rejected);
+    expect(okExplain.ok).toBe(true);
+
+    // Wrapping an illegal move inside clickable ⟨Rxh8⟩ is STILL strictly rejected!
+    const badTag = verifySanMentions('Play ⟨Rxh8⟩ now.', [fen], rejected);
+    expect(badTag.ok).toBe(false);
   });
 });

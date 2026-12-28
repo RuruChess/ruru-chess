@@ -7,7 +7,7 @@ import { encodeGame } from '../../src/core/codec.ts';
 import { parseGames } from '../../src/core/pgn.ts';
 import type { AssistantUiAction, ConfirmationCard } from '../../src/core/assistant/types.ts';
 import { tryFastPathBoardMoves } from '../../src/server/assistant/agent.ts';
-import { createDbAndOtbTools } from '../../src/server/assistant/dbOtbTools.ts';
+import { createDbAndOtbTools, detectRepertoireDeviations } from '../../src/server/assistant/dbOtbTools.ts';
 import { callLlmProvider } from '../../src/server/assistant/providers.ts';
 import type { AssistantServices, ToolRunContext } from '../../src/server/assistant/registry.ts';
 import { rebuildIndex } from '../../src/server/db/importer.ts';
@@ -369,6 +369,171 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
       expect(res.text).toBe('Recovered cleanly.');
     } finally {
       globalThis.fetch = origFetch;
+    }
+  });
+
+  it('find_repertoire_deviations compares My Games against mainlines & variations of a repertoire DB and opens the top deviation', async () => {
+    const repFile = path.join(tmpDir, 'CaroRep.kbdb');
+    const gamesFile = path.join(tmpDir, 'UserGames.kbdb');
+    const repDb = new GameDatabase(repFile, { create: true });
+    const gamesDb = new GameDatabase(gamesFile, { create: true });
+
+    try {
+      // Repertoire DB (White vs Caro-Kann) with mainline + sideline variation
+      const repPgn = `[Event "Caro Rep"]\n[White "Repertoire"]\n[Black "Caro"]\n[Result "*"]\n\n1. e4 c6 2. d4 d5 3. e5 (3. Nc3 dxe4 4. Nxe4 Bf5) 3... Bf5 4. Nf3 e6 *`;
+      const repGame = parseGames(repPgn)[0]!.game;
+      const repEnc = encodeGame(repGame);
+      repDb.insertGame({
+        headers: repGame.headers,
+        tokens: repEnc.tokens,
+        comments: null,
+        fen: null,
+        flags: repEnc.flags,
+        plies: repGame.plyCount(),
+      });
+
+      // Game 1: Hero deviates as White on move 3 (3. exd5 instead of 3. e5 or 3. Nc3)
+      // Game 2: Opponent deviates as Black on move 3... c5 (instead of 3... Bf5)
+      // Game 3: Follows the sideline variation 3. Nc3 dxe4 4. Nxe4 Bf5 completely in book!
+      const userPgns = [
+        `[Event "Blitz"]\n[Date "2026.03.10"]\n[White "HeroPlayer"]\n[Black "OppA"]\n[Result "0-1"]\n\n1. e4 c6 2. d4 d5 3. exd5 cxd5 4. c4 Nf6 0-1`,
+        `[Event "Blitz"]\n[Date "2026.03.11"]\n[White "HeroPlayer"]\n[Black "OppB"]\n[Result "1-0"]\n\n1. e4 c6 2. d4 d5 3. e5 c5 4. dxc5 e6 1-0`,
+        `[Event "Blitz"]\n[Date "2026.03.12"]\n[White "HeroPlayer"]\n[Black "OppC"]\n[Result "1-0"]\n\n1. e4 c6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Bf5 5. Ng3 Bg6 1-0`,
+      ];
+      for (const p of userPgns) {
+        const g = parseGames(p)[0]!.game;
+        const enc = encodeGame(g);
+        gamesDb.insertGame({
+          headers: g.headers,
+          tokens: enc.tokens,
+          comments: null,
+          fen: null,
+          flags: enc.flags,
+          plies: g.plyCount(),
+        });
+      }
+
+      const mockLib = {
+        settings: { language: 'en', engines: [], defaultEngine: null, ui: {}, myGames: { lichess: 'HeroPlayer' } },
+        list: () => [
+          { id: 'rep-1', name: 'Caro-Kann White Repertoire', file: repFile, kind: 'normal', created: 1, games: 1, size: 4096, busy: null, indexStale: false, format: 2 },
+          { id: 'mg-1', name: 'My Games', file: gamesFile, kind: 'mygames', created: 2, games: 3, size: 4096, busy: null, indexStale: false, format: 2 },
+        ],
+        handle: (id: string) => ({ db: id === 'rep-1' ? repDb : gamesDb, index: null }),
+      } as unknown as Library;
+
+      const report = detectRepertoireDeviations(mockLib, { repertoireDbId: 'rep-1', gamesDbId: 'mg-1', side: 'white' });
+      expect(report).not.toBeNull();
+      expect(report!.matchedGames).toBe(3);
+      expect(report!.fullyInBookGames).toBe(1);
+      expect(report!.userDeviations).toBe(1);
+      expect(report!.opponentDeviations).toBe(1);
+      // Our deviation is prioritized first!
+      expect(report!.deviations[0].whoDeviated).toBe('us');
+      expect(report!.deviations[0].playedSan).toBe('exd5');
+      expect(report!.deviations[0].expectedSans).toContain('e5');
+      expect(report!.deviations[0].expectedSans).toContain('Nc3');
+      expect(report!.deviations[0].deviationPly).toBe(5);
+
+      const devTools = new Map(
+        createDbAndOtbTools({
+          lib: mockLib,
+          analysis: {} as AssistantServices['analysis'],
+          explorer: {} as AssistantServices['explorer'],
+          human: {} as AssistantServices['human'],
+          previews: new Map(),
+        }).map((t) => [t.schema.name, t]),
+      );
+      const ctx = makeCtx();
+      const res = await devTools.get('find_repertoire_deviations')!.execute({ repertoireDbName: 'Caro-Kann' }, ctx);
+      expect(res.ok).toBe(true);
+      expect(res.openedTopDeviation).toBe(true);
+      expect(ctx.uiActions[0]).toEqual({
+        kind: 'open_db_game',
+        dbId: 'mg-1',
+        gameId: report!.deviations[0].gameId,
+        title: 'HeroPlayer - OppA',
+        ply: 4,
+      });
+    } finally {
+      repDb.close();
+      gamesDb.close();
+    }
+  });
+
+  it('analyze_last_game_blunder picks latest loss, detects turning-point blunder via Stockfish, and opens board right before blunder', async () => {
+    const gamesFile = path.join(tmpDir, 'BlunderGames.kbdb');
+    const gDb = new GameDatabase(gamesFile, { create: true });
+
+    try {
+      // Newer game is a WIN (should be skipped when outcome="loss")
+      const winGame = parseGames(
+        `[Event "Rapid"]\n[Date "2026.04.02"]\n[White "HeroPlayer"]\n[Black "OppW"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 d5 5. exd5 Na5 6. Bb5+ c6 1-0`,
+      )[0]!.game;
+      const winEnc = encodeGame(winGame);
+      gDb.insertGame({ headers: winGame.headers, tokens: winEnc.tokens, comments: null, fen: null, flags: winEnc.flags, plies: winGame.plyCount() });
+
+      // Latest LOSS: Hero blunders a knight on move 4 (4. Ng5?? instead of 4. c3)
+      const lossGame = parseGames(
+        `[Event "Rapid"]\n[Date "2026.04.01"]\n[White "HeroPlayer"]\n[Black "OppL"]\n[Result "0-1"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. Ng5 Qxg5 5. d4 Qxg2 6. Rf1 exd4 0-1`,
+      )[0]!.game;
+      const lossEnc = encodeGame(lossGame);
+      const lossId = gDb.insertGame({ headers: lossGame.headers, tokens: lossEnc.tokens, comments: null, fen: null, flags: lossEnc.flags, plies: lossGame.plyCount() });
+
+      const mockLib = {
+        settings: {
+          language: 'en',
+          engines: [{ id: 'sf-1', name: 'Stockfish', path: 'stockfish', options: {} }],
+          defaultEngine: 'sf-1',
+          ui: {},
+          myGames: { lichess: 'HeroPlayer' },
+        },
+        list: () => [
+          { id: 'mg-b', name: 'My Games', file: gamesFile, kind: 'mygames', created: 1, games: 2, size: 4096, busy: null, indexStale: false, format: 2 },
+        ],
+        handle: () => ({ db: gDb, index: null }),
+      } as unknown as Library;
+
+      // Mock Stockfish: ply 6 (before 4. Ng5) is +40cp with best c3; after 4. Ng5 is -320cp!
+      const mainLoss = lossGame.mainline();
+      const fenBeforeBlunder = mainLoss[5].fen; // after 3... Bc5 (before 4. Ng5, ply 7)
+      const fenAfterBlunder = mainLoss[6].fen; // after 4. Ng5
+
+      const mockAnalysis = {
+        evaluate: vi.fn(async (_id: string, fen: string) => {
+          if (fen === fenBeforeBlunder) return { lines: [{ cp: 40, mate: null, san: ['c3', 'Nf6', 'O-O'] }] };
+          if (fen === fenAfterBlunder) return { lines: [{ cp: -320, mate: null, san: ['Qxg5', 'd4'] }] };
+          return { lines: [{ cp: 0, mate: null, san: ['Nf3'] }] };
+        }),
+      } as unknown as AssistantServices['analysis'];
+
+      const bTools = new Map(
+        createDbAndOtbTools({
+          lib: mockLib,
+          analysis: mockAnalysis,
+          explorer: {} as AssistantServices['explorer'],
+          human: {} as AssistantServices['human'],
+          previews: new Map(),
+        }).map((t) => [t.schema.name, t]),
+      );
+      const ctx = makeCtx();
+      const res = await bTools.get('analyze_last_game_blunder')!.execute({ outcome: 'loss' }, ctx);
+      expect(res.ok).toBe(true);
+      expect((res.game as { gameId: number }).gameId).toBe(lossId);
+      const bl = res.biggestBlunder as { ply: number; playedSan: string; bestMoveSan: string; dropCp: number };
+      expect(bl.ply).toBe(7);
+      expect(bl.playedSan).toBe('Ng5');
+      expect(bl.bestMoveSan).toBe('c3');
+      expect(bl.dropCp).toBe(360);
+      expect(ctx.uiActions[0]).toEqual({
+        kind: 'open_db_game',
+        dbId: 'mg-b',
+        gameId: lossId,
+        title: 'HeroPlayer - OppL',
+        ply: 6,
+      });
+    } finally {
+      gDb.close();
     }
   });
 });

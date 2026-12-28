@@ -198,7 +198,7 @@ export type AssistantUiAction =
   | { kind: 'set_comment'; text: string; mode?: 'replace' | 'append'; before?: boolean }
   | { kind: 'set_nags'; nags: number[]; mode?: 'add' | 'replace' | 'clear' }
   | { kind: 'draw_shapes'; shapes: Array<{ color: AssistantShapeColor; from: number; to: number }>; clearFirst?: boolean }
-  | { kind: 'edit_tree'; op: 'promote' | 'make_mainline' | 'delete_variation' | 'delete_remaining' | 'undo' | 'redo' }
+  | { kind: 'edit_tree'; op: 'promote' | 'make_mainline' | 'delete_variation' | 'delete_remaining' | 'undo' | 'redo' | 'strip_comments' | 'strip_variations' | 'strip_all' }
   | { kind: 'load_game'; fen?: string; pgn?: string; orientation?: 'white' | 'black'; newTab?: boolean; title?: string }
   | { kind: 'set_headers'; headers: Record<string, string> }
   | {
@@ -211,6 +211,7 @@ export type AssistantUiAction =
       pdfPanel?: boolean;
       pdfFile?: { url: string; name: string };
       pdfPage?: number;
+      pdfSearch?: string;
       bookView?: boolean;
       videoPanel?: boolean;
       videoUrl?: string;

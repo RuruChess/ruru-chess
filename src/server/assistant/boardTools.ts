@@ -103,6 +103,139 @@ function parseSquare0x88(raw: string): number {
   return (r << 4) | f;
 }
 
+const PIECE_WORD_TO_LETTER: Record<string, string> = {
+  k: 'K',
+  king: 'K',
+  βασιλιας: 'K',
+  q: 'Q',
+  queen: 'Q',
+  βασιλισσα: 'Q',
+  r: 'R',
+  rook: 'R',
+  πυργος: 'R',
+  b: 'B',
+  bishop: 'B',
+  αξιωματικος: 'B',
+  n: 'N',
+  knight: 'N',
+  ιππος: 'N',
+  αλογο: 'N',
+  p: 'P',
+  pawn: 'P',
+  πιονι: 'P',
+};
+
+function parsePiecePlacement(raw: unknown): { letter: string; file: number; rank: number } | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Standard compact syntax: "Ke5", "Pe6", "Ra1", "e6" (bare square = Pawn), "wKe5", "bRb6"
+  const compact = /^(?:[wbWB])?([KQRBNPkqrbnp])?([a-hA-H])([1-8])$/.exec(trimmed);
+  if (compact) {
+    const letter = (compact[1] ?? 'P').toUpperCase();
+    const file = compact[2].toLowerCase().charCodeAt(0) - 97;
+    const rank = Number(compact[3]) - 1;
+    return { letter, file, rank };
+  }
+  // Word + square syntax: "King e5", "Rook a1", "Πύργος a1"
+  const wordMatch = /^([\p{L}]+)[\s:-]+([a-hA-H])([1-8])$/u.exec(trimmed);
+  if (wordMatch) {
+    const normWord = wordMatch[1]
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const letter = PIECE_WORD_TO_LETTER[normWord];
+    if (!letter) return null;
+    const file = wordMatch[2].toLowerCase().charCodeAt(0) - 97;
+    const rank = Number(wordMatch[3]) - 1;
+    return { letter, file, rank };
+  }
+  return null;
+}
+
+/**
+ * Deterministically build and validate a FEN from explicit White and Black piece lists
+ * (e.g. `{ white: ["Ke5", "Pe6", "Ra1"], black: ["Ke7", "Rb6"], turn: "w" }`).
+ * Eliminates LLM FEN slash-counting and dropped-piece mistakes completely.
+ */
+export function buildFenFromPieces(input: {
+  white: unknown;
+  black: unknown;
+  turn?: unknown;
+  castling?: unknown;
+  ep?: unknown;
+}): { ok: true; fen: string } | { ok: false; error: string } {
+  if (!Array.isArray(input.white) || !Array.isArray(input.black)) {
+    return { ok: false, error: 'Both white and black piece arrays are required.' };
+  }
+  const grid: Array<Array<string | null>> = Array.from({ length: 8 }, () => Array<string | null>(8).fill(null));
+  let whiteKings = 0;
+  let blackKings = 0;
+
+  const placeList = (items: unknown[], isWhite: boolean): string | null => {
+    for (const raw of items) {
+      const parsed = parsePiecePlacement(raw);
+      if (!parsed) return `Invalid piece placement "${String(raw)}". Use formats like "Ke5", "Ra1", "Pe6", or "e6".`;
+      if (parsed.letter === 'P' && (parsed.rank === 0 || parsed.rank === 7)) {
+        return `Pawn cannot be placed on rank ${parsed.rank + 1} ("${String(raw)}").`;
+      }
+      if (grid[parsed.rank][parsed.file] !== null) {
+        const sq = `${String.fromCharCode(97 + parsed.file)}${parsed.rank + 1}`;
+        return `Two pieces cannot occupy the same square (${sq}).`;
+      }
+      if (parsed.letter === 'K') {
+        if (isWhite) whiteKings++;
+        else blackKings++;
+      }
+      grid[parsed.rank][parsed.file] = isWhite ? parsed.letter : parsed.letter.toLowerCase();
+    }
+    return null;
+  };
+
+  const errW = placeList(input.white, true);
+  if (errW) return { ok: false, error: errW };
+  const errB = placeList(input.black, false);
+  if (errB) return { ok: false, error: errB };
+  if (whiteKings !== 1 || blackKings !== 1) {
+    return { ok: false, error: `Position must have exactly 1 White King and 1 Black King (got W:${whiteKings}, B:${blackKings}).` };
+  }
+
+  const ranks: string[] = [];
+  for (let r = 7; r >= 0; r--) {
+    let row = '';
+    let empty = 0;
+    for (let f = 0; f < 8; f++) {
+      const p = grid[r][f];
+      if (!p) {
+        empty++;
+      } else {
+        if (empty > 0) {
+          row += String(empty);
+          empty = 0;
+        }
+        row += p;
+      }
+    }
+    if (empty > 0) row += String(empty);
+    ranks.push(row);
+  }
+
+  const rawTurn = typeof input.turn === 'string' ? input.turn.trim().toLowerCase() : 'w';
+  const turn = rawTurn === 'b' || rawTurn === 'black' ? 'b' : 'w';
+  const rawCastle = typeof input.castling === 'string' ? input.castling.trim() : '-';
+  const castling = /^[KQkq]{1,4}$/.test(rawCastle) ? rawCastle : '-';
+  const rawEp = typeof input.ep === 'string' ? input.ep.trim().toLowerCase() : '-';
+  const ep = /^[a-h][36]$/.test(rawEp) ? rawEp : '-';
+  const rawFen = `${ranks.join('/')} ${turn} ${castling} ${ep} 0 1`;
+
+  try {
+    const validated = Position.fromFen(rawFen).fen();
+    return { ok: true, fen: validated };
+  } catch (err) {
+    return { ok: false, error: `Constructed position is illegal: ${(err as Error).message}` };
+  }
+}
+
 function parseShapeColor(raw: unknown): AssistantShapeColor {
   if (typeof raw !== 'string') return 'G';
   const k = raw.trim().toLowerCase();
@@ -217,6 +350,7 @@ export function createBoardTools(): RegisteredTool[] {
         for (const tok of tokens.slice(0, 40)) {
           const mv = pos.parseSan(tok) || pos.parseUci(tok);
           if (!mv) {
+            ctx.rejectedMoveTokens?.add(tok.replace(/[+#!?]+$/, ''));
             const sample = pos.legalMoves().slice(0, 24).map((m) => pos.san(m));
             return {
               ok: false,
@@ -492,23 +626,55 @@ export function createBoardTools(): RegisteredTool[] {
       schema: {
         name: 'board_edit_game',
         description:
-          'Edits the active game tree (promote variation, make mainline, delete variation/remaining moves, undo/redo), updates PGN headers (White, Black, Event, Result, etc.), or loads a FEN / PGN position.',
+          'Edits the active game tree (promote variation, make mainline, delete variation/remaining moves, strip_comments, strip_variations, strip_all, undo/redo), updates PGN headers (White, Black, Event, Result, etc.), or sets up a custom position via exact piece lists (`pieces`, PREFERRED over raw FEN!) or FEN / PGN.',
         parameters: {
           type: 'object',
           properties: {
             treeOp: {
               type: 'string',
-              enum: ['promote', 'make_mainline', 'delete_variation', 'delete_remaining', 'undo', 'redo'],
-              description: 'Tree edit or undo/redo operation on the active move',
+              enum: [
+                'promote',
+                'make_mainline',
+                'delete_variation',
+                'delete_remaining',
+                'undo',
+                'redo',
+                'strip_comments',
+                'strip_variations',
+                'strip_all',
+              ],
+              description:
+                'Tree edit or cleanup operation: "strip_comments" removes all comments/NAGs/arrows, "strip_variations" removes all sidelines, "strip_all" leaves only a clean mainline with zero comments/variations/clocks/evals (undoable)',
             },
             headers: {
               type: 'object',
               description: 'Header fields to update (White, Black, Event, Site, Date, Round, Result, WhiteElo, BlackElo, ECO)',
             },
-            loadFen: { type: 'string', description: 'Valid FEN string to set up on the board' },
+            pieces: {
+              type: 'object',
+              description:
+                'PREFERRED way to set up any custom position (endgame study, Lucena, Philidor, or user-listed pieces): pass white and black piece coordinate lists so the server builds the exact FEN with zero counting errors!',
+              properties: {
+                white: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: 'White pieces with squares, e.g. ["Ke5", "Pe6", "Ra1"] (bare square like "e6" = pawn)',
+                },
+                black: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: 'Black pieces with squares, e.g. ["Ke7", "Rb6"]',
+                },
+                turn: { type: 'string', enum: ['w', 'b', 'white', 'black'], description: 'Side to move (default "w")' },
+                castling: { type: 'string', description: 'Optional castling rights (default "-")' },
+                ep: { type: 'string', description: 'Optional en passant square (default "-")' },
+              },
+              required: ['white', 'black'],
+            },
+            loadFen: { type: 'string', description: 'Valid FEN string to set up on the board (use `pieces` instead whenever pieces are listed by square!)' },
             loadPgn: { type: 'string', description: 'Valid PGN game to load on the board' },
-            orientation: { type: 'string', enum: ['white', 'black'], description: 'Board orientation when loading FEN/PGN' },
-            newTab: { type: 'boolean', description: 'If true when loading FEN/PGN, opens in a new board tab instead of replacing the current one' },
+            orientation: { type: 'string', enum: ['white', 'black'], description: 'Board orientation when loading FEN/PGN/pieces' },
+            newTab: { type: 'boolean', description: 'If true when loading FEN/PGN/pieces, opens in a new board tab instead of replacing the current one' },
             title: { type: 'string', description: 'Optional tab title when opening a new board tab' },
           },
           required: [],
@@ -516,7 +682,27 @@ export function createBoardTools(): RegisteredTool[] {
       },
       execute: async (args, ctx) => {
         let didAny = false;
-        if (typeof args.loadFen === 'string' && args.loadFen.trim()) {
+        if (args.pieces && typeof args.pieces === 'object' && !Array.isArray(args.pieces)) {
+          const p = args.pieces as Record<string, unknown>;
+          const built = buildFenFromPieces({
+            white: p.white,
+            black: p.black,
+            turn: p.turn,
+            castling: p.castling,
+            ep: p.ep,
+          });
+          if (!built.ok) return { ok: false, error: built.error };
+          ctx.virtualFen = built.fen;
+          ctx.seenFens.add(built.fen);
+          pushUi(ctx, {
+            kind: 'load_game',
+            fen: built.fen,
+            ...(args.orientation === 'white' || args.orientation === 'black' ? { orientation: args.orientation } : {}),
+            ...(args.newTab === true ? { newTab: true } : {}),
+            ...(typeof args.title === 'string' && args.title.trim() ? { title: args.title.trim() } : {}),
+          });
+          didAny = true;
+        } else if (typeof args.loadFen === 'string' && args.loadFen.trim()) {
           const fen = args.loadFen.trim();
           let normFen: string;
           try {
@@ -565,11 +751,30 @@ export function createBoardTools(): RegisteredTool[] {
         }
         if (
           typeof args.treeOp === 'string' &&
-          ['promote', 'make_mainline', 'delete_variation', 'delete_remaining', 'undo', 'redo'].includes(args.treeOp)
+          [
+            'promote',
+            'make_mainline',
+            'delete_variation',
+            'delete_remaining',
+            'undo',
+            'redo',
+            'strip_comments',
+            'strip_variations',
+            'strip_all',
+          ].includes(args.treeOp)
         ) {
           pushUi(ctx, {
             kind: 'edit_tree',
-            op: args.treeOp as 'promote' | 'make_mainline' | 'delete_variation' | 'delete_remaining' | 'undo' | 'redo',
+            op: args.treeOp as
+              | 'promote'
+              | 'make_mainline'
+              | 'delete_variation'
+              | 'delete_remaining'
+              | 'undo'
+              | 'redo'
+              | 'strip_comments'
+              | 'strip_variations'
+              | 'strip_all',
           });
           didAny = true;
         }
@@ -606,6 +811,10 @@ export function createBoardTools(): RegisteredTool[] {
             },
             pdfPanel: { type: 'boolean', description: 'Open (true) or close (false) the PDF/EPUB book panel beside the board' },
             pdfPage: { type: 'number', description: 'Jump directly to this 1-based page number inside the PDF book panel (automatically opens the PDF panel)' },
+            pdfSearch: {
+              type: 'string',
+              description: 'Search text (chapter name, player, endgame term like "Lucena" or "Philidor") inside the open PDF book and jump directly to the matching page (automatically opens the PDF panel)',
+            },
             bookView: { type: 'boolean', description: 'Toggle clean Book View notation layout (true/false)' },
             videoPanel: { type: 'boolean', description: 'Open (true) or close (false) the YouTube/Twitch/Kick video panel' },
             videoUrl: { type: 'string', description: 'YouTube, Twitch, or Kick URL to load and play directly inside the board video panel' },
@@ -666,6 +875,7 @@ export function createBoardTools(): RegisteredTool[] {
         const pdfPanel = typeof args.pdfPanel === 'boolean' ? args.pdfPanel : undefined;
         const rawPdfPage = Number(args.pdfPage);
         const pdfPage = Number.isFinite(rawPdfPage) && rawPdfPage >= 1 ? Math.round(rawPdfPage) : undefined;
+        const pdfSearch = typeof args.pdfSearch === 'string' && args.pdfSearch.trim() ? args.pdfSearch.trim().slice(0, 120) : undefined;
         const bookView = typeof args.bookView === 'boolean' ? args.bookView : undefined;
         const videoPanel = typeof args.videoPanel === 'boolean' ? args.videoPanel : undefined;
         const rawVideoUrl = typeof args.videoUrl === 'string' && args.videoUrl.trim() ? args.videoUrl.trim() : undefined;
@@ -694,6 +904,7 @@ export function createBoardTools(): RegisteredTool[] {
           Boolean(boardSize) ||
           pdfPanel !== undefined ||
           pdfPage !== undefined ||
+          Boolean(pdfSearch) ||
           bookView !== undefined ||
           videoPanel !== undefined ||
           Boolean(rawVideoUrl) ||
@@ -710,8 +921,9 @@ export function createBoardTools(): RegisteredTool[] {
             ...(Object.keys(panes).length ? { panes } : {}),
             ...(layoutMode ? { layoutMode } : {}),
             ...(boardSize ? { boardSize } : {}),
-            ...(pdfPanel !== undefined ? { pdfPanel } : pdfPage !== undefined ? { pdfPanel: true } : {}),
+            ...(pdfPanel !== undefined ? { pdfPanel } : pdfPage !== undefined || pdfSearch ? { pdfPanel: true } : {}),
             ...(pdfPage !== undefined ? { pdfPage } : {}),
+            ...(pdfSearch ? { pdfSearch } : {}),
             ...(bookView !== undefined ? { bookView } : {}),
             ...(videoPanel !== undefined ? { videoPanel } : rawVideoUrl ? { videoPanel: true } : {}),
             ...(rawVideoUrl ? { videoUrl: rawVideoUrl } : {}),
@@ -731,8 +943,9 @@ export function createBoardTools(): RegisteredTool[] {
           orientation: orientation ?? null,
           layoutMode: layoutMode ?? null,
           boardSize: boardSize ?? null,
-          pdfPanel: pdfPanel ?? (pdfPage !== undefined ? true : null),
+          pdfPanel: pdfPanel ?? (pdfPage !== undefined || pdfSearch ? true : null),
           pdfPage: pdfPage ?? null,
+          pdfSearch: pdfSearch ?? null,
           videoPanel: videoPanel ?? (rawVideoUrl ? true : null),
           videoLoaded: Boolean(rawVideoUrl),
           copiedClipboard: copyClipboard ?? null,

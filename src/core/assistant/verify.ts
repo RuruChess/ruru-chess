@@ -237,8 +237,15 @@ function canReplaySequence(startFen: string, moves: string[], expectedFullmove?:
 /**
  * Verify every `⟨SAN⟩` token and every numbered move continuation inside an LLM reply against `referenceFens`.
  * Returns `ok: true` iff ZERO illegal or hallucinated chess moves appear in `text`.
+ * When `allowedRejectedTokens` is provided, plain-text numbered references to moves already rejected as illegal
+ * by `board_play_moves` are allowed so the assistant can explain why a user's move was illegal (clickable `⟨...⟩`
+ * tags still strictly reject illegal moves).
  */
-export function verifySanMentions(text: string, referenceFens: string[]): SanVerificationResult {
+export function verifySanMentions(
+  text: string,
+  referenceFens: string[],
+  allowedRejectedTokens?: ReadonlySet<string>,
+): SanVerificationResult {
   const uniqueFens = [...new Set(referenceFens.filter(Boolean))];
   if (!uniqueFens.length) return { ok: true, violations: [], legalMovesSample: [] };
 
@@ -279,10 +286,15 @@ export function verifySanMentions(text: string, referenceFens: string[]): SanVer
       if (matchedViaStart) break;
     }
     if (!matchedViaStart) {
-      violations.push({
-        token: `${seq.startNum}${seq.startsBlack ? '...' : '.'} ${seq.moves.join(' ')}`,
-        reason: 'Continuation contains an illegal or unreachable move from the board position',
-      });
+      const explainedRejected =
+        Boolean(allowedRejectedTokens?.size) &&
+        seq.moves.some((tok) => allowedRejectedTokens!.has(tok.replace(/[+#!?]+$/, '')));
+      if (!explainedRejected) {
+        violations.push({
+          token: `${seq.startNum}${seq.startsBlack ? '...' : '.'} ${seq.moves.join(' ')}`,
+          reason: 'Continuation contains an illegal or unreachable move from the board position',
+        });
+      }
     }
   }
 

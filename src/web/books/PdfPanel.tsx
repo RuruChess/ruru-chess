@@ -298,6 +298,7 @@ export function PdfPanel({
   initialFile,
   initialPage,
   jumpPage,
+  searchReq,
 }: {
   onClose: () => void;
   onPosition: (fen: string, edit: boolean) => void;
@@ -314,6 +315,8 @@ export function PdfPanel({
   initialPage?: number;
   /** trigger to jump to a specific 1-based page on an already-open PDF */
   jumpPage?: { page: number; seq: number } | null;
+  /** trigger to search text inside the open PDF and jump to the matching page */
+  searchReq?: { query: string; seq: number } | null;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -543,6 +546,55 @@ export function PdfPanel({
     if (!jumpPage || !doc) return;
     setPage(Math.min(Math.max(1, jumpPage.page), doc.numPages));
   }, [jumpPage?.seq, jumpPage?.page, doc]);
+
+  const lastSearchSeq = useRef<number>(0);
+  const lastSearchQuery = useRef<string>('');
+  useEffect(() => {
+    if (!searchReq || !doc || searchReq.seq === lastSearchSeq.current) return;
+    const rawQuery = searchReq.query.trim();
+    if (!rawQuery) return;
+    lastSearchSeq.current = searchReq.seq;
+    const norm = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+    const needle = norm(rawQuery);
+    const sameQuery = needle === lastSearchQuery.current;
+    lastSearchQuery.current = needle;
+    let alive = true;
+    const total = doc.numPages;
+    const startPage = sameQuery ? (page % total) + 1 : 1;
+
+    void (async () => {
+      for (let step = 0; step < total; step++) {
+        if (!alive || closed.current) return;
+        const pNum = ((startPage - 1 + step) % total) + 1;
+        try {
+          const p = await doc.getPage(pNum);
+          const tc = await p.getTextContent();
+          const text = norm(tc.items.map((it) => ('str' in it ? it.str : '')).join(' '));
+          if (text.includes(needle)) {
+            if (!alive || closed.current) return;
+            setPage(pNum);
+            setNote(L(`Βρέθηκε «${rawQuery}» στη σ. ${pNum}.`, `Found "${rawQuery}" on p. ${pNum}.`));
+            return;
+          }
+        } catch {
+          // continue scanning remaining pages
+        }
+      }
+      if (alive && !closed.current) {
+        setNote(L(`Δεν βρέθηκε «${rawQuery}» στο PDF.`, `"${rawQuery}" was not found in the PDF.`));
+      }
+    })();
+
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchReq?.seq, searchReq?.query, doc]);
 
   // page state: input field, scrolled to top, and saved for reopening the same PDF
   useEffect(() => {

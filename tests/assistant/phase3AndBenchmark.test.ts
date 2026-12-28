@@ -79,6 +79,8 @@ describe('Phase 3 Full-Hands Assistant: Training, Bots, Shared Analysis, Tournam
     expect(resolveBotSelection(undefined, 1550)).toEqual({ botId: 'club', elo: 1550 });
     expect(resolveBotSelection(undefined, 1850)).toEqual({ botId: 'wall', elo: 1850 });
     expect(resolveBotSelection(undefined, 1620)).toEqual({ botId: 'custom', elo: 1620 });
+    expect(resolveBotSelection(undefined, 1500, true)).toEqual({ botId: 'club', elo: 1550 });
+    expect(resolveBotSelection('owl', 1500)).toEqual({ botId: 'club', elo: 1550 });
     expect(resolveBotSelection(undefined, 760)).toEqual({ botId: 'beginner', elo: 800 });
   });
 

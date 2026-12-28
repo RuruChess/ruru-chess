@@ -59,6 +59,7 @@ function pushUi(ctx: ToolRunContext, ...actions: AssistantUiAction[]): void {
 export function resolveBotSelection(
   rawBot?: string,
   rawElo?: number,
+  humanPlay?: boolean,
 ): { botId: string; elo?: number } {
   const q = normText(rawBot ?? '');
   if (q === 'leela' || q === 'lc0') return { botId: 'leela' };
@@ -91,8 +92,8 @@ export function resolveBotSelection(
   if (typeof rawElo === 'number' && Number.isFinite(rawElo)) {
     const target = Math.max(600, Math.min(3500, Math.round(rawElo)));
     const closest = OWLS.reduce((a, b) => (Math.abs(b.elo - target) < Math.abs(a.elo - target) ? b : a));
-    // If the user asked specifically for an owl character, always pick the nearest named owl!
-    if (wantsOwl) return { botId: closest.id, elo: closest.elo };
+    // If the user asked specifically for an owl character or enabled Maia-2 Human Play, always pick the nearest named owl!
+    if (wantsOwl || humanPlay === true) return { botId: closest.id, elo: closest.elo };
     // Otherwise the engine has a custom level of its own for every rating from 1320 to 3190
     if (Math.abs(closest.elo - target) > 25 && target >= 1320 && target <= 3190) return { botId: 'custom', elo: target };
     return { botId: closest.id, elo: closest.elo };
@@ -345,15 +346,16 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
         },
       },
       execute: async (args, ctx) => {
+        const humanPlay = typeof args.humanPlay === 'boolean' ? args.humanPlay : undefined;
         const picked = resolveBotSelection(
           typeof args.bot === 'string' ? args.bot : undefined,
           typeof args.elo === 'number' && Number.isFinite(args.elo) ? args.elo : undefined,
+          humanPlay,
         );
         const color: 'white' | 'black' | 'random' =
           args.color === 'black' || args.color === 'random' ? args.color : 'white';
         const rawTc = typeof args.timeControl === 'string' ? args.timeControl.trim().replace(/\s+/g, '') : '';
         const tc = VALID_TC.has(rawTc) ? rawTc : undefined;
-        const humanPlay = typeof args.humanPlay === 'boolean' ? args.humanPlay : undefined;
         const rawBlind = typeof args.blindfold === 'string' ? args.blindfold.trim().toLowerCase() : '';
         const blindfold: 'off' | 'empty' | 'none' | undefined =
           rawBlind === 'empty' || rawBlind === 'board'

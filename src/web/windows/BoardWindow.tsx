@@ -194,6 +194,7 @@ export function BoardWindow({
   const [pdfJump, setPdfJump] = useState<{ page: number; seq: number } | null>(
     tab.pdfPage ? { page: tab.pdfPage, seq: 1 } : null,
   );
+  const [pdfSearch, setPdfSearch] = useState<{ query: string; seq: number } | null>(null);
   /** Book View: clean book-page reading layout inside the notation column */
   const [bookView, setBookView] = useState(Boolean(tab.bookView));
   const neighborBusyRef = useRef(false);
@@ -687,6 +688,10 @@ export function BoardWindow({
         else if (action.op === 'make_mainline') ctrl.makeMainline();
         else if (action.op === 'delete_variation') ctrl.deleteVariation();
         else if (action.op === 'delete_remaining') ctrl.deleteRemaining();
+        else if (action.op === 'strip_comments') ctrl.strip({ comments: true, nags: true, shapes: true });
+        else if (action.op === 'strip_variations') ctrl.strip({ variations: true });
+        else if (action.op === 'strip_all')
+          ctrl.strip({ variations: true, comments: true, nags: true, shapes: true, clocks: true, evals: true });
         else if (action.op === 'undo') {
           if (!practice) ctrl.undo();
         }
@@ -720,7 +725,7 @@ export function BoardWindow({
           }
         }
         const willPdfOpen =
-          action.pdfFile || action.pdfPage !== undefined
+          action.pdfFile || action.pdfPage !== undefined || Boolean(action.pdfSearch)
             ? true
             : typeof action.pdfPanel === 'boolean'
               ? action.pdfPanel
@@ -737,6 +742,11 @@ export function BoardWindow({
           setVideoOpen(false);
           setPdfOpen(true);
           setPdfJump({ page: action.pdfPage, seq: Date.now() });
+        }
+        if (action.pdfSearch) {
+          setVideoOpen(false);
+          setPdfOpen(true);
+          setPdfSearch({ query: action.pdfSearch, seq: Date.now() });
         }
         if (action.videoUrl) {
           const parsedVid = parseVideoUrl(action.videoUrl);
@@ -2390,6 +2400,7 @@ export function BoardWindow({
               initialFile={pdfFile}
               initialPage={tab.pdfPage}
               jumpPage={pdfJump}
+              searchReq={pdfSearch}
               onClose={() => setPdfOpen(false)}
               onPosition={(f, edit) => {
                 // book diagram: load onto board, or open "Setup position" (when requested or when the position is invalid)

@@ -5,7 +5,8 @@
  * - Write/destructive DB operations (create, rename, delete) ALWAYS emit a 1-click ConfirmationCard.
  */
 import crypto from 'node:crypto';
-import { Position, START_FEN } from '../../core/chess.ts';
+import { BLACK, Position, START_FEN, WHITE } from '../../core/chess.ts';
+import { decodeGame } from '../../core/codec.ts';
 import {
   DEFAULT_OTB_FILTERS,
   cardPrizeSummary,
@@ -20,12 +21,14 @@ import {
   type OtbTitle,
 } from '../../core/otb.ts';
 import { parseGames } from '../../core/pgn.ts';
+import { evalToCp, resolveUserNames } from '../../core/repertoire/index.ts';
 import type { AssistantUiAction, ConfirmationCard } from '../../core/assistant/types.ts';
 import { PositionIndex } from '../db/posindex.ts';
 import { GF_DELETED, type GameRow, type SearchCriteria } from '../db/store.ts';
 import { treeQuery } from '../db/treePool.ts';
 import type { Library } from '../library.ts';
 import { loadOtbCatalog } from '../otb.ts';
+import { findStockfishEngine } from '../repertoire.ts';
 import { RESULT_TEXT } from '../text.ts';
 import type { AssistantServices, RegisteredTool, ToolRunContext } from './registry.ts';
 
@@ -175,6 +178,245 @@ function summarizeRows(rows: GameRow[]) {
     year: formatGameYear(r.date),
     plies: r.plies,
   }));
+}
+
+function fen4Key(fen: string): string {
+  const parts = fen.split(' ');
+  return parts.length >= 4 ? `${parts[0]} ${parts[1]} ${parts[2]} ${parts[3]}` : fen;
+}
+
+function winProbFromCp(cp: number): number {
+  const clamped = Math.max(-2000, Math.min(2000, cp));
+  return 1 / (1 + Math.exp(-0.00368208 * clamped));
+}
+
+export interface RepertoireDeviationItem {
+  gameId: number;
+  white: string;
+  black: string;
+  result: string;
+  year: string;
+  event: string;
+  eco: string;
+  deviationPly: number;
+  moveLabel: string;
+  deviatedColor: 'white' | 'black';
+  whoDeviated: 'us' | 'opponent' | 'unknown';
+  playedSan: string;
+  expectedSans: string[];
+  matchedPlies: number;
+  fenBefore: string;
+  fenAfter: string;
+}
+
+export interface RepertoireDeviationReport {
+  repertoireDb: { id: string; name: string; games: number; positionsIndexed: number };
+  gamesDb: { id: string; name: string; scanned: number };
+  userNames: string[];
+  matchedGames: number;
+  fullyInBookGames: number;
+  userDeviations: number;
+  opponentDeviations: number;
+  deviations: RepertoireDeviationItem[];
+}
+
+/**
+ * Pure deterministic comparator: walks every mainline + variation of `repertoireDb` and finds the exact first
+ * move where recent games in `gamesDb` deviate from the prepared repertoire.
+ */
+export function detectRepertoireDeviations(
+  lib: Library,
+  opts: {
+    repertoireDbId: string;
+    gamesDbId: string;
+    side?: 'white' | 'black' | 'both';
+    playerName?: string;
+    maxGames?: number;
+  },
+): RepertoireDeviationReport | null {
+  const repEntry = lib.list().find((d) => d.id === opts.repertoireDbId);
+  const gamesEntry = lib.list().find((d) => d.id === opts.gamesDbId);
+  if (!repEntry || !gamesEntry) return null;
+
+  const repHandle = lib.handle(repEntry.id);
+  const gamesHandle = lib.handle(gamesEntry.id);
+
+  // 1. Build complete repertoire transposition map: fen4Key(parent) -> Map<uci, san> across ALL mainlines & variations
+  const repMap = new Map<string, Map<string, string>>();
+  const repRows = repHandle.db.db
+    .prepare(`SELECT id FROM games WHERE (flags & ${GF_DELETED}) = 0 ORDER BY id ASC LIMIT 500`)
+    .all() as Array<{ id: number }>;
+
+  let commonPrefix: string[] | null = null;
+  for (const rr of repRows) {
+    const md = repHandle.db.moveData(rr.id);
+    if (!md) continue;
+    const game = decodeGame(md.tokens, null, md.fen ?? START_FEN);
+    const mainUcis: string[] = [];
+    let cur = game.root;
+    while (cur.children[0]) {
+      const parentPos = cur.position();
+      mainUcis.push(parentPos.moveToUci(cur.children[0].move));
+      cur = cur.children[0];
+    }
+    if (mainUcis.length) {
+      if (commonPrefix === null) commonPrefix = mainUcis;
+      else {
+        let k = 0;
+        while (k < commonPrefix.length && k < mainUcis.length && commonPrefix[k] === mainUcis[k]) k++;
+        commonPrefix = commonPrefix.slice(0, k);
+      }
+    }
+    const walk = (parent: typeof game.root) => {
+      if (!parent.children.length) return;
+      const pKey = fen4Key(parent.fen);
+      let bucket = repMap.get(pKey);
+      if (!bucket) {
+        bucket = new Map<string, string>();
+        repMap.set(pKey, bucket);
+      }
+      const pPos = parent.position();
+      for (const ch of parent.children) {
+        const uci = pPos.moveToUci(ch.move);
+        if (!bucket.has(uci)) bucket.set(uci, ch.san);
+        walk(ch);
+      }
+    };
+    walk(game.root);
+  }
+
+  const commonPrefixLen = commonPrefix?.length ?? 0;
+  const maxGames = Math.max(10, Math.min(400, opts.maxGames ?? 150));
+  const gameRows = gamesHandle.db.db
+    .prepare(
+      `SELECT g.id, pw.name AS white, pb.name AS black, g.result, g.date, ev.name AS event, g.eco
+       FROM games g
+       JOIN players pw ON pw.id = g.white
+       JOIN players pb ON pb.id = g.black
+       JOIN events ev ON ev.id = g.event
+       WHERE (g.flags & ${GF_DELETED}) = 0 AND g.plies >= 4
+       ORDER BY g.date DESC, g.id DESC
+       LIMIT ?`,
+    )
+    .all(maxGames) as Array<{
+    id: number;
+    white: string;
+    black: string;
+    result: number;
+    date: number;
+    event: string;
+    eco: string;
+  }>;
+
+  const explicitNames: string[] = [];
+  if (opts.playerName?.trim()) explicitNames.push(opts.playerName.trim());
+  if (!explicitNames.length && lib.settings.myGames) {
+    if (lib.settings.myGames.lichess) explicitNames.push(lib.settings.myGames.lichess);
+    if (lib.settings.myGames.chesscom) explicitNames.push(lib.settings.myGames.chesscom);
+  }
+  const userNames = resolveUserNames(gameRows, explicitNames);
+  const userSet = new Set(userNames);
+
+  const sideFilter = opts.side === 'white' || opts.side === 'black' ? opts.side : 'both';
+  const minUsPlies = commonPrefixLen >= 2 ? Math.min(2, commonPrefixLen) : 1;
+  const minOppPlies = commonPrefixLen >= 4 ? Math.min(4, commonPrefixLen) : 2;
+
+  const deviations: RepertoireDeviationItem[] = [];
+  let matchedGames = 0;
+  let fullyInBookGames = 0;
+
+  for (const r of gameRows) {
+    const wIsUser = userSet.has(r.white.trim().toLowerCase());
+    const bIsUser = userSet.has(r.black.trim().toLowerCase());
+    if (sideFilter === 'white' && userSet.size > 0 && !wIsUser) continue;
+    if (sideFilter === 'black' && userSet.size > 0 && !bIsUser) continue;
+
+    const md = gamesHandle.db.moveData(r.id);
+    if (!md) continue;
+    const g = decodeGame(md.tokens, null, md.fen ?? START_FEN);
+    const main = g.mainline();
+    if (!main.length) continue;
+
+    let inBookPlies = 0;
+    let foundDev: RepertoireDeviationItem | null = null;
+    let parent = g.root;
+    for (let i = 0; i < main.length; i++) {
+      const node = main[i];
+      const pKey = fen4Key(parent.fen);
+      const expected = repMap.get(pKey);
+      if (!expected || expected.size === 0) {
+        if (inBookPlies >= minUsPlies) {
+          matchedGames++;
+          fullyInBookGames++;
+        }
+        break;
+      }
+      const pPos = parent.position();
+      const uci = pPos.moveToUci(node.move);
+      if (expected.has(uci)) {
+        inBookPlies++;
+        parent = node;
+        continue;
+      }
+
+      const deviatedColor: 'white' | 'black' = pPos.turn === WHITE ? 'white' : 'black';
+      const whoDeviated: 'us' | 'opponent' | 'unknown' =
+        userSet.size === 0
+          ? 'unknown'
+          : (deviatedColor === 'white' && wIsUser) || (deviatedColor === 'black' && bIsUser)
+            ? 'us'
+            : (deviatedColor === 'white' && bIsUser) || (deviatedColor === 'black' && wIsUser)
+              ? 'opponent'
+              : 'unknown';
+
+      const reqPlies = whoDeviated === 'opponent' ? minOppPlies : minUsPlies;
+      if (inBookPlies >= reqPlies) {
+        matchedGames++;
+        const moveNum = Math.ceil(node.ply / 2);
+        foundDev = {
+          gameId: r.id,
+          white: r.white,
+          black: r.black,
+          result: RESULT_TEXT[r.result] ?? '*',
+          year: formatGameYear(r.date),
+          event: r.event,
+          eco: r.eco || '',
+          deviationPly: node.ply,
+          moveLabel: `${moveNum}${deviatedColor === 'white' ? '.' : '...'} ${node.san}`,
+          deviatedColor,
+          whoDeviated,
+          playedSan: node.san,
+          expectedSans: [...expected.values()].slice(0, 5),
+          matchedPlies: inBookPlies,
+          fenBefore: parent.fen,
+          fenAfter: node.fen,
+        };
+      }
+      break;
+    }
+
+    if (foundDev) deviations.push(foundDev);
+  }
+
+  // Prioritize OUR deviations first, then deeper opening matches, then newest games
+  deviations.sort((a, b) => {
+    const rank = (x: RepertoireDeviationItem) => (x.whoDeviated === 'us' ? 0 : x.whoDeviated === 'unknown' ? 1 : 2);
+    const rd = rank(a) - rank(b);
+    if (rd !== 0) return rd;
+    if (b.matchedPlies !== a.matchedPlies) return b.matchedPlies - a.matchedPlies;
+    return b.gameId - a.gameId;
+  });
+
+  return {
+    repertoireDb: { id: repEntry.id, name: repEntry.name, games: repEntry.games, positionsIndexed: repMap.size },
+    gamesDb: { id: gamesEntry.id, name: gamesEntry.name, scanned: gameRows.length },
+    userNames,
+    matchedGames,
+    fullyInBookGames,
+    userDeviations: deviations.filter((d) => d.whoDeviated === 'us').length,
+    opponentDeviations: deviations.filter((d) => d.whoDeviated === 'opponent').length,
+    deviations,
+  };
 }
 
 export function createDbAndOtbTools(services: AssistantServices): RegisteredTool[] {
@@ -821,6 +1063,368 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         };
         ctx.confirmations.push(card);
         return { queuedForConfirmation: true, cardId: card.id, dbId: target.id, deleteDatabase: deleteDb, count: gameIds.length };
+      },
+    },
+    {
+      tier: 'read',
+      labelEl: 'Ανάλυση τελευταίου λάθους',
+      labelEn: 'Last game blunder',
+      schema: {
+        name: 'analyze_last_game_blunder',
+        description:
+          'Opens the user\'s most recent lost (or won/drawn/any) game from My Games (or a specified DB), scans the user\'s moves with local Stockfish to find the single biggest turning-point blunder + exact best move and PV, and jumps straight to the critical position right before the blunder on the board!',
+        parameters: {
+          type: 'object',
+          properties: {
+            dbName: { type: 'string', description: 'Optional database name (defaults to My Games)' },
+            dbId: { type: 'string', description: 'Optional exact database ID' },
+            outcome: {
+              type: 'string',
+              enum: ['loss', 'win', 'draw', 'any'],
+              description: 'Which recent game outcome to inspect (default "loss")',
+            },
+            playerName: { type: 'string', description: 'Optional player username (auto-detected from My Games if omitted)' },
+            gameIndex: { type: 'number', description: '1-based index among matching recent games (default 1 = latest)' },
+            openOnBoard: { type: 'boolean', description: 'If true (default), opens the game straight at the critical position before the blunder' },
+          },
+          required: [],
+        },
+      },
+      execute: async (args, ctx) => {
+        const target = resolveDb(lib, { dbId: args.dbId, dbName: args.dbName, preferMyGames: true });
+        if (!target) return { ok: false, error: 'No My Games database found.' };
+        const h = lib.handle(target.id);
+        const rows = h.db.db
+          .prepare(
+            `SELECT g.id, pw.name AS white, pb.name AS black, g.result, g.date, ev.name AS event, g.eco
+             FROM games g
+             JOIN players pw ON pw.id = g.white
+             JOIN players pb ON pb.id = g.black
+             JOIN events ev ON ev.id = g.event
+             WHERE (g.flags & ${GF_DELETED}) = 0 AND g.plies >= 10
+             ORDER BY g.date DESC, g.id DESC
+             LIMIT 80`,
+          )
+          .all() as Array<{
+          id: number;
+          white: string;
+          black: string;
+          result: number;
+          date: number;
+          event: string;
+          eco: string;
+        }>;
+        if (!rows.length) return { ok: false, error: `No completed games found in "${target.name}".` };
+
+        const explicitNames: string[] = [];
+        if (typeof args.playerName === 'string' && args.playerName.trim()) explicitNames.push(args.playerName.trim());
+        if (!explicitNames.length && lib.settings.myGames) {
+          if (lib.settings.myGames.lichess) explicitNames.push(lib.settings.myGames.lichess);
+          if (lib.settings.myGames.chesscom) explicitNames.push(lib.settings.myGames.chesscom);
+        }
+        const userNames = resolveUserNames(rows, explicitNames);
+        const userSet = new Set(userNames);
+        const outcome =
+          args.outcome === 'win' || args.outcome === 'draw' || args.outcome === 'any' ? args.outcome : 'loss';
+
+        const matching = rows
+          .map((r) => {
+            const wIsUser = userSet.has(r.white.trim().toLowerCase());
+            const bIsUser = userSet.has(r.black.trim().toLowerCase());
+            const userSide: 'white' | 'black' = wIsUser ? 'white' : bIsUser ? 'black' : 'white';
+            const resOutcome: 'win' | 'draw' | 'loss' | 'other' =
+              r.result === 2
+                ? 'draw'
+                : (r.result === 1 && userSide === 'white') || (r.result === 3 && userSide === 'black')
+                  ? 'win'
+                  : (r.result === 3 && userSide === 'white') || (r.result === 1 && userSide === 'black')
+                    ? 'loss'
+                    : 'other';
+            return { row: r, userSide, resOutcome };
+          })
+          .filter((x) => (outcome === 'any' ? true : x.resOutcome === outcome));
+
+        if (!matching.length) {
+          return {
+            ok: false,
+            error: `No recent ${outcome} games found in "${target.name}" for ${userNames.join(', ') || 'player'}.`,
+          };
+        }
+
+        const idx = Math.max(1, Math.min(matching.length, Math.round(Number(args.gameIndex) || 1))) - 1;
+        const chosen = matching[idx];
+        const md = h.db.moveData(chosen.row.id);
+        if (!md) return { ok: false, error: 'Could not read moves for the selected game.' };
+        const game = decodeGame(md.tokens, null, md.fen ?? START_FEN);
+        const main = game.mainline();
+        if (!main.length) return { ok: false, error: 'Selected game has no moves.' };
+
+        const sf = findStockfishEngine(lib.settings.engines, lib.settings.defaultEngine);
+        if (!sf || !services.analysis?.evaluate) {
+          return { ok: false, error: 'Stockfish is not installed locally to evaluate blunders.' };
+        }
+
+        interface BlunderSpot {
+          ply: number;
+          moveLabel: string;
+          playedSan: string;
+          bestMoveSan: string;
+          bestPvSan: string[];
+          evalBeforeUserCp: number;
+          evalAfterUserCp: number;
+          dropCp: number;
+          dropProb: number;
+          fenBefore: string;
+          fenAfter: string;
+        }
+
+        const spots: BlunderSpot[] = [];
+        const userColor = chosen.userSide === 'white' ? WHITE : BLACK;
+        const maxPlies = Math.min(main.length, 56);
+
+        let parent = game.root;
+        for (let i = 0; i < maxPlies; i++) {
+          if (ctx.signal?.aborted) break;
+          const node = main[i];
+          const posBefore = parent.position();
+          if (node.ply >= 4 && posBefore.turn === userColor && posBefore.legalMoves().length > 1) {
+            try {
+              const evBefore = await services.analysis.evaluate(sf.id, parent.fen, { depth: 9, movetime: 65 }, {}, false, 1);
+              const topBefore = evBefore.lines[0];
+              if (topBefore) {
+                const bestSan = topBefore.san[0] ?? '';
+                const whiteBefore = evalToCp(topBefore.cp, topBefore.mate);
+                const userBefore = chosen.userSide === 'white' ? whiteBefore : -whiteBefore;
+                if (bestSan && bestSan !== node.san) {
+                  const evAfter = await services.analysis.evaluate(sf.id, node.fen, { depth: 9, movetime: 65 }, {}, false, 1);
+                  const topAfter = evAfter.lines[0];
+                  if (topAfter) {
+                    const whiteAfter = evalToCp(topAfter.cp, topAfter.mate);
+                    const userAfter = chosen.userSide === 'white' ? whiteAfter : -whiteAfter;
+                    const dropCp = userBefore - userAfter;
+                    const dropProb = winProbFromCp(userBefore) - winProbFromCp(userAfter);
+                    if (dropCp > 40) {
+                      const mn = Math.ceil(node.ply / 2);
+                      spots.push({
+                        ply: node.ply,
+                        moveLabel: `${mn}${chosen.userSide === 'white' ? '.' : '...'} ${node.san}`,
+                        playedSan: node.san,
+                        bestMoveSan: bestSan,
+                        bestPvSan: topBefore.san.slice(0, 6),
+                        evalBeforeUserCp: userBefore,
+                        evalAfterUserCp: userAfter,
+                        dropCp,
+                        dropProb,
+                        fenBefore: parent.fen,
+                        fenAfter: node.fen,
+                      });
+                    }
+                  }
+                }
+              }
+            } catch {
+              // continue scanning remaining moves if a single evaluation fails
+            }
+          }
+          parent = node;
+        }
+
+        spots.sort((a, b) => b.dropProb - a.dropProb || b.dropCp - a.dropCp);
+        const worst = spots[0] ?? null;
+        const title = `${chosen.row.white} - ${chosen.row.black}`;
+
+        if (worst) {
+          ctx.seenFens.add(worst.fenBefore);
+          ctx.seenFens.add(worst.fenAfter);
+          ctx.virtualFen = worst.fenBefore;
+        } else {
+          ctx.seenFens.add(main[main.length - 1].fen);
+        }
+
+        const openOnBoard = args.openOnBoard !== false;
+        if (openOnBoard) {
+          pushUi(ctx, {
+            kind: 'open_db_game',
+            dbId: target.id,
+            gameId: chosen.row.id,
+            title,
+            ...(worst ? { ply: Math.max(0, worst.ply - 1) } : {}),
+          });
+        }
+
+        return {
+          ok: true,
+          dbId: target.id,
+          dbName: target.name,
+          game: {
+            gameId: chosen.row.id,
+            white: chosen.row.white,
+            black: chosen.row.black,
+            result: RESULT_TEXT[chosen.row.result] ?? '*',
+            year: formatGameYear(chosen.row.date),
+            event: chosen.row.event,
+            eco: chosen.row.eco || '',
+            userSide: chosen.userSide,
+            outcome: chosen.resOutcome,
+            scannedPlies: maxPlies,
+            totalPlies: main.length,
+          },
+          openedOnBoard: openOnBoard,
+          openedAtPly: worst ? Math.max(0, worst.ply - 1) : 0,
+          biggestBlunder: worst
+            ? {
+                ply: worst.ply,
+                moveLabel: worst.moveLabel,
+                playedSan: worst.playedSan,
+                bestMoveSan: worst.bestMoveSan,
+                bestPvSan: worst.bestPvSan.join(' '),
+                evalBeforeUserCp: worst.evalBeforeUserCp,
+                evalAfterUserCp: worst.evalAfterUserCp,
+                dropCp: worst.dropCp,
+              }
+            : null,
+          secondMistake: spots[1]
+            ? {
+                ply: spots[1].ply,
+                moveLabel: spots[1].moveLabel,
+                playedSan: spots[1].playedSan,
+                bestMoveSan: spots[1].bestMoveSan,
+                dropCp: spots[1].dropCp,
+              }
+            : null,
+        };
+      },
+    },
+    {
+      tier: 'read',
+      labelEl: 'Αποκλίσεις ρεπερτορίου',
+      labelEn: 'Repertoire deviations',
+      schema: {
+        name: 'find_repertoire_deviations',
+        description:
+          'Compares the user\'s played games (default "My Games") against EVERY mainline and variation in a chosen opening repertoire database. Finds the exact move where each game first deviated, who deviated (us vs opponent), the actual move played vs the prepared repertoire continuations, and opens the top deviation directly at that position on the board!',
+        parameters: {
+          type: 'object',
+          properties: {
+            repertoireDbName: {
+              type: 'string',
+              description: 'Name (or partial match) of the repertoire database to compare against (e.g. "Ruy Lopez", "Cozio", "London")',
+            },
+            repertoireDbId: { type: 'string', description: 'Exact ID of the repertoire database if known' },
+            gamesDbName: { type: 'string', description: 'Optional games database name (defaults to My Games)' },
+            gamesDbId: { type: 'string', description: 'Optional exact games database ID' },
+            side: {
+              type: 'string',
+              enum: ['white', 'black', 'both'],
+              description: 'Which color the user played (default auto-inferred or "both")',
+            },
+            playerName: { type: 'string', description: 'Optional player username (auto-detected from My Games if omitted)' },
+            maxGames: { type: 'number', description: 'Max recent games to scan (default 150)' },
+            openTopDeviation: {
+              type: 'boolean',
+              description: 'If true (default), opens the top deviation game directly at the deviation position on the board',
+            },
+          },
+          required: [],
+        },
+      },
+      execute: async (args, ctx) => {
+        const all = lib.list().filter((d) => !d.busy && !d.missing && d.games > 0);
+        let repDb =
+          args.repertoireDbId || args.repertoireDbName
+            ? resolveDb(lib, { dbId: args.repertoireDbId, dbName: args.repertoireDbName })
+            : null;
+        if (!repDb) {
+          // Pick the most recent likely repertoire DB (non-mygames, non-book, <= 120 games)
+          const candidates = all.filter(
+            (d) =>
+              d.kind !== 'mygames' &&
+              d.origin !== 'book' &&
+              d.games <= 120 &&
+              !/gigabase|lumbras|greekbase|twic/i.test(d.name),
+          );
+          repDb =
+            candidates.find((d) => /repertoire|ρεπερτορ|defense|opening|gambit|lopez|cozio|london|sicilian|caro|french|berlin/i.test(d.name)) ??
+            candidates[0] ??
+            null;
+        }
+        if (!repDb) {
+          return {
+            ok: false,
+            error: 'No repertoire database found. Specify repertoireDbName from your library.',
+            availableDatabases: all.slice(0, 15).map((d) => ({ id: d.id, name: d.name, games: d.games })),
+          };
+        }
+
+        const gamesDb = resolveDb(lib, { dbId: args.gamesDbId, dbName: args.gamesDbName, preferMyGames: true });
+        if (!gamesDb) return { ok: false, error: 'No games database found.' };
+        if (gamesDb.id === repDb.id) {
+          return { ok: false, error: 'Repertoire database and games database cannot be the same database.' };
+        }
+
+        const rawSide = typeof args.side === 'string' ? args.side.trim().toLowerCase() : '';
+        const inferredSide: 'white' | 'black' | 'both' =
+          rawSide === 'white' || rawSide === 'black'
+            ? rawSide
+            : /\b(white|λευκ)/i.test(repDb.name)
+              ? 'white'
+              : /\b(black|μαυρ|μαύρ)/i.test(repDb.name)
+                ? 'black'
+                : 'both';
+
+        const report = detectRepertoireDeviations(lib, {
+          repertoireDbId: repDb.id,
+          gamesDbId: gamesDb.id,
+          side: inferredSide,
+          playerName: typeof args.playerName === 'string' ? args.playerName : undefined,
+          maxGames: typeof args.maxGames === 'number' ? args.maxGames : 150,
+        });
+        if (!report) return { ok: false, error: 'Could not compare the selected databases.' };
+
+        const top = report.deviations[0] ?? null;
+        if (top) {
+          ctx.seenFens.add(top.fenBefore);
+          ctx.seenFens.add(top.fenAfter);
+          ctx.virtualFen = top.fenBefore;
+        }
+
+        const openTop = args.openTopDeviation !== false && Boolean(top);
+        if (openTop && top) {
+          pushUi(ctx, {
+            kind: 'open_db_game',
+            dbId: gamesDb.id,
+            gameId: top.gameId,
+            title: `${top.white} - ${top.black}`,
+            ply: Math.max(0, top.deviationPly - 1),
+          });
+        }
+
+        return {
+          ok: true,
+          repertoireDb: report.repertoireDb,
+          gamesDb: report.gamesDb,
+          userNames: report.userNames,
+          matchedGames: report.matchedGames,
+          fullyInBookGames: report.fullyInBookGames,
+          userDeviations: report.userDeviations,
+          opponentDeviations: report.opponentDeviations,
+          openedTopDeviation: openTop,
+          deviations: report.deviations.slice(0, 10).map((d) => ({
+            gameId: d.gameId,
+            white: d.white,
+            black: d.black,
+            result: d.result,
+            year: d.year,
+            eco: d.eco,
+            moveLabel: d.moveLabel,
+            deviationPly: d.deviationPly,
+            deviatedColor: d.deviatedColor,
+            whoDeviated: d.whoDeviated,
+            playedSan: d.playedSan,
+            expectedRepertoireMoves: d.expectedSans,
+            matchedPlies: d.matchedPlies,
+          })),
+        };
       },
     },
   ];

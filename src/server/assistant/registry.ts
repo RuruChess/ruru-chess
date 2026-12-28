@@ -87,6 +87,8 @@ export interface ToolRunContext {
   uiActions?: AssistantUiAction[];
   /** Running FEN cursor updated by board_play_moves / board_navigate / board_edit_game within the same turn */
   virtualFen?: string;
+  /** Illegal SAN tokens rejected by board_play_moves in this turn (allowed in plain-text explanations, still forbidden in ⟨...⟩) */
+  rejectedMoveTokens?: Set<string>;
 }
 
 export interface RegisteredTool {
