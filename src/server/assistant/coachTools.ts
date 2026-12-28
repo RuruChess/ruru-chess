@@ -24,13 +24,13 @@ import {
 import { parseGames } from '../../core/pgn.ts';
 import { evalToCp, resolveUserNames } from '../../core/repertoire/index.ts';
 import type { AssistantShapeColor, AssistantUiAction, ConfirmationCard } from '../../core/assistant/types.ts';
-import { PositionIndex } from '../db/posindex.ts';
 import { GF_DELETED, type SearchCriteria } from '../db/store.ts';
 import { treeQuery } from '../db/treePool.ts';
 import type { Library } from '../library.ts';
 import { loadOtbCatalog } from '../otb.ts';
 import { findLeelaEngine, findStockfishEngine } from '../repertoire.ts';
 import { RESULT_TEXT } from '../text.ts';
+import { noDb, resolveDb } from './dbOtbTools.ts';
 import type { AssistantServices, RegisteredTool, ToolRunContext } from './registry.ts';
 
 const OTB_TITLES = new Set<OtbTitle>(['GM', 'IM', 'FM', 'CM', 'WGM', 'WIM', 'WFM', 'WCM']);
@@ -115,44 +115,6 @@ function winProbFromCp(cp: number): number {
 function formatYear(dateNum: number): string {
   const y = Math.floor((dateNum || 0) / 10000);
   return y > 0 ? String(y) : '';
-}
-
-function resolveDbForCoach(
-  lib: Library,
-  opts: { dbId?: unknown; dbName?: unknown; preferIndexed?: boolean; preferMyGames?: boolean },
-): { id: string; name: string; file: string; games: number; kind: string; origin?: string } | null {
-  const all = lib.list().filter((d) => !d.busy && !d.missing);
-  if (typeof opts.dbId === 'string' && opts.dbId.trim()) {
-    const exact = all.find((d) => d.id === opts.dbId);
-    if (exact) return exact;
-  }
-  if (typeof opts.dbName === 'string' && opts.dbName.trim()) {
-    const q = normText(opts.dbName);
-    if (q === 'my games' || q === 'οι παρτιδες μου' || q === 'mygames') {
-      const mg = all.find((d) => d.kind === 'mygames' || normText(d.name).includes('οι παρτιδες μου') || normText(d.name) === 'my games');
-      if (mg) return mg;
-    }
-    const exact = all.find((d) => normText(d.name) === q);
-    if (exact) return exact;
-    const partial = all.find((d) => normText(d.name).includes(q));
-    if (partial) return partial;
-  }
-  if (opts.preferMyGames) {
-    const mg = all.find((d) => d.kind === 'mygames' || normText(d.name).includes('οι παρτιδες μου') || normText(d.name) === 'my games');
-    if (mg) return mg;
-  }
-  if (opts.preferIndexed) {
-    const refId = (lib.settings.ui as Record<string, unknown> | undefined)?.referenceDb;
-    if (typeof refId === 'string') {
-      const ref = all.find((d) => d.id === refId && d.games > 0);
-      if (ref) return ref;
-    }
-    const indexed = all
-      .filter((d) => d.games > 0 && PositionIndex.exists(d.file.replace(/\.[^.]+$/, '')))
-      .sort((a, b) => b.games - a.games);
-    if (indexed[0]) return indexed[0];
-  }
-  return [...all].sort((a, b) => b.games - a.games)[0] ?? null;
 }
 
 export interface BackToBackTripPair {
@@ -263,7 +225,7 @@ export function buildOpponentScoutingReport(
   lib: Library,
   opts: { playerName: string; dbId?: string; dbName?: string; minYear?: number; maxSample?: number },
 ): OpponentScoutingReport | null {
-  const target = resolveDbForCoach(lib, { dbId: opts.dbId, dbName: opts.dbName, preferIndexed: true });
+  const target = resolveDb(lib, { dbId: opts.dbId, dbName: opts.dbName, preferIndexed: true });
   if (!target) return null;
   const h = lib.handle(target.id);
 
@@ -530,6 +492,7 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
           minYear,
         });
         if (!report) {
+          if (!resolveDb(lib, { dbId: args.dbId, dbName: args.dbName, preferIndexed: true })) return noDb(lib, args.dbId, args.dbName);
           return { ok: false, error: `No games found for "${playerName}" in the local database.` };
         }
         if (args.openPrepTab === true) {
@@ -572,8 +535,8 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
         },
       },
       execute: async (args, ctx) => {
-        const target = resolveDbForCoach(lib, { dbName: args.dbName, preferMyGames: true });
-        if (!target) return { ok: false, error: 'No My Games database found.' };
+        const target = resolveDb(lib, { dbName: args.dbName, preferMyGames: true });
+        if (!target) return noDb(lib, args.dbName);
         const sf = findStockfishEngine(lib.settings.engines, lib.settings.defaultEngine);
         if (!sf || !analysis?.evaluate) {
           return { ok: false, error: 'Stockfish is not installed locally to generate tactical drills.' };
@@ -954,7 +917,7 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
         const elo = typeof args.elo === 'number' && Number.isFinite(args.elo) ? Math.max(600, Math.min(2600, Math.round(args.elo))) : (ctx.board?.targetElo ?? 1600);
         const sf = findStockfishEngine(lib.settings.engines, lib.settings.defaultEngine);
         const leela = findLeelaEngine(lib.settings.engines);
-        const refDb = resolveDbForCoach(lib, { preferIndexed: true });
+        const refDb = resolveDb(lib, { preferIndexed: true });
         const sideIsWhite = pos.turn === WHITE;
 
         const [sfRes, leelaRes, maiaRes, treeRes] = await Promise.all([

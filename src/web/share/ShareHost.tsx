@@ -17,7 +17,7 @@ import { QuizStage } from './Quiz.tsx';
 import { QuizAskDialog, type QuizPuzzleLevel } from './QuizAsk.tsx';
 import { sharePgn, useShare, type ShareEmote } from './useShare.ts';
 import { accountOf, inviteToRoom, setActivity, useSocial } from '../social/social.ts';
-import { useAssistantStore } from '../assistant/store.ts';
+import { hosting, useAssistantStore } from '../assistant/store.ts';
 import { ShareInvite } from '../social/FriendPick.tsx';
 import { SHARE_CHAT } from '../../core/features.ts';
 import { standardUci } from '../../core/puzzle.ts';
@@ -382,10 +382,17 @@ function ShareLive({
   const setPendingShareInvite = useAssistantStore((s) => s.setPendingShareInvite);
   const pendingWiseOwl = useAssistantStore((s) => s.pendingWiseOwl);
   const setPendingWiseOwl = useAssistantStore((s) => s.setPendingWiseOwl);
+  /** (many shared analyses may be open; the tab "Shared analysis" has a new name for each of its own) */
+  const forHere = (tab?: string) => (tab ? tab === tabId : Boolean(tabId?.startsWith('share-')));
+  useEffect(() => {
+    if (conn.status !== 'open' || !conn.isHost || !tabId) return;
+    hosting.add(tabId);
+    return () => void hosting.delete(tabId);
+  }, [conn.status, conn.isHost, tabId]);
 
   useEffect(() => {
-    if (conn.status !== 'open' || !conn.isHost || !pendingShareInvite?.length) return;
-    const names = pendingShareInvite;
+    if (conn.status !== 'open' || !conn.isHost || !pendingShareInvite || !forHere(pendingShareInvite.tab)) return;
+    const { names } = pendingShareInvite;
     setPendingShareInvite(null);
     const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     const { friends, teams } = useSocial.getState();
@@ -408,10 +415,12 @@ function ShareLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.status, conn.isHost, pendingShareInvite, room.id, title]);
 
+  const didAutoQuiz = useRef(false);
   useEffect(() => {
-    if (conn.status !== 'open' || !conn.isHost || conn.v < 4 || !pendingWiseOwl) return;
+    if (conn.status !== 'open' || !conn.isHost || conn.v < 4 || !pendingWiseOwl || !forHere(pendingWiseOwl.tab)) return;
     const req = pendingWiseOwl;
     setPendingWiseOwl(null);
+    didAutoQuiz.current = true; // (the question is ready: no window to write one)
     if (req.customQuestion) {
       setQuizQueue([]);
       conn.send({ t: 'ask', q: req.customQuestion });
@@ -448,7 +457,6 @@ function ShareLive({
   }, [conn.status, conn.isHost, conn.v, pendingWiseOwl]);
 
   // Auto-open Wise Owl quiz dialog when launched from Play -> Minigames
-  const didAutoQuiz = useRef(false);
   useEffect(() => {
     if (!autoOpenQuiz || didAutoQuiz.current || conn.status !== 'open' || !conn.isHost || conn.v < 4 || pendingWiseOwl) return;
     didAutoQuiz.current = true;

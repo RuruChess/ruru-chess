@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Position, START_FEN } from '../../core/chess.ts';
+import { parseGames } from '../../core/pgn.ts';
 import type {
   AssistantToolBadge,
   AssistantUiAction,
@@ -131,6 +132,58 @@ export interface RegisteredTool {
   labelEl: string;
   labelEn: string;
   execute: (args: Record<string, unknown>, ctx: ToolRunContext) => Promise<Record<string, unknown>>;
+}
+
+/** A position that a model wrote, checked: an engine must not get one that cannot be on a board. */
+function checkedFen(raw: string): string {
+  if (/^start(pos|ing position)?$/i.test(raw)) return START_FEN;
+  let why = '';
+  try {
+    const p = Position.fromFen(raw);
+    const rows = raw.split(' ')[0].split('/');
+    if (p.isAttacked(p.kingSq[p.turn ^ 1], p.turn)) why = 'the side that is not to move is in check';
+    else if (/[pP]/.test(`${rows[0]}${rows[7]}`)) why = 'a pawn is on the first or the last rank';
+    else return raw;
+  } catch {
+    why = 'it needs 8 ranks of 8 squares and one king of each colour';
+  }
+  throw new Error(`Invalid FEN "${raw}": ${why}`);
+}
+
+/** A PGN that a model wrote, checked: a move that cannot be played would end its game there in silence. */
+function checkedPgn(raw: string): string {
+  const games = parseGames(raw);
+  const bad = games.findIndex((g) => g.error);
+  if (bad < 0) return raw;
+  const why = games[bad].error!.replace('Άκυρη κίνηση', 'cannot play').replace('μετά το', 'after').replace(/Άκυρο FEN.*/, 'its FEN is wrong');
+  throw new Error(`Invalid PGN${games.length > 1 ? `, game ${bad + 1}` : ''}: ${why}`);
+}
+
+/**
+ * The arguments of a tool as its schema has them: some models write numbers, yes/no and lists as text. Without this a
+ * filter such as `yearFrom: "2025"` would be left out in silence. Throws for a position or a PGN that cannot be.
+ */
+export function fitArguments(schema: LlmToolSchema, args: Record<string, unknown>): Record<string, unknown> {
+  const properties = (schema.parameters.properties ?? {}) as Record<string, { type?: string } | undefined>;
+  const out = { ...args };
+  for (const [key, value] of Object.entries(args)) {
+    const type = properties[key]?.type;
+    if (typeof value === 'number' && type === 'string') out[key] = String(value);
+    if (typeof value !== 'string') continue;
+    const text = value.trim();
+    if (type === 'number' && text && Number.isFinite(Number(text))) out[key] = Number(text);
+    else if (type === 'boolean' && /^(true|false)$/i.test(text)) out[key] = text.toLowerCase() === 'true';
+    else if (type === 'array') {
+      try {
+        const list: unknown = JSON.parse(text);
+        out[key] = Array.isArray(list) ? list : [list];
+      } catch {
+        out[key] = text.split(',').map((s) => s.trim()).filter(Boolean);
+      }
+    } else if (key === 'fen' && text) out[key] = checkedFen(text);
+    else if ((key === 'pgn' || key === 'loadPgn') && text) out[key] = checkedPgn(text);
+  }
+  return out;
 }
 
 function bestIndexedRefDbId(lib: Library): string | null {
@@ -474,9 +527,11 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
           false,
           uciMoves ? Math.min(multipv, uciMoves.length) : multipv,
         );
+        const over = pos.isCheckmate() ? 'checkmate' : pos.isStalemate() ? 'stalemate' : null;
         return {
           fen: pos.fen(),
           sideToMove: pos.turn === 0 ? 'white' : 'black',
+          ...(over ? { gameOver: over } : {}),
           ...describeBoardPieces(pos.fen()),
           lines: u.lines.map((l) => ({
             move: l.san[0] ?? '',

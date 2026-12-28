@@ -55,8 +55,10 @@ export function parseOpeningMoves(pgnMoves: string, startFen = START_FEN): { mov
   return { movesSan, fen: pos.fen() };
 }
 
-/** Search `openings.tsv` entries by name, ECO code, or SAN prefix (fast substring match). */
+/** Search `openings.tsv` entries by name, ECO code, or moves written in any way ("1.e4 c5", "e4 c5", "1. e4 c5"). */
 export function searchOpeningsTsv(tsv: string, query: string, limit = 15): OpeningCatalogEntry[] {
+  const moves = parseOpeningMoves(query).movesSan;
+  const played = moves.map((san, i) => (i % 2 ? san : `${i / 2 + 1}. ${san}`)).join(' ').toLowerCase();
   const q = query.trim().toLowerCase();
   const lines = tsv.split(/\r?\n/).slice(1);
   const scored: Array<{ rank: number; eco: string; name: string; pgn: string }> = [];
@@ -72,7 +74,10 @@ export function searchOpeningsTsv(tsv: string, query: string, limit = 15): Openi
     const nl = name.toLowerCase();
     const el = eco.toLowerCase();
     const pl = pgn.toLowerCase();
-    if (nl === q || el === q) scored.push({ rank: 0, eco, name, pgn });
+    // moves: first the openings they have reached, the longest line first, then the ones that go on from there
+    if (played && (played === pl || played.startsWith(`${pl} `))) scored.push({ rank: -pl.length, eco, name, pgn });
+    else if (played && pl.startsWith(`${played} `)) scored.push({ rank: 1, eco, name, pgn });
+    else if (nl === q || el === q) scored.push({ rank: 0, eco, name, pgn });
     else if (nl.includes(q)) scored.push({ rank: nl.startsWith(q) ? 1 : 2, eco, name, pgn });
     else if (el.startsWith(q) || pl.includes(q)) scored.push({ rank: 3, eco, name, pgn });
   }

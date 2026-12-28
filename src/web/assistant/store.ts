@@ -29,7 +29,12 @@ export interface PendingNightFlightRequest {
   inviteFriends?: string[];
 }
 
+/** The shared analyses that are open here and have this user as their host, by tab: the last one opened is last. */
+export const hosting = new Set<string>();
+
 export interface PendingWiseOwlRequest {
+  /** the tab of the shared analysis; without it, the one that opens next in the tab "Shared analysis" */
+  tab?: string;
   count: number;
   level: 'easy' | 'medium' | 'hard';
   seconds: number;
@@ -81,7 +86,7 @@ interface AssistantUiState {
   pendingNightFlight: PendingNightFlightRequest | null;
   pendingWiseOwl: PendingWiseOwlRequest | null;
   pendingFriendMatch: PendingFriendMatchRequest | null;
-  pendingShareInvite: string[] | null;
+  pendingShareInvite: { tab?: string; names: string[] } | null;
   configVersion: number;
   stopVoiceFn: (() => void) | null;
   /** the microphone of the chat is open; the one under the board then closes, and the other way round */
@@ -113,7 +118,7 @@ interface AssistantUiState {
   setPendingNightFlight: (req: PendingNightFlightRequest | null) => void;
   setPendingWiseOwl: (req: PendingWiseOwlRequest | null) => void;
   setPendingFriendMatch: (req: PendingFriendMatchRequest | null) => void;
-  setPendingShareInvite: (names: string[] | null) => void;
+  setPendingShareInvite: (invite: { tab?: string; names: string[] } | null) => void;
   bumpConfig: () => void;
 }
 

@@ -314,6 +314,39 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
     expect(db.count()).toBe(3);
   });
 
+  it('never takes another database for one that is not there, or for one of many with that name', async () => {
+    const run = (name: string, args: object) => {
+      const ctx = makeCtx();
+      return tools.get(name)!.execute({ ...args }, ctx).then((r) => ({ ...r, cards: ctx.confirmations.length }));
+    };
+    const none = { ok: false, error: 'No database is called "Old club".', databases: ['My Games'], cards: 0 };
+    for (const [name, args] of [
+      ['search_games', {}],
+      ['open_game_from_db', { gameId: 1 }],
+      ['query_opening_tree', {}],
+      ['get_player_stats', { player: 'Alpha' }],
+      ['rename_database', { newName: 'New' }],
+      ['delete_database_or_games', { deleteDatabase: true }],
+    ] as const) {
+      expect(await run(name, { ...args, dbName: 'Old club' }), name).toEqual(none);
+    }
+    // to rename or to delete, one must be named
+    expect(await run('delete_database_or_games', { deleteDatabase: true })).toMatchObject({ ok: false, cards: 0 });
+    expect(await run('rename_database', { newName: 'New' })).toMatchObject({ ok: false, cards: 0 });
+    expect(await run('rename_database', { dbName: 'my games', newName: 'New' })).toMatchObject({ dbId: 'mygames-id', cards: 1 });
+  });
+
+  it('search_games reads "win" and "loss" as the player sees them', async () => {
+    const search = async (args: object) => {
+      const r = (await tools.get('search_games')!.execute({ ...args }, makeCtx())) as { totalMatches?: number; error?: string };
+      return r.error ?? r.totalMatches;
+    };
+    expect(await search({ player: 'Alpha', result: 'win' })).toBe(2);
+    expect(await search({ player: 'Alpha', result: 'loss' })).toBe(0);
+    expect(await search({ player: 'Gamma', result: 'lost' })).toBe(1);
+    expect(await search({ player: 'Alpha', result: 'great' })).toContain('Unknown result');
+  });
+
   it('tryFastPathBoardMoves plays bare legal chess sequences instantly and rejects questions or illegal moves', () => {
     const r1 = tryFastPathBoardMoves('e4', { fen: START_FEN }, 'en');
     expect(r1).not.toBeNull();

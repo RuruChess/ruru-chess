@@ -13,13 +13,16 @@ import { decodeGame } from '../../core/codec.ts';
 import { writeGame } from '../../core/pgn.ts';
 import { HANDLED, type Router } from '../http.ts';
 import { APP_DIR, ensureDir } from '../paths.ts';
+import { noDb, resolveDb } from './dbOtbTools.ts';
 import { CHANGE_TOOLS, READ_TOOLS, answer, checkHeaders, rpcError, say, type Answer, type ToolReply } from './mcpProtocol.ts';
-import { createToolRegistry, type AssistantServices, type RegisteredTool, type ToolRunContext } from './registry.ts';
+import { createToolRegistry, fitArguments, type AssistantServices, type RegisteredTool, type ToolRunContext } from './registry.ts';
 
 /** Many clients give up after a minute. What needs longer goes on, and the same call again brings its result. */
 const WAIT_MS = 45_000;
 const KEEP_MS = 10 * 60_000;
 const PGN_MAX = 40_000;
+/** An argument in the question to the user, at most. */
+const SHOWN_MAX = 80;
 
 /** Arguments for the chat inside Ruru: they move its window, or spend the user's own AI key. */
 const CHAT_ONLY = ['openInDbTab', 'openOtbTab', 'withAiComments'];
@@ -73,7 +76,9 @@ export function registerMcp(
       parameters: { type: 'object', properties: { dbId: { type: 'string' }, gameId: { type: 'number' } }, required: ['dbId', 'gameId'] },
     },
     execute: async (args) => {
-      const g = lib.handle(String(args.dbId)).db.getGame(Number(args.gameId));
+      const target = resolveDb(lib, { dbId: args.dbId });
+      if (!target) return noDb(lib, args.dbId);
+      const g = lib.handle(target.id).db.getGame(Number(args.gameId));
       if (!g) return { ok: false, error: 'No such game in this database.' };
       const game = decodeGame(g.tokens, g.comments, g.fen ?? START_FEN);
       game.headers = { ...game.headers, ...g.headers };
@@ -99,10 +104,12 @@ export function registerMcp(
     const words = query.toLowerCase().match(/[a-z0-9]+/g) ?? [];
     const tools = [...READ_TOOLS, ...CHANGE_TOOLS].map(describe).map((tool) => {
       const text = `${tool.name} ${tool.description}`.toLowerCase();
-      return { tool, hits: words.filter((w) => text.includes(w)).length };
+      // ("evaluate" also finds "evaluations")
+      return { tool, hits: words.filter((w) => text.includes(w.length > 6 ? w.slice(0, 6) : w)).length };
     });
     const found = tools.filter((t) => t.hits).sort((a, b) => b.hits - a.hits).slice(0, 5);
-    return { tools: (found.length ? found : tools).map((t) => t.tool) };
+    if (!found.length) return { tools: tools.map((t) => t.tool) };
+    return { tools: found.map((t) => t.tool), others: tools.filter((t) => !found.includes(t)).map((t) => t.tool.name) };
   }
 
   // ---------------------------------------------------------------------------
@@ -143,6 +150,33 @@ export function registerMcp(
     asking = next;
     r.broadcast('mcpAsk', shown());
   };
+  /** What an allowed change does in the window. The first main window that takes it does it, however many are open. */
+  let todo: { id: string; actions: unknown[]; taken: () => void } | null = null;
+  const inOneWindow = (actions: unknown[]) =>
+    new Promise<boolean>((resolve) => {
+      const id = crypto.randomUUID();
+      const late = setTimeout(() => {
+        if (todo?.id === id) todo = null;
+        resolve(false);
+      }, Math.min(3000, waitMs));
+      todo = {
+        id,
+        actions,
+        taken: () => {
+          clearTimeout(late);
+          resolve(true);
+        },
+      };
+      r.broadcast('mcpUiActions', { id });
+    });
+  r.post('/api/assistant/mcp/take', (req) => {
+    if (!todo || todo.id !== req.body?.id) return { actions: [] };
+    const { actions, taken } = todo;
+    todo = null;
+    taken();
+    return { actions };
+  });
+
   r.post('/api/assistant/mcp/answer', async (req) => {
     const question = asking;
     if (!question || question.card.id !== req.body?.id) return;
@@ -150,8 +184,12 @@ export function registerMcp(
     if (req.body.allow !== true) return question.answered(say({ allowed: false, note: 'The user said no.' }));
     try {
       if (question.card.kind === 'mcp_ui_action') {
-        if (question.uiActions?.length) r.broadcast('mcpUiActions', { actions: question.uiActions });
-        return question.answered(say({ allowed: true, ...(question.toolResult ?? {}) }));
+        const done = !question.uiActions?.length || (await inOneWindow(question.uiActions));
+        return question.answered(
+          done
+            ? say({ allowed: true, ...(question.toolResult ?? {}) })
+            : say({ allowed: true, error: 'The main window of Ruru Chess is closed, so nothing happened. Ask the user to open it.' }, true),
+        );
       }
       const { entry } = (await confirm(question.card.kind, question.card.payload)) as { entry: { id: string; name: string; games: number } };
       question.answered(say({ allowed: true, database: { id: entry.id, name: entry.name, games: entry.games } }));
@@ -168,12 +206,19 @@ export function registerMcp(
     const { properties, required } = tool.arguments as { properties: Fields; required: string[] };
     const missing = required.filter((k) => args[k] === undefined);
     if (missing.length) return say({ error: `Missing arguments: ${missing.join(', ')}`, tool }, true);
+    const unknown = Object.keys(args).filter((k) => !(k in properties) && !CHAT_ONLY.includes(k));
+    if (unknown.length) return say({ error: `Unknown arguments: ${unknown.join(', ')}`, tool }, true);
+    args = fitArguments(registry.get(name)!.schema, args);
 
     const ctx: ToolRunContext = { lang: lib.settings.language === 'el' ? 'el' : 'en', signal, seenFens: new Set(), confirmations: [], badges: [], uiActions: [] };
-    if (name === 'get_current_position' || ('fen' in properties && name !== 'search_games' && name !== 'start_shared_analysis' && name !== 'start_bot_game' && !args.fen)) {
+    // the board that is open: for the tools that work on it, and for the ones that may begin from it
+    const begins = name === 'start_bot_game' || name === 'start_wise_owl_quiz';
+    const shares = name === 'start_shared_analysis' && args.fromCurrentBoard !== false && !args.pgn;
+    const onBoard = begins ? args.fromCurrentPosition === true : name === 'get_current_position' || shares || ('fen' in properties && name !== 'search_games' && name !== 'start_shared_analysis');
+    if (onBoard && !args.fen) {
       const board = await openBoard();
-      if (!board) return say({ error: name === 'get_current_position' ? 'No board is open in Ruru Chess.' : 'No board is open in Ruru Chess: give a fen.' }, true);
-      ctx.board = board;
+      if (!board && !shares) return say({ error: name === 'get_current_position' || begins ? 'No board is open in Ruru Chess.' : 'No board is open in Ruru Chess: give a fen.' }, true);
+      if (board) ctx.board = board;
     }
     const chatOnly = Object.fromEntries(CHAT_ONLY.map((k) => [k, false]));
     const regTool = registry.get(name)!;
@@ -188,7 +233,10 @@ export function registerMcp(
     if (!card && CHANGE_TOOLS.includes(name)) {
       const summary = Object.entries(args)
         .filter(([, v]) => v !== undefined && v !== '')
-        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
+        .map(([k, v]) => {
+          const text = (Array.isArray(v) ? v.join(', ') : String(v)).replace(/\s+/g, ' ');
+          return `${k}: ${text.length > SHOWN_MAX ? `${text.slice(0, SHOWN_MAX)}…` : text}`;
+        })
         .join(' · ');
       card = {
         id: crypto.randomUUID(),
@@ -232,12 +280,15 @@ export function registerMcp(
       void reply.then(() => setTimeout(() => jobs.delete(id), KEEP_MS).unref());
     }
     const { reply, stop } = job;
-    signal.addEventListener('abort', () => {
-      stop.abort();
-      jobs.delete(id);
-    });
     let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<null>((resolve) => (timer = setTimeout(resolve, waitMs, null)));
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(resolve, waitMs, null);
+      signal.addEventListener('abort', () => {
+        stop.abort();
+        jobs.delete(id);
+        resolve(null);
+      });
+    });
     const result = await Promise.race([reply, late]);
     clearTimeout(timer);
     if (result) {
@@ -252,6 +303,8 @@ export function registerMcp(
   // The address
 
   const hash = (s: string) => crypto.createHash('sha256').update(s).digest();
+  /** (older programs keep the line open when they give up, and say so in a message) */
+  const running = new Map<unknown, AbortController>();
   r.post('/api/mcp', async (req) => {
     const { res, raw, body } = req;
     const send = (a: Answer) => {
@@ -263,9 +316,13 @@ export function registerMcp(
     if (!crypto.timingSafeEqual(hash(raw.headers.authorization ?? ''), hash(`Bearer ${stored.key}`))) {
       return send(rpcError(401, -32000, 'Wrong key. The right one is in Ruru Chess: Settings, AI Assistant.'));
     }
+    if (body?.method === 'notifications/cancelled') running.get(body.params?.requestId)?.abort();
     const gone = new AbortController();
     res.on('close', () => res.writableFinished || gone.abort());
-    return send(checkHeaders(body, raw.headers) ?? (await answer(body, (name, args) => call(name, args, gone.signal))));
+    if (body?.id !== undefined) running.set(body.id, gone);
+    const reply = checkHeaders(body, raw.headers) ?? (await answer(body, (name, args) => call(name, args, gone.signal)));
+    if (running.get(body?.id) === gone) running.delete(body?.id);
+    return send(reply);
   });
   // (no stream of events, no session to end)
   for (const method of ['GET', 'DELETE']) {

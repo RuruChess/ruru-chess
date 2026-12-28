@@ -113,43 +113,67 @@ function formatGameYear(dateNum: number): string {
   return y > 0 ? String(y) : '';
 }
 
-function resolveDb(
+type DbRef = { id: string; name: string; file: string; games: number; kind: string; origin?: string };
+
+/** The names (or ids) of a database that a tool was called with. */
+const askedDb = (...names: unknown[]): string[] => names.filter((n): n is string => typeof n === 'string' && n.trim() !== '');
+
+/**
+ * The database of this id or name; when the tool was called with neither, the one it usually works on. With a name that
+ * no database has the answer is null, never another database in its place.
+ */
+export function resolveDb(
   lib: Library,
   opts: { dbId?: unknown; dbName?: unknown; preferIndexed?: boolean; preferMyGames?: boolean },
-): { id: string; name: string; file: string; games: number; kind: string; origin?: string } | null {
-  const all = lib.list().filter((d) => !d.busy && !d.missing);
-  if (typeof opts.dbId === 'string' && opts.dbId.trim()) {
-    const exact = all.find((d) => d.id === opts.dbId);
-    if (exact) return exact;
-  }
-  if (typeof opts.dbName === 'string' && opts.dbName.trim()) {
-    const q = normStr(opts.dbName);
-    if (q === 'my games' || q === 'οι παρτιδες μου' || q === 'mygames') {
-      const mg = all.find((d) => d.kind === 'mygames' || normStr(d.name).includes('οι παρτιδες μου') || normStr(d.name) === 'my games');
-      if (mg) return mg;
-    }
-    const exact = all.find((d) => normStr(d.name) === q);
-    if (exact) return exact;
-    const partial = all.find((d) => normStr(d.name).includes(q));
-    if (partial) return partial;
-  }
-  if (opts.preferMyGames) {
-    const mg = all.find((d) => d.kind === 'mygames' || normStr(d.name).includes('οι παρτιδες μου') || normStr(d.name) === 'my games');
-    if (mg) return mg;
-  }
-  if (opts.preferIndexed) {
+): DbRef | null {
+  const all: DbRef[] = lib.list().filter((d) => !d.busy && !d.missing);
+  const mine = () => all.find((d) => d.kind === 'mygames' || normStr(d.name).includes('οι παρτιδες μου') || normStr(d.name) === 'my games');
+  const reference = () => {
     const refId = (lib.settings.ui as Record<string, unknown> | undefined)?.referenceDb;
-    if (typeof refId === 'string') {
-      const ref = all.find((d) => d.id === refId && d.games > 0);
-      if (ref) return ref;
-    }
-    const indexed = all
-      .filter((d) => d.games > 0 && PositionIndex.exists(d.file.replace(/\.[^.]+$/, '')))
-      .sort((a, b) => b.games - a.games);
-    if (indexed[0]) return indexed[0];
+    return (
+      all.find((d) => d.id === refId && d.games > 0) ??
+      all.filter((d) => d.games > 0 && PositionIndex.exists(d.file.replace(/\.[^.]+$/, ''))).sort((a, b) => b.games - a.games)[0]
+    );
+  };
+  const asked = askedDb(opts.dbId, opts.dbName);
+  for (const name of asked) {
+    const q = normStr(name);
+    const found =
+      all.find((d) => d.id === name) ??
+      (/^(my ?games|οι παρτιδες μου)$/.test(q) ? mine() : undefined) ??
+      all.find((d) => normStr(d.name) === q) ??
+      all.find((d) => normStr(d.name).includes(q)) ??
+      (/^(the )?reference( db| database| base)?$|^βαση αναφορας$/.test(q) ? reference() : undefined);
+    if (found) return found;
   }
-  const bySize = [...all].sort((a, b) => b.games - a.games);
-  return bySize[0] ?? null;
+  if (asked.length) return null;
+  return (opts.preferMyGames && mine()) || (opts.preferIndexed && reference()) || ([...all].sort((a, b) => b.games - a.games)[0] ?? null);
+}
+
+/** What a tool answers when there is no such database: with the names that exist, so the next call can be right. */
+export function noDb(lib: Library, ...names: unknown[]) {
+  const asked = askedDb(...names);
+  return {
+    ok: false,
+    error: asked.length ? `No database is called "${asked.at(-1)}".` : 'There is no database for this yet.',
+    databases: lib
+      .list()
+      .filter((d) => !d.missing)
+      .slice(0, 40)
+      .map((d) => d.name),
+  };
+}
+
+/** The database to rename or delete: named by the user, and only one can be meant. */
+function dbToChange(lib: Library, args: Record<string, unknown>): DbRef | ReturnType<typeof noDb> {
+  const asked = askedDb(args.dbId, args.dbName);
+  if (!asked.length) return { ...noDb(lib), error: 'Which database? Ask the user, and give its dbId or dbName.' };
+  const target = resolveDb(lib, args);
+  if (!target) return noDb(lib, ...asked);
+  if (asked.some((n) => n === target.id || normStr(n) === normStr(target.name))) return target;
+  const all = lib.list().filter((d) => !d.missing);
+  const alike = all.filter((d) => asked.some((n) => normStr(d.name).includes(normStr(n)))).map((d) => d.name);
+  return alike.length > 1 ? { ok: false, error: 'More than one database has this in its name: ask the user which one.', databases: alike } : target;
 }
 
 function parseResultCodes(raw: unknown): number[] | undefined {
@@ -482,7 +506,10 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
             yearFrom: { type: 'number', description: 'Minimum year' },
             yearTo: { type: 'number', description: 'Maximum year' },
             eloFrom: { type: 'number', description: 'Minimum Elo' },
-            result: { type: 'string', description: 'Result filter: "1-0", "0-1", "1/2-1/2", or "*"' },
+            result: {
+              type: 'string',
+              description: 'Result filter: "1-0", "0-1", "1/2-1/2" or "*"; or "win" / "loss" as seen by `player` (in "My Games", by the user)',
+            },
             annotated: { type: 'boolean', description: 'Only annotated games if true' },
             fen: { type: 'string', description: 'Optional board FEN to search games reaching this exact position (requires indexed DB)' },
             limit: { type: 'number', description: 'Max games to return (1-25, default 12)' },
@@ -499,7 +526,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           preferIndexed: hasFen,
           preferMyGames: !hasFen && !args.dbId && !args.dbName,
         });
-        if (!target) return { ok: false, error: 'No matching local database found.' };
+        if (!target) return noDb(lib, args.dbId, args.dbName);
         const h = lib.handle(target.id);
         const criteria: SearchCriteria = { deleted: false };
         if (typeof args.player === 'string' && args.player.trim()) criteria.player = args.player.trim();
@@ -512,7 +539,11 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         if (typeof args.yearTo === 'number' && Number.isFinite(args.yearTo)) criteria.yearTo = Math.round(args.yearTo);
         if (typeof args.eloFrom === 'number' && Number.isFinite(args.eloFrom)) criteria.eloFrom = Math.round(args.eloFrom);
         const results = parseResultCodes(args.result);
+        const outcome = typeof args.result === 'string' ? /^(win|won|loss|lost|lose)s?$/i.exec(args.result.trim())?.[1][0].toLowerCase() : undefined;
         if (results) criteria.results = results;
+        else if (!outcome && typeof args.result === 'string' && args.result.trim()) {
+          return { ok: false, error: `Unknown result "${args.result}": use "1-0", "0-1", "1/2-1/2", "*", "win" or "loss".` };
+        }
         if (args.annotated === true) criteria.annotated = true;
 
         let normFen: string | undefined;
@@ -534,7 +565,20 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           }
         }
 
-        const matchedIds = h.db.search(criteria);
+        let matchedIds = h.db.search(criteria);
+        if (outcome) {
+          // won or lost: with White one result, with Black the other
+          const { lichess, chesscom } = lib.settings.myGames ?? {};
+          const mine = target.kind === 'mygames' ? resolveUserNames(h.db.rows(Array.from(matchedIds).slice(-500)), [lichess ?? '', chesscom ?? '']) : [];
+          const who = criteria.player ? [criteria.player] : mine;
+          if (!who.length) return { ok: false, error: '"win" and "loss" need the player: give `player`.' };
+          const [asWhite, asBlack] = outcome === 'w' ? [1, 3] : [3, 1];
+          const ids = who.flatMap((name) => [
+            ...h.db.search({ ...criteria, white: name, results: [asWhite] }),
+            ...h.db.search({ ...criteria, black: name, results: [asBlack] }),
+          ]);
+          matchedIds = Int32Array.from(new Set(ids)).sort();
+        }
         const limit = typeof args.limit === 'number' ? Math.max(1, Math.min(25, Math.round(args.limit))) : 12;
         const recentFirst = Array.from(matchedIds).reverse();
         const topIds = recentFirst.slice(0, limit);
@@ -555,6 +599,8 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         if (args.openInDbTab === true) {
           const uiFilter: Record<string, unknown> = { ...criteria };
           delete uiFilter.ids;
+          // (the list of games has no filter for "won" and "lost")
+          if (outcome) uiFilter.ids = Array.from(matchedIds).slice(-5000);
           pushUi(ctx, {
             kind: 'open_db_tab',
             dbId: target.id,
@@ -596,7 +642,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         const gameId = typeof args.gameId === 'number' ? Math.round(args.gameId) : parseInt(String(args.gameId ?? ''), 10);
         if (!Number.isFinite(gameId) || gameId <= 0) return { ok: false, error: 'Invalid gameId.' };
         const target = resolveDb(lib, { dbId: args.dbId, dbName: args.dbName, preferMyGames: !args.dbId && !args.dbName });
-        if (!target) return { ok: false, error: 'Database not found.' };
+        if (!target) return noDb(lib, args.dbId, args.dbName);
         const h = lib.handle(target.id);
         const stored = h.db.getGame(gameId);
         if (!stored) return { ok: false, error: `Game #${gameId} not found in ${target.name}.` };
@@ -645,7 +691,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         }
         ctx.seenFens.add(normFen);
         const target = resolveDb(lib, { dbId: args.dbId, dbName: args.dbName, preferIndexed: true });
-        if (!target) return { ok: false, error: 'No local database available.' };
+        if (!target) return noDb(lib, args.dbId, args.dbName);
         const res = await treeQuery(target.file, normFen, ctx.signal);
         return {
           ok: true,
@@ -688,7 +734,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         const player = String(args.player ?? '').trim();
         if (!player) return { ok: false, error: 'Player name is required.' };
         const target = resolveDb(lib, { dbId: args.dbId, dbName: args.dbName, preferMyGames: !args.dbId && !args.dbName });
-        if (!target) return { ok: false, error: 'Database not found.' };
+        if (!target) return noDb(lib, args.dbId, args.dbName);
         const h = lib.handle(target.id);
         const ids = h.db.search({ player, deleted: false });
         if (!ids.length) return { ok: true, dbName: target.name, player, totalGames: 0 };
@@ -995,8 +1041,8 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
       execute: async (args, ctx) => {
         const newName = String(args.newName ?? '').trim();
         if (!newName) return { ok: false, error: 'newName is required.' };
-        const target = resolveDb(lib, { dbId: args.dbId, dbName: args.dbName });
-        if (!target) return { ok: false, error: 'Target database not found.' };
+        const target = dbToChange(lib, args);
+        if (!('id' in target)) return target;
         const card: ConfirmationCard = {
           id: crypto.randomUUID().slice(0, 10),
           kind: 'rename_database',
@@ -1038,8 +1084,8 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         },
       },
       execute: async (args, ctx) => {
-        const target = resolveDb(lib, { dbId: args.dbId, dbName: args.dbName });
-        if (!target) return { ok: false, error: 'Target database not found.' };
+        const target = dbToChange(lib, args);
+        if (!('id' in target)) return target;
         const gameIds = Array.isArray(args.gameIds)
           ? args.gameIds.map((x) => Math.round(Number(x))).filter((n) => Number.isFinite(n) && n > 0)
           : [];
@@ -1092,7 +1138,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
       },
       execute: async (args, ctx) => {
         const target = resolveDb(lib, { dbId: args.dbId, dbName: args.dbName, preferMyGames: true });
-        if (!target) return { ok: false, error: 'No My Games database found.' };
+        if (!target) return noDb(lib, args.dbId, args.dbName);
         const h = lib.handle(target.id);
         const rows = h.db.db
           .prepare(
@@ -1330,11 +1376,9 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
       },
       execute: async (args, ctx) => {
         const all = lib.list().filter((d) => !d.busy && !d.missing && d.games > 0);
-        let repDb =
-          args.repertoireDbId || args.repertoireDbName
-            ? resolveDb(lib, { dbId: args.repertoireDbId, dbName: args.repertoireDbName })
-            : null;
-        if (!repDb) {
+        const named = askedDb(args.repertoireDbId, args.repertoireDbName).length > 0;
+        let repDb = named ? resolveDb(lib, { dbId: args.repertoireDbId, dbName: args.repertoireDbName }) : null;
+        if (!repDb && !named) {
           // Pick the most recent likely repertoire DB (non-mygames, non-book, <= 120 games)
           const candidates = all.filter(
             (d) =>
@@ -1357,7 +1401,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         }
 
         const gamesDb = resolveDb(lib, { dbId: args.gamesDbId, dbName: args.gamesDbName, preferMyGames: true });
-        if (!gamesDb) return { ok: false, error: 'No games database found.' };
+        if (!gamesDb) return noDb(lib, args.gamesDbId, args.gamesDbName);
         if (gamesDb.id === repDb.id) {
           return { ok: false, error: 'Repertoire database and games database cannot be the same database.' };
         }
@@ -1366,9 +1410,9 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         const inferredSide: 'white' | 'black' | 'both' =
           rawSide === 'white' || rawSide === 'black'
             ? rawSide
-            : /\b(white|λευκ)/i.test(repDb.name)
+            : /\bwhite|λευκ/i.test(repDb.name)
               ? 'white'
-              : /\b(black|μαυρ|μαύρ)/i.test(repDb.name)
+              : /\bblack|μα[υύ]ρ/i.test(repDb.name)
                 ? 'black'
                 : 'both';
 

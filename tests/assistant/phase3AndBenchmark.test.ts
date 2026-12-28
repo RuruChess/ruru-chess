@@ -134,7 +134,7 @@ describe('Phase 3 Full-Hands Assistant: Training, Bots, Shared Analysis, Tournam
     const rShare = await tools.get('start_shared_analysis')!.execute({ fromCurrentBoard: true }, ctx);
     expect(rShare.ok).toBe(true);
     expect(rShare.preloaded).toBe(true);
-    expect(ctx.uiActions[0]).toEqual({ kind: 'start_shared_analysis', pgn: '1. e4 e5 2. Nf3 Nc6 *' });
+    expect(ctx.uiActions[0]).toEqual({ kind: 'start_shared_analysis', pgn: '1. e4 e5 2. Nf3 Nc6 *', ply: 4 });
 
     const rTours = await tools.get('list_private_tournaments')!.execute({ openTab: true }, ctx);
     expect(rTours.ok).toBe(true);

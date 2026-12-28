@@ -2,19 +2,21 @@
  * The connection for AI programs on this computer (server: assistant/mcp.ts): its settings and, in every window, the
  * question about a change that such a program asks for.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Copy, RefreshCw } from 'lucide-react';
 import type { AssistantUiAction, ConfirmationCard, McpInfo } from '../../core/assistant/types.ts';
 import { api, onServerEvent } from '../api.ts';
 import { Dialog } from '../components/ui.tsx';
 import { L } from '../i18n.ts';
-import { reportError, useApp } from '../store.ts';
+import { OPEN_KEY, reportError, useApp } from '../store.ts';
 import { useAssistantStore } from './store.ts';
 import { executeAssistantUiActions } from './uiActions.ts';
 import './assistant.css';
 
 export function McpHost() {
   const [asking, setAsking] = useState<ConfirmationCard | null>(null);
+  /** when the user answered here: of many main windows, this one does what was allowed */
+  const answeredAt = useRef(0);
   useEffect(() => {
     let leftAt = 0;
     const left = () => {
@@ -23,8 +25,13 @@ export function McpHost() {
     window.addEventListener('blur', left);
     const offs = [
       onServerEvent('mcpAsk', setAsking),
-      onServerEvent('mcpUiActions', ({ actions }: { actions?: AssistantUiAction[] }) => {
-        if (Array.isArray(actions) && actions.length) executeAssistantUiActions(actions);
+      // what was allowed happens in one main window (a separate one has no "Play" or "Improve" to show)
+      onServerEvent('mcpUiActions', ({ id }: { id: string }) => {
+        if (OPEN_KEY) return;
+        setTimeout(
+          () => api.post<{ actions: AssistantUiAction[] }>('/api/assistant/mcp/take', { id }).then(({ actions }) => executeAssistantUiActions(actions), reportError),
+          Date.now() - answeredAt.current < 5000 ? 0 : 250,
+        );
       }),
       // which board is open? The server takes the window that the user looked at last
       onServerEvent('mcpBoard', ({ id }: { id: string }) => {
@@ -40,6 +47,7 @@ export function McpHost() {
 
   const answer = (allow: boolean) => {
     setAsking(null);
+    answeredAt.current = Date.now();
     api.post('/api/assistant/mcp/answer', { id: asking.id, allow }).catch(reportError);
   };
   const what =

@@ -248,6 +248,8 @@ export type AssistantUiAction =
       kind: 'start_shared_analysis';
       fen?: string;
       pgn?: string;
+      /** the move of the PGN to open at */
+      ply?: number;
       title?: string;
       inviteFriends?: string[];
       quizPuzzles?: number;

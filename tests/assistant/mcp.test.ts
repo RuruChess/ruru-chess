@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ConfirmationCard, McpInfo } from '../../src/core/assistant/types.ts';
+import type { AssistantUiAction, ConfirmationCard, McpInfo } from '../../src/core/assistant/types.ts';
 import { START_FEN } from '../../src/core/chess.ts';
 import type { AssistantServices } from '../../src/server/assistant/registry.ts';
 import type { Library } from '../../src/server/library.ts';
@@ -45,17 +45,19 @@ async function tool(gateway: string, input: object, init?: RequestInit) {
 const use = (name: string, args: object = {}) => tool('use_tool', { name, arguments: args });
 const change = (name: string, args: object, init?: RequestInit) => tool('request_change', { name, arguments: args }, init);
 
-/** A window of Ruru: it gets the events, and answers which board it has. */
+/** A window of Ruru: it gets the events, answers which board it has, and does what was allowed. */
 async function openWindow(board: object | null, at: number) {
   const ws = new WebSocket(`${base.replace('http', 'ws')}/api/events`);
   const asked: Array<ConfirmationCard | null> = [];
+  const did: AssistantUiAction[] = [];
   ws.onmessage = ({ data }) => {
     const e = JSON.parse(String(data));
     if (e.type === 'mcpAsk') asked.push(e.data);
     if (e.type === 'mcpBoard') void post('/api/assistant/mcp/board', { id: e.data.id, at, board });
+    if (e.type === 'mcpUiActions') void post('/api/assistant/mcp/take', { id: e.data.id }).then(async (res) => did.push(...(await res.json()).actions));
   };
   await new Promise((ok) => (ws.onopen = ok));
-  return { asked, close: () => ws.close() };
+  return { asked, did, close: () => ws.close() };
 }
 const answer = (id: string, allow: boolean) => post('/api/assistant/mcp/answer', { id, allow });
 
@@ -158,6 +160,10 @@ describe('AI programs on this computer (MCP)', () => {
     expect(all.map((t) => t.name).filter((n) => /delete|translate|board_|sync|private/.test(n))).toEqual([]);
     expect(JSON.stringify(all)).not.toMatch(/openInDbTab|openOtbTab|withAiComments/);
     expect((await tool('find_tool', { query: 'opening tree' })).tools[0].name).toBe('query_opening_tree');
+    // five at most, and the rest by name: nothing stays hidden from the program
+    const some = await tool('find_tool', { query: 'evaluate a position' });
+    expect([...some.tools.map((t: { name: string }) => t.name), ...some.others].sort()).toEqual(all.map((t) => t.name).sort());
+    expect(some.tools.length).toBeLessThanOrEqual(5);
   });
 
   it('reads databases and whole games', async () => {
@@ -170,6 +176,12 @@ describe('AI programs on this computer (MCP)', () => {
 
     expect(await use('get_game', { dbId: games })).toMatchObject({ failed: true, error: 'Missing arguments: gameId', tool: { name: 'get_game' } });
     expect(await use('get_game', { dbId: 'none', gameId: 1 })).toMatchObject({ failed: true });
+    // a name that no database has, an argument that no tool has, a position that cannot be: said, not passed over
+    expect(await use('search_games', { dbName: 'Clubs of Athens' })).toMatchObject({ failed: true, error: 'No database is called "Clubs of Athens".', databases: expect.arrayContaining(['Club']) });
+    expect(await use('search_games', { dbName: 'club', opponent: 'Bob' })).toMatchObject({ failed: true, error: 'Unknown arguments: opponent', tool: { name: 'search_games' } });
+    expect(await use('get_position_facts', { fen: '4k3/4R3/8/8/8/8/8/4K3 w - - 0 1' })).toMatchObject({ failed: true, error: expect.stringContaining('in check') });
+    // numbers as text
+    expect((await use('search_games', { dbName: 'club', yearFrom: '2090' })).totalMatches).toBe(0);
     expect(await use('delete_database_or_games', { dbId: games, deleteDatabase: true })).toMatchObject({ failed: true, tools: expect.arrayContaining(['get_game']) });
     expect(await change('delete_database_or_games', { dbId: games, deleteDatabase: true })).toMatchObject({ failed: true });
     expect(names()).toContain('Club');
@@ -218,9 +230,37 @@ describe('AI programs on this computer (MCP)', () => {
     stop.abort();
     expect(await gone).toBe('stopped');
     expect(await question(6)).toBeNull();
+    // the same from an older one: it says so in a message
+    const older = change('rename_database', { dbId: games, newName: 'Mine' });
+    await question(7);
+    await post('/api/mcp', { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 7 } }, { headers: { Authorization: `Bearer ${key}` } });
+    expect(await question(8)).toBeNull();
+    await older;
     expect(await change('create_database', {})).toMatchObject({ failed: true, error: 'Missing arguments: name' });
     expect(names()).toContain('Club');
     window.close();
+  });
+
+  it('does what was allowed once, however many windows are open, and begins from the open board', async () => {
+    const after = '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1';
+    const allow = async (reply: Promise<object>) => {
+      await expect.poll(async () => (await settings({})).asking).not.toBeNull();
+      await answer((await settings({})).asking!.id, true);
+      return reply;
+    };
+    expect(await change('start_bot_game', { bot: 'club', fromCurrentPosition: true })).toMatchObject({ failed: true, error: 'No board is open in Ruru Chess.' });
+    const windows = await Promise.all([openWindow({ fen: after }, 1), openWindow(null, 2)]);
+    /** (all of them together: one action, not one for each window) */
+    const did = async () => {
+      await expect.poll(() => windows.flatMap((w) => w.did).length).toBeGreaterThan(0);
+      return windows.flatMap((w) => w.did.splice(0));
+    };
+
+    expect(await allow(change('start_bot_game', { bot: 'club', fromCurrentPosition: true }))).toMatchObject({ allowed: true, fromCustomFen: true });
+    expect(await did()).toMatchObject([{ kind: 'start_bot_game', botId: 'club', fen: after }]);
+    expect(await allow(change('start_shared_analysis', { title: 'Friday' }))).toMatchObject({ allowed: true });
+    expect(await did()).toMatchObject([{ kind: 'start_shared_analysis', fen: after, title: 'Friday' }]);
+    windows.forEach((w) => w.close());
   });
 
   it('does not keep the program waiting for long: the same call again brings the answer', async () => {
@@ -249,6 +289,11 @@ describe('AI programs on this computer (MCP)', () => {
       expect(done).toEqual([{ kind: 'create_database', payload: { name: 'Late' } }]);
       expect(await late()).toMatchObject({ allowed: true, database: { id: 'x' } });
       expect((await settings({})).asking).toBeNull();
+      // allowed, but no window is there to do it
+      const race = () => change('start_night_flight', { mode: 'solo' });
+      expect(await race()).toMatchObject({ waiting: true });
+      await answer((await settings({})).asking!.id, true);
+      expect(await race()).toMatchObject({ failed: true, error: expect.stringContaining('nothing happened') });
     } finally {
       other.closeAllConnections();
       other.close();

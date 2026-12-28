@@ -5,14 +5,24 @@
  */
 import { START_FEN } from '../../core/chess.ts';
 import type { AssistantAppTab, AssistantUiAction } from '../../core/assistant/types.ts';
+import { Game } from '../../core/game.ts';
 import type { OtbFilters } from '../../core/otb.ts';
-import { api, type SearchCriteria } from '../api.ts';
+import { parseGames, writeGame } from '../../core/pgn.ts';
+import type { SearchCriteria } from '../api.ts';
 import { L, loadLanguage } from '../i18n.ts';
+import { syncMyGames } from '../mygamesSync.ts';
 import type { AppLang } from '../../core/lang.ts';
 import { requestPrep } from '../prep/request.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { newTabId, useApp, type Tab } from '../store.ts';
-import { useAssistantStore } from './store.ts';
+import { hosting, useAssistantStore } from './store.ts';
+
+/** The PGN of a new board with a title: a game without players is named after its event, in the tab and where it is saved. */
+function named(title: string, { pgn, fen }: { pgn?: string; fen?: string }): string {
+  const game = (pgn && parseGames(pgn)[0]?.game) || new Game(fen ?? START_FEN);
+  if (!game.headers.Event || game.headers.Event === '?') game.headers.Event = title;
+  return writeGame(game);
+}
 
 function openSectionTab(tab: AssistantAppTab, opts?: { fen?: string; pgn?: string; engine?: boolean; title?: string }): void {
   const app = useApp.getState();
@@ -21,8 +31,7 @@ function openSectionTab(tab: AssistantAppTab, opts?: { fen?: string; pgn?: strin
       id: newTabId('game'),
       kind: 'game',
       title: opts?.title || L('Σκακιέρα', 'Board'),
-      ...(opts?.fen ? { fen: opts.fen } : {}),
-      ...(opts?.pgn ? { pgn: opts.pgn } : {}),
+      ...(opts?.title ? { pgn: named(opts.title, opts) } : opts?.pgn ? { pgn: opts.pgn } : opts?.fen ? { fen: opts.fen } : {}),
       ...(opts?.engine ? { engine: true } : {}),
     });
     return;
@@ -111,25 +120,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
     }
 
     if (action.kind === 'sync_my_games') {
-      void api
-        .post<{ added?: number; cooldown?: boolean }>('/api/mygames/sync', {})
-        .then((res) => {
-          if (res.cooldown) {
-            app.toast(L('Πρόσφατος συγχρονισμός (όριο 1 λεπτό).', 'Recently synced (1-minute cooldown).'), 'info');
-          } else {
-            const added = res.added ?? 0;
-            app.toast(
-              added > 0
-                ? `${L('Συγχρονίστηκαν', 'Synced')} ${added} ${L('νέες παρτίδες.', 'new games.')}`
-                : L('Οι παρτίδες σου είναι ήδη ενημερωμένες.', 'My Games is already up to date.'),
-              'ok',
-            );
-            void app.refreshLibrary();
-          }
-        })
-        .catch((err) => {
-          app.toast((err as Error).message, 'error');
-        });
+      void syncMyGames();
       continue;
     }
 
@@ -220,9 +211,11 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
     }
 
     if (action.kind === 'start_shared_analysis') {
-      if (action.inviteFriends?.length) store.setPendingShareInvite(action.inviteFriends);
+      const tab = newTabId('game');
+      if (action.inviteFriends?.length) store.setPendingShareInvite({ tab, names: action.inviteFriends });
       if (action.quizPuzzles) {
         store.setPendingWiseOwl({
+          tab,
           count: action.quizPuzzles,
           level: action.quizLevel ?? 'medium',
           seconds: action.quizSeconds ?? 30,
@@ -231,19 +224,24 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         });
       }
       app.openTab({
-        id: newTabId('game'),
+        id: tab,
         kind: 'game',
         title: action.title || L('Κοινή ανάλυση', 'Shared analysis'),
         share: 'new',
-        ...(action.pgn ? { pgn: action.pgn } : action.fen ? { fen: action.fen } : {}),
+        ...(action.title ? { pgn: named(action.title, action) } : action.pgn ? { pgn: action.pgn } : action.fen ? { fen: action.fen } : {}),
+        ...(action.ply ? { ply: action.ply } : {}),
       });
       openedNewBoard = true;
       continue;
     }
 
     if (action.kind === 'start_wise_owl_quiz') {
-      if (action.inviteFriends?.length) store.setPendingShareInvite(action.inviteFriends);
+      // in the shared analysis that is open (the one in front, if they are many), or else in a new one
+      const front = store.board?.tabId;
+      const tab = front && hosting.has(front) ? front : [...hosting].at(-1);
+      if (action.inviteFriends?.length) store.setPendingShareInvite({ tab, names: action.inviteFriends });
       store.setPendingWiseOwl({
+        tab,
         count: action.count,
         level: action.level,
         seconds: action.seconds,
@@ -251,7 +249,8 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         ...(action.title ? { title: action.title } : {}),
         ...(action.customQuestion ? { customQuestion: action.customQuestion } : {}),
       });
-      app.launchShareQuiz({ mode: app.shareSessionOpen ? 'host' : 'new' });
+      if (!tab) app.launchShareQuiz({ mode: 'new' });
+      else app.activate(app.tabs.some((t) => t.id === tab) ? tab : 'share');
       continue;
     }
 
@@ -317,8 +316,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         id: newTabId('game'),
         kind: 'game',
         title: action.title || L('Σκακιέρα', 'Board'),
-        ...(action.fen ? { fen: action.fen } : {}),
-        ...(action.pgn ? { pgn: action.pgn } : {}),
+        ...(action.title ? { pgn: named(action.title, action) } : action.pgn ? { pgn: action.pgn } : action.fen ? { fen: action.fen } : {}),
         ...(action.orientation ? { orientation: action.orientation } : {}),
       });
       openedNewBoard = true;

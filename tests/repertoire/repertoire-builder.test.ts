@@ -476,6 +476,16 @@ describe('Elo-Scaled Repertoire Builder (end-to-end PGN validity, Elo scaling, f
     expect(hits[0].name.toLowerCase()).toContain('cozio');
     expect(hits[0].movesSan).toContain('Nge7');
   });
+
+  it('finds an opening by its moves, written in any way', () => {
+    const tsv = fs.readFileSync(path.resolve(import.meta.dirname, '../../src/data/openings.tsv'), 'utf8');
+    const first = (query: string) => searchOpeningsTsv(tsv, query, 3)[0]?.name;
+    for (const query of ['1. d4 d5 2. c4', '1.d4 d5 2.c4', 'd4 d5 c4']) expect(first(query), query).toBe("Queen's Gambit");
+    expect(first('e4')).toBe("King's Pawn Game");
+    // past the last named move: the opening that was reached
+    expect(first('1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6 6.Be3 e5 7.Nb3 Be6')).toBe('Sicilian Defense: Najdorf Variation, English Attack');
+    expect(first('Najdorf')).toBe('Sicilian Defense: Najdorf Variation');
+  });
 });
 
 describe('Coach 2.0 (Leela intuition/sharpness + Maia practical traps)', () => {

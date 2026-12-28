@@ -366,7 +366,8 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
         const color: 'white' | 'black' | 'random' =
           args.color === 'black' || args.color === 'random' ? args.color : 'white';
         const rawTc = typeof args.timeControl === 'string' ? args.timeControl.trim().replace(/\s+/g, '') : '';
-        const tc = VALID_TC.has(rawTc) ? rawTc : undefined;
+        if (rawTc && !VALID_TC.has(rawTc)) return { ok: false, error: `No clock "${rawTc}" here: use one of ${[...VALID_TC].join(', ')}, or none.` };
+        const tc = rawTc || undefined;
         const rawBlind = typeof args.blindfold === 'string' ? args.blindfold.trim().toLowerCase() : '';
         const blindfold: 'off' | 'empty' | 'none' | undefined =
           rawBlind === 'empty' || rawBlind === 'board'
@@ -464,6 +465,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
         const useCurrent = args.fromCurrentBoard !== false;
         let fen: string | undefined;
         let pgn: string | undefined;
+        let ply: number | undefined;
 
         if (typeof args.pgn === 'string' && args.pgn.trim()) {
           if (!parseGames(args.pgn.trim()).length) return { ok: false, error: 'Invalid PGN.' };
@@ -476,8 +478,10 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
             return { ok: false, error: `Invalid FEN: ${args.fen}` };
           }
         } else if (useCurrent && ctx.board) {
-          if (ctx.board.pgn && ctx.board.pgn.trim()) pgn = ctx.board.pgn.trim();
-          else if (ctx.virtualFen || ctx.board.fen) fen = ctx.virtualFen || ctx.board.fen;
+          if (ctx.board.pgn && ctx.board.pgn.trim()) {
+            pgn = ctx.board.pgn.trim();
+            ply = ctx.board.ply;
+          } else if (ctx.virtualFen || ctx.board.fen) fen = ctx.virtualFen || ctx.board.fen;
         }
 
         const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
@@ -491,6 +495,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
         pushUi(ctx, {
           kind: 'start_shared_analysis',
           ...(pgn ? { pgn } : fen ? { fen } : {}),
+          ...(ply ? { ply } : {}),
           ...(title ? { title } : {}),
           ...(inviteFriends.length ? { inviteFriends } : {}),
           ...(quizPuzzles ? { quizPuzzles, quizLevel, quizSeconds } : {}),

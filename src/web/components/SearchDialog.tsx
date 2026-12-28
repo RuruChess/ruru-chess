@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { START_FEN } from '../../core/chess.ts';
 import type { SearchCriteria } from '../api.ts';
-import { L } from '../i18n.ts';
+import { L, RESULTS } from '../i18n.ts';
 import { MEDALS } from '../../core/medals.ts';
 import { describePawns, parsePawns } from '../../core/pawns.ts';
 import { Dialog, Field } from './ui.tsx';
@@ -245,6 +245,8 @@ export function describeFilter(s: SearchSpec): string {
   if (f.yearFrom || f.yearTo) parts.push(`${f.yearFrom ?? ''}–${f.yearTo ?? ''}`);
   if (f.eloFrom || f.eloTo) parts.push(`Elo ${f.eloFrom ?? ''}–${f.eloTo ?? ''}`);
   if (f.ecoFrom || f.ecoTo) parts.push(`ECO ${f.ecoFrom ?? ''}–${f.ecoTo ?? ''}`);
+  if (f.results?.length) parts.push(f.results.map((r) => RESULTS[r]).join(', '));
+  if (f.ids) parts.push(`${f.ids.length} ${L('παρτίδες', 'games')}`);
   if (f.minPlies || f.maxPlies) {
     parts.push(`${L('Κινήσεις', 'Moves')} ${f.minPlies ? Math.ceil(f.minPlies / 2) : ''}–${f.maxPlies ? Math.ceil(f.maxPlies / 2) : ''}`);
   }

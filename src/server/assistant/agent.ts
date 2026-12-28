@@ -28,7 +28,7 @@ import { extractPositionFacts, type RepertoireSide } from '../../core/repertoire
 import { findLeelaEngine, findStockfishEngine } from '../repertoire.ts';
 import type { AssistantConfigStore } from './config.ts';
 import { callLlmProvider, type LlmTurnMessage } from './providers.ts';
-import { createToolRegistry, type AssistantServices, type ToolRunContext } from './registry.ts';
+import { createToolRegistry, fitArguments, type AssistantServices, type ToolRunContext } from './registry.ts';
 import { resolveNagToken } from './boardTools.ts';
 import { selectToolsForTurn } from './routing.ts';
 
@@ -335,7 +335,7 @@ export async function runAssistantTurn(
         status: 'running',
       });
       try {
-        const result = await tool.execute(tc.arguments, toolCtx);
+        const result = await tool.execute(fitArguments(tool.schema, tc.arguments), toolCtx);
         const ok = result.ok !== false;
         badges.push({ name: tc.name, labelEl: tool.labelEl, labelEn: tool.labelEn, ok });
         input.onProgress?.({

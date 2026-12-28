@@ -229,21 +229,20 @@ describe('MCP Server End-to-End (real HTTP JSON-RPC client, read-only + approval
     );
     const ask3 = await waitForAsk(3);
     expect(ask3.kind).toBe('mcp_ui_action');
-    await fetch(`${base}/api/assistant/mcp/answer`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: ask3.id, allow: true }),
-    });
+    const post = (where: string, body: object) =>
+      fetch(`${base}/api/assistant/mcp/${where}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    void post('answer', { id: ask3.id, allow: true });
+    // every main window hears about it: the first one that takes it does it, the next one finds nothing
+    await expect.poll(() => broadcasts.some((b) => b.event === 'mcpUiActions')).toBe(true);
+    const id = (broadcasts.find((b) => b.event === 'mcpUiActions')!.data as { id: string }).id;
+    const taken = async () => ((await (await post('take', { id })).json()) as { actions: AssistantUiAction[] }).actions;
+    expect(await taken()).toEqual([{ kind: 'start_night_flight', mode: 'friends', count: 30, level: 'hard', inviteFriends: ['Nikos'] }]);
+    expect(await taken()).toEqual([]);
     const raceReply = await racePromise;
     const raceData = JSON.parse(raceReply.json.result.content[0].text) as { allowed: boolean; count: number; mode: string; invited: string[] };
     expect(raceData.allowed).toBe(true);
     expect(raceData.count).toBe(30);
     expect(raceData.mode).toBe('friends');
     expect(raceData.invited).toEqual(['Nikos']);
-
-    const uiBroadcast = broadcasts.find((b) => b.event === 'mcpUiActions')?.data as { actions: AssistantUiAction[] } | undefined;
-    expect(uiBroadcast?.actions).toEqual([
-      { kind: 'start_night_flight', mode: 'friends', count: 30, level: 'hard', inviteFriends: ['Nikos'] },
-    ]);
   });
 });
