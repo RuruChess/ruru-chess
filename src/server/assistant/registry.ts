@@ -492,21 +492,22 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
       labelEn: 'Repertoire Builder',
       schema: {
         name: 'build_repertoire_preview',
-        description: 'Builds a clean 6-signal Elo-scaled opening repertoire preview using Stockfish, Leela, Maia, Explorer, and GM Specialists. Returns a previewId that can be passed to save_repertoire_to_db.',
+        description:
+          'Builds a clean 6-signal Elo-scaled opening repertoire preview using Stockfish, Leela, Maia, Explorer, and GM Specialists. Returns a previewId that can be passed to save_repertoire_to_db. IMPORTANT: ONLY call this tool AFTER the user has told you their target Elo (or explicitly said "any Elo" / "default"). If the user has NOT mentioned an Elo yet, do NOT call this tool; ask briefly in one short sentence for their Elo and preferred style (Solid / Aggressive / Simple) first.',
         parameters: {
           type: 'object',
           properties: {
             openingQuery: { type: 'string', description: 'Opening name (e.g. "Cozio", "Sicilian Najdorf") or SAN moves' },
             side: { type: 'string', enum: ['white', 'black'], description: 'Side we are building the repertoire for' },
-            elo: { type: 'number', description: 'Target Elo (600-2600, default 1600)' },
+            elo: { type: 'number', description: 'User target Elo (600-2600). MUST come from the user message or conversation history.' },
             style: { type: 'string', enum: ['solid', 'aggressive', 'simple', 'gm'], description: 'Repertoire style (default solid)' },
             depthMode: {
               type: 'string',
               enum: ['quick', 'standard', 'deep', 'tournament'],
-              description: 'Depth preset (default standard for full Elo-scaled depth; tournament for full tournament preparation)',
+              description: 'Depth preset (default standard for full Elo-scaled depth; tournament for deepest preparation)',
             },
           },
-          required: ['openingQuery', 'side'],
+          required: ['openingQuery', 'side', 'elo'],
         },
       },
       execute: async (args, ctx) => {

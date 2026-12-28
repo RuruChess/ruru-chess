@@ -92,6 +92,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
   // in Endgames and Strategy, "rated" runs practice from the page's collections
   const modeLabel = (m: (typeof MODE_INFO)[number]) => (section !== 'tactics' && m.mode === 'rated' ? L('Εξάσκηση', 'Practice') : m.label());
   const modeTitle = (m: (typeof MODE_INFO)[number]) => (section !== 'tactics' && m.mode === 'rated' ? L('Θέσεις από τις συλλογές αυτής της σελίδας', 'Positions from this page’s collections') : m.title());
+  const [blindMode, setBlindMode] = useState(false);
   const pendingTraining = useAssistantStore((s) => s.pendingTraining);
   const setPendingTraining = useAssistantStore((s) => s.setPendingTraining);
 
@@ -108,6 +109,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
     setView('train');
     setRetry(null);
     setSetupOpen(false);
+    setBlindMode(Boolean(req.blind));
     const nextFilters = { ...readTacticsPrefs(useApp.getState().settings?.ui, section).filters };
     if (req.theme) nextFilters.themes = [req.theme];
     if (req.difficulty) nextFilters.difficulty = req.difficulty;
@@ -134,6 +136,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
     setView('train');
     setRetry(null);
     setSetupOpen(false);
+    setBlindMode(false);
     if (m !== mode) {
       setPrefs({ mode: m });
       setStarted(null);
@@ -514,6 +517,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
         key={feeds.rated.key}
         feed={feeds.rated}
         mode="rated"
+        blind={blindMode}
         angle={prefs.filters.themes}
         active={active}
         commandsRef={commandsRef}
@@ -552,7 +556,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
         key={feeds.review.key}
         feed={feeds.review}
         mode="review"
-        blind={Boolean(tab.blind) && reviewDeck === tab.deck}
+        blind={blindMode || (Boolean(tab.blind) && reviewDeck === tab.deck)}
         active={active}
         commandsRef={commandsRef}
         onResult={onResult}

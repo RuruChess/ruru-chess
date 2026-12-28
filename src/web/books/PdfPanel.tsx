@@ -296,6 +296,8 @@ export function PdfPanel({
   onHeaders,
   study,
   initialFile,
+  initialPage,
+  jumpPage,
 }: {
   onClose: () => void;
   onPosition: (fen: string, edit: boolean) => void;
@@ -308,6 +310,10 @@ export function PdfPanel({
   study: StudyLink;
   /** optional local PDF/EPUB URL to auto-load immediately (e.g. opened by Ruru Assistant) */
   initialFile?: { url: string; name: string } | null;
+  /** optional 1-based page number to open on first load */
+  initialPage?: number;
+  /** trigger to jump to a specific 1-based page on an already-open PDF */
+  jumpPage?: { page: number; seq: number } | null;
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -493,7 +499,8 @@ export function PdfPanel({
       setMarksOpen(false);
       setRenaming(null);
       setBack(null);
-      setPage(Math.min(Math.max(1, storedPage(f)), d.numPages));
+      const targetPage = jumpPage?.page ?? initialPage ?? storedPage(f);
+      setPage(Math.min(Math.max(1, targetPage), d.numPages));
     } catch (e) {
       setError(epub ? (e as Error).message : pdfError(e));
     } finally {
@@ -531,6 +538,11 @@ export function PdfPanel({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFile?.url, initialFile?.name]);
+
+  useEffect(() => {
+    if (!jumpPage || !doc) return;
+    setPage(Math.min(Math.max(1, jumpPage.page), doc.numPages));
+  }, [jumpPage?.seq, jumpPage?.page, doc]);
 
   // page state: input field, scrolled to top, and saved for reopening the same PDF
   useEffect(() => {

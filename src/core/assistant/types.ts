@@ -210,13 +210,16 @@ export type AssistantUiAction =
       boardSize?: 'max' | 'large' | 'default' | 'compact';
       pdfPanel?: boolean;
       pdfFile?: { url: string; name: string };
+      pdfPage?: number;
       bookView?: boolean;
       videoPanel?: boolean;
+      videoUrl?: string;
       uiPatch?: Record<string, unknown>;
       startFullAnalysis?: { preset?: 'fast' | 'normal' | 'deep'; sides?: 'both' | 'white' | 'black' };
     }
+  | { kind: 'copy_clipboard'; format: 'fen' | 'pgn' }
   | { kind: 'update_settings'; patch?: Record<string, unknown>; uiPatch?: Record<string, unknown> }
-  | { kind: 'open_app_tab'; tab: AssistantAppTab; fen?: string; pgn?: string; engine?: boolean; title?: string }
+  | { kind: 'open_app_tab'; tab: AssistantAppTab; fen?: string; pgn?: string; engine?: boolean; title?: string; booksView?: 'study' | 'db' }
   | { kind: 'open_db_tab'; dbId: string; title: string; fen?: string; filter?: Record<string, unknown> }
   | { kind: 'open_db_game'; dbId: string; gameId: number; title: string; ply?: number }
   | { kind: 'start_prep'; name: string }
@@ -228,6 +231,7 @@ export type AssistantUiAction =
       theme?: string;
       difficulty?: 'easier' | 'normal' | 'harder';
       endgameView?: 'course' | 'play' | 'practice';
+      blind?: boolean;
     }
   | {
       kind: 'start_bot_game';
@@ -249,7 +253,7 @@ export type AssistantUiAction =
       quizLevel?: 'easy' | 'medium' | 'hard';
       quizSeconds?: number;
     }
-  | { kind: 'open_book_study'; dbId?: string; gameId?: number; pdf?: boolean; pdfUrl?: string; pdfName?: string; title: string }
+  | { kind: 'open_book_study'; dbId?: string; gameId?: number; pdf?: boolean; pdfUrl?: string; pdfName?: string; pdfPage?: number; title: string }
   | {
       kind: 'start_wise_owl_quiz';
       count: number;
@@ -257,12 +261,19 @@ export type AssistantUiAction =
       seconds: number;
       inviteFriends?: string[];
       title?: string;
+      customQuestion?: { fen: string; text: string; options: string[]; right: string[]; seconds: number };
     }
   | {
       kind: 'start_night_flight';
       mode: 'solo' | 'friends';
       count: number;
       level: 'easy' | 'medium' | 'hard';
+      inviteFriends?: string[];
+    }
+  | {
+      kind: 'start_friend_match';
+      tc: string;
+      color: 'white' | 'black' | 'random';
       inviteFriends?: string[];
     }
   | {
@@ -313,6 +324,7 @@ export type ConfirmationActionKind =
   | 'create_database'
   | 'rename_database'
   | 'delete_database_or_games'
+  | 'create_private_tournament'
   | 'mcp_ui_action';
 
 export interface ConfirmationCard {

@@ -2096,5 +2096,6 @@
   "Normal": "Oddiy",
   "Open guest view": "Mehmon sifatida ochish",
   "Question {n} of {total}": "{n}-savol / {total}",
-  "Could not open the book file. Pick it manually.": "Kitob faylini ochib bo'lmadi. Uni qo'lda tanlang."
+  "Could not open the book file. Pick it manually.": "Kitob faylini ochib bo'lmadi. Uni qo'lda tanlang.",
+  "Created tournament:": "Turnir yaratildi:"
 }

@@ -20,7 +20,7 @@ import { ScreenSnipBoardButton, useRegisterBoardSnip } from '../components/Scree
 import { withEvent } from '../books/studyDb.ts';
 import { useSocial } from '../social/social.ts';
 import { liveError, liveRemaining, useLive, type LiveState } from '../watch/useLive.ts';
-import type { ShareLiveInfo } from '../../core/share.ts';
+import { parseVideoUrl, type ShareLiveInfo } from '../../core/share.ts';
 import { analysisSaveKey } from '../../core/autosave.ts';
 import { autoSaveOn, saveFor, sendOnExit } from '../autosave.ts';
 
@@ -191,6 +191,9 @@ export function BoardWindow({
   /** PDF book in a column left of the board (mutually exclusive with video: opening one closes the other) */
   const [pdfOpen, setPdfOpen] = useState(Boolean(tab.pdf || tab.pdfFile));
   const [pdfFile, setPdfFile] = useState<{ url: string; name: string } | null>(tab.pdfFile ?? null);
+  const [pdfJump, setPdfJump] = useState<{ page: number; seq: number } | null>(
+    tab.pdfPage ? { page: tab.pdfPage, seq: 1 } : null,
+  );
   /** Book View: clean book-page reading layout inside the notation column */
   const [bookView, setBookView] = useState(Boolean(tab.bookView));
   const neighborBusyRef = useRef(false);
@@ -700,6 +703,12 @@ export function BoardWindow({
         ctrl.setHeaders({ ...ctrl.game.headers, ...action.headers });
         return;
       }
+      if (action.kind === 'copy_clipboard') {
+        const text = action.format === 'pgn' ? ctrl.pgn() : fen;
+        void navigator.clipboard?.writeText(text).catch(() => {});
+        toast(L('Αντιγράφηκε', 'Copied'), 'ok');
+        return;
+      }
       if (action.kind === 'board_view') {
         if (action.flip) setOrientation((o) => (o === 'white' ? 'black' : 'white'));
         else if (action.orientation) setOrientation(action.orientation);
@@ -710,7 +719,12 @@ export function BoardWindow({
             setRunning({});
           }
         }
-        const willPdfOpen = action.pdfFile ? true : typeof action.pdfPanel === 'boolean' ? action.pdfPanel : pdfOpen;
+        const willPdfOpen =
+          action.pdfFile || action.pdfPage !== undefined
+            ? true
+            : typeof action.pdfPanel === 'boolean'
+              ? action.pdfPanel
+              : pdfOpen;
         if (action.pdfFile) {
           setVideoOpen(false);
           setPdfOpen(true);
@@ -719,7 +733,19 @@ export function BoardWindow({
           if (action.pdfPanel) setVideoOpen(false);
           setPdfOpen(action.pdfPanel);
         }
-        if (typeof action.videoPanel === 'boolean') {
+        if (action.pdfPage !== undefined) {
+          setVideoOpen(false);
+          setPdfOpen(true);
+          setPdfJump({ page: action.pdfPage, seq: Date.now() });
+        }
+        if (action.videoUrl) {
+          const parsedVid = parseVideoUrl(action.videoUrl);
+          if (parsedVid) {
+            setPdfOpen(false);
+            setVideoOpen(true);
+            setVideoId(parsedVid);
+          }
+        } else if (typeof action.videoPanel === 'boolean') {
           if (action.videoPanel) setPdfOpen(false);
           setVideoOpen(action.videoPanel);
         }
@@ -2362,6 +2388,8 @@ export function BoardWindow({
           <div className="bw-pdf" style={{ width: pdfW || undefined }}>
             <PdfPanel
               initialFile={pdfFile}
+              initialPage={tab.pdfPage}
+              jumpPage={pdfJump}
               onClose={() => setPdfOpen(false)}
               onPosition={(f, edit) => {
                 // book diagram: load onto board, or open "Setup position" (when requested or when the position is invalid)

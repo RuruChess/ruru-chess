@@ -2096,5 +2096,6 @@
   "Normal": "Обычный",
   "Open guest view": "Открыть как гость",
   "Question {n} of {total}": "Вопрос {n} из {total}",
-  "Could not open the book file. Pick it manually.": "Не удалось открыть файл книги. Выберите его вручную."
+  "Could not open the book file. Pick it manually.": "Не удалось открыть файл книги. Выберите его вручную.",
+  "Created tournament:": "Турнир создан:"
 }

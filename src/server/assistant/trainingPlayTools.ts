@@ -7,13 +7,15 @@
  * - Night Flight tactics race (solo or with friends + invites, N auto-selected puzzles, level selection)
  * - Local Private Tournaments & Classes overview (read-only)
  */
+import crypto from 'node:crypto';
 import { Position, START_FEN } from '../../core/chess.ts';
-import type { AssistantUiAction } from '../../core/assistant/types.ts';
+import type { AssistantUiAction, ConfirmationCard } from '../../core/assistant/types.ts';
 import { parseGames } from '../../core/pgn.ts';
 import { OWLS, owl } from '../../core/play/owls.ts';
 import { clampRaceCount, type RaceLevel } from '../../core/race.ts';
 import { GF_DELETED } from '../db/store.ts';
 import { findLocalBookFile, registerLocalBookToken, scanLocalBookFiles } from '../books/localFiles.ts';
+import { findStockfishEngine } from '../repertoire.ts';
 import type { AssistantServices, RegisteredTool, ToolRunContext } from './registry.ts';
 
 /** Other words for an owl, besides its id and its Greek/English name. */
@@ -77,7 +79,8 @@ export function resolveBotSelection(
     const elo = typeof rawElo === 'number' && Number.isFinite(rawElo) ? Math.max(1320, Math.min(3190, Math.round(rawElo))) : 1600;
     return { botId: 'custom', elo };
   }
-  if (q) {
+  const wantsOwl = /\bowl\b|κουκουβαγ|koukouvag/i.test(q);
+  if (q && !wantsOwl) {
     const words = q.split(/[^\p{L}\d]+/u).filter(Boolean);
     const direct = OWLS.find((b) => {
       const names = [b.id, normText(b.name[0]), normText(b.name[1]), ...(OWL_WORDS[b.id] ?? []).map(normText)];
@@ -88,7 +91,9 @@ export function resolveBotSelection(
   if (typeof rawElo === 'number' && Number.isFinite(rawElo)) {
     const target = Math.max(600, Math.min(3500, Math.round(rawElo)));
     const closest = OWLS.reduce((a, b) => (Math.abs(b.elo - target) < Math.abs(a.elo - target) ? b : a));
-    // the engine has a level of its own for every rating from 1320 to 3190
+    // If the user asked specifically for an owl character, always pick the nearest named owl!
+    if (wantsOwl) return { botId: closest.id, elo: closest.elo };
+    // Otherwise the engine has a custom level of its own for every rating from 1320 to 3190
     if (Math.abs(closest.elo - target) > 25 && target >= 1320 && target <= 3190) return { botId: 'custom', elo: target };
     return { botId: closest.id, elo: closest.elo };
   }
@@ -133,7 +138,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'open_book_study',
         description:
-          'Opens a book right beside the chess board in one of two modes: (1) mode="pdf" finds and automatically loads a real local PDF or EPUB file from the user\'s computer into the side-by-side PDF Study panel right next to the board (match by query, or automatically picks a chess book PDF/EPUB when query is omitted); (2) mode="database" (default) opens an already-converted library book from list_books in Book Study view.',
+          'Opens a book right beside the chess board for READING/STUDYING (NOTE: if the user wants to CONVERT a PDF/EPUB into a database / "Book to Database", do NOT call this tool; call open_app_section({ section: "books", booksView: "db" }) instead!). Two reading modes: (1) mode="pdf" finds and loads a real local PDF/EPUB file into the side-by-side PDF panel (with optional 1-based page number to jump directly to); (2) mode="database" (default) opens an already-converted library book.',
         parameters: {
           type: 'object',
           properties: {
@@ -144,6 +149,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
             },
             bookId: { type: 'string', description: 'Optional exact database id of a converted book (from list_books)' },
             query: { type: 'string', description: 'Optional partial book title or filename to match (case/accent insensitive)' },
+            page: { type: 'number', description: 'Optional 1-based PDF page number to jump directly to when mode is "pdf"' },
             gameIndex: { type: 'number', description: 'Optional 1-based game/chapter index inside a converted book (default 1)' },
           },
           required: [],
@@ -153,6 +159,8 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
         const mode = args.mode === 'pdf' ? 'pdf' : 'database';
         if (mode === 'pdf') {
           const query = typeof args.query === 'string' ? args.query.trim() : '';
+          const rawPage = Number(args.page);
+          const pdfPage = Number.isFinite(rawPage) && rawPage >= 1 ? Math.round(rawPage) : undefined;
           const { match, candidates } = findLocalBookFile(services.lib, query || undefined);
           if (match) {
             const token = registerLocalBookToken(match);
@@ -162,6 +170,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
               pdf: true,
               pdfUrl: `/api/book/local-file/${token}`,
               pdfName: match.name,
+              ...(pdfPage !== undefined ? { pdfPage } : {}),
               title: cleanTitle,
             });
             return {
@@ -170,14 +179,16 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
               openedPdfPanel: true,
               loadedFile: match.name,
               folder: match.folder,
+              ...(pdfPage !== undefined ? { page: pdfPage } : {}),
             };
           }
-          pushUi(ctx, { kind: 'open_book_study', pdf: true, title: query || 'Study a book' });
+          pushUi(ctx, { kind: 'open_book_study', pdf: true, ...(pdfPage !== undefined ? { pdfPage } : {}), title: query || 'Study a book' });
           return {
             ok: true,
             mode: 'pdf',
             openedPdfPanel: true,
             loadedFile: null,
+            ...(pdfPage !== undefined ? { page: pdfPage } : {}),
             availableFiles: candidates.slice(0, 8).map((c) => c.name),
             note: 'No matching local PDF/EPUB file was found automatically, so the PDF panel was opened beside the board for manual selection.',
           };
@@ -226,7 +237,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_training_session',
         description:
-          'Opens the Improve tab on the requested training area: Tactics (rated, review, storm/3-min, streak, rush/3-strikes, woodpecker/cycles, daily, with optional theme & difficulty), Coordinates trainer, Openings Repertoire Trainer, Endgames (course/play/practice), or Strategy lessons.',
+          'Opens the Improve tab on the requested training area: Tactics (rated, review, storm/3-min, streak, rush/3-strikes, woodpecker/cycles, daily, with optional theme, difficulty, and blind: true for Blindfold Tactics / τακτικά στα τυφλά!), Coordinates trainer, Openings Repertoire Trainer, Endgames (course/play/practice), or Strategy lessons. ALWAYS use this (NOT start_bot_game) for blindfold tactics puzzles!',
         parameters: {
           type: 'object',
           properties: {
@@ -254,6 +265,10 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
               enum: ['course', 'play', 'practice'],
               description: 'Optional sub-view when page is "endgame"',
             },
+            blind: {
+              type: 'boolean',
+              description: 'Set true for Blindfold Tactics (solving tactics without seeing the board pieces)',
+            },
           },
           required: ['page'],
         },
@@ -276,16 +291,18 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           args.endgameView === 'course' || args.endgameView === 'play' || args.endgameView === 'practice'
             ? args.endgameView
             : undefined;
+        const blind = args.blind === true;
 
         pushUi(ctx, {
           kind: 'start_training',
           page,
-          ...(mode ? { mode } : {}),
+          ...(mode ? { mode } : blind ? { mode: 'rated' } : {}),
           ...(theme ? { theme } : {}),
           ...(difficulty ? { difficulty } : {}),
           ...(endgameView ? { endgameView } : {}),
+          ...(blind ? { blind: true } : {}),
         });
-        return { ok: true, page, mode: mode ?? null, theme: theme ?? null, difficulty: difficulty ?? null, endgameView: endgameView ?? null };
+        return { ok: true, page, mode: mode ?? (blind ? 'rated' : null), theme: theme ?? null, difficulty: difficulty ?? null, endgameView: endgameView ?? null, blind };
       },
     },
     {
@@ -482,11 +499,19 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_wise_owl_quiz',
         description:
-          'Creates (or uses the active) Shared Analysis room, optionally invites friends/teams by name, and automatically launches a Wise Owl live chess quiz with N auto-selected tactics puzzles from the local puzzle database (no manual puzzle writing needed).',
+          'Creates (or uses the active) Shared Analysis room, optionally invites friends/teams, and launches a Wise Owl live chess quiz. Supports TWO modes: (1) fromCurrentPosition=true turns the CURRENT board position into a 4-option multiple-choice Wise Owl quiz automatically populated from Stockfish top 4 moves (ideal for teachers/classes!); (2) default launches N auto-selected tactics puzzles from the local puzzle database.',
         parameters: {
           type: 'object',
           properties: {
-            count: { type: 'number', description: 'Number of auto-selected puzzles (1-50, default 5)' },
+            fromCurrentPosition: {
+              type: 'boolean',
+              description: 'Set true to create a 4-option multiple-choice Wise Owl question directly from the active board position using Stockfish top 4 candidate moves',
+            },
+            questionText: {
+              type: 'string',
+              description: 'Optional custom question prompt shown above the board (e.g. "What is the best move for White?")',
+            },
+            count: { type: 'number', description: 'Number of auto-selected puzzles when fromCurrentPosition is false (1-50, default 5)' },
             level: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'Puzzle difficulty level (default medium)' },
             seconds: { type: 'number', description: 'Seconds per question (0 = no limit, default 30)' },
             inviteFriends: {
@@ -508,6 +533,61 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
         const inviteFriends = cleanInviteNames(args.inviteFriends);
         const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined;
 
+        if (args.fromCurrentPosition === true) {
+          const fen = ctx.virtualFen || ctx.board?.fen || START_FEN;
+          const pos = Position.fromFen(fen);
+          const sans: string[] = [];
+          const sf = findStockfishEngine(services.lib.settings.engines, services.lib.settings.defaultEngine);
+          if (sf && services.analysis?.evaluate) {
+            try {
+              const ev = await services.analysis.evaluate(sf.id, fen, { depth: 12, movetime: 380 }, {}, false, 4);
+              for (const line of ev.lines) {
+                const s = line.san[0];
+                if (s && !sans.includes(s)) sans.push(s);
+                if (sans.length >= 4) break;
+              }
+            } catch {
+              // fall back to legal moves below if engine unavailable
+            }
+          }
+          for (const m of pos.legalMoves()) {
+            if (sans.length >= 4) break;
+            const s = pos.san(m);
+            if (!sans.includes(s)) sans.push(s);
+          }
+          if (sans.length < 2) {
+            return { ok: false, error: 'Not enough legal moves in the current position for a multiple-choice quiz.' };
+          }
+          const best = sans[0];
+          const options = [...sans];
+          for (let i = options.length - 1; i > 0; i--) {
+            const j = crypto.randomInt(0, i + 1);
+            [options[i], options[j]] = [options[j], options[i]];
+          }
+          const bestIdx = options.indexOf(best);
+          const text = typeof args.questionText === 'string' && args.questionText.trim() ? args.questionText.trim() : '';
+          const customQuestion = { fen, text, options, right: [String(Math.max(0, bestIdx))], seconds };
+
+          pushUi(ctx, {
+            kind: 'start_wise_owl_quiz',
+            count: 1,
+            level,
+            seconds,
+            customQuestion,
+            ...(inviteFriends.length ? { inviteFriends } : {}),
+            ...(title ? { title } : {}),
+          });
+          return {
+            ok: true,
+            quiz: 'wise_owl',
+            fromCurrentPosition: true,
+            options,
+            bestMove: best,
+            seconds,
+            invited: inviteFriends,
+          };
+        }
+
         pushUi(ctx, {
           kind: 'start_wise_owl_quiz',
           count,
@@ -517,6 +597,110 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           ...(title ? { title } : {}),
         });
         return { ok: true, quiz: 'wise_owl', count, level, seconds, invited: inviteFriends };
+      },
+    },
+    {
+      tier: 'read',
+      labelEl: 'Παιχνίδι με φίλο',
+      labelEn: 'Play a friend match',
+      schema: {
+        name: 'start_friend_match',
+        description:
+          'Creates a live Play-a-Friend match link immediately with the requested time control (e.g. "5+0", "3+2", "10+5") and color ("white", "black", or "random"). Use this whenever the user asks to create a blitz/rapid/classical match link to play against a friend!',
+        parameters: {
+          type: 'object',
+          properties: {
+            timeControl: {
+              type: 'string',
+              description: 'Clock preset: "1+0", "2+1", "3+0", "3+2", "5+0", "5+3", "10+0", "10+5", "15+10", "30+0" (default "5+3")',
+            },
+            color: {
+              type: 'string',
+              enum: ['white', 'black', 'random'],
+              description: 'Side the host plays (default "random")',
+            },
+            inviteFriends: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Optional friend names to mention/invite',
+            },
+          },
+          required: [],
+        },
+      },
+      execute: async (args, ctx) => {
+        const rawTc = typeof args.timeControl === 'string' ? args.timeControl.trim().replace(/\s+/g, '') : '';
+        const tc = VALID_TC.has(rawTc) ? rawTc : '5+3';
+        const color: 'white' | 'black' | 'random' =
+          args.color === 'white' || args.color === 'black' ? args.color : 'random';
+        const inviteFriends = cleanInviteNames(args.inviteFriends);
+        pushUi(ctx, {
+          kind: 'start_friend_match',
+          tc,
+          color,
+          ...(inviteFriends.length ? { inviteFriends } : {}),
+        });
+        return { ok: true, match: 'friend', tc, color, invited: inviteFriends };
+      },
+    },
+    {
+      tier: 'confirm',
+      labelEl: 'Δημιουργία ιδιωτικού τουρνουά',
+      labelEn: 'Create private tournament',
+      schema: {
+        name: 'create_private_tournament',
+        description:
+          'Proposes creating a new local Private Tournament (Swiss, Round-Robin, Knockout, or Double Knockout) with the specified name, format, number of rounds, clock, and player names. Emits a 1-click Confirmation Card so the user approves before saving.',
+        parameters: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Tournament name (e.g. "Friday Club Cup")' },
+            format: {
+              type: 'string',
+              enum: ['swiss', 'round-robin', 'knockout', 'double-knockout'],
+              description: 'Tournament format (default "swiss")',
+            },
+            rounds: { type: 'number', description: 'Number of rounds for Swiss (default 5)' },
+            players: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'List of distinct player names (at least 2)',
+            },
+            minutes: { type: 'number', description: 'Base clock minutes (default 10)' },
+            increment: { type: 'number', description: 'Increment seconds per move (default 5)' },
+          },
+          required: ['name', 'players'],
+        },
+      },
+      execute: async (args, ctx) => {
+        const name = String(args.name ?? '').trim().slice(0, 80);
+        const rawFormat = String(args.format ?? 'swiss').trim().toLowerCase();
+        const format = ['swiss', 'round-robin', 'knockout', 'double-knockout'].includes(rawFormat)
+          ? rawFormat
+          : 'swiss';
+        const rawPlayers = Array.isArray(args.players)
+          ? [...new Set(args.players.map((p) => String(p ?? '').trim()).filter((p) => p.length > 0 && p.length <= 60))]
+          : [];
+        if (!name || rawPlayers.length < 2) {
+          return { ok: false, error: 'A tournament name and at least 2 distinct player names are required.' };
+        }
+        const rawRounds = Number(args.rounds);
+        const rounds = Number.isFinite(rawRounds) && rawRounds >= 1 ? Math.min(20, Math.round(rawRounds)) : Math.min(5, Math.max(1, rawPlayers.length - 1));
+        const minutes = Number.isFinite(Number(args.minutes)) ? Math.max(1, Math.min(180, Math.round(Number(args.minutes)))) : 10;
+        const increment = Number.isFinite(Number(args.increment)) ? Math.max(0, Math.min(60, Math.round(Number(args.increment)))) : 5;
+
+        const card: ConfirmationCard = {
+          id: crypto.randomUUID().slice(0, 10),
+          kind: 'create_private_tournament',
+          titleEl: 'Δημιουργία ιδιωτικού τουρνουά',
+          titleEn: 'Create private tournament',
+          summaryEl: `${name} (${format}, ${rounds} γύροι, ${rawPlayers.length} παίκτες)`,
+          summaryEn: `${name} (${format}, ${rounds} rounds, ${rawPlayers.length} players)`,
+          payload: { name, format, rounds, players: rawPlayers, minutes, increment },
+          status: 'pending',
+        };
+        ctx.confirmations.push(card);
+        return { queuedForConfirmation: true, cardId: card.id, name, format, rounds, playerCount: rawPlayers.length };
       },
     },
     {

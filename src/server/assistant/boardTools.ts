@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { Position, START_FEN } from '../../core/chess.ts';
 import { textToNag } from '../../core/nag.ts';
 import { parseGames } from '../../core/pgn.ts';
+import { parseVideoUrl } from '../../core/share.ts';
 import type {
   AssistantAppTab,
   AssistantShapeColor,
@@ -604,8 +605,15 @@ export function createBoardTools(): RegisteredTool[] {
               description: 'Show (true) or hide/close (false) the White & Black player names and opening header bar above the moves',
             },
             pdfPanel: { type: 'boolean', description: 'Open (true) or close (false) the PDF/EPUB book panel beside the board' },
+            pdfPage: { type: 'number', description: 'Jump directly to this 1-based page number inside the PDF book panel (automatically opens the PDF panel)' },
             bookView: { type: 'boolean', description: 'Toggle clean Book View notation layout (true/false)' },
             videoPanel: { type: 'boolean', description: 'Open (true) or close (false) the YouTube/Twitch/Kick video panel' },
+            videoUrl: { type: 'string', description: 'YouTube, Twitch, or Kick URL to load and play directly inside the board video panel' },
+            copyClipboard: {
+              type: 'string',
+              enum: ['fen', 'pgn'],
+              description: 'Copy the current board position ("fen") or full game ("pgn") directly to the user\'s clipboard',
+            },
             evalGraph: { type: 'boolean', description: 'Show (true) or hide (false) the evaluation graph' },
             engineArrows: { type: 'boolean', description: 'Show (true) or hide (false) engine best-move arrows on the board' },
             badges: { type: 'boolean', description: 'Show (true) or hide (false) move quality badges on the board' },
@@ -656,8 +664,17 @@ export function createBoardTools(): RegisteredTool[] {
             ? (args.boardSize as 'max' | 'large' | 'default' | 'compact')
             : undefined;
         const pdfPanel = typeof args.pdfPanel === 'boolean' ? args.pdfPanel : undefined;
+        const rawPdfPage = Number(args.pdfPage);
+        const pdfPage = Number.isFinite(rawPdfPage) && rawPdfPage >= 1 ? Math.round(rawPdfPage) : undefined;
         const bookView = typeof args.bookView === 'boolean' ? args.bookView : undefined;
         const videoPanel = typeof args.videoPanel === 'boolean' ? args.videoPanel : undefined;
+        const rawVideoUrl = typeof args.videoUrl === 'string' && args.videoUrl.trim() ? args.videoUrl.trim() : undefined;
+        const parsedVideoId = rawVideoUrl ? parseVideoUrl(rawVideoUrl) : null;
+        if (rawVideoUrl && !parsedVideoId) {
+          return { ok: false, error: 'Unsupported video link. Provide a valid YouTube, Twitch, or Kick URL.' };
+        }
+        const copyClipboard =
+          args.copyClipboard === 'fen' || args.copyClipboard === 'pgn' ? (args.copyClipboard as 'fen' | 'pgn') : undefined;
 
         const uiPatch: Record<string, unknown> = {};
         if (typeof args.gameHeader === 'boolean') uiPatch.gameHeader = args.gameHeader;
@@ -676,11 +693,13 @@ export function createBoardTools(): RegisteredTool[] {
           Boolean(layoutMode) ||
           Boolean(boardSize) ||
           pdfPanel !== undefined ||
+          pdfPage !== undefined ||
           bookView !== undefined ||
           videoPanel !== undefined ||
+          Boolean(rawVideoUrl) ||
           Object.keys(uiPatch).length > 0;
 
-        if (!hasBoardView && !stopVoice) {
+        if (!hasBoardView && !stopVoice && !copyClipboard) {
           return { ok: false, error: 'No board control action specified.' };
         }
         if (hasBoardView) {
@@ -691,12 +710,17 @@ export function createBoardTools(): RegisteredTool[] {
             ...(Object.keys(panes).length ? { panes } : {}),
             ...(layoutMode ? { layoutMode } : {}),
             ...(boardSize ? { boardSize } : {}),
-            ...(pdfPanel !== undefined ? { pdfPanel } : {}),
+            ...(pdfPanel !== undefined ? { pdfPanel } : pdfPage !== undefined ? { pdfPanel: true } : {}),
+            ...(pdfPage !== undefined ? { pdfPage } : {}),
             ...(bookView !== undefined ? { bookView } : {}),
-            ...(videoPanel !== undefined ? { videoPanel } : {}),
+            ...(videoPanel !== undefined ? { videoPanel } : rawVideoUrl ? { videoPanel: true } : {}),
+            ...(rawVideoUrl ? { videoUrl: rawVideoUrl } : {}),
             ...(Object.keys(uiPatch).length ? { uiPatch } : {}),
             ...(startFullAnalysis ? { startFullAnalysis } : {}),
           });
+        }
+        if (copyClipboard) {
+          pushUi(ctx, { kind: 'copy_clipboard', format: copyClipboard });
         }
         if (stopVoice) {
           pushUi(ctx, { kind: 'stop_voice' });
@@ -707,7 +731,11 @@ export function createBoardTools(): RegisteredTool[] {
           orientation: orientation ?? null,
           layoutMode: layoutMode ?? null,
           boardSize: boardSize ?? null,
-          pdfPanel: pdfPanel ?? null,
+          pdfPanel: pdfPanel ?? (pdfPage !== undefined ? true : null),
+          pdfPage: pdfPage ?? null,
+          videoPanel: videoPanel ?? (rawVideoUrl ? true : null),
+          videoLoaded: Boolean(rawVideoUrl),
+          copiedClipboard: copyClipboard ?? null,
           bookView: bookView ?? null,
           uiPatch,
           panes,
@@ -751,6 +779,8 @@ export function createBoardTools(): RegisteredTool[] {
             },
             sound: { type: 'boolean', description: 'Enable (true) or mute (false) move sounds' },
             snow: { type: 'boolean', description: 'Toggle gentle falling snow' },
+            zoom: { type: 'number', description: 'Interface zoom percent (80 to 160, e.g. 90, 100, 110, 125; also accepts 0.9..1.5 scale)' },
+            animationMs: { type: 'number', description: 'Piece move animation duration in milliseconds (0 = instant/off, up to 600)' },
             voiceHandsFree: { type: 'boolean', description: 'Toggle hands-free voice listening when opening a board' },
             voicePushToTalk: { type: 'boolean', description: 'Toggle push-to-talk voice mode (hold Space)' },
             voiceSpeakOpponent: { type: 'boolean', description: 'Toggle speaking opponent moves aloud' },
@@ -777,6 +807,13 @@ export function createBoardTools(): RegisteredTool[] {
         if (typeof args.language === 'string' && validLangs.has(args.language)) patch.language = args.language;
         if (typeof args.sound === 'boolean') uiPatch.sound = args.sound;
         if (typeof args.snow === 'boolean') uiPatch.snow = args.snow;
+        if (typeof args.zoom === 'number' && Number.isFinite(args.zoom)) {
+          const pct = args.zoom <= 3 ? Math.round(args.zoom * 100) : Math.round(args.zoom);
+          uiPatch.uiZoom = Math.max(80, Math.min(160, pct));
+        }
+        if (typeof args.animationMs === 'number' && Number.isFinite(args.animationMs)) {
+          patch.animationMs = Math.max(0, Math.min(600, Math.round(args.animationMs)));
+        }
         if (typeof args.voiceHandsFree === 'boolean') uiPatch.voiceHandsFree = args.voiceHandsFree;
         if (typeof args.voicePushToTalk === 'boolean') uiPatch.voicePushToTalk = args.voicePushToTalk;
         if (typeof args.voiceSpeakOpponent === 'boolean') uiPatch.voiceSpeakOpponent = args.voiceSpeakOpponent;
@@ -812,6 +849,11 @@ export function createBoardTools(): RegisteredTool[] {
             pgn: { type: 'string', description: 'Optional PGN when section is "new_board"' },
             engine: { type: 'boolean', description: 'Start engine immediately when section is "new_board"' },
             title: { type: 'string', description: 'Optional tab title for "new_board"' },
+            booksView: {
+              type: 'string',
+              enum: ['study', 'db'],
+              description: 'Optional sub-tab when section is "books": "db" opens "Book to database (PDF / EPUB)" converter directly; "study" opens "Study a book"',
+            },
           },
           required: ['section'],
         },
@@ -831,6 +873,10 @@ export function createBoardTools(): RegisteredTool[] {
         }
         const pgn = typeof args.pgn === 'string' && args.pgn.trim() ? args.pgn.trim() : undefined;
         if (pgn && !parseGames(pgn).length) return { ok: false, error: 'Invalid PGN.' };
+        const booksView =
+          sec === 'books' && (args.booksView === 'db' || args.booksView === 'study')
+            ? (args.booksView as 'study' | 'db')
+            : undefined;
         pushUi(ctx, {
           kind: 'open_app_tab',
           tab: sec,
@@ -838,8 +884,9 @@ export function createBoardTools(): RegisteredTool[] {
           ...(pgn ? { pgn } : {}),
           ...(args.engine === true ? { engine: true } : {}),
           ...(typeof args.title === 'string' && args.title.trim() ? { title: args.title.trim() } : {}),
+          ...(booksView ? { booksView } : {}),
         });
-        return { ok: true, opened: sec };
+        return { ok: true, opened: sec, ...(booksView ? { booksView } : {}) };
       },
     },
     {

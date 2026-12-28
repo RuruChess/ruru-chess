@@ -2096,5 +2096,6 @@
   "Normal": "Normal",
   "Open guest view": "Konuk olarak aç",
   "Question {n} of {total}": "Soru {n} / {total}",
-  "Could not open the book file. Pick it manually.": "Kitap dosyası açılamadı. Lütfen elle seçin."
+  "Could not open the book file. Pick it manually.": "Kitap dosyası açılamadı. Lütfen elle seçin.",
+  "Created tournament:": "Turnuva oluşturuldu:"
 }

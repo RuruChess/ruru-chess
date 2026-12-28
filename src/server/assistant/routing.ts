@@ -63,7 +63,9 @@ const TRAINING_PLAY_TOOLS = [
   'start_shared_analysis',
   'start_wise_owl_quiz',
   'start_night_flight',
+  'start_friend_match',
   'list_private_tournaments',
+  'create_private_tournament',
 ] as const;
 
 const WATCH_TOOLS = [
@@ -86,13 +88,13 @@ const RE_OTB_PREP =
   /\b(otb|tournament|tournaments|fide|norm|norms|fee|fees|prize|prizes|classical|rapid|blitz|filter|filters|hotel|accommodation|greece|cyprus|germany|spain|italy|france|serbia|austria|hungary|poland|england|usa|prep|prepare|opponent|scout|brochure)\b|τουρνουα|τουρνουά|νορμ|νόρμ|παραβολ|παράβολ|επαθλ|έπαθλ|κλασικ|ραπιντ|μπλιτς|φιλτρ|φίλτρ|παραμετρ|παραμέτρ|διαμον|ξενοδοχ|δωρεαν|δωρεάν|προσφορ|ευρω|ευρώ|προετοιμασ|αντιπαλ|αντίπαλ|ελλαδ|ελλάδ|κυπρ|κύπρ|γερμαν|ισπαν|ιταλ|γαλλ|σερβι|αυστρι|ουγγαρ/i;
 
 const RE_TRAINING_PLAY =
-  /\b(tactic|tactics|puzzle|puzzles|storm|streak|rush|woodpecker|daily|coordinate|coordinates|trainer|strategy|lesson|lessons|endgame|bot|bots|owl|owls|maia|leela|human\s*play|blindfold|play|match|share|shared|room|link|friend|friends|invite|quiz|wise\s*owl|night\s*flight|race|minigame|minigames|pdf|epub|book|study|class|classes|swiss|knockout|round-?robin|tournament|tournaments)\b|τακτικ|ασκησ|ασκήσ|γριφ|γρίφ|συντεταγμεν|συντεταγμέν|προπονησ|προπόνησ|στρατηγικ|μαθημ|μάθημ|φιναλ|φινάλ|μποτ|κουκουβαγι|κουκουβάγι|τυφλ|παιξ|παίξ|παιχνιδ|κοινη|κοινή|δωματι|δωμάτι|φιλ|φίλ|προσκλησ|πρόσκλησ|καλεσ|κάλεσ|κουιζ|κουίζ|σοφη|σοφή|νυχτεριν|πτησ|πτήσ|βιβλι|βιβλί|μελετ|μελέτ|ταξ|τάξ|τουρνουα|τουρνουά|ελβετικ/i;
+  /\b(tactic|tactics|puzzle|puzzles|storm|streak|rush|woodpecker|daily|coordinate|coordinates|trainer|strategy|lesson|lessons|endgame|bot|bots|owl|owls|maia|leela|human\s*play|blindfold|play|match|blitz|rapid|classical|share|shared|room|link|friend|friends|invite|quiz|wise\s*owl|night\s*flight|race|minigame|minigames|pdf|epub|book|study|convert|class|classes|swiss|knockout|round-?robin|tournament|tournaments)\b|τακτικ|ασκησ|ασκήσ|γριφ|γρίφ|συντεταγμεν|συντεταγμέν|προπονησ|προπόνησ|στρατηγικ|μαθημ|μάθημ|φιναλ|φινάλ|μποτ|κουκουβαγι|κουκουβάγι|τυφλ|παιξ|παίξ|παιχνιδ|κοινη|κοινή|δωματι|δωμάτι|φιλ|φίλ|προσκλησ|πρόσκλησ|καλεσ|κάλεσ|κουιζ|κουίζ|σοφη|σοφή|νυχτεριν|πτησ|πτήσ|βιβλι|βιβλί|μελετ|μελέτ|μετατρεψ|μετατρέψ|ταξ|τάξ|τουρνουα|τουρνουά|ελβετικ/i;
 
 const RE_WATCH =
   /\b(watch|live|broadcast|broadcasts|stream|streaming|ongoing|interesting\s+game|gm\s+game|top\s+game|lichess\s+tv)\b|ζωνταν|μεταδοσ|μετάδοσ|παρακολουθ|ενδιαφερ.*παρτιδ|ενδιαφέρ.*παρτίδ/i;
 
 const RE_SETTINGS =
-  /\b(theme|dark|light|color|colour|piece|pieces|wood|frame|coordinate|coordinates|dot|dots|highlight|one-?click|notation|figurine|font|size|language|greek|english|sound|mute|audio|voice|hands-?free|push-?to-?talk|snow|setting|settings|appearance|display|layout|bigger|larger|smaller|hide|show)\b|θεμ|θέμ|σκοτειν|φωτειν|χρωμ|χρώμ|κομματ|κομμάτ|ξυλ|ξύλ|κορνιζ|κορνίζ|συντεταγμ|κουκκιδ|κουκκίδ|παρτιτουρ|παρτιτούρ|γραμματοσειρ|μεγεθ|μέγεθ|γλωσσ|γλώσσ|ελληνικ|αγγλικ|ηχ|ήχ|σιγασ|σίγασ|φων|χιον|χιόν|ρυθμισ|ρυθμίσ|εμφανισ|εμφάνισ|διαταξ|διάταξ|μεγαλ|μικρ|κρυψ|κρύψ|δειξ|δείξ/i;
+  /\b(theme|dark|light|color|colour|piece|pieces|wood|frame|coordinate|coordinates|dot|dots|highlight|one-?click|notation|figurine|font|size|zoom|animation|instant|speed|clipboard|copy|youtube|twitch|kick|video|language|greek|english|sound|mute|audio|voice|hands-?free|push-?to-?talk|snow|setting|settings|appearance|display|layout|bigger|larger|smaller|hide|show)\b|θεμ|θέμ|σκοτειν|φωτειν|χρωμ|χρώμ|κομματ|κομμάτ|ξυλ|ξύλ|κορνιζ|κορνίζ|συντεταγμ|κουκκιδ|κουκκίδ|παρτιτουρ|παρτιτούρ|γραμματοσειρ|μεγεθ|μέγεθ|ζουμ|κινησ.*ταχυτ|στιγμια|αντιγραφ|βιντεο|βίντεο|γλωσσ|γλώσσ|ελληνικ|αγγλικ|ηχ|ήχ|σιγασ|σίγασ|φων|χιον|χιόν|ρυθμισ|ρυθμίσ|εμφανισ|εμφάνισ|διαταξ|διάταξ|μεγαλ|μικρ|κρυψ|κρύψ|δειξ|δείξ/i;
 
 const RE_PURE_BOARD_ONLY =
   /^(?:play|move|go|back|forward|start|end|flip|rotate|undo|redo|clear|arrow|arrows|highlight|comment|annotate|mark|promote|delete\s+variation|open\s+engine|close\s+engine|full\s+analysis|παιξε|παίξε|κινηση|κίνηση|πηγαινε|πήγαινε|πισω|πίσω|μπροστα|μπροστά|αρχη|αρχή|τελος|τέλος|γυρνα|γύρνα|αναποδα|ανάποδα|αναιρεσ|αναίρεσ|βελακ|βελάκ|σημειωσ|σημείωσ|σχολι|σχόλι|βαλε|βάλε)\b/i;

@@ -19,6 +19,7 @@ import '../play/play.css';
 import '../online/online.css';
 import '../online/friend.css';
 import { accountOf, activityOf, setActivity, useSocial } from '../social/social.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 import { InvitePanel, type InviteVia } from '../play/InvitePanel.tsx';
 import { randomId, roomCode, roomPgn } from '../../core/online.ts';
 import { qrSvg } from '../../core/qr.ts';
@@ -143,7 +144,7 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const create = async () => {
+  const createWith = async (useColor: 'white' | 'black' | 'random', useTc: string) => {
     const srv = server.trim().replace(/\/+$/, '');
     if (!/^https?:\/\/[^\s/]+/.test(srv)) {
       setError(L('Η διεύθυνση του server δεν είναι σωστή.', 'The server address is not valid.'));
@@ -151,15 +152,15 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
     }
     setBusy(true);
     setError(null);
-    setUiLater({ friend: { name: name.trim(), color, tc, via: 'link' } satisfies Remembered, ...(srv !== DEFAULT_PLAY_SERVER ? { playServer: srv } : { playServer: '' }) });
+    setUiLater({ friend: { name: name.trim(), color: useColor, tc: useTc, via: 'link' } satisfies Remembered, ...(srv !== DEFAULT_PLAY_SERVER ? { playServer: srv } : { playServer: '' }) });
     try {
       const res = await fetch(`${srv}/api/new`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: name.trim() || L('Παίκτης', 'Player'),
-          color,
-          tc: tc ? { base: Number(tc.split('+')[0]) * 60, inc: Number(tc.split('+')[1]) } : null,
+          color: useColor,
+          tc: useTc ? { base: Number(useTc.split('+')[0]) * 60, inc: Number(useTc.split('+')[1]) } : null,
         }),
       });
       if (res.status === 429) return setError(serverBusy());
@@ -172,6 +173,19 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
       setBusy(false);
     }
   };
+  const create = () => createWith(color, tc);
+
+  const pendingFriendMatch = useAssistantStore((s) => s.pendingFriendMatch);
+  const setPendingFriendMatch = useAssistantStore((s) => s.setPendingFriendMatch);
+  useEffect(() => {
+    if (!pendingFriendMatch || busy) return;
+    const req = pendingFriendMatch;
+    setPendingFriendMatch(null);
+    setColor(req.color);
+    setTc(req.tc);
+    void createWith(req.color, req.tc);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingFriendMatch]);
 
   // preview: board flips with color, clock displays time control
   const me = name.trim() || L('Παίκτης', 'Player');

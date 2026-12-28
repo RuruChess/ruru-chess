@@ -486,5 +486,6 @@
   "Frame {0}: {1}": "Frame {0}: {1}",
   "Glicko-2: δεν συγκλίνει η μεταβλητότητα": "Glicko-2: volatility did not converge",
   "SVG path: αριθμός στη θέση {0}": "SVG path: number at position {0}",
-  "SVG path: εντολή {0}": "SVG path: command {0}"
+  "SVG path: εντολή {0}": "SVG path: command {0}",
+  "Δεν είναι έτοιμη η αποθήκευση τουρνουά.": "Tournament storage is not ready."
 }

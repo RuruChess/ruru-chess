@@ -386,6 +386,27 @@ export function registerAssistant(
       return { ok: true, deletedDatabase: false, dbId, dbName: entry.name, removed };
     }
 
+    if (kind === 'create_private_tournament') {
+      if (!tournaments) throw new HttpError(500, 'Δεν είναι έτοιμη η αποθήκευση τουρνουά.');
+      const name = String(payload.name ?? '').trim();
+      const format = String(payload.format ?? 'swiss').trim();
+      const players = Array.isArray(payload.players)
+        ? payload.players.map((p) => ({ name: String(p ?? '').trim() })).filter((p) => p.name.length > 0)
+        : [];
+      const rounds = Number.isFinite(Number(payload.rounds)) ? Math.max(1, Math.round(Number(payload.rounds))) : 5;
+      const minutes = Number.isFinite(Number(payload.minutes)) ? Math.max(1, Math.round(Number(payload.minutes))) : 10;
+      const increment = Number.isFinite(Number(payload.increment)) ? Math.max(0, Math.round(Number(payload.increment))) : 5;
+      const created = tournaments.create({
+        name,
+        format,
+        players,
+        clock: { minutes, increment },
+        settings: format === 'swiss' ? { rounds } : {},
+      });
+      if (!created.ok) throw new HttpError(400, created.code);
+      return { ok: true, tournamentId: created.doc.id, name: created.doc.state.name };
+    }
+
     if (kind === 'translate_database_comments') {
       const dbId = String(payload.dbId ?? '').trim();
       const rawLang = String(payload.targetLang ?? lang).trim().toLowerCase();

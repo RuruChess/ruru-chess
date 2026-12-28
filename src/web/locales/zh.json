@@ -2096,5 +2096,6 @@
   "Normal": "常规",
   "Open guest view": "以访客身份打开",
   "Question {n} of {total}": "第 {n} / {total} 题",
-  "Could not open the book file. Pick it manually.": "无法打开书籍文件，请手动选择。"
+  "Could not open the book file. Pick it manually.": "无法打开书籍文件，请手动选择。",
+  "Created tournament:": "已创建锦标赛："
 }

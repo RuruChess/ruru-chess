@@ -42,6 +42,8 @@ export type Tab =
       pdf?: boolean;
       /** optional server-served local PDF/EPUB file to open automatically inside PdfPanel */
       pdfFile?: { url: string; name: string };
+      /** optional 1-based page number to open inside PdfPanel */
+      pdfPage?: number;
       /** opens directly in Book Study view beside the board (for imported books) */
       bookView?: boolean;
       /** opens "Setup position" immediately (e.g. fixing a diagram from a screen snip) */

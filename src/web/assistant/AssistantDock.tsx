@@ -409,6 +409,8 @@ export function AssistantDock() {
         removed?: number;
         translatedGames?: number;
         translatedComments?: number;
+        tournamentId?: string;
+        name?: string;
       }>('/api/assistant/confirm', {
         kind: card.kind,
         payload,
@@ -464,6 +466,14 @@ export function AssistantDock() {
             resultMessage: L('Δεν υπάρχει ανοιχτή σκακιέρα για αποθήκευση.', 'No active board open to save.'),
           });
         }
+      } else if (card.kind === 'create_private_tournament') {
+        const tourName = String(r.name ?? card.payload.name ?? '');
+        useApp.getState().openPlay('tournaments');
+        updateConfirmation(msgId, card.id, {
+          status: 'confirmed',
+          resultMessage: `${L('Δημιουργήθηκε το τουρνουά:', 'Created tournament:')} ${tourName}`,
+        });
+        toast(`${L('Δημιουργήθηκε το τουρνουά:', 'Created tournament:')} ${tourName}`, 'ok');
       } else if (card.kind === 'translate_database_comments') {
         await refreshLibrary();
         const dbIdStr = String(card.payload.dbId ?? r.dbId ?? '');

@@ -61,6 +61,9 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
     }
 
     if (action.kind === 'open_app_tab') {
+      if (action.tab === 'books' && action.booksView) {
+        setUiLater({ booksView: action.booksView });
+      }
       openSectionTab(action.tab, { fen: action.fen, pgn: action.pgn, engine: action.engine, title: action.title });
       if (action.tab === 'new_board') openedNewBoard = true;
       continue;
@@ -138,13 +141,14 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         uiPatch.endgameView = action.endgameView;
       }
       setUiLater(uiPatch);
-      if (action.page === 'coordinates' || action.mode || action.theme || action.difficulty) {
+      if (action.page === 'coordinates' || action.mode || action.theme || action.difficulty || action.blind) {
         store.setPendingTraining({
           page: action.page,
           ...(action.mode ? { mode: action.mode } : {}),
           ...(action.theme ? { theme: action.theme } : {}),
           ...(action.difficulty ? { difficulty: action.difficulty } : {}),
           ...(action.endgameView ? { endgameView: action.endgameView } : {}),
+          ...(action.blind ? { blind: true } : {}),
         });
       }
       openSectionTab('tactics');
@@ -168,7 +172,12 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         const pdfFile = action.pdfUrl && action.pdfName ? { url: action.pdfUrl, name: action.pdfName } : undefined;
         const activeBoard = useAssistantStore.getState().board;
         if (!openedNewBoard && activeBoard?.onExecuteAction && activeBoard.tabId === app.active) {
-          activeBoard.onExecuteAction({ kind: 'board_view', pdfPanel: true, ...(pdfFile ? { pdfFile } : {}) });
+          activeBoard.onExecuteAction({
+            kind: 'board_view',
+            pdfPanel: true,
+            ...(pdfFile ? { pdfFile } : {}),
+            ...(action.pdfPage !== undefined ? { pdfPage: action.pdfPage } : {}),
+          });
           continue;
         }
         app.openTab({
@@ -178,6 +187,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
           fen: START_FEN,
           pdf: true,
           ...(pdfFile ? { pdfFile } : {}),
+          ...(action.pdfPage !== undefined ? { pdfPage: action.pdfPage } : {}),
         });
         openedNewBoard = true;
         continue;
@@ -237,8 +247,19 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         seconds: action.seconds,
         ...(action.inviteFriends?.length ? { inviteFriends: action.inviteFriends } : {}),
         ...(action.title ? { title: action.title } : {}),
+        ...(action.customQuestion ? { customQuestion: action.customQuestion } : {}),
       });
       app.launchShareQuiz({ mode: app.shareSessionOpen ? 'host' : 'new' });
+      continue;
+    }
+
+    if (action.kind === 'start_friend_match') {
+      store.setPendingFriendMatch({
+        tc: action.tc,
+        color: action.color,
+        ...(action.inviteFriends?.length ? { inviteFriends: action.inviteFriends } : {}),
+      });
+      app.openPlay('match');
       continue;
     }
 

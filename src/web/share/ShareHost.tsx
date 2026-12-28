@@ -412,6 +412,12 @@ function ShareLive({
     if (conn.status !== 'open' || !conn.isHost || conn.v < 4 || !pendingWiseOwl) return;
     const req = pendingWiseOwl;
     setPendingWiseOwl(null);
+    if (req.customQuestion) {
+      setQuizQueue([]);
+      conn.send({ t: 'ask', q: req.customQuestion });
+      setAskOpen(false);
+      return;
+    }
     void tacticsApi
       .race(req.level, req.count)
       .then((set) => {

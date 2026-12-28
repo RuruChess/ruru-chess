@@ -35,6 +35,13 @@ export interface PendingWiseOwlRequest {
   seconds: number;
   inviteFriends?: string[];
   title?: string;
+  customQuestion?: { fen: string; text: string; options: string[]; right: string[]; seconds: number };
+}
+
+export interface PendingFriendMatchRequest {
+  tc: string;
+  color: 'white' | 'black' | 'random';
+  inviteFriends?: string[];
 }
 
 export interface PendingTrainingRequest {
@@ -43,6 +50,7 @@ export interface PendingTrainingRequest {
   theme?: string;
   difficulty?: 'easier' | 'normal' | 'harder';
   endgameView?: 'course' | 'play' | 'practice';
+  blind?: boolean;
 }
 
 export interface PendingOtbRequest {
@@ -70,6 +78,7 @@ interface AssistantUiState {
   pendingWatch: PendingWatchRequest | null;
   pendingNightFlight: PendingNightFlightRequest | null;
   pendingWiseOwl: PendingWiseOwlRequest | null;
+  pendingFriendMatch: PendingFriendMatchRequest | null;
   pendingShareInvite: string[] | null;
   configVersion: number;
   stopVoiceFn: (() => void) | null;
@@ -101,6 +110,7 @@ interface AssistantUiState {
   setPendingWatch: (req: PendingWatchRequest | null) => void;
   setPendingNightFlight: (req: PendingNightFlightRequest | null) => void;
   setPendingWiseOwl: (req: PendingWiseOwlRequest | null) => void;
+  setPendingFriendMatch: (req: PendingFriendMatchRequest | null) => void;
   setPendingShareInvite: (names: string[] | null) => void;
   bumpConfig: () => void;
 }
@@ -120,6 +130,7 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   pendingWatch: null,
   pendingNightFlight: null,
   pendingWiseOwl: null,
+  pendingFriendMatch: null,
   pendingShareInvite: null,
   configVersion: 0,
   stopVoiceFn: null,
@@ -156,6 +167,7 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   setPendingWatch: (pendingWatch) => set({ pendingWatch }),
   setPendingNightFlight: (pendingNightFlight) => set({ pendingNightFlight }),
   setPendingWiseOwl: (pendingWiseOwl) => set({ pendingWiseOwl }),
+  setPendingFriendMatch: (pendingFriendMatch) => set({ pendingFriendMatch }),
   setPendingShareInvite: (pendingShareInvite) => set({ pendingShareInvite }),
   bumpConfig: () => set((s) => ({ configVersion: s.configVersion + 1 })),
 }));

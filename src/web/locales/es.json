@@ -2096,5 +2096,6 @@
   "Normal": "Normal",
   "Open guest view": "Abrir como invitado",
   "Question {n} of {total}": "Pregunta {n} de {total}",
-  "Could not open the book file. Pick it manually.": "No se pudo abrir el archivo del libro. Selecciónalo manualmente."
+  "Could not open the book file. Pick it manually.": "No se pudo abrir el archivo del libro. Selecciónalo manualmente.",
+  "Created tournament:": "Torneo creado:"
 }
