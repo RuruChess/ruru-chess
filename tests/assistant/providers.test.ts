@@ -3,8 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { START_FEN } from '../../src/core/chess.ts';
+import { localIsoDate } from '../../src/core/otb.ts';
 import { runAssistantTurn } from '../../src/server/assistant/agent.ts';
 import { AssistantConfigStore } from '../../src/server/assistant/config.ts';
+import { callLlmProvider, type LlmCallOptions } from '../../src/server/assistant/providers.ts';
 import { createToolRegistry, fitArguments, type AssistantServices } from '../../src/server/assistant/registry.ts';
 
 // Every AI service has its own rules, and refuses a request that breaks them. The stand-ins below hold to the rules in
@@ -181,6 +183,63 @@ describe('one turn of the Assistant', () => {
     expect(system).toContain("in the language of the user's latest message");
     expect(system).toContain('reply in Español');
   });
+
+  it('gets nothing in Greek with an English question, and the day it is', async () => {
+    const { sent, run } = await ask({ provider: 'openrouter', model: 'm', apiKey: 'dummy-openrouter-token' }, [says('e4 is fine.')]);
+    await run;
+    expect(names(sent[0].body.tools).length).toBeGreaterThan(45); // every tool
+    expect(JSON.stringify(sent[0].body)).not.toMatch(/\p{Script=Greek}/u);
+    expect(String((sent[0].body.messages as Json[])[0].content)).toContain(` ${localIsoDate()}.`);
+    // and a Greek question gets a Greek answer
+    const greek = await ask(local, [says('Τίποτα.')], 'Τι απειλείται εδώ;');
+    await greek.run;
+    expect(String((greek.sent[0].body.messages as Json[])[0].content)).toContain('reply in Greek letters');
+  });
+
+  it('asks again when an English question got a Greek answer, unless Greek was asked for', async () => {
+    const wrong = await ask(local, [says('Έχεις δύο βάσεις: Οι παρτίδες μου και reference.'), says('You have two databases: Οι παρτίδες μου and reference.')], 'show my databases');
+    expect((await wrong.run).reply).toMatchObject({ text: 'You have two databases: Οι παρτίδες μου and reference.' });
+    expect(String((wrong.sent[1].body.messages as Json[]).at(-1)!.content)).toContain('the user wrote "show my databases"');
+    const right = await ask(local, [says('Τίποτα.')], 'What is attacked here? Say it in Greek');
+    expect((await right.run).reply.text).toBe('Τίποτα.');
+    expect(right.sent).toHaveLength(1);
+  });
+
+  it('tells the model which of its arguments do not exist', async () => {
+    const { sent, run } = await ask(local, [calls(['get_position_facts', { ...facts, depth: 40 }]), says('Nothing.')]);
+    await run;
+    const result = String((sent[1].body.messages as Json[]).at(-1)!.content);
+    expect(JSON.parse(result).notUsed).toContain('no depth:');
+  });
+
+  it('remembers the list that the next message is about', async () => {
+    const found = '{"search_games":{"games":[{"gameId":71},{"gameId":64},{"gameId":12}]}}';
+    const history = [{ role: 'user', text: 'show my losses' }, { role: 'assistant', text: 'Here are three.', found }, { role: 'user', text: 'thanks' }, { role: 'assistant', text: 'You are welcome.' }];
+    const { sent, run } = await ask(local, [says('Opened.')], 'open the third one', { history });
+    expect((await run).reply.found).toBeUndefined();
+    expect(String((sent[0].body.messages as Json[])[0].content)).toContain(found);
+
+    const first = await ask(local, [calls(['lookup_opening', { query: 'Najdorf' }]), says('There are many.')], 'the Najdorf lines');
+    expect((await first.run).reply.found).toContain('{"lookup_opening":{"matches":[{"eco":"B90"');
+  });
+
+  it('waits when a free key reaches the limit of the minute, and then goes on with the same turn', async () => {
+    const replies = [facts1, null, says('Nothing is attacked.')];
+    const { run, sent } = await ask(local, [{}], undefined, {
+      onProgress: (step: Json) => steps.push(step),
+      callLlm: async (opts: LlmCallOptions) => {
+        const reply = replies.shift();
+        vi.stubGlobal('fetch', async () => (reply ? Response.json(reply) : Response.json({ error: { message: 'Quota exceeded. Please retry in 0.2s.' } }, { status: 429 })));
+        return callLlmProvider(opts);
+      },
+    });
+    const { reply } = await run;
+    expect(sent).toHaveLength(0);
+    expect(reply.text).toBe('Nothing is attacked.');
+    expect(reply.tools).toHaveLength(1);
+    expect(steps.filter((s) => s.tool === 'wait')).toMatchObject([{ step: 2, labelEn: 'Waiting for the AI', summary: '1 s', status: 'running' }]);
+  });
+  const steps: Json[] = [];
 });
 
 describe('what the user reads when the service refuses', () => {

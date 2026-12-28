@@ -366,6 +366,8 @@ export interface AssistantChatMessage {
   uiActions?: AssistantUiAction[];
   verifiedMoves?: Array<{ san: string; uci: string; from: number; to: number }>;
   warning?: string;
+  /** The list that the tools gave for this answer. It goes back with the next message, so that "open the third one" can be done */
+  found?: string;
 }
 
 /** Structured JSON node metadata sent to LLM for AI Coach repertoire annotation (LLM NEVER writes raw PGN!). */

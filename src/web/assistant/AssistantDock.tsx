@@ -189,7 +189,7 @@ function Dock() {
       text,
       createdAt: Date.now(),
     };
-    const history = liveState.messages.filter((m) => !m.id.startsWith('err_')).slice(-10).map((m) => ({ role: m.role, text: m.text }));
+    const history = liveState.messages.filter((m) => !m.id.startsWith('err_')).slice(-10).map((m) => ({ role: m.role, text: m.text, found: m.found }));
     pushMessage(userMsg);
     busyRef.current = true;
     setBusy(true);

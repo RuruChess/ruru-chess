@@ -506,7 +506,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           type: 'object',
           properties: {
             dbId: { type: 'string', description: 'Exact database ID (from list_databases)' },
-            dbName: { type: 'string', description: 'Database name (partial match, or "My Games" / "Οι παρτίδες μου")' },
+            dbName: { type: 'string', description: 'Database name (partial match, or "My Games")' },
             player: { type: 'string', description: 'Player name (either color)' },
             white: { type: 'string', description: 'White player name' },
             black: { type: 'string', description: 'Black player name' },

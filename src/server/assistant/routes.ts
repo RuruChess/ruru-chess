@@ -260,12 +260,12 @@ export function registerAssistant(
     const uiLang = normalizeLang(body.lang, 'el');
     const lang = uiLang === 'el' ? 'el' : 'en';
     const rawHistory = Array.isArray(body.history) ? body.history : [];
-    const history: Array<{ role: 'user' | 'assistant'; text: string }> = [];
+    const history: Array<{ role: 'user' | 'assistant'; text: string; found?: string }> = [];
     for (const h of rawHistory.slice(-12)) {
       if (h && typeof h === 'object') {
         const rec = h as Record<string, unknown>;
         if ((rec.role === 'user' || rec.role === 'assistant') && typeof rec.text === 'string') {
-          history.push({ role: rec.role, text: rec.text });
+          history.push({ role: rec.role, text: rec.text, ...(typeof rec.found === 'string' ? { found: rec.found } : {}) });
         }
       }
     }

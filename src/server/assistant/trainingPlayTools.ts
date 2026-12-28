@@ -260,7 +260,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_training_session',
         description:
-          'Opens the Improve tab on the requested training area: Tactics (rated, review, storm/3-min, streak, rush/3-strikes, woodpecker/cycles, daily, with optional theme, difficulty, and blind: true for Blindfold Tactics / τακτικά στα τυφλά!), Coordinates trainer, Openings Repertoire Trainer, Endgames (course/play/practice), or Strategy lessons. ALWAYS use this (NOT start_bot_game) for blindfold tactics puzzles!',
+          'Opens the Improve tab on the requested training area: Tactics (rated, review, storm/3-min, streak, rush/3-strikes, woodpecker/cycles, daily, with optional theme, difficulty, and blind: true for Blindfold Tactics!), Coordinates trainer, Openings Repertoire Trainer, Endgames (course/play/practice), or Strategy lessons. ALWAYS use this (NOT start_bot_game) for blindfold tactics puzzles!',
         parameters: {
           type: 'object',
           properties: {
