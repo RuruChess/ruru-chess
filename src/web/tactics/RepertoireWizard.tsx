@@ -99,10 +99,10 @@ export function RepertoireWizard({
   const [selected, setSelected] = useState<OpeningCatalogEntry>(DEFAULT_OPENING);
   const [side, setSide] = useState<RepertoireSide>('black');
 
-  // 2. Elo & Style (3 clean styles on main screen; Depth & GM Specialists inside Advanced)
+  // 2. Elo, Style & Depth (Full/Tournament pre-selected by default)
   const [elo, setElo] = useState(1600);
   const [style, setStyle] = useState<RepertoireStyle>('solid');
-  const [depthMode, setDepthMode] = useState<RepertoireDepthMode>('standard');
+  const [depthMode, setDepthMode] = useState<RepertoireDepthMode>('tournament');
 
   // Advanced (collapsed by default; all installed signals auto-enabled behind the scenes)
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -373,13 +373,13 @@ export function RepertoireWizard({
                 <Play size={14} aria-hidden />
                 {L('Εκ νέου', 'Rebuild')}
               </button>
-              <button type="button" disabled={saving} onClick={() => void handleSave(false)}>
-                <Database size={14} aria-hidden />
-                {L('Αποθήκευση βάσης', 'Save database')}
-              </button>
-              <button type="button" className="primary" disabled={saving} onClick={() => void handleSave(true)}>
+              <button type="button" disabled={saving} onClick={() => void handleSave(true)}>
                 <Swords size={14} aria-hidden />
                 {L('Αποθήκευση & Εξάσκηση', 'Save & Train')}
+              </button>
+              <button type="button" className="primary" disabled={saving} onClick={() => void handleSave(false)}>
+                <Database size={14} aria-hidden />
+                {L('Αποθήκευση & Άνοιγμα βάσης', 'Save & Open database')}
               </button>
             </>
           )}
@@ -518,6 +518,30 @@ export function RepertoireWizard({
               </button>
             ))}
           </div>
+          <div className="rw-styles" style={{ marginTop: 8 }}>
+            <span className="muted small" style={{ alignSelf: 'center', marginRight: 4 }}>{L('Βάθος:', 'Depth:')}</span>
+            {(
+              [
+                ['quick', L('Γρήγορο', 'Quick')],
+                ['standard', L('Κανονικό', 'Standard')],
+                ['deep', L('Βαθύ', 'Deep')],
+                ['tournament', L('Τουρνουά (Πλήρες)', 'Tournament (Full)')],
+              ] as Array<[RepertoireDepthMode, string]>
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                className={depthMode === k ? 'primary' : ''}
+                disabled={running}
+                onClick={() => {
+                  setDepthMode(k);
+                  setJob(null);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <p className="muted small rw-preset-note">
             {L(
               `Αυτόματο βάθος +${preset.extraFullMoves} κινήσεις · έως ${preset.maxChapters} κεφάλαια.`,
@@ -548,34 +572,12 @@ export function RepertoireWizard({
             aria-expanded={showAdvanced}
           >
             {showAdvanced ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-            <span>{L('Προχωρημένα (βάθος, GM Specialists, πηγές)', 'Advanced (depth, GM Specialists, signals)')}</span>
+            <span>{L('Προχωρημένα (GM Specialists, πηγές)', 'Advanced (GM Specialists, signals)')}</span>
           </button>
 
           {showAdvanced && (
             <section className="rw-sec rw-adv-body">
               <div className="rw-styles">
-                <span className="muted small" style={{ alignSelf: 'center', marginRight: 4 }}>{L('Βάθος:', 'Depth:')}</span>
-                {(
-                  [
-                    ['quick', L('Γρήγορο', 'Quick')],
-                    ['standard', L('Κανονικό', 'Standard')],
-                    ['deep', L('Βαθύ', 'Deep')],
-                    ['tournament', L('Τουρνουά (Πλήρες)', 'Tournament (Full)')],
-                  ] as Array<[RepertoireDepthMode, string]>
-                ).map(([k, label]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    className={depthMode === k ? 'primary' : ''}
-                    disabled={running}
-                    onClick={() => {
-                      setDepthMode(k);
-                      setJob(null);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
                 <button
                   type="button"
                   className={style === 'gm' ? 'primary' : ''}

@@ -753,6 +753,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     reply: OpponentReply;
     preview: string;
     priority: number;
+    depth?: number;
   }
 
   interface ChapterPrefixStep {
@@ -813,10 +814,10 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
 
   // Dynamic root scan: wider at higher Elo and uncapped-tournament mode so rich openings keep all major systems
   const MAX_DYNAMIC_CHAPTERS = isTournament ? 16 : req.elo <= 1100 ? 5 : 10;
-  const DOMINANT_SPLIT_PROB = 0.36;
+  const DOMINANT_SPLIT_PROB = isTournament ? 0.16 : 0.36;
   const FORCED_REPLY_PROB = 0.7;
-  const SUBSYSTEM_MIN_COND_PROB = isTournament ? 0.09 : 0.12;
-  const SIDELINE_REACH_THRESHOLD = isTournament ? 0.05 : 0.08;
+  const SUBSYSTEM_MIN_COND_PROB = isTournament ? 0.08 : 0.12;
+  const SIDELINE_REACH_THRESHOLD = isTournament ? 0.04 : 0.08;
   const maxRootScan = isTournament ? 14 : req.elo >= 1600 ? 10 : req.elo >= 1200 ? 8 : 6;
 
   const rootReplySpecs = await getOpponentReplies(chapterParent, true, maxRootScan);
@@ -1086,7 +1087,9 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
   const dynamicScale =
     chapterCount > preset.maxChapters
       ? Math.min(maxDynScale, 1 + 0.08 * (chapterCount - preset.maxChapters))
-      : Math.max(0.78, chapterCount / Math.max(1, preset.maxChapters));
+      : isTournament
+        ? 1.0
+        : Math.max(0.78, chapterCount / Math.max(1, preset.maxChapters));
   const totalBudgetPool = req.maxPositions
     ? Math.max(chapterCount * 4, req.maxPositions - totalExpandedOur)
     : Math.round(preset.maxPositions * dynamicScale);
@@ -1305,14 +1308,17 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
           branchSidelines,
           oppNode.san ?? plan.pathLabel,
         );
-        // Expand 1 top sub-variation if budget remains
+        // Expand top sub-variations if budget remains
         if (branchSidelines.length && branchBudget.limit - branchBudget.used >= 2) {
           branchSidelines.sort((a, b) => b.priority - a.priority);
-          const topSeed = branchSidelines[0];
-          const sideOpp = attachReply(topSeed.parentOur, topSeed.reply);
-          if (sideOpp) {
-            const sideTarget = Math.min(plan.targetMaxPly, topSeed.parentOur.plyFromRoot + Math.max(4, preset.minSidelinePlies - 2));
-            await expandSpine(sideOpp, topSeed.parentOur, sideTarget, branchBudget, null, topSeed.preview);
+          const maxBranchSubs = isTournament ? 3 : 1;
+          for (const topSeed of branchSidelines.slice(0, maxBranchSubs)) {
+            if (branchBudget.limit - branchBudget.used < 2) break;
+            const sideOpp = attachReply(topSeed.parentOur, topSeed.reply);
+            if (sideOpp) {
+              const sideTarget = Math.min(plan.targetMaxPly, topSeed.parentOur.plyFromRoot + Math.max(4, preset.minSidelinePlies - 2));
+              await expandSpine(sideOpp, topSeed.parentOur, sideTarget, branchBudget, null, topSeed.preview);
+            }
           }
         }
       }
@@ -1322,7 +1328,8 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     const repNode = plan.oppNodes[0];
     if (!repNode) return;
     const budgetState = { used: 0, limit: plan.budget };
-    const sidelines: SidelineSeed[] = [];
+    const queue: SidelineSeed[] = [];
+    const seenBranches = new Set<string>();
 
     // Pass A: Full-depth chapter main line + quiescence + blunder demotion
     await expandSpine(
@@ -1330,35 +1337,40 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       plan.branchParentOur,
       plan.targetMaxPly,
       budgetState,
-      sidelines,
+      queue,
       plan.pathLabel,
       plan.precomputedFirstOur,
     );
 
-    // Pass B: Expand highest-priority sub-variations, guaranteeing multi-move depth for each opened sideline
-    sidelines.sort((a, b) => b.priority - a.priority);
+    // Pass B: Best-first priority queue across multiple nesting levels until the chapter budget is genuinely used
     const minNeededForSideline = Math.max(2, Math.floor(preset.minSidelinePlies / 2));
+    const maxNestDepth = isTournament ? 4 : req.elo >= 1800 ? 2 : 1;
 
-    for (const seed of sidelines) {
+    while (queue.length > 0) {
       throwIfAborted(req.signal);
       const remaining = budgetState.limit - budgetState.used;
       if (remaining < minNeededForSideline) break;
-      const sideTargetPly = Math.min(plan.targetMaxPly, seed.parentOur.plyFromRoot + preset.minSidelinePlies);
+
+      queue.sort((a, b) => b.priority - a.priority);
+      const seed = queue.shift()!;
+      const depth = seed.depth ?? 1;
+      const bKey = `${fen4(seed.parentOur.fen)}|${seed.reply.uci}`;
+      if (seenBranches.has(bKey)) continue;
+      seenBranches.add(bKey);
+
+      const sidePlies = depth <= 1 ? preset.minSidelinePlies : Math.max(4, preset.minSidelinePlies - (depth - 1) * 2);
+      const sideTargetPly = Math.min(plan.targetMaxPly, seed.parentOur.plyFromRoot + sidePlies);
       const sideOpp = attachReply(seed.parentOur, seed.reply);
       if (!sideOpp) continue;
 
-      const nestedSeeds: SidelineSeed[] | null =
-        (isTournament || req.elo >= 1800) && remaining >= minNeededForSideline * 3 ? [] : null;
-      await expandSpine(sideOpp, seed.parentOur, sideTargetPly, budgetState, nestedSeeds, seed.preview);
-      if (nestedSeeds?.length) {
-        nestedSeeds.sort((a, b) => b.priority - a.priority);
-        const maxNested = isTournament ? 2 : 1;
-        for (const topNested of nestedSeeds.slice(0, maxNested)) {
-          if (budgetState.limit - budgetState.used < minNeededForSideline) break;
-          const nestedOpp = attachReply(topNested.parentOur, topNested.reply);
-          if (!nestedOpp) continue;
-          const nestedTarget = Math.min(plan.targetMaxPly, topNested.parentOur.plyFromRoot + Math.max(4, preset.minSidelinePlies - 2));
-          await expandSpine(nestedOpp, topNested.parentOur, nestedTarget, budgetState, null, topNested.preview);
+      const nextCollect: SidelineSeed[] | null =
+        depth < maxNestDepth && remaining >= minNeededForSideline * 2 ? [] : null;
+      await expandSpine(sideOpp, seed.parentOur, sideTargetPly, budgetState, nextCollect, seed.preview);
+      if (nextCollect?.length) {
+        const capPerSub = isTournament ? 3 : 1;
+        nextCollect.sort((a, b) => b.priority - a.priority);
+        for (const sub of nextCollect.slice(0, capPerSub)) {
+          queue.push({ ...sub, depth: depth + 1 });
         }
       }
     }

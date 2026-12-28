@@ -131,16 +131,16 @@ export function presetForElo(elo: number, depthMode: RepertoireDepthMode = 'stan
   if (depthMode === 'standard') return base;
   if (depthMode === 'tournament') {
     const extraFullMoves = Math.max(16, Math.min(26, Math.round(base.extraFullMoves * 1.55)));
-    const maxChapters = Math.max(10, Math.min(16, base.maxChapters + 6));
-    const positionsPerChapter = Math.max(90, Math.round(base.positionsPerChapter * 2.8));
+    const maxChapters = Math.max(12, Math.min(16, base.maxChapters + 7));
+    const positionsPerChapter = Math.max(95, Math.round(base.positionsPerChapter * 3.0));
     const minSidelinePlies = Math.max(8, Math.round(base.minSidelinePlies * 1.35));
     return {
       ...base,
       extraFullMoves,
-      opponentCoverage: Math.min(0.96, Math.round((base.opponentCoverage + 0.05) * 100) / 100),
+      opponentCoverage: Math.min(0.97, Math.round((base.opponentCoverage + 0.06) * 100) / 100),
       maxRepliesPerNode: Math.min(5, base.maxRepliesPerNode + 1),
       maxChapters,
-      minReplyProb: Math.max(0.025, Math.round(base.minReplyProb * 0.65 * 1000) / 1000),
+      minReplyProb: Math.max(0.02, Math.round(base.minReplyProb * 0.55 * 1000) / 1000),
       minSidelinePlies,
       positionsPerChapter,
       maxPositions: positionsPerChapter * maxChapters,

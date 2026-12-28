@@ -365,6 +365,7 @@ export function OpeningsPage({ active, slot }: { active: boolean; slot?: HTMLEle
             await refreshLibrary();
             toast(`${L('Αποθηκεύτηκε το ρεπερτόριο:', 'Saved repertoire:')} ${entry.name}`, 'ok');
             if (openTrainer) startTraining(entry.id, chosenSide);
+            else openTab({ id: `db-${entry.id}`, kind: 'db', dbId: entry.id, title: entry.name });
           }}
         />
       )}
