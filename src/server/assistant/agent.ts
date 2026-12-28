@@ -1,6 +1,6 @@
 /**
  * Ruru Assistant Agent Orchestrator, Structured AI Repertoire Annotator, and Offline Verified Brief Generator.
- * - Tool-calling agent loop (up to 5 rounds, abortable) with automatic 1-round anti-hallucination SAN check.
+ * - Tool-calling agent loop (up to 8 rounds, abortable) with automatic 1-round anti-hallucination SAN check.
  * - `annotateRepertoireWithAi`: LLM NEVER writes raw PGN; returns STRICT JSON `{ chapterIdea, notes }`
  *   verified through `verify.ts` + `audit.ts` before attaching onto the existing `Game` tree.
  * - `buildVerifiedBrief`: 100% offline/no-key verified chess brief ready to copy-paste anywhere.
@@ -11,9 +11,12 @@ import {
   buildAnnotationPromptNodes,
   detectMessageLanguage,
   extractClickableMoves,
+  movesInText,
+  namesColour,
   inferRepertoireSideFromPrompt,
   parseAiAnnotationJson,
   parseSpokenMoves,
+  providerPreset,
   sanitizeAssistantProse,
   verifySanMentions,
   type AssistantChatMessage,
@@ -30,7 +33,7 @@ import type { AssistantConfigStore } from './config.ts';
 import { callLlmProvider, type LlmTurnMessage } from './providers.ts';
 import { createToolRegistry, fitArguments, type AssistantServices, type ToolRunContext } from './registry.ts';
 import { resolveNagToken } from './boardTools.ts';
-import { selectToolsForTurn } from './routing.ts';
+import { moreTools, selectToolsForTurn } from './routing.ts';
 
 const BARE_MOVE_TOKEN_RE = /^(?:O-O-O|O-O|0-0-0|0-0|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBNqrbn])?|[a-h][1-8][a-h][1-8][qrbn]?|[nbrqk][a-h]?[1-8]?x?[a-h][1-8])[+#]?(?:!!|\?\?|!\?|\?!|!|\?)?$/;
 
@@ -80,81 +83,34 @@ export function tryFastPathBoardMoves(
     };
   };
 
-  const cleaned: Array<{ move: string; nagRaw: string | null }> = [];
-  let pureSanShape = true;
-  for (const raw of rawTokens) {
-    if (/^\d+\.(?:\.\.)?$/.test(raw)) continue;
-    const stripped = raw.replace(/^\d+\.(?:\.\.)?/, '');
-    if (!stripped) continue;
-    if (!BARE_MOVE_TOKEN_RE.test(stripped)) {
-      pureSanShape = false;
-      break;
-    }
-    const nagMatch = /(!!|\?\?|!\?|\?!|!|\?)$/.exec(stripped);
-    const nagRaw = nagMatch ? nagMatch[1] : null;
-    const move = nagRaw ? stripped.slice(0, -nagRaw.length) : stripped;
-    if (!move) {
-      pureSanShape = false;
-      break;
-    }
-    cleaned.push({ move, nagRaw });
-  }
+  const askWhich = (sans: string[]): AgentTurnOutput => {
+    const names = sans.map((san) => `⟨${san}⟩`);
+    const text = lang === 'el' ? `Ποια κίνηση εννοείς: ${names.join(' ή ')};` : `Which move do you mean: ${names.join(' or ')}?`;
+    return {
+      reply: {
+        id: `fast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        role: 'assistant',
+        text,
+        createdAt: Date.now(),
+        verifiedMoves: extractClickableMoves(text, board?.fen || START_FEN),
+      },
+    };
+  };
 
-  if (pureSanShape && cleaned.length > 0 && cleaned.length <= 30) {
-    // Single move followed by `?` (e.g. "e4?" or "Nf3?") is usually a question to the coach, not a mistake NAG
-    if (cleaned.length === 1 && cleaned[0].nagRaw === '?') return null;
+  // As on a score sheet ("e4 e5?", "1. e4 c5 2. Nf3!"): the symbol after the last move goes on the board.
+  // One move with "?" ("e4?") is a question for the coach, not a mistake
+  const written = rawTokens.map((raw) => raw.replace(/^\d+\.(?:\.\.)?/, '')).filter(Boolean);
+  const isScore = written.every((token) => BARE_MOVE_TOKEN_RE.test(token));
+  const symbol = isScore ? (/[!?]+$/.exec(trimmed)?.[0] ?? null) : null;
+  if (symbol === '?' && written.length === 1) return null;
 
-    let pos: Position;
-    try {
-      pos = Position.fromFen(board?.fen || START_FEN);
-    } catch {
-      return null;
-    }
-
-    const ucis: string[] = [];
-    const sans: string[] = [];
-    let allLegal = true;
-    for (const item of cleaned) {
-      const normCastle = item.move
-        .replace(/^0-0-0([+#]?)$/, 'O-O-O$1')
-        .replace(/^0-0([+#]?)$/, 'O-O$1')
-        .replace(/^o-o-o([+#]?)$/i, 'O-O-O$1')
-        .replace(/^o-o([+#]?)$/i, 'O-O$1');
-      const isUciShape = /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(normCastle);
-      let mv = isUciShape ? pos.parseUci(normCastle.toLowerCase()) : null;
-      if (!mv) {
-        // Lowercase piece prefixes: [nrqk] are never chess files; `b` followed directly by a square (e.g. "bc4") is always a Bishop move
-        const sanCandidate =
-          /^[nrqk]/.test(normCastle) || (/^b[a-h][1-8]/.test(normCastle) && !isUciShape)
-            ? normCastle[0].toUpperCase() + normCastle.slice(1)
-            : normCastle;
-        mv = pos.parseSan(sanCandidate);
-        if (!mv && /^bx[a-h][1-8]/.test(normCastle)) {
-          mv = pos.parseSan('B' + normCastle.slice(1));
-        }
-      }
-      if (!mv) {
-        allLegal = false;
-        break;
-      }
-      ucis.push(pos.moveToUci(mv));
-      sans.push(pos.san(mv));
-      pos.makeMove(mv);
-    }
-    if (allLegal && ucis.length) {
-      return tryBuildFastReply(ucis, sans, cleaned[cleaned.length - 1].nagRaw);
-    }
-  }
-
-  // Spoken multilingual move fallback (e.g. "έψιλον 4 άλογο φ3", "knight f3", "μικρό ροκέ")
-  const spoken = parseSpokenMoves(trimmed, board?.fen || START_FEN);
-  if (spoken && spoken.ucis.length) {
-    return tryBuildFastReply(spoken.ucis, spoken.sans, null);
-  }
-  return null;
+  const unclear: string[] = [];
+  const moves = parseSpokenMoves(isScore ? written.map((token) => token.replace(/[!?]+$/, '')).join(' ') : trimmed, board?.fen || START_FEN, true, unclear);
+  if (moves) return tryBuildFastReply(moves.ucis, moves.sans, symbol);
+  return unclear.length ? askWhich(unclear) : null;
 }
 
-function buildSystemPrompt(lang: 'el' | 'en', board?: ChatBoardContext, inferredSide?: RepertoireSide | null): string {
+function buildSystemPrompt(uiLanguage: string, board?: ChatBoardContext, inferredSide?: RepertoireSide | null): string {
   const boardBits: string[] = [];
   if (board?.fen) {
     boardBits.push(`Active board FEN: ${board.fen}${board.openingName ? ` (${board.eco ? `${board.eco} ` : ''}${board.openingName})` : ''}.`);
@@ -162,7 +118,7 @@ function buildSystemPrompt(lang: 'el' | 'en', board?: ChatBoardContext, inferred
     if (board.white || board.black) boardBits.push(`Players: ${board.white || '?'} vs ${board.black || '?'}${board.result ? ` (${board.result})` : ''}.`);
     if (board.currentComment) boardBits.push(`Current move comment: "${board.currentComment.slice(0, 160)}".`);
   } else {
-    boardBits.push('No active board tab open (you can still use `board_play_moves`, `board_edit_game`, or `open_app_section` to open a fresh board or any app section).');
+    boardBits.push('No board is open, so there is no "this position" or "this game": for a question about it, say so and ask the user to open the board (you can still use `board_play_moves`, `board_edit_game`, or `open_app_section` to open a fresh board or any app section).');
   }
   const boardNote = boardBits.join(' ');
   const sideHint = inferredSide
@@ -171,9 +127,9 @@ function buildSystemPrompt(lang: 'el' | 'en', board?: ChatBoardContext, inferred
 
   return [
     'You are Ruru Assistant, a calm, grounded, full-hands chess coach inside Ruru Chess.',
-    `LANGUAGE RULE: ALWAYS reply in the exact language of the user's latest message (detected: ${lang === 'el' ? 'simple, natural Greek' : 'clear, concise English'}). Even if the app UI is in another language, follow the user's message language, falling back to ${lang === 'el' ? 'Greek' : 'English'} only when the message is bare chess moves or numbers.`,
+    `LANGUAGE RULE: ALWAYS reply in the language of the user's latest message, whichever language it is, in simple, natural words. Greek typed with Latin letters is Greek: reply in Greek letters. Only when the message is bare chess moves or numbers, reply in ${uiLanguage}, the language of the app.`,
     'STRICT ACCURACY & ACTION RULES:',
-    '1. NEVER guess chess moves, legality, or engine evaluations. Always call the provided tools before making factual claims.',
+    '1. NEVER guess chess moves, legality, or engine evaluations. Always call the provided tools before making factual claims. A tool that these rules name but your list does not have comes with `more_tools`.',
     '2. FULL BOARD, LAYOUT, SETTINGS, DB & APP CONTROL (MULTI-STEP UP TO 8 STEPS): You are a full-hands copilot inside Ruru Chess and can chain up to 8 sequential tool calls in one turn (e.g. `open_book_study({ mode: "pdf", page: 45 })` -> `board_controls({ layoutMode: "below", boardSize: "max", gameHeader: false })`, or `board_edit_game({ pieces: { white: ["Ke5", "Pe6", "Ra1"], black: ["Ke7", "Rb6"], turn: "w" } })` -> `start_bot_game({ fromCurrentPosition: true, elo: 2000 })`). NEVER tell the user to open Settings or invent fake menu paths when you can apply the change directly using `board_controls` or `change_app_settings`. Specifically: `board_edit_game` supports `pieces` (ALWAYS prefer `pieces: { white, black, turn }` over raw `loadFen` whenever setting up a custom position from listed pieces so every square is 100% exact!), plus 1-click undoable cleanup `treeOp: "strip_comments" | "strip_variations" | "strip_all"`. `board_controls` controls `layoutMode` ("below" puts moves below the board and pairs cleanly with a side-by-side PDF; "board" = board only; "moves" = board+moves; "columns" = 2 columns; "full" = default), `boardSize` ("max"|"large"|"default"|"compact"), `gameHeader` (false hides White/Black player names & opening header), `pdfPanel`, `pdfPage` (jump straight to page N), `pdfSearch` (search text like "Lucena" or a chapter title inside the open PDF and jump directly to that page!), `bookView`, `videoPanel`, `videoUrl` (loads a YouTube/Twitch/Kick video link directly beside the board), `copyClipboard` ("fen"|"pgn" copies to clipboard), `evalGraph`, `engineArrows`, `badges`, `reviewArrows`, `showClocks`, `showEvals`, Engine/Reference/Full Analysis/Symbols panels, and `stopVoice`. `change_app_settings` directly changes app theme, boardTheme, pieceSet, boardFrame, showCoordinates, legalDots, lastMoveHighlight, oneClick, notation, notationSize, zoom (80-160%), animationMs (0 = instant), language, sound, snow, and voice options. You also control: `list_databases`, `list_books`, `open_book_study` (for READING beside the board: `mode: "pdf"` with optional `page` loads a local PDF/EPUB; `mode: "database"` opens a converted library book), `open_app_section` (NOTE: to CONVERT a PDF/EPUB to a database / "Book to Database", ALWAYS call `open_app_section({ section: "books", booksView: "db" })`, NEVER `open_book_study`!), `search_games` (`openInDbTab: true`), `open_game_from_db`, `analyze_last_game_blunder` (finds the biggest blunder in the user\'s latest lost/won/drawn game in My Games using Stockfish and opens the game right at that critical move!), `find_repertoire_deviations` (compares recent games in My Games against a repertoire DB across all mainlines and variations, shows exact first deviations, and opens the top deviation directly on the board!), `query_opening_tree`, `get_player_stats`, `search_otb_tournaments` (always remind the user to verify final details in the official tournament announcement), `list_live_broadcasts` + `open_live_game`, `start_opponent_prep`, `sync_my_games`, `start_training_session` (use `blind: true` for Blindfold Tactics / τακτικά στα τυφλά, NEVER `start_bot_game`!), `start_bot_game` (16 named owls when the user asks for an owl or enables `humanPlay: true`, plus Leela, Maia, custom Elo, `humanPlay`, `blindfold: "empty"|"none"`), `start_friend_match` (creates a live Play-a-Friend match link with `timeControl` and `color`), `start_shared_analysis`, `start_wise_owl_quiz` (supports `fromCurrentPosition: true` to build a 4-option multiple-choice quiz from the active board using Stockfish top 4 moves, OR N auto-selected puzzles), `start_night_flight` (the owl-climbing tactics race to the moon, solo or friends, 3-50 puzzles; when the user wants Night Flight with friends, do NOT also trigger Wise Owl quizPuzzles inside Shared Analysis), `build_repertoire_preview`, `list_private_tournaments`, and `create_private_tournament` (confirm-tier: creates Swiss/Round-Robin/Knockout tournaments with rounds and players). Execute read/board/layout/settings/navigation/launch requests immediately; for saving/creating/renaming/deleting (`save_active_game`, `create_database`, `rename_database`, `delete_database_or_games`, `save_repertoire_to_db`, `translate_database_comments`, `create_private_tournament`), ALWAYS call the confirm-tier tool so the user gets a 1-click Confirmation Card.',
     '3. ONLY wrap LEGAL chess moves or legal move lines in angle brackets like ⟨Nf3⟩ or ⟨9... Bxf2+⟩ so the user can click them on the board. NEVER wrap player names, ratings, tournament names, or rejected/illegal moves in ⟨...⟩. If a move is illegal, state clearly in plain text which move is illegal and why.',
     '4. Keep answers concise (short paragraphs or bullet points). Never use em-dashes or en-dashes, never use corporate fluff, never use exclamation marks.',
@@ -193,6 +149,8 @@ export interface AgentTurnInput {
   message: string;
   board?: ChatBoardContext;
   lang: 'el' | 'en';
+  /** The name of the app's language, for an answer to a message without words. */
+  uiLanguage?: string;
   signal?: AbortSignal;
   /** Optional per-step progress callback for multi-step tool chains. */
   onProgress?: (event: AssistantStepProgress) => void;
@@ -232,7 +190,11 @@ export async function runAssistantTurn(
   }
 
   const registry = createToolRegistry(services);
-  const schemas = selectToolsForTurn(input.message, input.history, registry).map((t) => t.schema);
+  // An online model gets every tool, always the same ones: the provider keeps them ready, and Claude asks for it.
+  // The small context of a model on this computer has room only for those that fit the message
+  const offered = providerPreset(cfg.provider).localOnly
+    ? new Map(selectToolsForTurn(input.message, input.history, registry).map((t) => [t.schema.name, t]))
+    : new Map(registry);
 
   const seenFens = new Set<string>();
   if (input.board?.fen) {
@@ -248,6 +210,8 @@ export async function runAssistantTurn(
   const badges: AssistantToolBadge[] = [];
   const uiActions: AssistantUiAction[] = [];
   const rejectedMoveTokens = new Set<string>();
+  // The answer may name the moves of the open game and those that the tools found
+  const knownMoves = new Set(movesInText(input.board?.pgn ?? ''));
   // Also allow plain-text references to any SAN-like move explicitly typed by the user that is illegal on the
   // starting board, so the assistant can clearly explain why the user's move is illegal (clickable ⟨...⟩ still forbids it).
   if (input.board?.fen) {
@@ -263,6 +227,7 @@ export async function runAssistantTurn(
       // ignore invalid board FEN
     }
   }
+  const lastAnswer = input.history.findLast((h) => h.role === 'assistant')?.text ?? '';
   const userTranscript = [
     ...input.history.filter((h) => h.role === 'user').map((h) => h.text),
     input.message,
@@ -278,11 +243,12 @@ export async function runAssistantTurn(
     virtualFen: input.board?.fen,
     rejectedMoveTokens,
     userTranscript,
+    askedForSideOrElo: namesColour(lastAnswer) || /elo|эло|рейтинг|rating|等级分/i.test(lastAnswer),
     userMessage: input.message,
   };
 
   const messages: LlmTurnMessage[] = [
-    { role: 'system', content: buildSystemPrompt(effectiveLang, input.board, inferredSide) },
+    { role: 'system', content: buildSystemPrompt(input.uiLanguage ?? (input.lang === 'el' ? 'Greek' : 'English'), input.board, inferredSide) },
   ];
   // A conversation starts with the user: Claude refuses anything else
   const history = input.history.slice(-10);
@@ -294,20 +260,32 @@ export async function runAssistantTurn(
   let lastRawParts: Array<Record<string, unknown>> | undefined;
   const MAX_ROUNDS = 8;
   let stepCounter = 0;
+  let silent = false;
+  let answered = false;
+  let tools = [...offered.values()].map((t) => t.schema);
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     if (input.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    const left = [...registry.keys()].filter((name) => !offered.has(name));
+    tools = [...offered.values()].map((t) => t.schema);
+    if (left.length) tools.push(moreTools(left));
     const res = await llmCall({
       provider: cfg.provider,
       model: cfg.model,
       baseUrl: cfg.baseUrl,
       apiKey: cfg.apiKey,
       messages,
-      tools: schemas,
+      tools,
       signal: input.signal,
     });
 
     if (!res.toolCalls.length) {
+      // Now and then a model answers with nothing at all: it gets a second chance
+      if (!res.text && !silent) {
+        silent = true;
+        continue;
+      }
+      answered = true;
       finalText = res.text;
       lastRawParts = res.rawParts;
       break;
@@ -320,21 +298,26 @@ export async function runAssistantTurn(
       ...(res.rawParts ? { rawParts: res.rawParts } : {}),
     });
 
+    // Asking for tools is not a step of the work. It cannot go on for ever: `left` gets shorter every time
+    if (res.toolCalls.every((tc) => tc.name === 'more_tools' && [tc.arguments.names].flat().some((name) => left.includes(String(name))))) round--;
+
     for (const tc of res.toolCalls) {
+      if (tc.name === 'more_tools') {
+        const added = [tc.arguments.names].flat().map(String).filter((name) => left.includes(name));
+        for (const name of added) offered.set(name, registry.get(name)!);
+        messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, content: JSON.stringify(added.length ? { added } : { error: 'No such tools', tools: left }) });
+        continue;
+      }
       const tool = registry.get(tc.name);
       if (!tool) {
         messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, content: JSON.stringify({ error: `Unknown tool: ${tc.name}` }) });
         continue;
       }
       stepCounter++;
-      input.onProgress?.({
-        step: stepCounter,
-        maxSteps: MAX_ROUNDS,
-        tool: tc.name,
-        labelEl: tool.labelEl,
-        labelEn: tool.labelEn,
-        status: 'running',
-      });
+      const running = (summary?: string) =>
+        input.onProgress?.({ step: stepCounter, maxSteps: MAX_ROUNDS, tool: tc.name, labelEl: tool.labelEl, labelEn: tool.labelEn, status: 'running', summary });
+      running();
+      toolCtx.progress = running;
       try {
         const result = await tool.execute(fitArguments(tool.schema, tc.arguments), toolCtx);
         const ok = result.ok !== false;
@@ -348,6 +331,8 @@ export async function runAssistantTurn(
           status: ok ? 'ok' : 'error',
         });
         messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, content: JSON.stringify(result) });
+        // Without the lists of pieces and squares: "Nf3" there is a knight, not a move
+        for (const move of movesInText(JSON.stringify(result, (key, value) => (/pieces|squares|arrows/i.test(key) ? undefined : value)))) knownMoves.add(move);
       } catch (err) {
         if ((err as Error).name === 'AbortError') throw err;
         badges.push({ name: tc.name, labelEl: tool.labelEl, labelEn: tool.labelEn, ok: false });
@@ -373,13 +358,13 @@ export async function runAssistantTurn(
   let warning: string | undefined;
   const fensList = [...seenFens];
   if (finalText && fensList.length > 0) {
-    const check = verifySanMentions(finalText, fensList, rejectedMoveTokens);
+    const check = verifySanMentions(finalText, fensList, rejectedMoveTokens, knownMoves);
     if (!check.ok) {
       const correctionPrompt = [
         'Your previous reply referenced chess move(s) that are NOT legal on the board:',
         ...check.violations.map((v) => `- ${v.token}: ${v.reason}`),
         `Legal moves in the active position: ${check.legalMovesSample.join(', ')}`,
-        'Rewrite your reply using ONLY verified legal moves from the tool outputs. Do not apologize or mention this check.',
+        'Rewrite your reply, in the same language, using ONLY verified legal moves from the tool outputs. A move of another position may stay as plain text without ⟨⟩. Do not apologize or mention this check.',
       ].join('\n');
 
       messages.push({
@@ -390,29 +375,25 @@ export async function runAssistantTurn(
       messages.push({ role: 'user', content: correctionPrompt });
 
       try {
-        const retry = await callLlmProvider({
+        const retry = await llmCall({
           provider: cfg.provider,
           model: cfg.model,
           baseUrl: cfg.baseUrl,
           apiKey: cfg.apiKey,
           messages,
+          tools,
           signal: input.signal,
         });
-        if (retry.text) {
-          const check2 = verifySanMentions(retry.text, fensList, rejectedMoveTokens);
-          finalText = retry.text;
-          if (!check2.ok) {
-            // Strip any remaining unverified ⟨SAN⟩ tags so the user never sees a hallucinated clickable move
-            for (const v of check2.violations) {
-              finalText = finalText.split(`⟨${v.token}⟩`).join(v.token);
-            }
-            warning =
-              effectiveLang === 'el'
-                ? 'Κάποια αναφορά κίνησης δεν επαληθεύτηκε πλήρως στη σκακιέρα.'
-                : 'Some move references could not be fully verified on the board.';
-          }
+        if (retry.text) finalText = retry.text;
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') throw err;
+      }
+      const check2 = verifySanMentions(finalText, fensList, rejectedMoveTokens, knownMoves);
+      if (!check2.ok) {
+        // Strip any remaining unverified ⟨SAN⟩ tags so the user never sees a hallucinated clickable move
+        for (const v of check2.violations) {
+          finalText = finalText.split(`⟨${v.token}⟩`).join(v.token);
         }
-      } catch {
         warning =
           effectiveLang === 'el'
             ? 'Κάποια αναφορά κίνησης δεν επαληθεύτηκε πλήρως στη σκακιέρα.'
@@ -431,7 +412,15 @@ export async function runAssistantTurn(
   // Strip any stray unclosed angle brackets left by small LLMs (e.g. "⟨. Nxe5 ⟨d4")
   finalText = finalText.replace(/⟨(?![^⟩⟨]+⟩)/g, '').replace(/(?<!⟨[^⟩⟨]+)⟩/g, '');
 
-  finalText = sanitizeAssistantProse(finalText || (effectiveLang === 'el' ? 'Έτοιμο.' : 'Done.'), {
+  if (!finalText) {
+    if (!badges.some((b) => b.ok)) {
+      throw new Error('Το μοντέλο AI δεν έδωσε απάντηση. Δοκίμασε ξανά ή πες το με άλλα λόγια.');
+    }
+    if (answered) finalText = effectiveLang === 'el' ? 'Έτοιμο.' : 'Done.';
+    else if (effectiveLang === 'el') finalText = 'Έκανα τα πρώτα βήματα και σταμάτησα εδώ. Πες μου «συνέχισε» για τα υπόλοιπα.';
+    else finalText = 'I did the first steps and stopped here. Say "continue" for the rest.';
+  }
+  finalText = sanitizeAssistantProse(finalText, {
     preserveNewlines: true,
   });
   const verifiedMoves = (toolCtx.virtualFen || input.board?.fen) ? extractClickableMoves(finalText, toolCtx.virtualFen || input.board!.fen) : [];

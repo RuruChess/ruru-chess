@@ -7,7 +7,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Position, START_FEN } from '../../core/chess.ts';
-import { parseGames } from '../../core/pgn.ts';
+import { mainlineText, parseGames } from '../../core/pgn.ts';
 import type {
   AssistantToolBadge,
   AssistantUiAction,
@@ -16,13 +16,13 @@ import type {
 } from '../../core/assistant/types.ts';
 import { createBoardTools } from './boardTools.ts';
 import { createCoachTools } from './coachTools.ts';
-import { createDbAndOtbTools } from './dbOtbTools.ts';
+import { createDbAndOtbTools, noDb, resolveDb } from './dbOtbTools.ts';
 import { createTrainingPlayTools } from './trainingPlayTools.ts';
 import { createWatchTools } from './watchTools.ts';
-import { inferRepertoireSideFromPrompt } from '../../core/assistant/verify.ts';
+import { inferRepertoireSideFromPrompt, namesColour } from '../../core/assistant/verify.ts';
 import type { TournamentStore } from '../tournaments.ts';
 import { langDisplayName } from '../../core/assistant/bookAi.ts';
-import { isAppLang, type AppLang } from '../../core/lang.ts';
+import { APP_LANGS, isAppLang, type AppLang } from '../../core/lang.ts';
 import {
   buildRepertoire,
   evalToCp,
@@ -94,8 +94,12 @@ export interface ToolRunContext {
   rejectedMoveTokens?: Set<string>;
   /** Combined user messages in the conversation (for deterministic missing-Elo / missing-side guards) */
   userTranscript?: string;
+  /** The last answer of the Assistant asked for the colour or the rating of a repertoire */
+  askedForSideOrElo?: boolean;
   /** The user's latest message (missing for programs connected over MCP) */
   userMessage?: string;
+  /** Shows how far a slow tool has come, next to its name in the chat */
+  progress?: (text: string) => void;
 }
 
 /** Deterministic piece-square summary from a FEN so LLMs never misread FEN strings or hallucinate phantom pieces. */
@@ -159,14 +163,42 @@ function checkedPgn(raw: string): string {
   throw new Error(`Invalid PGN${games.length > 1 ? `, game ${bad + 1}` : ''}: ${why}`);
 }
 
+interface Field {
+  type?: string;
+  enum?: string[];
+  items?: Field;
+  properties?: Record<string, Field | undefined>;
+}
+
+/** Fields whose tool understands more words than the list in its schema. */
+const OWN_WORDS = new Set(['boardTheme', 'blindfold', 'level', 'quizLevel']);
+
+const plainWord = (word: string) => word.toLowerCase().replace(/[\s_-]+/g, '');
+
+/** "White", "Round Robin" or "new board" the way the schema writes it, at any depth. */
+function fitWords(field: Field | undefined, value: unknown): unknown {
+  if (typeof value === 'string') return field?.enum?.find((word) => plainWord(word) === plainWord(value)) ?? value;
+  if (Array.isArray(value)) return value.map((v) => fitWords(field?.items, v));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fitWords(field?.properties?.[k], v)]));
+  return value;
+}
+
 /**
- * The arguments of a tool as its schema has them: some models write numbers, yes/no and lists as text. Without this a
- * filter such as `yearFrom: "2025"` would be left out in silence. Throws for a position or a PGN that cannot be.
+ * The arguments of a tool as its schema has them: some models write numbers, yes/no and lists as text, and "Black" for
+ * "black". Without this a filter such as `yearFrom: "2025"` would be left out in silence, and "Black" would give the
+ * answer for White. Throws for a word that is not in the list, and for a position or a PGN that cannot be.
  */
 export function fitArguments(schema: LlmToolSchema, args: Record<string, unknown>): Record<string, unknown> {
-  const properties = (schema.parameters.properties ?? {}) as Record<string, { type?: string } | undefined>;
-  const out = { ...args };
-  for (const [key, value] of Object.entries(args)) {
+  const properties = (schema.parameters.properties ?? {}) as Record<string, Field | undefined>;
+  const out = fitWords(schema.parameters as Field, args) as Record<string, unknown>;
+  for (const [key, value] of Object.entries(out)) {
+    const words = properties[key]?.enum;
+    if (!words || words.includes(value as string) || OWN_WORDS.has(key)) continue;
+    // an empty value is no value: the tool decides, or asks
+    if (value === null || value === undefined || value === '') delete out[key];
+    else throw new Error(`${key} must be one of: ${words.join(', ')}`);
+  }
+  for (const [key, value] of Object.entries(out)) {
     const type = properties[key]?.type;
     if (typeof value === 'number' && type === 'string') out[key] = String(value);
     if (typeof value !== 'string') continue;
@@ -315,6 +347,19 @@ export async function analyzePersonalizedEndgamesServer(
 }
 
 /** Build the complete tool registry bound to local Ruru services. */
+/** The open game for the model: without clocks, evaluations and drawings, and only the main line when it is long. */
+function readableGame(pgn: string): string {
+  const text = pgn
+    .replace(/\[%[^\]]*\]/g, '')
+    .replace(/\{\s*\}/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/(\d+)\. (\S+) \1\.\.\. /g, '$1. $2 ')
+    .trim();
+  if (text.length <= 6000) return text;
+  const game = parseGames(pgn)[0]?.game;
+  return (game ? mainlineText(game) : text).slice(0, 6000);
+}
+
 export function createToolRegistry(services: AssistantServices): Map<string, RegisteredTool> {
   const { lib, analysis, explorer, human, previews } = services;
   const tools: RegisteredTool[] = [
@@ -346,7 +391,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
           ...(ctx.board?.white || ctx.board?.black ? { white: ctx.board.white ?? '', black: ctx.board.black ?? '', event: ctx.board.event ?? '', result: ctx.board.result ?? '*' } : {}),
           ...(ctx.board?.orientation ? { orientation: ctx.board.orientation } : {}),
           ...(ctx.board?.panes ? { panes: ctx.board.panes } : {}),
-          ...(ctx.board?.pgn ? { pgn: ctx.board.pgn.slice(0, 1800) } : {}),
+          ...(ctx.board?.pgn ? { pgn: readableGame(ctx.board.pgn) } : {}),
           ...describeBoardPieces(pos.fen()),
           legalMoves: pos.legalMoves().slice(0, 35).map((m) => pos.san(m)),
           structures: facts.structures,
@@ -373,7 +418,8 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
       },
       execute: async (args, ctx) => {
         const q = String(args.query ?? '').trim();
-        const hits = searchOpeningsTsv(getOpeningsTsv(), q, 5);
+        const hits = q ? searchOpeningsTsv(getOpeningsTsv(), q, 5) : [];
+        if (!hits.length) return { ok: false, error: `No opening is called "${q}" in the catalogue. Try its usual English name, its ECO code or its moves.` };
         for (const h of hits) ctx.seenFens.add(h.fen);
         return {
           matches: hits.map((h) => ({ eco: h.eco, name: h.name, pgn: h.pgn, fen: h.fen })),
@@ -604,15 +650,15 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         },
       },
       execute: async (args, ctx) => {
-        // Deterministic server-side clarification guard: NEVER silently guess Elo or ambiguous color!
-        if (ctx.userTranscript) {
+        // The colour and the rating come from the user, never from a guess. After the Assistant has asked, any answer counts
+        if (ctx.userTranscript && !ctx.askedForSideOrElo) {
           const t = ctx.userTranscript;
           const hasElo =
             /\b(?:[6-9]\d{2}|1\d{3}|2[0-6]\d{2})\b/.test(t) ||
             /\b(?:any\s*elo|default|beginner|intermediate|advanced|club)\b|τυχα[ιί]ο|προεπιλογ/i.test(t);
           const inferredSide = inferRepertoireSideFromPrompt(t);
           const missing: string[] = [];
-          if (!inferredSide) missing.push('side');
+          if (!inferredSide && !namesColour(t)) missing.push('side');
           if (!hasElo) missing.push('elo');
           if (missing.length > 0) {
             return {
@@ -623,14 +669,15 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
                 missing.includes('side') && missing.includes('elo')
                   ? 'Do NOT build yet. Ask the user briefly in ONE short sentence which color (White or Black), what target Elo, and what style (Solid / Aggressive / Simple) they prefer.'
                   : missing.includes('elo')
-                    ? `Side is already known (${inferredSide}). Ask the user briefly in ONE short sentence ONLY for their target Elo and preferred style (Solid / Aggressive / Simple).`
+                    ? `Side is already known (${inferredSide ?? args.side ?? 'the user named it'}). Ask the user briefly in ONE short sentence ONLY for their target Elo and preferred style (Solid / Aggressive / Simple).`
                     : 'Ask the user briefly in ONE short sentence which color (White or Black) they want the repertoire for.',
             };
           }
         }
 
         const q = String(args.openingQuery ?? '').trim();
-        const side: RepertoireSide = args.side === 'black' ? 'black' : 'white';
+        const side: RepertoireSide =
+          args.side === 'black' || args.side === 'white' ? args.side : (inferRepertoireSideFromPrompt(ctx.userTranscript ?? '') ?? 'white');
         const elo = typeof args.elo === 'number' ? Math.max(600, Math.min(2600, Math.round(args.elo))) : 1600;
         const style: RepertoireStyle =
           args.style === 'aggressive' || args.style === 'simple' || args.style === 'gm' ? args.style : 'solid';
@@ -639,13 +686,21 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
             ? args.depthMode
             : 'standard';
 
-        const hits = searchOpeningsTsv(getOpeningsTsv(), q, 1);
-        const parsedDirect = parseOpeningMoves(q);
-        const chosen = hits[0]
-          ? { eco: hits[0].eco, name: hits[0].name, movesSan: hits[0].movesSan, fen: hits[0].fen }
-          : parsedDirect.movesSan.length
-            ? { eco: '', name: q, movesSan: parsedDirect.movesSan, fen: parsedDirect.fen }
-            : { eco: '', name: q || 'Opening', movesSan: [], fen: ctx.board?.fen || START_FEN };
+        if (!q && !ctx.board) return { ok: false, error: 'Which opening? Give its name, its ECO code or its moves.' };
+        const hits = q ? searchOpeningsTsv(getOpeningsTsv(), q, 1) : [];
+        const direct = parseOpeningMoves(q);
+        const here = !q || /\b(?:this|current|board|position|here)\b/i.test(q);
+        // Never another opening than the one asked for
+        if (!hits[0] && !direct.movesSan.length && !here) {
+          return { ok: false, error: `No opening is called "${q}". Use its usual English name, its ECO code or its moves ("1. e4 c5 2. Nf3 d6"), or "current position" for the board.` };
+        }
+        const { eco, name } = hits[0] ?? { eco: '', name: direct.movesSan.length ? q : ctx.board?.openingName || 'Opening' };
+        // More moves than the catalogue has a name for: the repertoire starts where they end
+        const chosen = {
+          eco,
+          name,
+          ...(direct.movesSan.length > (hits[0]?.movesSan.length ?? 0) ? direct : hits[0] ? { movesSan: hits[0].movesSan, fen: hits[0].fen } : { movesSan: [], fen: ctx.board?.fen || START_FEN }),
+        };
 
         ctx.seenFens.add(chosen.fen);
         const refDbId = bestIndexedRefDbId(lib);
@@ -681,6 +736,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
             selectedSpecialists: specialists.slice(0, 3).map((s) => s.name),
             signals,
             signal: ctx.signal,
+            onProgress: (p) => ctx.progress?.(`${Math.floor((100 * p.done) / p.total)}%`),
           });
         } finally {
           await sfPool?.close();
@@ -891,7 +947,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
             dbId: { type: 'string', description: 'Exact database ID if known' },
             targetLang: {
               type: 'string',
-              enum: ['en', 'el', 'fr', 'de', 'es', 'ru', 'uk', 'tr', 'uz', 'zh'],
+              enum: APP_LANGS.map((l) => l.code),
               description: 'Target language code (e.g. el for Greek, en for English)',
             },
           },
@@ -901,19 +957,10 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
       execute: async (args, ctx) => {
         const rawLang = String(args.targetLang ?? ctx.lang).trim().toLowerCase();
         const targetLang: AppLang = isAppLang(rawLang) ? rawLang : ctx.lang;
-        const all = lib.list().filter((d) => !d.busy);
-        const byId = typeof args.dbId === 'string' && args.dbId.trim() ? all.find((d) => d.id === args.dbId) : undefined;
-        const q = typeof args.dbName === 'string' ? args.dbName.trim().toLowerCase() : '';
-        const byName = q ? all.find((d) => d.name.toLowerCase() === q) ?? all.find((d) => d.name.toLowerCase().includes(q)) : undefined;
-        const latestBook = !byId && !byName && !q ? all.filter((d) => d.origin === 'book').sort((a, b) => b.created - a.created)[0] : undefined;
-        const target = byId ?? byName ?? latestBook;
-        if (!target) {
-          return {
-            ok: false,
-            error: 'Database not found.',
-            availableDatabases: all.slice(0, 12).map((d) => ({ id: d.id, name: d.name, games: d.games, origin: d.origin ?? null })),
-          };
-        }
+        const named = [args.dbId, args.dbName].some((name) => typeof name === 'string' && name.trim());
+        const books = lib.list().filter((d) => d.origin === 'book' && !d.missing);
+        const target = resolveDb(lib, named ? { dbId: args.dbId, dbName: args.dbName } : { dbId: books.sort((a, b) => b.created - a.created)[0]?.id ?? '-' });
+        if (!target) return named ? noDb(lib, args.dbId, args.dbName) : { ...noDb(lib), error: 'Which database? Ask the user, and give its dbId or dbName.' };
         const langName = langDisplayName(targetLang);
         const card: ConfirmationCard = {
           id: crypto.randomUUID().slice(0, 10),

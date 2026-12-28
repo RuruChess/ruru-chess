@@ -10,6 +10,7 @@ import {
   buildAnnotationPromptNodes,
   detectMessageLanguage,
   extractClickableMoves,
+  movesInText,
   inferRepertoireSideFromPrompt,
   parseAiAnnotationJson,
   sanitizeAssistantProse,
@@ -179,6 +180,22 @@ describe('Anti-hallucination verifier & structured JSON repertoire annotator', (
 
     const clicks = extractClickableMoves('Try ⟨e4⟩, ⟨d4⟩, or ⟨Qh5⟩.', START_FEN);
     expect(clicks.map((c) => c.san)).toEqual(['e4', 'd4']);
+  });
+
+  it('lets the chat speak about the open game, the lines of the tools and opening theory', () => {
+    const fen = 'r1bq1rk1/2p1bppp/p1np1n2/1p2p3/4P3/1BP2N2/PP1P1PPP/RNBQR1K1 w - - 0 9';
+    const known = new Set(movesInText('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O *'));
+    expect(known.has('O-O') && known.has('Bb3') && !known.has('Bxc6')).toBe(true);
+    const check = (text: string) => verifySanMentions(text, [fen], undefined, known).violations.map((v) => v.token);
+    expect(check('Με το 3. Bb5 πίεσες τον ίππο, και το ⟨Ba4⟩ κράτησε την πίεση. Τώρα παίξε ⟨9. h3⟩.')).toEqual([]);
+    expect(check('Η Najdorf είναι 1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6, με ιδέα 6... b5.')).toEqual([]);
+    // A line that was just checked can be named again
+    expect(check('9. h3 Na5 10. Bc2 c5 και μετά από 10... c5 τα μαύρα έχουν χώρο.')).toEqual([]);
+    // What cannot be played here is still wrong
+    expect(check('Παίξε 9. Qh5 αμέσως.')).toEqual(['9. Qh5']);
+    expect(check('Παίξε ⟨Qh5⟩.')).toEqual(['Qh5']);
+    // Notes that go into a game stay strict
+    expect(verifySanMentions('Με το 3. Bb5 πίεσες τον ίππο.', [fen]).ok).toBe(false);
   });
 
   it('applies verified JSON coach notes onto Game tree without altering moves, variations, or NAGs', () => {
@@ -748,7 +765,7 @@ describe('Agent loop: anti-hallucination retry, confirmation cards & JSON repert
     expect(inferRepertoireSideFromPrompt('Repertoire as Black in the Caro-Kann')).toBe('black');
   });
 
-  it('injects detected Greek language and inferred Black side into system prompt even when UI is English', async () => {
+  it('asks for the language of the message and injects the inferred Black side even when UI is English', async () => {
     const dir = makeTempDir();
     const store = new AssistantConfigStore(dir);
     store.update({
@@ -787,7 +804,7 @@ describe('Agent loop: anti-hallucination retry, confirmation cards & JSON repert
       lang: 'en', // UI is in English, user wrote Greek!
     });
 
-    expect(seenSystemPrompt).toContain('simple, natural Greek');
+    expect(seenSystemPrompt).toContain("in the language of the user's latest message");
     expect(seenSystemPrompt).toContain('Inferred repertoire side from the user\'s phrasing: black');
   });
 

@@ -313,6 +313,16 @@ describe('Phase 1 Full-Hands Assistant: board & navigation tools', () => {
     expect(badTag.ok).toBe(false);
   });
 
+  it('board_play_moves plays nothing when a move is illegal or can mean two pieces, and says so', async () => {
+    const ctx = makeCtx();
+    const bad = await tools.get('board_play_moves')!.execute({ moves: ['e4', 'e5', 'Ke3'] }, ctx);
+    expect(bad).toMatchObject({ ok: false, legalUpTo: ['e4', 'e5'] });
+    expect(bad.error).toContain('Nothing was played');
+    const two = await tools.get('board_play_moves')!.execute({ moves: ['Nf3', 'd5', 'd4', 'e6', 'Nd2'] }, ctx);
+    expect(two).toEqual({ ok: false, error: '"Nd2" can be Nbd2 or Nfd2. Nothing was played.' });
+    expect(ctx.uiActions).toEqual([]);
+  });
+
   it('detectMessageLanguage recognizes Greeklish as Greek while preserving real English', () => {
     expect(detectMessageLanguage('thelw na pai3w sta tufla xwris katholou skakiera me ena bot guro sto 1300', 'en')).toBe('el');
     expect(detectMessageLanguage('fere mou ena vivlio pdf dipla kai kane terastia ti skakiera', 'en')).toBe('el');

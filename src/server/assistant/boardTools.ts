@@ -8,6 +8,7 @@ import { Position, START_FEN } from '../../core/chess.ts';
 import { textToNag } from '../../core/nag.ts';
 import { parseGames } from '../../core/pgn.ts';
 import { parseVideoUrl } from '../../core/share.ts';
+import { unclearMoves } from '../../core/assistant/voiceChess.ts';
 import type {
   AssistantAppTab,
   AssistantShapeColor,
@@ -361,11 +362,13 @@ export function createBoardTools(): RegisteredTool[] {
             const sample = pos.legalMoves().slice(0, 24).map((m) => pos.san(m));
             return {
               ok: false,
-              error: `Illegal move "${tok}" at ply ${ucis.length} from ${pos.fen()}.`,
-              playedSoFar: sans,
+              error: `Illegal move "${tok}" at ply ${ucis.length} from ${pos.fen()}. Nothing was played.`,
+              legalUpTo: sans,
               legalMovesSample: sample,
             };
           }
+          const which = unclearMoves(pos, mv, tok);
+          if (which.length) return { ok: false, error: `"${tok}" can be ${which.join(' or ')}. Nothing was played.` };
           sans.push(pos.san(mv));
           ucis.push(pos.moveToUci(mv));
           pos.makeMove(mv);
@@ -663,7 +666,9 @@ export function createBoardTools(): RegisteredTool[] {
             },
             headers: {
               type: 'object',
-              description: 'Header fields to update (White, Black, Event, Site, Date, Round, Result, WhiteElo, BlackElo, ECO)',
+              description: 'Header fields to update',
+              // spelled out: some services refuse an object without properties
+              properties: Object.fromEntries([...ALLOWED_HEADERS].map((h) => [h, { type: 'string' }])),
             },
             pieces: {
               type: 'object',

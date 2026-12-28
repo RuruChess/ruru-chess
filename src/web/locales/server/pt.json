@@ -488,6 +488,7 @@
   "SVG path: αριθμός στη θέση {0}": "SVG path: número na posição {0}",
   "SVG path: εντολή {0}": "SVG path: comando {0}",
   "Δεν είναι έτοιμη η αποθήκευση τουρνουά.": "O armazenamento de torneios não está pronto.",
+  "Το μοντέλο AI δεν έδωσε απάντηση. Δοκίμασε ξανά ή πες το με άλλα λόγια.": "O modelo de IA não deu resposta. Tente de novo ou diga com outras palavras.",
   "Ο πάροχος AI δεν δέχτηκε το κλειδί. Έλεγξέ το στις Ρυθμίσεις. (HTTP {0})": "O serviço de IA não aceitou a chave. Confira-a em Configurações. (HTTP {0})",
   "Ο λογαριασμός σου στον πάροχο AI δεν έχει υπόλοιπο. (HTTP {0})": "Sua conta no serviço de IA está sem saldo. (HTTP {0})",
   "Το μοντέλο AI δεν βρέθηκε. Διάλεξε άλλο στις Ρυθμίσεις. (HTTP 404)": "O modelo de IA não foi encontrado. Escolha outro em Configurações. (HTTP 404)",

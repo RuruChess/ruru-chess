@@ -485,6 +485,63 @@ describe('Elo-Scaled Repertoire Builder (end-to-end PGN validity, Elo scaling, f
     // past the last named move: the opening that was reached
     expect(first('1.e4 c5 2.Nf3 d6 3.d4 cxd4 4.Nxd4 Nf6 5.Nc3 a6 6.Be3 e5 7.Nb3 Be6')).toBe('Sicilian Defense: Najdorf Variation, English Attack');
     expect(first('Najdorf')).toBe('Sicilian Defense: Najdorf Variation');
+    // a name next to the moves counts more than they do, and so does a word that says what they are for
+    expect(first('1.e4 e5 2.Nf3 Nc6 3.Bb5 Ruy Lopez')).toBe('Ruy Lopez');
+    expect(first('against 1.e4')).toBe("King's Pawn Game");
+    expect(first('B90')).toBe('Sicilian Defense: Najdorf Variation');
+  });
+
+  it('finds an opening by the name that people use for it, and nothing for a name that does not exist', () => {
+    const tsv = fs.readFileSync(path.resolve(import.meta.dirname, '../../src/data/openings.tsv'), 'utf8');
+    const names: Record<string, string> = {
+      'e4 c6': "Caro-Kann, Caro Kann, caro kann defence, the Caro-Kann Defense, caro",
+      'e4 c5': 'Sicilian, Sicilian Defence, anti-Sicilian, a Sicilian repertoire for White',
+      'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6': 'Sicilian Najdorf, Najdorf Sicilian, najdorf variation',
+      'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6': 'Dragon, Sicilian Dragon',
+      'e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nc6': 'Taimanov',
+      'e4 c5 Nf3 e6 d4 cxd4 Nxd4 a6': 'Kan, Sicilian Kan',
+      'e4 c5 c3': 'Alapin, c3 Sicilian',
+      'e4 c5 Nf3 Nc6 Bb5': 'Rossolimo',
+      'e4 c5 Nc3': 'Closed Sicilian',
+      'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3': 'English Attack',
+      'e4 e6': 'French, French Defence, French opening',
+      'e4 e6 d4 d5 Nc3 Bb4': 'Winawer, French Winawer',
+      'e4 e6 d4 d5 e5': 'French Advance',
+      'e4 e5 Nf3 Nc6 Bb5': 'Ruy Lopez, Spanish, Spanish Game, ruy',
+      'e4 e5 Nf3 Nc6 Bb5 Nf6': 'Berlin, Berlin Wall',
+      'e4 e5 Nf3 Nc6 Bb5 Nge7': 'Cozio',
+      'e4 e5 Nf3 Nc6 Bc4': 'Italian, italian game',
+      'e4 e5 Nf3 Nc6 Bc4 Nf6': 'Two Knights',
+      'e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7': 'Fried Liver',
+      'e4 e5 Nf3 Nc6 Bc4 Nd4': 'Blackburne Shilling Gambit',
+      'e4 e5 Nf3 Nf6': 'Petroff, Petrov, Russian Game',
+      'e4 e5 Nc3 Nf6 f4': 'Vienna Gambit',
+      'e4 e5 f4': "King's Gambit, Kings Gambit",
+      'e4 d5': 'Scandinavian, Scandi, Center Counter',
+      'e4 Nf6': "Alekhine's Defense, alekhine",
+      'd4 d5 Bf4': 'London, London System, against the London',
+      'd4 d5 Nc3 Nf6 Bf4': 'Jobava London',
+      'd4 d5 Nf3 Nf6 e3': 'Colle',
+      'd4 d5 c4': "Queen's Gambit, Queens Gambit",
+      'd4 d5 c4 e6': 'QGD, Queens Gambit Declined',
+      'd4 d5 c4 c6': 'Slav, slav defence',
+      'd4 d5 c4 c6 cxd5': 'Exchange Slav',
+      'd4 d5 c4 e5': 'Albin',
+      'd4 d5 c4 Nc6': 'Chigorin',
+      'd4 Nf6 c4 g6 Nc3': "King's Indian, Kings Indian, KID",
+      'd4 Nf6 c4 g6 Nc3 d5': 'Grunfeld, Gruenfeld, Gr\xfcnfeld',
+      'd4 Nf6 c4 e6 Nc3 Bb4': 'Nimzo, Nimzo Indian',
+      'd4 Nf6 c4 c5 d5 e6': 'Modern Benoni',
+      'd4 Nf6 c4 c5 d5 b5': 'Benko, Volga Gambit',
+      'd4 f5 c4 Nf6 g3 g6': 'Leningrad Dutch',
+      'Nf3 d5 c4': 'Reti',
+      'c4': 'English',
+      'b3': 'Larsen, Nimzowitsch-Larsen',
+      'b4': 'Orangutan, Sokolsky',
+    };
+    for (const [moves, said] of Object.entries(names))
+      for (const name of said.split(', ')) expect(searchOpeningsTsv(tsv, name, 1)[0]?.movesSan.join(' '), name).toBe(moves);
+    for (const name of ['Blahblah', 'no such opening', 'this position', 'white openings']) expect(searchOpeningsTsv(tsv, name, 1), name).toEqual([]);
   });
 });
 

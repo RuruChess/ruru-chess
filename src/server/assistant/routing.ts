@@ -1,8 +1,9 @@
 /**
- * Dynamic Tool Router for Ruru Assistant (Phase 3).
- * Keeps every LLM turn focused (~10-16 tools instead of all 28+ schemas), reducing input token usage
- * and improving tool-selection accuracy on fast/small models (Gemini Flash-Lite, local Ollama).
+ * The tools that a model on this computer (Ollama, LM Studio) gets in one turn: its context is too small for all of them.
+ * An online model always gets every tool, so nothing depends on the words of the message.
  */
+import { normalizeSearchText } from '../../core/otb.ts';
+import type { LlmToolSchema } from './providers.ts';
 import type { RegisteredTool } from './registry.ts';
 
 /** Always-available core board control, inspection, and app navigation tools. */
@@ -27,93 +28,88 @@ const ENGINE_TOOLS = [
   'audit_game_report',
 ] as const;
 
-const DB_TOOLS = [
-  'list_databases',
-  'list_books',
-  'open_book_study',
-  'search_games',
-  'open_game_from_db',
-  'query_opening_tree',
-  'get_player_stats',
-  'sync_my_games',
-  'save_active_game',
-  'create_database',
-  'rename_database',
-  'delete_database_or_games',
-  'translate_database_comments',
-  'analyze_last_game_blunder',
-  'find_repertoire_deviations',
-  'scout_opponent_weaknesses',
-  'build_mistake_puzzle_deck',
-] as const;
-
-const REPERTOIRE_ENDGAME_TOOLS = [
-  'lookup_opening',
-  'find_gm_specialists',
-  'build_repertoire_preview',
-  'save_repertoire_to_db',
-  'analyze_my_endgames',
-  'open_endgame_drill',
-  'find_repertoire_deviations',
-  'build_mistake_puzzle_deck',
-] as const;
-
-const OTB_PREP_TOOLS = [
-  'search_otb_tournaments',
-  'plan_otb_trip',
-  'start_opponent_prep',
-  'scout_opponent_weaknesses',
-] as const;
-
-const TRAINING_PLAY_TOOLS = [
-  'list_books',
-  'open_book_study',
-  'start_training_session',
-  'start_bot_game',
-  'start_shared_analysis',
-  'start_wise_owl_quiz',
-  'start_night_flight',
-  'start_friend_match',
-  'list_private_tournaments',
-  'create_private_tournament',
-] as const;
-
-const WATCH_TOOLS = [
-  'list_live_broadcasts',
-  'open_live_game',
-] as const;
-
-const SETTINGS_TOOLS = ['change_app_settings'] as const;
-
-const RE_ENGINE =
-  /\b(stockfish|leela|lc0|maia|human|elo|rating|engine|eval|evaluation|best|plan|plans|idea|ideas|explain|why|mistake|blunder|tactic|candidate|compare|versus|vs\.?|opening|eco|structure|weakness|check|analyze|analyse|analysis|review|diagnostic|audit|acpl|phase|phases|socratic|quiz\s+me|test\s+me|spoil|spoiler|hint)\b|μηχαν|ανθρωπ|ανθρώπ|αξιολογ|καλυτερ|καλύτερ|πλαν|πλάν|ιδε|ιδέ|εξηγ|εξήγ|γιατι|γιατί|λαθ|λάθ|θεσ|θέσ|ανοιγμ|άνοιγμ|δομ|στρατηγ|αναλυσ|ανάλυσ|συγκριν|σύγκριν|διαγνωσ|διάγνωσ|φαση|φάση|φασεις|φάσεις|δοκιμασ|δοκίμασ|χωρις.*λυση|χωρίς.*λύση|τεσταρ|τεστάρ|\bwhat\b.{0,20}\bplay\b|\b(?:show|give|suggest)\b.{0,20}\bmoves?\b|τι\s+να\s+πα[ιί]ξ|δε[ιί]ξ.{0,20}κιν[ηή]σ/i;
-
-const RE_DB =
-  /\b(database|databases|db|pgn|pdf|epub|book|books|study|search|find|game|games|tree|stats|statistics|winrate|score|my\s*games|sync|lichess|chess\.?com|save|create|rename|delete|remove|translate|translation|player|blunder|lost\s+game|last\s+game|deviation|deviations|deviate|deviated|compare|scout|scouting|weakness|weaknesses|deck|drills|woodpecker)\b|βασ|βάσ|βιβλι|βιβλί|μελετ|μελέτ|αναζητ|αναζήτ|ψαξ|ψάξ|βρες|παρτιδ|παρτίδ|δεντρ|δέντρ|στατιστικ|συγχρον|αποθηκ|αποθήκ|δημιουργ|φτιαξ.*βασ|φτιάξ.*βάσ|μετονομασ|διαγραφ|σβησ|σβήσ|μεταφρασ|μετάφρασ|παικτ|παίκτ|λαθ.*παρτιδ|λάθ.*παρτίδ|τελευται.*παρτιδ|τελευταί.*παρτίδ|αποκλισ|απόκλισ|ξεφυγ|ξέφυγ|συγκριν|σύγκριν|πακετ.*ασκησ|πακέτ.*ασκήσ|αδυναμ/i;
-
-const RE_REPERTOIRE =
-  /\b(repertoire|cozio|sicilian|najdorf|london|french|caro|italian|ruy|spanish|grunfeld|slav|petrov|catalan|gm|grandmaster|specialist|endgame|endgames|drill|drills|deck|woodpecker|weak|tournament|deviation|deviations|deviate|deviated|compare)\b|ρεπερτορ|ρεπερτόρ|χτισ|χτίσ|φτιαξ|φτιάξ|ανοιγμ|άνοιγμ|ειδικ|φιναλ|φινάλ|αδυναμ|αδύναμ|ασκησ.*φιναλ|ασκήσ.*φινάλ|πακετ.*ασκησ|πακέτ.*ασκήσ|τουρνουα|τουρνουά|αποκλισ|απόκλισ|ξεφυγ|ξέφυγ/i;
-
-const RE_OTB_PREP =
-  /\b(otb|tournament|tournaments|trip|back-?to-?back|budget|balkans|mediterranean|europe|fide|norm|norms|fee|fees|prize|prizes|classical|rapid|blitz|filter|filters|hotel|accommodation|greece|cyprus|germany|spain|italy|france|serbia|austria|hungary|poland|england|usa|prep|prepare|opponent|scout|scouting|weakness|brochure)\b|τουρνουα|τουρνουά|ταξιδ|ταξίδ|βαλκαν|βαλκάν|μεσογει|μεσόγει|ευρωπ|ευρώπ|νορμ|νόρμ|παραβολ|παράβολ|επαθλ|έπαθλ|κλασικ|ραπιντ|μπλιτς|φιλτρ|φίλτρ|παραμετρ|παραμέτρ|διαμον|ξενοδοχ|δωρεαν|δωρεάν|προσφορ|ευρω|ευρώ|προετοιμασ|αντιπαλ|αντίπαλ|αδυναμ|ελλαδ|ελλάδ|κυπρ|κύπρ|γερμαν|ισπαν|ιταλ|γαλλ|σερβι|αυστρι|ουγγαρ/i;
-
-const RE_TRAINING_PLAY =
-  /\b(tactic|tactics|puzzle|puzzles|storm|streak|rush|woodpecker|daily|coordinate|coordinates|trainer|strategy|lesson|lessons|endgame|bot|bots|owl|owls|maia|leela|human\s*play|blindfold|play|match|blitz|rapid|classical|share|shared|room|link|friend|friends|invite|quiz|wise\s*owl|night\s*flight|race|minigame|minigames|pdf|epub|book|study|convert|class|classes|swiss|knockout|round-?robin|tournament|tournaments)\b|τακτικ|ασκησ|ασκήσ|γριφ|γρίφ|συντεταγμεν|συντεταγμέν|προπονησ|προπόνησ|στρατηγικ|μαθημ|μάθημ|φιναλ|φινάλ|μποτ|κουκουβαγι|κουκουβάγι|τυφλ|παιξ|παίξ|παιχνιδ|κοινη|κοινή|δωματι|δωμάτι|φιλ|φίλ|προσκλησ|πρόσκλησ|καλεσ|κάλεσ|κουιζ|κουίζ|σοφη|σοφή|νυχτεριν|πτησ|πτήσ|βιβλι|βιβλί|μελετ|μελέτ|μετατρεψ|μετατρέψ|ταξ|τάξ|τουρνουα|τουρνουά|ελβετικ/i;
-
-const RE_WATCH =
-  /\b(watch|live|broadcast|broadcasts|stream|streaming|ongoing|interesting\s+game|gm\s+game|top\s+game|lichess\s+tv)\b|ζωνταν|μεταδοσ|μετάδοσ|παρακολουθ|ενδιαφερ.*παρτιδ|ενδιαφέρ.*παρτίδ/i;
-
-const RE_SETTINGS =
-  /\b(theme|dark|light|color|colour|piece|pieces|wood|frame|coordinate|coordinates|dot|dots|highlight|one-?click|notation|figurine|font|size|zoom|animation|instant|speed|clipboard|copy|youtube|twitch|kick|video|language|greek|english|sound|mute|audio|voice|hands-?free|push-?to-?talk|snow|setting|settings|appearance|display|layout|bigger|larger|smaller|hide|show)\b|θεμ|θέμ|σκοτειν|φωτειν|χρωμ|χρώμ|κομματ|κομμάτ|ξυλ|ξύλ|κορνιζ|κορνίζ|συντεταγμ|κουκκιδ|κουκκίδ|παρτιτουρ|παρτιτούρ|γραμματοσειρ|μεγεθ|μέγεθ|ζουμ|κινησ.*ταχυτ|στιγμια|αντιγραφ|βιντεο|βίντεο|γλωσσ|γλώσσ|ελληνικ|αγγλικ|ηχ|ήχ|σιγασ|σίγασ|φων|χιον|χιόν|ρυθμισ|ρυθμίσ|εμφανισ|εμφάνισ|διαταξ|διάταξ|μεγαλ|μικρ|κρυψ|κρύψ|δειξ|δείξ|\bboard\s+(?:\w+\s+)?(?:blue|green|brown|gr[ae]y|slate)\b|\b(?:blue|green|brown|gr[ae]y|slate)\s+board\b|σκακι[εέ]ρα\s+(?:σε\s+)?(?:μπλε|πρ[αά]σιν|καφ[εέ]|γκρι|γαλ[αά]ζι)|(?:μπλε|πρ[αά]σιν\S*|καφ[εέ]|γκρι|γαλ[αά]ζι\S*)\s+σκακι[εέ]ρα/i;
+/**
+ * The words are compared with the message in lower case and without accents («Άσκηση» = «ασκηση», «ς» = «σ»).
+ * Few tools in a group, because about half of them all fit, and what is asked most comes first.
+ */
+const GROUPS: ReadonlyArray<{ words: RegExp; tools: readonly string[] }> = [
+  {
+    words:
+      /\b(stockfish|leela|lc0|neural|maia|humans?|elo|engine|eval|evaluate|evaluation|best|better|win|winning|losing|draw|hold|sound|threats?|threaten\w*|plans?|ideas?|explain|why|wrong|mistakes?|errors?|blunders?|tactics?|candidates?|compare|versus|vs\.?|or|openings?|gambit|defen[cs]e|eco|structure|weakness(?:es)?|check|mate|analy[sz]e|analysis|review|report|diagnostic|audit|acpl|accuracy|phases?|socratic|quiz\s+me|test\s+me|spoil|spoiler|hint|beginner|club\s+player|find\s+this\s+move|how\s+did\s+i|should\s+i|can\s+i|is\s+it)\b|μηχαν|ανθρωπ|αρχαρι|αξιολογ|καλυτερ|πλαν|σχεδι|ιδε|εξηγ|γιατι|λαθ|θεσ|απειλ|ανοιγμ|αμυν|γκαμπι|δομ|στρατηγ|αναλυσ|συγκριν|διαγνωσ|φαση|φασεισ|δοκιμασ|χωρισ.*λυση|τεσταρ|επαιξα|\bwhat\b.{0,40}\bplay\b|\b(?:show|give|suggest)\b.{0,20}\bmoves?\b|τι\s+να\s+παιξ|δειξ.{0,20}κινησ/,
+    tools: ENGINE_TOOLS,
+  },
+  {
+    words:
+      /\b(database|databases|db|pgn|search|find|games?|tree|book\s+moves|stats|statistics|performance|better\s+with|filter|where\s+did\s+i|vs\s+me|collection|win\s?rate|wins?|won|beat|loss|losses|lost|draws|score|record|ever|played|often|common|people|gms?|reply|theory|most|favou?rite|my\s+best|worst|popular|masters?|improving|how\s+am\s+i|(?:last|latest|open\s+the\s+\w+)\s+(?:one|game)|sync|update|refresh|lichess|chess\.?com|save|store|keep|players?|blunders?|mistakes?)\b|βασ|αναζητ|ψαξ|βρεσ|παρτιδ|δεντρ|στατιστικ|ποσοστ|σκορ|νικ|ηττ|εχασ|κερδισ|λαθ|χειροτερ|περισσοτερ|δημοφιλ|συχν|παιξει|θεωρι|τα\s+παω|συγχρον|αποθηκ|σωσ|παικτ/,
+    tools: ['list_databases', 'search_games', 'open_game_from_db', 'query_opening_tree', 'get_player_stats', 'sync_my_games', 'save_active_game', 'analyze_last_game_blunder'],
+  },
+  {
+    words:
+      /\b(tactics?|puzzles?|solve|forks?|pins?|skewers?|sacrifices?|mates?|get\s+better|improve|warm|challenge\s+me|something\s+to|storm|streak|rush|woodpecker|daily|coordinates?|vision|train|training|trainer|exercises?|coach|study|strategy|positional|lessons?|blindfold|practi[cs]e|endgames?|endings?|weak|weakest|deck|drills?|errors?|mistakes?|blunders?)\b|τακτικ|ασκησ|γριφ|παζλ|ματ\s+σε|συντεταγμεν|προπονη|στρατηγικ|μαθημ|τυφλ|φιναλ|λαθ|αδυναμ/,
+    tools: ['start_training_session', 'build_mistake_puzzle_deck', 'analyze_my_endgames', 'open_endgame_drill'],
+  },
+  {
+    words:
+      /\b(play|bots?|owls?|pip|computer|maia|leela|human|opponents?|against|beat|blindfold|rematch|challenge|spar|fight|quick\s+game|fancy\s+a|more\s+game|vs\.?|bullet|blitz|rapid|classical|(?:new|start|play|\w+fold|as)\s+(?:a\s+)?(?:\w+\s+)?game)\b|μποτ|κουκουβαγι|τυφλ|παι[ζξ]|παιχνιδ|υπολογιστ|αντιπαλ|κοντρα|(?:παμε|θελω|ξεκινα|νεα).{0,15}παρτιδ|παρτιδα.{0,20}\sμε\s/,
+    tools: ['start_bot_game'],
+  },
+  {
+    words:
+      /\b(theme|dark(?:er)?|light(?:er)?|eyes|colou?r|pieces?|wood(?:en)?|frame|coordinates?|dots?|highlight|one-?click|notation|letters|figurines?|font|text|size|small|zoom|animations?|instant|speed|faster|one\s+click|bright|quiet|silent|clipboard|copy|youtube|twitch|kick|video|language|greek|english|german|french|spanish|russian|turkish|sounds?|mute|audio|voice|hands-?free|push-?to-?talk|snow|settings?|appearance|display|layout|bigger|larger|smaller|hide|show)\b|θεμ|σκοτειν|σκουρ|φωτειν|χρωμ|κομματ|ξυλ|κορνιζ|συντεταγμ|κουκκιδ|παρτιτουρ|γραμματ|φιγουρ|μεγεθ|ζουμ|κινησ.*(?:ταχυτ|γρηγορ)|στιγμια|αντιγρα[φψ]|βιντεο|γλωσσ|(?:ελλην|αγγλ|γερμαν|γαλλ|ισπαν|ρωσ|ουκραν|τουρκ|ουζμπεκ|πορτογαλ|κινεζ)ικα|ηχ|σιγασ|φων|χιον|ρυθμισ|εμφανισ|διαταξ|μεγαλ|μικρ|κρυψ|δειξ|\bboard\s+(?:\w+\s+)?(?:blue|green|brown|gr[ae]y|slate)\b|\b(?:blue|green|brown|gr[ae]y|slate)\s+board\b|σκακιερα\s+(?:σε\s+)?(?:μπλε|πρασιν|καφε|γκρι|γαλαζι)|(?:μπλε|πρασιν\S*|καφε|γκρι|γαλαζι\S*)\s+σκακιερα/,
+    tools: ['change_app_settings'],
+  },
+  {
+    words:
+      /\b(repertoire|cozio|sicilian|najdorf|london|french|caro|italian|ruy|spanish|grunfeld|slav|petrov|catalan|scotch|berlin|openings?|recommend|suggest|against|lines|system|file|how\s+do\s+i\s+meet|book|gms?|grandmasters?|experts?|top\s+players|specialists?|deviations?|deviated?|follow(?:ed)?|left|leave|prep)\b|ρεπερτορ|απεναντι|εναντι|κοντρα|προτειν|χτισ|φτιαξ|ανοιγμ|αμυν|γκαμπι|γκρανμετρ|ειδικ|αποκλισ|ξεφυγ|συγκριν/,
+    tools: ['build_repertoire_preview', 'save_repertoire_to_db', 'find_gm_specialists', 'find_repertoire_deviations'],
+  },
+  {
+    words: /\b(books?|pdf|epub|read|reading|study|convert|page)\b|βιβλι|μελετ|διαβασ|μετατρεψ|σελιδ/,
+    tools: ['list_books', 'open_book_study'],
+  },
+  {
+    words:
+      /\b(prep|prepare|opponents?|against|beat|rivals?|homework|vs\.?|tomorrow|download|does\s+\w+\s+play|scout|scouting|weakness(?:es)?)\b|προετοιμασ|αντιπαλ|αδυναμ|παιζει\s+[οη]\s|κερδισ/,
+    tools: ['start_opponent_prep', 'scout_opponent_weaknesses'],
+  },
+  {
+    words:
+      /\b(friends?|buddy|brother|sister|dad|coach|trainer|collaborate|pupils|questions|1v1|students?|class|classes|team|together|online|shared?|room|link|invite|send|live|quiz|wise\s*owl|night\s*flight|flight|fly|race|moon|minigames?|match)\b|κοινη|δωματι|φιλ|προσκλησ|καλεσ|κουιζ|σοφη|νυχτεριν|πτησ|μαθητ|ταξ/,
+    tools: ['start_friend_match', 'start_shared_analysis', 'start_wise_owl_quiz', 'start_night_flight'],
+  },
+  {
+    words:
+      /\b(create|an?\s+(?:new\s+)?(?:database|db)|new\s+database|collection|folder|import|rename|named?|call(?:ed)?|delete|remove|trash|wipe|erase|get\s+rid|translate|translation|comments|notes|annotations)\b|δημιουργ|φτιαξ.*βασ|νεα\s+βασ|μετονομασ|ονομα|διαγρα[φψ]|σβησ|μεταφρασ|σχολι/,
+    tools: ['create_database', 'rename_database', 'delete_database_or_games', 'translate_database_comments'],
+  },
+  {
+    words:
+      /\b(otb|over\s+the\s+board|tournaments?|events?|festivals?|upcoming|opens|open\s+(?:near|in|tournaments?)|near\s+(?:me|\w+)|weekend|week|month|summer|autumn|winter|trip|travel|back-?to-?back|budget|balkans|mediterranean|europe|fide|norms?|fees?|euros?|prizes?|classical|rapid|blitz|filters?|hotel|accommodation|greece|cyprus|bulgaria|romania|turkey|germany|spain|italy|france|portugal|serbia|croatia|austria|hungary|czechia|poland|england|uk|usa|india|brochure)\b|τουρνουα|σαββατοκυριακ|ταξιδ|βαλκαν|μεσογει|ευρωπ|νορμ|παραβολ|επαθλ|κλασικ|ραπιντ|μπλιτσ|φιλτρ|παραμετρ|διαμον|ξενοδοχ|δωρεαν|προσφορ|ευρω|ελλαδ|κυπρ|γερμαν|ισπαν|ιταλ|γαλλ|σερβι|αυστρι|ουγγαρ/,
+    tools: ['search_otb_tournaments', 'plan_otb_trip'],
+  },
+  {
+    words:
+      /\b(tournaments?|swiss|knockout|round[-\s]?robin|rounds?|pairings?|standings|championship|club|class|classes)\b|τουρνουα|πρωταθλ|ελβετικ|ταξ|μαθητ/,
+    tools: ['list_private_tournaments', 'create_private_tournament'],
+  },
+  {
+    words:
+      /\b(watch|live|right\s+now|being\s+played|broadcasts?|stream|streaming|ongoing|follow|grandmasters\s+play\w*|interesting\s+game|gm\s+game|top\s+game|championship|lichess\s+tv)\b|ζωνταν|παγκοσμι|τωρα|ταμπλο|μεταδοσ|παρακολουθ|ενδιαφερ.*παρτιδ/,
+    tools: ['list_live_broadcasts', 'open_live_game'],
+  },
+];
 
 const RE_PURE_BOARD_ONLY =
-  /^(?:(?:play|move|go|back|forward|start|end|flip|rotate|undo|redo|clear|arrow|arrows|highlight|comment|annotate|mark|promote|delete\s+variation|open\s+engine|close\s+engine|full\s+analysis)\b|παιξε|παίξε|κινηση|κίνηση|πηγαινε|πήγαινε|πισω|πίσω|μπροστα|μπροστά|αρχη|αρχή|τελος|τέλος|γυρνα|γύρνα|αναποδα|ανάποδα|αναιρεσ|αναίρεσ|βελακ|βελάκ|σημειωσ|σημείωσ|σχολι|σχόλι|βαλε|βάλε)/i;
+  /^(?:(?:play|move|go|back|forward|start|end|flip|rotate|undo|redo|clear|arrow|arrows|highlight|comment|annotate|mark|promote|delete\s+variation|open\s+engine|close\s+engine|full\s+analysis)\b|παιξε|κινηση|πηγαινε|πισω|μπροστα|αρχη|τελοσ|γυρνα|αναποδα|αναιρεσ|βελακ|σημειωσ|σχολι|βαλε)/;
 
-const RE_ARROWS = /\barrows?\b|βελ[αά]κ|β[εέ]λη|β[εέ]λος/i;
-const RE_SQUARE = /\b[a-h][1-8]\b/i;
+const RE_ARROWS = /\barrows?\b|βελακ|βελη|βελοσ/;
+const RE_SQUARE = /\b[a-h][1-8]\b/;
 
 /** Arrows, ideas or plans without a named square: the assistant picks the moves itself, so it needs the engine. */
-export const picksOwnMoves = (message: string): boolean => !RE_SQUARE.test(message) && (RE_ARROWS.test(message) || RE_ENGINE.test(message));
+export const picksOwnMoves = (message: string): boolean => {
+  const said = normalizeSearchText(message);
+  return !RE_SQUARE.test(said) && (RE_ARROWS.test(said) || GROUPS[0].words.test(said));
+};
 
 function addGroup(out: Map<string, RegisteredTool>, all: Map<string, RegisteredTool>, names: readonly string[]): void {
   for (const name of names) {
@@ -122,9 +118,24 @@ function addGroup(out: Map<string, RegisteredTool>, all: Map<string, RegisteredT
   }
 }
 
+/** What the model calls when the words of the message did not bring the tool it needs. */
+export const moreTools = (left: string[]): LlmToolSchema => ({
+  name: 'more_tools',
+  description:
+    'You see only the tools that fit the words of the last message. When you need another one, call this first with its name: you get it at once and can use it in your next step. Never say that something cannot be done before you have looked here.',
+  parameters: {
+    type: 'object',
+    properties: { names: { type: 'array', items: { type: 'string', enum: left }, description: 'The tools you need' } },
+    required: ['names'],
+  },
+});
+
+/** How many letters of tools fit in the context of a model on this computer, next to the board and the conversation. */
+const TOOLS_LIMIT = 24_000;
+
 /**
- * Select the minimal high-recall tool subset for a given turn.
- * Always keeps core board/navigation tools; adds domain packs matching the prompt or recent turn context.
+ * The board always, then the groups whose words are in the message or in the last two, those with the most words first,
+ * as long as there is room. Whatever is missing, the model asks for with `moreTools`.
  */
 export function selectToolsForTurn(
   message: string,
@@ -134,35 +145,22 @@ export function selectToolsForTurn(
   const selected = new Map<string, RegisteredTool>();
   addGroup(selected, allTools, CORE_BOARD_TOOLS);
 
-  const recentContext = [
-    message,
-    ...history.slice(-2).map((h) => h.text.slice(0, 200)),
-  ].join('\n');
+  const said = normalizeSearchText(message.trim());
+  const before = normalizeSearchText(history.slice(-2).map((h) => h.text.slice(0, 200)).join('\n'));
+  // A word of this message counts more than one of the messages before it
+  const hits = (words: RegExp) => {
+    const every = new RegExp(words.source, 'g');
+    return (said.match(every) ?? []).length * 3 + (before.match(every) ?? []).length;
+  };
+  const groups = GROUPS.map(({ words, tools }) => ({ tools, hits: hits(words) }))
+    .filter((g) => g.hits > 0)
+    .sort((a, b) => b.hits - a.hits);
 
-  const hitEngine = RE_ENGINE.test(recentContext) || picksOwnMoves(message);
-  const hitDb = RE_DB.test(recentContext);
-  const hitRep = RE_REPERTOIRE.test(recentContext);
-  const hitOtb = RE_OTB_PREP.test(recentContext);
-  const hitTrainPlay = RE_TRAINING_PLAY.test(recentContext);
-  const hitWatch = RE_WATCH.test(recentContext);
-  const hitSettings = RE_SETTINGS.test(recentContext);
-
-  if (hitEngine) addGroup(selected, allTools, ENGINE_TOOLS);
-  if (hitDb) addGroup(selected, allTools, DB_TOOLS);
-  if (hitRep) addGroup(selected, allTools, REPERTOIRE_ENDGAME_TOOLS);
-  if (hitOtb) addGroup(selected, allTools, OTB_PREP_TOOLS);
-  if (hitTrainPlay) addGroup(selected, allTools, TRAINING_PLAY_TOOLS);
-  if (hitWatch) addGroup(selected, allTools, WATCH_TOOLS);
-  if (hitSettings) addGroup(selected, allTools, SETTINGS_TOOLS);
-
-  // If it's a pure short board command (e.g. "flip board", "draw green arrow e4 to d5", "go back 2 moves"),
-  // keep ONLY core board tools (8 tools total!) unless a domain pack matched.
-  const anyDomain = hitEngine || hitDb || hitRep || hitOtb || hitTrainPlay || hitWatch || hitSettings;
-  if (!anyDomain && !RE_PURE_BOARD_ONLY.test(message.trim())) {
-    // General chess / open-ended coaching fallback: include engines + basic DB read tools
-    addGroup(selected, allTools, ENGINE_TOOLS);
-    addGroup(selected, allTools, ['list_databases', 'search_games', 'save_active_game']);
-  }
-
+  // A pure short board command ("flip board", "go back 2 moves") needs nothing else
+  if (!groups.length && !picksOwnMoves(message) && RE_PURE_BOARD_ONLY.test(said)) return [...selected.values()];
+  const room = () => JSON.stringify([...selected.values()].map((t) => t.schema)).length < TOOLS_LIMIT;
+  // No word that it knows (another language, an unusual one): what is asked most, as much as fits
+  for (const { tools } of groups.length ? groups : GROUPS) if (room()) addGroup(selected, allTools, tools);
+  if (room()) addGroup(selected, allTools, ENGINE_TOOLS);
   return [...selected.values()];
 }

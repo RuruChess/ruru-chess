@@ -180,6 +180,33 @@ describe('Ruru Assistant multi-step tool chains (4+ sequential steps + confirmat
     expect(out.reply.uiActions?.map((a) => a.kind)).toEqual(['draw_shapes']);
   });
 
+  it('asks for the colour and the rating of a repertoire, and builds after any answer', async () => {
+    const { runAssistantTurn } = await import('../src/server/assistant/agent.ts');
+    const { services, configStore } = await makeEnv();
+    const build = async (message: string, before: string[] = [], openingQuery = 'no such opening') => {
+      let answer: Record<string, unknown> = {};
+      await runAssistantTurn(configStore, services, {
+        history: before.map((text, i) => ({ role: (before.length - i) % 2 ? 'assistant' : 'user', text })),
+        message,
+        lang: 'en',
+        callLlm: async ({ messages }): Promise<LlmCallResult> => {
+          const last = messages.at(-1)!;
+          if (last.role !== 'tool') return { text: '', toolCalls: [{ id: 'r1', name: 'build_repertoire_preview', arguments: { openingQuery, side: 'black', elo: 1700 } }] };
+          answer = JSON.parse(last.content);
+          return { text: 'ok', toolCalls: [] };
+        },
+      });
+      return answer;
+    };
+    expect(await build('Build me a Sicilian repertoire')).toMatchObject({ needsClarification: true, missing: ['side', 'elo'] });
+    expect(await build('Build me a Sicilian repertoire, I am 1700')).toMatchObject({ needsClarification: true, missing: ['side'] });
+    // It has what it needs: it goes on, and stops at the opening that does not exist
+    for (const said of [['Sicilian repertoire with black, 1700'], ['black', 'I want a Sicilian repertoire, I am 1700', 'Do you want it for White or Black?'], ['whatever you think', 'I want a Sicilian repertoire', 'Which color and what Elo?']])
+      expect(await build(said[0], said.slice(1)), said[0]).not.toHaveProperty('needsClarification');
+    // No name and no board: it asks, and never takes the first opening of the catalogue
+    expect((await build('A repertoire with black, 1700', [], '')).error).toMatch(/^Which opening/);
+  });
+
   it('supports Night Flight (30 puzzles with friends) and all 16 owl bots with Human Play & Blindfold', async () => {
     const { createToolRegistry } = await import('../src/server/assistant/registry.ts');
     const { resolveBotSelection } = await import('../src/server/assistant/trainingPlayTools.ts');

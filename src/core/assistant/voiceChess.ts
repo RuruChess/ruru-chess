@@ -6,7 +6,26 @@
  * - Exposes both `parseSpokenMoves(text, fen)` (strict pure move sequence -> instant 0-token execution)
  *   and `normalizeSpokenChessInPrompt(text, fen)` (cleans inline chess terms inside longer voice prompts).
  */
-import { BISHOP, KING, KNIGHT, PAWN, Position, QUEEN, ROOK, START_FEN, moveFrom, moveTo, squareName } from '../chess.ts';
+import {
+  BISHOP,
+  F_CAPTURE,
+  F_CASTLE,
+  KING,
+  KNIGHT,
+  PAWN,
+  Position,
+  QUEEN,
+  ROOK,
+  START_FEN,
+  WHITE,
+  moveFrom,
+  movePromo,
+  moveTo,
+  parseSquare,
+  pieceColor,
+  pieceType,
+  squareName,
+} from '../chess.ts';
 
 function stripDiacritics(s: string): string {
   return s
@@ -41,10 +60,13 @@ const PIECE_WORDS: Record<string, 'K' | 'Q' | 'R' | 'B' | 'N'> = {
   // English
   knight: 'N',
   night: 'N',
+  kinght: 'N',
+  knigth: 'N',
   horse: 'N',
   bishop: 'B',
   rook: 'R',
   queen: 'Q',
+  quen: 'Q',
   king: 'K',
   // German
   springer: 'N',
@@ -192,7 +214,17 @@ const RANK_WORDS: Record<string, string> = {
 };
 
 const CAPTURE_WORDS = new Set(['x', 'takes', 'captures', 'capture', 'by', 'τρωει', 'παιρνει', 'επι', 'στον', 'στην', 'στο', 'on', 'to', 'in']);
-const FILLER_MOVE_WORDS = new Set(['check', 'mate', 'checkmate', 'σαχ', 'ματ', 'και', 'and', 'then', 'μετα', 'after']);
+const PAWN_WORDS = new Set(['πιονι', 'pawn', 'bauer', 'pion', 'peon', 'peao', 'пешка', 'пешку', 'пішак', 'piyon', 'piyoda'].map(stripDiacritics));
+const TAKE_WORDS = new Set(['x', 'take', 'takes', 'capture', 'captures', 'recapture', 'recaptures', 'τρωει', 'φαε', 'παιρνει', 'παρε', 'επι']);
+const TO_WORDS = new Set(['to', 'on', 'from', 'by', 'in', 'στο', 'στον', 'στην', 'στη', 'απο']);
+/** The first words of an order, the move comes after them: «παίξε e4», "let's play e4", "move my knight to f3". */
+const ORDER_WORDS = new Set(
+  ['παιξε', 'κανε', 'βαλε', 'παμε', 'play', 'make', 'do', 'go', 'move', 'push', 'put', 'bring', 'develop', 'reply', 'answer', 'respond', 'continue', 'start', 'open', 'let', 'lets', 'us', 'i', 'ill', 'spiel', 'spiele', 'joue', 'juega', 'joga', 'oyna'].map(stripDiacritics),
+);
+/** Words that say nothing about the move. */
+const SILENT_WORDS = new Set(['please', 'pls', 'and', 'then', 'now', 'next', 'ok', 'okay', 'plays', 'replies', 'answers', 'responds', 'the', 'my', 'his', 'her', 'their', 'παρακαλω', 'και', 'μετα', 'τωρα', 'το', 'τον', 'την', 'τη', 'ο']);
+/** Words that follow a move: "Qh5 check". */
+const AFTER_WORDS = new Set(['check', 'mate', 'checkmate', 'en', 'passant', 'thanks', 'σαχ', 'ματ']);
 
 /**
  * Common STT/Whisper phonetic confusions for chess files (especially English /i:/ rhymes: b / e / p / d / c / g).
@@ -300,6 +332,8 @@ const PIECE_CODE: Record<string, number> = {
   K: KING,
 };
 
+const SQUARE_RE = /^[a-h][1-8]$/i;
+
 /** Normalize glued Greek letter + digit square tokens like `ε4`, `δ5`, `φ3`, `γ6`, `β4`, `α6`, `ζ3`, `η5` -> `e4`, `d5`, etc. */
 function normalizeGreekSquareToken(tok: string): string {
   const m = /^([αβγδεφζηχΑΒΓΔΕΦΖΗΧ])([1-8])([+#]?)$/.exec(tok);
@@ -324,18 +358,148 @@ function preNormalizeVoiceText(raw: string): string {
   let s = raw.trim();
   // Castling phrases (Unicode letter boundaries so Greek/Cyrillic match cleanly; long first so "queenside" isn't shadowed)
   s = s.replace(
-    /(?<!\p{L})(μεγ[αά]λο\s+ροκ[εέ]|ροκ[εέ]\s+μεγ[αά]λο|long\s+castl(?:e|es|ing)?|castl(?:e|es|ing)?\s+(?:long|queenside|queen\s*side)|queenside\s+castl(?:e|es|ing)?|grand\s+roque|lange\s+rochade|enroque\s+largo|roque\s+grande)(?!\p{L})/giu,
+    /(?<!\p{L})(μεγ[αά]λο\s+ροκ[εέ]|ροκ[εέ]\s+μεγ[αά]λο|(?:long|queen\s*side)\s+castl(?:e|es|ing)|castl(?:e|es|ing)\s+(?:on\s+the\s+)?(?:long|queen\s*side)|grand\s+roque|lange\s+rochade|enroque\s+largo|roque\s+grande)(?!\p{L})/giu,
     ' O-O-O ',
   );
   s = s.replace(
-    /(?<!\p{L})(μικρ[οό]\s+ροκ[εέ]|ροκ[εέ]\s+μικρ[οό]|short\s+castl(?:e|es|ing)?|castl(?:e|es|ing)?\s+(?:short|kingside|king\s*side)|kingside\s+castl(?:e|es|ing)?|petit\s+roque|kurze\s+rochade|enroque\s+corto|roque\s+pequeno)(?!\p{L})/giu,
+    /(?<!\p{L})(μικρ[οό]\s+ροκ[εέ]|ροκ[εέ]\s+μικρ[οό]|(?:short|king\s*side)\s+castl(?:e|es|ing)|castl(?:e|es|ing)\s+(?:on\s+the\s+)?(?:short|king\s*side)|petit\s+roque|kurze\s+rochade|enroque\s+corto|roque\s+pequeno)(?!\p{L})/giu,
     ' O-O ',
   );
-  // Bare "ροκέ" / "castles" defaults to kingside O-O
-  s = s.replace(/(?<!\p{L})(ροκ[εέ]|castles)(?!\p{L})/giu, ' O-O ');
   // Clean punctuation separators between spoken moves (keep ! ? ; ; + # - =)
   s = s.replace(/[,·]/g, ' ');
   return s.replace(/\s+/g, ' ').trim();
+}
+
+/** The moves that "Nd2" or "R1d1" can mean when more than one piece goes there. Empty when what was `written` is clear. */
+export function unclearMoves(pos: Position, move: number, written: string): string[] {
+  const said = /^[NBRQK]([a-h]?)([1-8]?)x?[a-h][1-8][+#!?]*$/i.exec(written);
+  const piece = pos.board[moveFrom(move)];
+  if (!said || pieceType(piece) === PAWN) return [];
+  const all = pos.legalMoves().filter((m) => {
+    const from = squareName(moveFrom(m));
+    return moveTo(m) === moveTo(move) && pos.board[moveFrom(m)] === piece && from.includes(said[1].toLowerCase()) && from.includes(said[2]);
+  });
+  return all.length > 1 ? all.map((m) => pos.san(m)) : [];
+}
+
+/** A move in one word as signs: "Nbd2" is N b d2, "exd" is e x d, "a8Q" is a8 = Q. */
+function signsOfNotation(token: string): string[] | null {
+  if (/^(?:0-0-0|o-o-o|ooo)$/i.test(token)) return ['O-O-O'];
+  if (/^(?:0-0|o-o|oo)$/i.test(token)) return ['O-O'];
+  const m =
+    /^([nbrqk]?)([a-h][1-8])()([x-]?)([a-h][1-8])(?:=?([nbrq]))?$/i.exec(token) ?? /^([nbrqk]?)([a-h]?)([1-8]?)([x:]?)([a-h][1-8]|(?<=[x:])[a-h])(?:=?([nbrq]))?$/i.exec(token);
+  if (!m) return null;
+  // "Dd5" is a piece in another language. "E4" and "Exd5" only start with a capital
+  const files = m[2] + m[5];
+  if (files !== files.toLowerCase() && token !== token.toUpperCase() && !/^[EG]/.test(token)) return null;
+  const piece = m[1] === 'b' ? 'b?' : m[1].toUpperCase();
+  return [piece, (m[2] + m[3]).toLowerCase(), m[4] && (m[4] === '-' ? '-' : 'x'), m[5].toLowerCase(), m[6] && '=', m[6]?.toUpperCase()].filter((sign): sign is string => !!sign);
+}
+
+/**
+ * What a word says about a move: a piece (N, P), a file, a rank, a square, "x" takes, "-" to or from, "&" with, "=" becomes,
+ * "O" castles, "!" an order, "+" after a move. `[]` says nothing, `null` is a word about something else.
+ */
+function signsOfWord(token: string, next: string, typed: boolean): string[] | null {
+  const plain = normalizeGreekSquareToken(token).replace(/[+#]+$/, '');
+  const word = stripDiacritics(plain);
+  const rankNext = stripDiacritics(next) in RANK_WORDS;
+  if (/^[nrqk]$/i.test(plain) || (plain === 'B' && !rankNext)) return [plain.toUpperCase()];
+  if (typed && word === 'p') return ['P'];
+  const notation = signsOfNotation(plain);
+  if (notation) return notation;
+  // «η» is an article or the file, «σε» "to" or the file c, "i" the player or a misheard e
+  if (word === 'η' && !rankNext) return stripDiacritics(next) in PIECE_WORDS || SQUARE_RE.test(normalizeGreekSquareToken(next)) ? [] : ['h'];
+  if (word === 'σε' && !rankNext) return ['-'];
+  if (word === 'i' && rankNext) return null;
+  if (SILENT_WORDS.has(word)) return [];
+  if (ORDER_WORDS.has(word)) return ['!'];
+  if (AFTER_WORDS.has(word)) return ['+'];
+  if (word === 'white' || word === 'black') return [word];
+  if (/^castl(?:e|es|ing)$|^ροκε$/.test(word)) return ['O'];
+  if (PAWN_WORDS.has(word)) return ['P'];
+  if (word in PIECE_WORDS) return [PIECE_WORDS[word]];
+  if (TAKE_WORDS.has(word)) return ['x'];
+  if (TO_WORDS.has(word)) return ['-'];
+  if (word === 'with' || word === 'με') return ['&'];
+  if (/^(?:=|equals|promotes?)$/.test(word)) return ['='];
+  // The name of a letter ("see", "golf") only next to a number, or when it was heard
+  if (word in FILE_WORDS && (word.length === 1 || rankNext || !typed)) return [FILE_WORDS[word]];
+  if (word in RANK_WORDS) return [RANK_WORDS[word]];
+  return /^\d+$/.test(word) ? [word] : null;
+}
+
+/** The legal moves that fit the signs from `start`: one when they are clear, more when they can mean more, none when they are not a move. */
+function readMove(pos: Position, signs: readonly string[], start: number): { moves: number[]; next: number } {
+  const legal = pos.legalMoves();
+  let i = start;
+  if (signs[i][0] === 'O') return { moves: legal.filter((m) => m & F_CASTLE && (signs[i] === 'O' || pos.san(m).replace(/[+#]$/, '') === signs[i])), next: i + 1 };
+  if (signs[i] === 'b?') {
+    // A small "b" is the bishop or the pawn: "bc4" is the bishop if it can, "bxc4" the pawn
+    const [first, second] = (signs[i + 1] === 'x' ? ['b', 'B'] : ['B', 'b']).map((b) => readMove(pos, signs.map((sign, k) => (k === start ? b : sign)), start));
+    return first.moves.length ? first : second;
+  }
+
+  const take = (what: RegExp) => (what.test(signs[i] ?? '') ? signs[i++] : '');
+  const square = () => take(SQUARE_RE) || (/^[a-h]$/.test(signs[i] ?? '') && /^[1-8]$/.test(signs[i + 1] ?? '') ? signs[i++] + signs[i++] : '');
+  const isOwn = (name: string) => {
+    const piece = pos.board[parseSquare(name)];
+    return piece !== 0 && pieceColor(piece) === pos.turn;
+  };
+  let takes = false;
+  const skipTo = () => {
+    for (let sign = take(/^[-x]$/); sign; sign = take(/^[-x]$/)) if (sign === 'x') takes = true;
+  };
+
+  const promotes = !!take(/^=$/);
+  let from = !promotes && /^[a-h]$/.test(signs[i] ?? '') && /^[NBRQKP]$/.test(signs[i + 1] ?? '') ? signs[i++] : '';
+  let piece = promotes ? 'P' : take(/^[NBRQKP]$/);
+  skipTo();
+  if (!from && !takes && !promotes) {
+    const before = i;
+    const first = square();
+    // Its own piece stands there: this is where the move starts, "e2 e4"
+    if (first && isOwn(first)) from = first;
+    else if (first) i = before;
+    else from = take(/^[a-h1-8]$/);
+    skipTo();
+  }
+  const taken = takes ? take(/^[NBRQKP]$/) : '';
+  if (taken) skipTo();
+  const to = square() || (takes ? take(/^[a-h]$/) : '');
+  if (take(/^&$/)) piece ||= take(/^[NBRQKP]$/);
+
+  let becomes = '';
+  if (promotes || take(/^=$/)) {
+    skipTo();
+    take(/^P$/);
+    skipTo();
+    if (/^[NBRQ]$/.test(signs[i + 1] ?? '')) take(/^a$/);
+    becomes = take(/^[NBRQ]$/) || 'Q';
+  } else if (/[18]$/.test(to) && (!piece || piece === 'P') && !/^(?:[a-h1-8x-]|[a-h][1-8])$/.test(signs[i + 1] ?? '')) becomes = take(/^[NBRQ]$/);
+  if (!to && !taken && !promotes && !(takes && (piece || from))) return { moves: [], next: i };
+
+  const moves = legal.filter((m) => {
+    const type = pieceType(pos.board[moveFrom(m)]);
+    const target = squareName(moveTo(m));
+    if (piece ? type !== PIECE_CODE[piece] : type !== PAWN && from.length !== 2 && !(takes && !from)) return false;
+    if (!squareName(moveFrom(m)).includes(from) || !target.startsWith(to)) return false;
+    // "d5" alone is never a capture
+    if (takes ? !(m & F_CAPTURE) : !piece && !from && !promotes && m & F_CAPTURE) return false;
+    if (taken && (pieceType(pos.board[moveTo(m)]) || PAWN) !== PIECE_CODE[taken]) return false;
+    return movePromo(m) === (becomes ? PIECE_CODE[becomes] : movePromo(m) && QUEEN);
+  });
+  return { moves, next: i };
+}
+
+/** A move that was misheard: "p4" is b4 or e4, "Mf3" is Nf3. */
+function mishearedMove(pos: Position, heard: string, rank: string): { move: number; words: number } | null {
+  for (const file of /^[1-8]$/.test(rank) ? (PHONETIC_FILE_FALLBACKS[stripDiacritics(heard)] ?? []) : []) {
+    const move = pos.parseSan(`${file}${rank}`);
+    if (move) return { move, words: 2 };
+  }
+  const move = tryPhoneticDirectMove(pos, heard);
+  return move ? { move, words: 1 } : null;
 }
 
 export interface SpokenMovesResult {
@@ -346,10 +510,12 @@ export interface SpokenMovesResult {
 
 /**
  * Strictly parse an ENTIRE spoken transcript as an ordered sequence of legal chess moves from `startFen`.
+ * For a `typed` message the likely mishearings do not count: a German "Dd5" is a queen, not a misheard bishop.
+ * When the only move can mean two ("knight d2"), both go into `unclear` and nothing is played.
  * Returns `null` if ANY non-move coaching prose exists or ANY move is illegal/ambiguous,
  * ensuring full sentences like "play e4 and explain the plan" always route to the LLM!
  */
-export function parseSpokenMoves(transcript: string, startFen = START_FEN): SpokenMovesResult | null {
+export function parseSpokenMoves(transcript: string, startFen = START_FEN, typed = false, unclear?: string[]): SpokenMovesResult | null {
   // Never treat a question (Latin ? or Greek ; / ;) as a bare spoken move sequence
   if (/[?;;]/.test(transcript)) return null;
   const pre = preNormalizeVoiceText(transcript);
@@ -362,188 +528,67 @@ export function parseSpokenMoves(transcript: string, startFen = START_FEN): Spok
     return null;
   }
 
-  // Strip trailing period only (e.g. STT adds a final "." to "e4 e5 Nf3.")
-  const cleaned = pre.replace(/\.+$/, '').trim();
-  if (!cleaned) return null;
+  const tokens = pre
+    .split(/\s+/)
+    .map((token) => token.replace(/^\d+\.+/, '').replace(/^[.…"'“«(]+|[.…"'”»):!]+$/g, '').replace(/['’]/g, ''))
+    .filter(Boolean);
+  if (!tokens.length || tokens.length > 60) return null;
 
-  const rawTokens = cleaned.split(/\s+/).filter(Boolean);
-  if (!rawTokens.length || rawTokens.length > 60) return null;
+  const signs: string[] = [];
+  /** The whole word at its first sign. */
+  const words: string[] = [];
+  for (const [k, token] of tokens.entries()) {
+    const said = signsOfWord(token, tokens[k + 1] ?? '', typed);
+    if (!said && typed) return null;
+    for (const [n, sign] of (said ?? ['?']).entries()) {
+      // "knight bd2": the "b" after a piece is only the file
+      signs.push(sign === 'b?' && /^[NBRQKP]$/.test(signs.at(-1) ?? '') ? 'b' : sign);
+      words.push(n ? '' : token);
+    }
+  }
 
   const ucis: string[] = [];
   const sans: string[] = [];
+  /** An order, a number or a colour that still waits for its move. */
+  let waiting = false;
   let i = 0;
-
-  while (i < rawTokens.length) {
-    let tok = rawTokens[i].replace(/^\d+\.(?:\.\.)?/, '');
-    if (!tok) {
+  while (i < signs.length) {
+    const sign = signs[i];
+    if (sign === '+') {
+      if (!ucis.length || waiting) return null;
       i++;
       continue;
     }
-    const normTok = stripDiacritics(tok);
-
-    // Skip harmless filler words ONLY after at least 1 move (e.g. "check", "and", "σαχ")
-    if (ucis.length > 0 && FILLER_MOVE_WORDS.has(normTok)) {
+    if (/^(?:[!&-]|\d+|white|black)$/.test(sign)) {
+      if ((sign === 'white' && pos.turn !== WHITE) || (sign === 'black' && pos.turn === WHITE)) return null;
+      waiting = true;
       i++;
       continue;
     }
-
-    // 1. Direct SAN / castling / Greek glued square / STT-capitalized pawn or piece (e.g. "E4", "G3", "NF3", "BC4", "ε4", "O-O")
-    const greekSq = normalizeGreekSquareToken(tok);
-    let normCastle = greekSq
-      .replace(/^0-0-0([+#]?)$/, 'O-O-O$1')
-      .replace(/^0-0([+#]?)$/, 'O-O$1')
-      .replace(/^o-o-o([+#]?)$/i, 'O-O-O$1')
-      .replace(/^o-o([+#]?)$/i, 'O-O$1');
-    // STT often capitalizes sentence-initial pawn moves ("E4", "G3", "B4") or ALL-CAPS pieces ("NF3", "BC4", "QXD5")
-    if (/^[A-H][1-8][+#]?$/.test(normCastle)) {
-      normCastle = normCastle.toLowerCase();
-    } else if (/^[KQRBN][A-H]?[1-8]?[Xx]?[A-H][1-8](?:=[QRBN])?[+#]?$/.test(normCastle)) {
-      normCastle = normCastle[0].toUpperCase() + normCastle.slice(1).toLowerCase().replace(/=([qrbn])/, (_, p: string) => `=${p.toUpperCase()}`);
-    }
-    const isUci = /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(normCastle);
-    let directMv = isUci ? pos.parseUci(normCastle.toLowerCase()) : null;
-    if (!directMv && /^(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?|[nrqk][a-h]?[1-8]?x?[a-h][1-8]|b[a-h][1-8])[+#]?$/i.test(normCastle)) {
-      const sanCand =
-        /^[nrqk]/.test(normCastle) || (/^b[a-h][1-8]/.test(normCastle) && !isUci)
-          ? normCastle[0].toUpperCase() + normCastle.slice(1)
-          : normCastle;
-      directMv = pos.parseSan(sanCand);
-    }
-    if (!directMv) {
-      directMv = tryPhoneticDirectMove(pos, normCastle);
-    }
-    if (directMv) {
-      ucis.push(pos.moveToUci(directMv));
-      sans.push(pos.san(directMv));
-      pos.makeMove(directMv);
-      i++;
-      continue;
-    }
-
-    // 2. Spoken piece + optional capture + target square (e.g. "άλογο φ3", "knight takes f3", "βασίλισσα τρώει φ 7")
-    const pieceLetter = PIECE_WORDS[normTok];
-    if (pieceLetter) {
-      let j = i + 1;
-      let wantCapture = false;
-      while (j < rawTokens.length && CAPTURE_WORDS.has(stripDiacritics(rawTokens[j]))) {
-        const w = stripDiacritics(rawTokens[j]);
-        if (w === 'x' || w === 'takes' || w === 'captures' || w === 'capture' || w === 'τρωει' || w === 'παιρνει' || w === 'επι') {
-          wantCapture = true;
-        }
-        j++;
-      }
-      // Optional disambiguating file (e.g. "rook a e1" / "πύργος α ε1")
-      let disambFile = '';
-      let targetSq = '';
-      if (j < rawTokens.length) {
-        const sqDirect = normalizeGreekSquareToken(rawTokens[j]);
-        if (/^[a-h][1-8][+#]?$/i.test(sqDirect)) {
-          targetSq = sqDirect.slice(0, 2).toLowerCase();
-          j++;
-        } else if (j + 1 < rawTokens.length) {
-          const f1 = FILE_WORDS[stripDiacritics(rawTokens[j])];
-          const r1 = RANK_WORDS[stripDiacritics(rawTokens[j + 1])];
-          if (f1 && r1) {
-            targetSq = `${f1}${r1}`;
-            j += 2;
-          } else if (f1 && j + 1 < rawTokens.length) {
-            // Check disambFile + square ("rook a e1" or "rook a e 1")
-            const nextSq = normalizeGreekSquareToken(rawTokens[j + 1]);
-            if (/^[a-h][1-8][+#]?$/i.test(nextSq)) {
-              disambFile = f1;
-              targetSq = nextSq.slice(0, 2).toLowerCase();
-              j += 2;
-            } else if (j + 2 < rawTokens.length) {
-              const f2 = FILE_WORDS[stripDiacritics(rawTokens[j + 1])];
-              const r2 = RANK_WORDS[stripDiacritics(rawTokens[j + 2])];
-              if (f2 && r2) {
-                disambFile = f1;
-                targetSq = `${f2}${r2}`;
-                j += 3;
-              }
-            }
-          }
-        }
-      }
-      if (!targetSq) return null;
-
-      // Resolve via SAN or unique legal move matching piece + target square
-      const sanAttempt = `${pieceLetter}${disambFile}${wantCapture ? 'x' : ''}${targetSq}`;
-      let mv = pos.parseSan(sanAttempt) || pos.parseSan(`${pieceLetter}${disambFile}x${targetSq}`) || pos.parseSan(`${pieceLetter}${disambFile}${targetSq}`);
-      if (!mv) {
-        const wantCode = PIECE_CODE[pieceLetter];
-        const matches = pos.legalMoves().filter((m) => {
-          const p = pos.board[moveFrom(m)] & 7;
-          if (p !== wantCode) return false;
-          if (squareName(moveTo(m)) !== targetSq) return false;
-          if (disambFile && squareName(moveFrom(m))[0] !== disambFile) return false;
-          return true;
-        });
-        if (matches.length === 1) mv = matches[0];
-      }
-      if (!mv) return null;
-      ucis.push(pos.moveToUci(mv));
-      sans.push(pos.san(mv));
-      pos.makeMove(mv);
-      i = j;
-      continue;
-    }
-
-    // 3. Spoken pawn move: "<file> <rank>" (e.g. "έψιλον τέσσερα", "e four", "p four" -> b4/e4) OR "<file> takes <file> <rank>"
-    const f1 = FILE_WORDS[normTok];
-    const fallbackFiles = !f1 ? PHONETIC_FILE_FALLBACKS[normTok] : undefined;
-    if ((f1 || fallbackFiles) && i + 1 < rawTokens.length) {
-      const r1 = RANK_WORDS[stripDiacritics(rawTokens[i + 1])];
-      if (r1) {
-        const fileList = f1 ? [f1] : fallbackFiles!;
-        let mv: number | null = null;
-        for (const candFile of fileList) {
-          mv = pos.parseSan(`${candFile}${r1}`);
-          if (mv) break;
-        }
-        if (mv) {
-          ucis.push(pos.moveToUci(mv));
-          sans.push(pos.san(mv));
-          pos.makeMove(mv);
-          i += 2;
-          continue;
-        }
-      }
-      // Pawn capture: "<file> takes <sq>" or "<file> takes <file2> <rank2>"
-      if (f1 && CAPTURE_WORDS.has(stripDiacritics(rawTokens[i + 1]))) {
-        let j = i + 2;
-        let sq = '';
-        if (j < rawTokens.length) {
-          const direct = normalizeGreekSquareToken(rawTokens[j]);
-          if (/^[a-h][1-8][+#]?$/i.test(direct)) {
-            sq = direct.slice(0, 2).toLowerCase();
-            j++;
-          } else if (j + 1 < rawTokens.length) {
-            const f2 = FILE_WORDS[stripDiacritics(rawTokens[j])];
-            const r2 = RANK_WORDS[stripDiacritics(rawTokens[j + 1])];
-            if (f2 && r2) {
-              sq = `${f2}${r2}`;
-              j += 2;
-            }
-          }
-        }
-        if (sq) {
-          const mv = pos.parseSan(`${f1}x${sq}`);
-          if (mv) {
-            ucis.push(pos.moveToUci(mv));
-            sans.push(pos.san(mv));
-            pos.makeMove(mv);
-            i = j;
-            continue;
-          }
-        }
+    const read = readMove(pos, signs, i);
+    let { next } = read;
+    let move = read.moves.length === 1 ? read.moves[0] : 0;
+    if (!read.moves.length && !typed) {
+      const heard = mishearedMove(pos, words[i], signs[i + 1] ?? '');
+      if (heard) {
+        move = heard.move;
+        next = i + 1;
+        for (let left = heard.words; next < signs.length && !(words[next] && --left === 0); ) next++;
       }
     }
-
-    // Any unrecognized word means this is a general voice prompt, NOT a bare move sequence
-    return null;
+    if (!move) {
+      // Two to four moves fit, and nothing else was said: the user has to choose
+      if (read.moves.length > 1 && read.moves.length <= 4 && !ucis.length && signs.slice(next).every((after) => after === '+')) unclear?.push(...read.moves.map((m) => pos.san(m)));
+      return null;
+    }
+    ucis.push(pos.moveToUci(move));
+    sans.push(pos.san(move));
+    pos.makeMove(move);
+    waiting = false;
+    i = next;
   }
 
+  if (waiting) return null;
   if (!ucis.length) return null;
   return { ucis, sans, finalFen: pos.fen() };
 }

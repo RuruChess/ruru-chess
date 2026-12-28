@@ -17,7 +17,7 @@ import type { TournamentStore } from '../tournaments.ts';
 import { HumanMovePredictor } from '../maia2.ts';
 import { APP_DIR } from '../paths.ts';
 import { lichessToken } from '../watch.ts';
-import { isAppLang, type AppLang } from '../../core/lang.ts';
+import { APP_LANGS, isAppLang, normalizeLang, type AppLang } from '../../core/lang.ts';
 import { getBookReaderToc, translateDatabaseComments } from './bookAi.ts';
 import { annotateRepertoireWithAi, buildVerifiedBrief, runAssistantTurn } from './agent.ts';
 import { AssistantConfigStore } from './config.ts';
@@ -257,7 +257,8 @@ export function registerAssistant(
     const message = String(body.message ?? '').trim();
     if (!message) throw new HttpError(400, 'Κενό μήνυμα.');
     const requestId = typeof body.requestId === 'string' && body.requestId ? body.requestId : `chat_${Date.now()}`;
-    const lang: 'el' | 'en' = body.lang === 'en' ? 'en' : 'el';
+    const uiLang = normalizeLang(body.lang, 'el');
+    const lang = uiLang === 'el' ? 'el' : 'en';
     const rawHistory = Array.isArray(body.history) ? body.history : [];
     const history: Array<{ role: 'user' | 'assistant'; text: string }> = [];
     for (const h of rawHistory.slice(-12)) {
@@ -281,6 +282,7 @@ export function registerAssistant(
         message,
         board,
         lang,
+        uiLanguage: APP_LANGS.find((l) => l.code === uiLang)!.name,
         signal: ac.signal,
         onProgress: (ev) => r.broadcast('assistantStep', { ...ev, requestId }),
       });

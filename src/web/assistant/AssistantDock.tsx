@@ -191,7 +191,7 @@ function Dock() {
       text,
       createdAt: Date.now(),
     };
-    const history = liveState.messages.slice(-10).map((m) => ({ role: m.role, text: m.text }));
+    const history = liveState.messages.filter((m) => !m.id.startsWith('err_')).slice(-10).map((m) => ({ role: m.role, text: m.text }));
     pushMessage(userMsg);
     busyRef.current = true;
     setBusy(true);
@@ -200,7 +200,6 @@ function Dock() {
     reqIdRef.current = reqId;
 
     try {
-      const lang = language() === 'el' ? 'el' : 'en';
       const boardPayload = liveBoard
         ? {
             fen: liveBoard.fen,
@@ -225,7 +224,7 @@ function Dock() {
         requestId: reqId,
         message: text,
         history,
-        lang,
+        lang: language(),
         ...(boardPayload ? { board: boardPayload } : {}),
       });
       if (r.reply.uiActions?.length) {
@@ -725,6 +724,7 @@ function Dock() {
                           <X size={10} aria-hidden />
                         )}
                         {s.step}. {L(s.labelEl, s.labelEn)}
+                        {s.summary && ` ${s.summary}`}
                       </span>
                     ))}
                   </div>

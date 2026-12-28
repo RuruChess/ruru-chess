@@ -10,6 +10,7 @@
  */
 import { BLACK, F_CAPTURE, Position, START_FEN, WHITE, moveFrom, moveTo } from '../chess.ts';
 import { Game, type GameNode, type Shape } from '../game.ts';
+import { normalizeSearchText } from '../otb.ts';
 import { writeGame } from '../pgn.ts';
 import { verifyAnnotationAtNode } from './audit.ts';
 import { isPositionUnsettled } from './facts.ts';
@@ -55,39 +56,130 @@ export function parseOpeningMoves(pgnMoves: string, startFen = START_FEN): { mov
   return { movesSan, fen: pos.fen() };
 }
 
+/** Words around the name of an opening that say nothing about it ("against the London", "a repertoire for Black"). */
+const NOISE = /^(?:the|an?|my|for|with|as|of|on|to|vs|versus|against|repertoire|response|reply|white|black|main|line|theory)$/;
+/** What kind of opening it is. People mix these up: "French Opening", "Pirc System". */
+const KIND = /^(?:opening|defense|game|variation|system|attack)$/;
+
+/**
+ * Other names, and names that more than one opening has: what people mean by them.
+ * Compared with the words as `openingWords` writes them (no accents, no apostrophes, no "s" at the end).
+ */
+const OTHER_NAMES: ReadonlyArray<[RegExp, string]> = [
+  [/\bqgd\b/, 'queen gambit declined'],
+  [/\bqga\b/, 'queen gambit accepted'],
+  [/\bqid\b/, 'queen indian defense'],
+  [/\bnid\b|^nimzo(?: defense)?$/, 'nimzo indian defense'],
+  [/\bkid\b|^king indian$/, 'king indian defense'],
+  [/\bkia\b/, 'king indian attack'],
+  [/\bpetroff\b|\brussian(?: game| defense)?\b/, 'petrov defense'],
+  [/\bspanish(?: game| opening)?$/, 'ruy lopez'],
+  [/^berlin(?: defense| wall)?$/, 'ruy lopez berlin defense'],
+  [/^marshall(?: attack| gambit)?$/, 'ruy lopez marshall attack'],
+  [/^two knight(?: defense)?$/, 'italian game two knight defense'],
+  [/\bblackburne shilling(?: gambit| trap)?\b/, 'blackburne kostic gambit'],
+  [/^damiano(?: defense)?$/, 'king pawn game damiano defense'],
+  [/\bcenter counter(?: defense| game)?\b/, 'scandinavian defense'],
+  [/^(?:alapin|c3 sicilian)(?: variation)?$/, 'sicilian alapin'],
+  [/^rossolimo(?: variation| attack)?$/, 'sicilian rossolimo'],
+  [/^sveshnikov(?: variation)?$/, 'sicilian sveshnikov'],
+  [/^anti sicilian$/, 'sicilian defense'],
+  [/\bfantasy(?: variation)?\b/, 'caro kann maroczy'],
+  [/\bjobava(?: london)?(?: system)?\b/, 'rapport jobava system'],
+  [/^london(?: system)?$/, 'queen pawn accelerated london system'],
+  [/^chigorin(?: defense)?$/, 'queen gambit declined chigorin defense'],
+  [/\bvolga(?: gambit)?\b/, 'benko gambit'],
+  [/\bgruenfeld\b/, 'grunfeld'],
+  [/^(?:nimzowitsch )?larsen(?: opening| attack)?$/, 'nimzo larsen attack'],
+  [/^(?:orangutan|sokolsky)(?: opening)?$/, 'polish opening'],
+];
+
+const openingWords = (text: string): string[] =>
+  normalizeSearchText(text)
+    .replace(/['\u2019`\u00b4]/g, '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map((w) => (w === 'defence' ? 'defense' : w === 'centre' ? 'center' : w.length > 3 && !w.endsWith('ss') ? w.replace(/s$/, '') : w));
+
+interface OpeningRow {
+  eco: string;
+  name: string;
+  pgn: string;
+  plies: number;
+  /** the words of the name, each with its part ("Sicilian Defense: Najdorf Variation, English Attack" has three) */
+  words: string[];
+  part: number[];
+}
+
+let rowsOf: { tsv: string; rows: OpeningRow[] } | null = null;
+function openingRows(tsv: string): OpeningRow[] {
+  if (rowsOf?.tsv !== tsv) {
+    const rows = tsv.split(/\r?\n/).slice(1).flatMap((line) => {
+      const [eco, name, pgn] = line.split('\t');
+      if (!eco || !name || !pgn) return [];
+      const parts = name.split(/[:,]/).map(openingWords);
+      const plies = pgn.split(/\s+/).filter((t) => !/^\d+\.+$/.test(t)).length;
+      return [{ eco, name, pgn, plies, words: parts.flat(), part: parts.flatMap((words, i) => words.map(() => i)) }];
+    });
+    rowsOf = { tsv, rows };
+  }
+  return rowsOf.rows;
+}
+
+/** The openings that have all these words in their name, first those whose name says nothing more. */
+function openingsNamed(rows: OpeningRow[], asked: string[]): OpeningRow[] {
+  const found: Array<{ row: OpeningRow; begun: number; rest: number }> = [];
+  for (const row of rows) {
+    // a word that is only the beginning of the one in the name ("Scandi", or still being typed)
+    let begun = 0;
+    const at = asked.map((word) => {
+      const whole = row.words.indexOf(word);
+      if (whole >= 0) return whole;
+      begun = 1;
+      return row.words.findIndex((w) => w.startsWith(word));
+    });
+    if (!asked.length || at.includes(-1)) continue;
+    // "Najdorf" is the Sicilian Najdorf, not a line inside it. "Dragon" is not the Accelerated one, but "Caro" is the Caro-Kann
+    const parts = new Set(at.map((i) => row.part[i]));
+    const last = Math.max(...parts);
+    const opens = at.every((i, k) => i === k);
+    let rest = 0.4 * (last + 1 - parts.size);
+    row.words.forEach((w, i) => {
+      if (asked.includes(w) || at.includes(i) || KIND.test(w) || (row.part[i] < last && !parts.has(row.part[i]))) return;
+      rest += opens && !row.part[i] ? 0.3 : /gambit$/.test(w) ? 0.5 : 1;
+    });
+    found.push({ row, begun, rest });
+  }
+  return found.sort((a, b) => a.begun - b.begun || a.rest - b.rest || a.row.plies - b.row.plies).map((f) => f.row);
+}
+
 /** Search `openings.tsv` entries by name, ECO code, or moves written in any way ("1.e4 c5", "e4 c5", "1. e4 c5"). */
 export function searchOpeningsTsv(tsv: string, query: string, limit = 15): OpeningCatalogEntry[] {
-  const moves = parseOpeningMoves(query).movesSan;
-  const played = moves.map((san, i) => (i % 2 ? san : `${i / 2 + 1}. ${san}`)).join(' ').toLowerCase();
+  const rows = openingRows(tsv);
   const q = query.trim().toLowerCase();
-  const lines = tsv.split(/\r?\n/).slice(1);
-  const scored: Array<{ rank: number; eco: string; name: string; pgn: string }> = [];
-  for (const line of lines) {
-    if (!line.trim()) continue;
-    const [eco, name, pgn] = line.split('\t');
-    if (!eco || !name || !pgn) continue;
-    if (!q) {
-      scored.push({ rank: 2, eco, name, pgn });
-      if (scored.length >= limit) break;
-      continue;
-    }
-    const nl = name.toLowerCase();
-    const el = eco.toLowerCase();
-    const pl = pgn.toLowerCase();
+  const tokens = query.trim().split(/\s+/).filter((t) => !NOISE.test(t.toLowerCase()));
+  const named = tokens.some((t) => t.length > 3 && !/\d/.test(t) && !/^[O0o-]+$/.test(t));
+  const moves = named ? [] : parseOpeningMoves(tokens.join(' ')).movesSan;
+  const found: OpeningRow[] = [];
+  if (!q) found.push(...rows.slice(0, limit));
+  else if (moves.length) {
     // moves: first the openings they have reached, the longest line first, then the ones that go on from there
-    if (played && (played === pl || played.startsWith(`${pl} `))) scored.push({ rank: -pl.length, eco, name, pgn });
-    else if (played && pl.startsWith(`${played} `)) scored.push({ rank: 1, eco, name, pgn });
-    else if (nl === q || el === q) scored.push({ rank: 0, eco, name, pgn });
-    else if (nl.includes(q)) scored.push({ rank: nl.startsWith(q) ? 1 : 2, eco, name, pgn });
-    else if (el.startsWith(q) || pl.includes(q)) scored.push({ rank: 3, eco, name, pgn });
+    const played = moves.map((san, i) => (i % 2 ? san : `${i / 2 + 1}. ${san}`)).join(' ');
+    found.push(...rows.filter((r) => played === r.pgn || played.startsWith(`${r.pgn} `)).sort((a, b) => b.plies - a.plies));
+    found.push(...rows.filter((r) => r.pgn.startsWith(`${played} `)).sort((a, b) => a.name.length - b.name.length));
+  } else if (/^[a-e]\d{1,2}$/.test(q)) found.push(...rows.filter((r) => r.eco.toLowerCase().startsWith(q)).sort((a, b) => a.plies - b.plies));
+  else {
+    const asked = openingWords(query);
+    const plain = asked.filter((w) => !NOISE.test(w));
+    const meant = OTHER_NAMES.reduce((text, [name, means]) => text.replace(name, means), plain.join(' ')).split(' ');
+    const names = [...(meant.join(' ') === plain.join(' ') ? [] : [meant]), asked];
+    // nothing yet: without the words of the sentence and the moves, then without "opening", "defense", "system"
+    const bare = plain.filter((w) => !/\d/.test(w));
+    if (bare.some((w) => !KIND.test(w))) names.push(bare, ...[bare, meant].map((words) => words.filter((w) => !KIND.test(w))));
+    for (const words of names) if (!found.length || words === asked) found.push(...openingsNamed(rows, words));
+    if (found.length < limit) found.push(...rows.filter((r) => r.pgn.toLowerCase().includes(q)));
   }
-  scored.sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.name.length - b.name.length));
-  const out: OpeningCatalogEntry[] = [];
-  for (const item of scored.slice(0, limit)) {
-    const parsed = parseOpeningMoves(item.pgn);
-    out.push({ eco: item.eco, name: item.name, pgn: item.pgn, movesSan: parsed.movesSan, fen: parsed.fen });
-  }
-  return out;
+  return [...new Set(found)].slice(0, limit).map(({ eco, name, pgn }) => ({ eco, name, pgn, ...parseOpeningMoves(pgn) }));
 }
 
 interface TreeNode {

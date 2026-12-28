@@ -3,7 +3,7 @@
  * Every chess move or continuation emitted by an LLM is strictly checked against real `Position` legality
  * and `audit.ts` board invariants before it is ever shown to the user or written onto a Game tree.
  */
-import { BLACK, Position, WHITE, moveFrom, moveTo } from '../chess.ts';
+import { BLACK, Position, START_FEN, WHITE, moveFrom, moveTo } from '../chess.ts';
 import type { Game, GameNode } from '../game.ts';
 import { verifyAnnotationAtNode, type AuditIssue } from '../repertoire/audit.ts';
 import { describeConcreteThreats, explainMoveOnBoard, extractPositionFacts } from '../repertoire/facts.ts';
@@ -125,6 +125,15 @@ const BLACK_DEFENSE_PATTERNS: RegExp[] = [
   /\bmarshall\b/i,
 ];
 
+/** Whether a text names White or Black, in any language of the app. */
+export function namesColour(text: string): boolean {
+  const s = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return (
+    /(?<![a-z])(?:whites?|blacks?|leuka|lefka|aspra|maura|mavra|weiss\w*|schwarz\w*|blanc(?:he)?s?|noire?s?|blanc[ao]s?|negr[ao]s?|branc[ao]s?|pret[ao]s?|beyaz\w*|siyah\w*|oq|qora)(?![a-z])/.test(s.replace(/ß/g, 'ss')) ||
+    /λευκ|ασπρ|μαυρ|бел(?:ы|о)|черн|біл(?:и|о)|чорн|白|黑/.test(s)
+  );
+}
+
 /**
  * Infer repertoire color automatically when the user explicitly asks to play AGAINST ("against" / "κατά του/της")
  * a standard White opening (returns 'black') or Black defense (returns 'white'), or explicitly names their side.
@@ -135,8 +144,8 @@ export function inferRepertoireSideFromPrompt(message: string): RepertoireSide |
   if (!s) return null;
 
   // Explicit side statements take precedence
-  if (/\b(?:as|with|for)\s+white\b/i.test(s) || /(?:με\s+τα\s+|ως\s+|για\s+)λευκ[αά]/i.test(s)) return 'white';
-  if (/\b(?:as|with|for)\s+black\b/i.test(s) || /(?:με\s+τα\s+|ως\s+|για\s+)μα[υύ]ρ[αά]/i.test(s)) return 'black';
+  if (/\b(?:as|with|for)\s+(?:the\s+)?white\b/i.test(s) || /(?:με\s+(?:τα\s+)?|ως\s+|για\s+(?:τα\s+)?)λευκ[αά]/i.test(s)) return 'white';
+  if (/\b(?:as|with|for)\s+(?:the\s+)?black\b/i.test(s) || /(?:με\s+(?:τα\s+)?|ως\s+|για\s+(?:τα\s+)?)μα[υύ]ρ[αά]/i.test(s)) return 'black';
 
   // "against / vs / facing / κατά του / κατά της / ενάντια σε" phrasing
   const hasAgainst =
@@ -241,17 +250,27 @@ function canReplaySequence(startFen: string, moves: string[], expectedFullmove?:
   return true;
 }
 
+const bareSan = (token: string): string => token.replace(/[+#!?]+$/, '');
+
+/** Every move written in a text, without + and #. */
+export function movesInText(text: string): string[] {
+  return (text.match(/(?<![A-Za-z0-9])(?:O-O(?:-O)?|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|(?:[a-h]x)?[a-h][1-8](?:=[QRBN])?)(?![A-Za-z0-9])/g) ?? []).map(bareSan);
+}
+
 /**
  * Verify every `⟨SAN⟩` token and every numbered move continuation inside an LLM reply against `referenceFens`.
  * Returns `ok: true` iff ZERO illegal or hallucinated chess moves appear in `text`.
  * When `allowedRejectedTokens` is provided, plain-text numbered references to moves already rejected as illegal
  * by `board_play_moves` are allowed so the assistant can explain why a user's move was illegal (clickable `⟨...⟩`
  * tags still strictly reject illegal moves).
+ * `known` (the chat) holds the moves of the open game and of the tool results. The answer may speak about them and
+ * about opening theory, so there a numbered move is wrong only when its number is the turn on a checked position.
  */
 export function verifySanMentions(
   text: string,
   referenceFens: string[],
   allowedRejectedTokens?: ReadonlySet<string>,
+  known?: ReadonlySet<string>,
 ): SanVerificationResult {
   const uniqueFens = [...new Set(referenceFens.filter(Boolean))];
   if (!uniqueFens.length) return { ok: true, violations: [], legalMovesSample: [] };
@@ -269,11 +288,24 @@ export function verifySanMentions(
   }
 
   const violations: SanVerificationViolation[] = [];
+  // A line that has been checked may be named again, move by move
+  const shown = new Set(known);
+  const areShown = (moves: string[]) => moves.every((m) => shown.has(bareSan(m)));
 
   // 1. Check all numbered continuations ("9... Bxf2+ 10. Kxf2 Qd4+")
   for (const seq of extractNumberedMoves(text)) {
-    const exactMatch = uniqueFens.some((f) => canReplaySequence(f, seq.moves, seq.startNum, seq.startsBlack));
-    if (exactMatch) continue;
+    const exactMatch = (known ? [...uniqueFens, START_FEN] : uniqueFens).some((f) => canReplaySequence(f, seq.moves, seq.startNum, seq.startsBlack));
+    if (exactMatch) {
+      for (const m of seq.moves) shown.add(bareSan(m));
+      continue;
+    }
+    if (known) {
+      const atBoard = positions.some((p) => {
+        const ahead = (seq.startNum - p.fullmove) * 2 + Number(seq.startsBlack) - Number(p.turn === BLACK);
+        return ahead === 0 || ahead === 1;
+      });
+      if (!atBoard || areShown(seq.moves)) continue;
+    }
     // Also allow starting 1 move after a reference FEN (e.g. explaining the reply to a candidate move)
     let matchedViaStart = false;
     for (const f of uniqueFens) {
@@ -321,7 +353,7 @@ export function verifySanMentions(
     if (moveTokens.length === 1) {
       const tok = moveTokens[0];
       if (!SAN_TOKEN_RE.test(tok)) continue;
-      if (legalSet.has(tok) || legalSet.has(tok.replace(/[+#]$/, ''))) continue;
+      if (legalSet.has(tok) || legalSet.has(tok.replace(/[+#]$/, '')) || areShown([tok])) continue;
       // Also allow 1-ply reply SAN if a legal move in primaryPos leads to it
       let legalInOnePly = false;
       for (const p of positions.slice(0, 3)) {
@@ -341,7 +373,7 @@ export function verifySanMentions(
     } else {
       const allValid = moveTokens.every((t) => SAN_TOKEN_RE.test(t));
       if (!allValid) continue;
-      const okSeq = uniqueFens.some((f) => canReplaySequence(f, moveTokens));
+      const okSeq = areShown(moveTokens) || (known ? [...uniqueFens, START_FEN] : uniqueFens).some((f) => canReplaySequence(f, moveTokens));
       if (!okSeq) {
         violations.push({ token: raw, reason: `Sequence "${raw}" is not legal from the board position` });
       }

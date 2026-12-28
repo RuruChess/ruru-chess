@@ -65,6 +65,85 @@ describe('Phase 4 Voice Control: Multilingual Spoken Chess & Audio Transcription
     ]);
   });
 
+  it('plays an order at once, whichever words stand around the move', () => {
+    const sans = (text: string, fen = START_FEN) => parseSpokenMoves(text, fen, true)?.sans ?? null;
+    for (const text of ['παίξε e4', 'παίξε το e4', 'κάνε ε4', 'πάμε e4 παρακαλώ', 'βάλε το πιόνι στο e4', 'πιόνι ε4', 'play e4', 'Play the pawn to e4', 'e2-e4', 'e2 e4', 'e2e4']) {
+      expect(sans(text), text).toEqual(['e4']);
+    }
+    for (const text of ['παίξε τον ίππο στο f3', 'βάλε το άλογο στο φ3', 'play the knight to f3', 'Ng1-f3', 'spiele Springer f3']) expect(sans(text), text).toEqual(['Nf3']);
+    expect(sans('παίξε e4 e5 και ίππο f3')).toEqual(['e4', 'e5', 'Nf3']);
+    expect(sans('πιόνι παίρνει δ5', 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2')).toEqual(['exd5']);
+    // Anything more than moves goes to the AI
+    for (const text of ['παίξε', 'παίξε το καλύτερο', 'παίξε e4 και εξήγησέ μου το σχέδιο', 'play e4 and explain the plan', 'παίξε με φίλο', 'πάμε στην κίνηση 5', 'βάλε βελάκι από e2 στο e4']) expect(sans(text), text).toBeNull();
+  });
+
+  it('reads a move in plain English, however it is said', () => {
+    const after = (line: string) => {
+      const pos = Position.fromFen(START_FEN);
+      for (const san of line.split(' ')) pos.makeMove(pos.parseSan(san));
+      return pos.fen();
+    };
+    const spanish = after('e4 e5 Nf3 Nc6 Bb5 a6');
+    const sicilian = after('e4 c5 Nf3 d6 d4 cxd4');
+    const indian = after('d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3');
+    const long = 'r3kbnr/pppq1ppp/2np4/4p3/4P3/2NPB2b/PPPQ1PPP/R3KBNR w KQkq - 0 7';
+    const promotion = '8/P6k/8/8/8/8/8/K7 w - - 0 1';
+    const rooks = '4k3/8/8/8/8/8/4K3/R6R w - - 0 1';
+    const cases: Array<[fen: string, sans: string, ...texts: string[]]> = [
+      [START_FEN, 'e4', '1 e4', 'please play e4', "let's play e4", "I'll play e4", 'move my pawn to e4', 'push the pawn to e4', 'from e2 to e4', 'the e pawn to e4', 'white plays e4', 'e4 please', '"e4"'],
+      [START_FEN, 'Nf3', 'N f3', 'move my knight to f3', 'put the knight on f3', 'knight from g1 to f3', 'kinght f3'],
+      [START_FEN, 'e4 e5 Nf3', 'white plays e4, black replies e5 and then knight f3', '1 e4 e5 2 Nf3'],
+      [after('e4'), 'e5', '...e5', 'black plays e5', 'answer with e5'],
+      [after('e4 d5'), 'exd5', 'exd', 'e takes d', 'takes d5', 'take on d5', 'pawn takes pawn', 'take the pawn', 'e4 takes d5'],
+      [after('e4 e6 e5 d5'), 'exd6', 'e takes d6 en passant'],
+      [spanish, 'O-O', 'castle', 'I castle', 'castle on the kingside', 'OO'],
+      [spanish, 'Bxc6', 'bishop takes knight', 'take the knight with the bishop', 'capture on c6 with the bishop', 'bxc6'],
+      [spanish, 'Bxc6 dxc6', 'bishop captures the knight on c6 and d takes c6'],
+      [sicilian, 'Nxd4', 'knight takes', 'recapture with the knight'],
+      [indian, 'Nbd7', 'knight b to d7', 'knight on b8 to d7', 'knight bd7'],
+      [long, 'O-O-O', 'castle long', 'castle queenside', 'castle'],
+      [promotion, 'a8=Q', 'a8 queen', 'a8Q', 'promote to a queen', 'pawn to a8'],
+      [promotion, 'a8=N', 'a8 knight', 'promote to a knight'],
+      [rooks, 'Rad1', 'rook a to d1', 'the a rook to d1', 'rook a1 to d1'],
+    ];
+    for (const [fen, sans, ...texts] of cases) for (const text of texts) expect(parseSpokenMoves(text, fen, true)?.sans.join(' '), text).toBe(sans);
+
+    // It can mean two: the user chooses
+    const ask = (text: string, fen: string) => tryFastPathBoardMoves(text, { fen }, 'en')?.reply.text;
+    expect(ask('take the pawn', spanish)).toBe('Which move do you mean: ⟨Nxe5⟩ or ⟨Bxa6⟩?');
+    expect(ask('R1d1', rooks)).toBe('Which move do you mean: ⟨Rad1⟩ or ⟨Rhd1⟩?');
+
+    // Not a move for this side, or more than moves: the AI answers
+    for (const text of ['black plays d4', 'put a knight on f3', 'he 4', 'is e4 good', 'e4 is best', "don't play e4", 'e4 or d4', 'go to move 5', 'e4 5', 'play', 'white', 'white to move', 'castle', 'take', 'Dd4']) {
+      expect(parseSpokenMoves(text, START_FEN, true), text).toBeNull();
+    }
+  });
+
+  it('asks which piece when a move can mean two, and never picks one by itself', () => {
+    // Knights on b1 and f3, both can go to d2
+    const fen = 'rnbqkbnr/ppp2ppp/4p3/3p4/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 0 3';
+    const ask = (text: string, lang: 'el' | 'en' = 'en') => tryFastPathBoardMoves(text, { fen }, lang)?.reply;
+    for (const text of ['Nd2', 'knight d2', 'παίξε ίππο δ2']) {
+      expect(ask(text)?.text, text).toBe('Which move do you mean: ⟨Nbd2⟩ or ⟨Nfd2⟩?');
+      expect(ask(text)?.uiActions, text).toBeUndefined();
+      expect(ask(text)?.verifiedMoves?.map((m) => m.uci), text).toEqual(['b1d2', 'f3d2']);
+    }
+    expect(ask('ίππος δ2', 'el')?.text).toBe('Ποια κίνηση εννοείς: ⟨Nbd2⟩ ή ⟨Nfd2⟩;');
+    for (const text of ['Nbd2', 'nbd2', 'b1d2', 'b1-d2', 'knight b d2']) expect(ask(text)?.uiActions?.[0], text).toEqual({ kind: 'play_moves', ucis: ['b1d2'] });
+    // Among other words or moves the AI has to ask
+    expect(ask('Nd2 e5')).toBeUndefined();
+    expect(ask('knight d2 looks strange')).toBeUndefined();
+    expect(parseSpokenMoves('knight d2', fen)).toBeNull();
+  });
+
+  it('does not take a typed letter of another language for a misheard move', () => {
+    const fen = 'rnbqkbnr/ppp1pppp/8/3p4/3P4/4P3/PPP2PPP/RNBQKBNR b KQkq - 0 2';
+    const white = 'rnbqkbnr/ppp2ppp/4p3/3p4/3P4/4P3/PPP2PPP/RNBQKBNR w KQkq - 0 3';
+    expect(parseSpokenMoves('Db5', white)?.sans).toEqual(['Bb5+']);
+    expect(parseSpokenMoves('Db5', white, true)).toBeNull();
+    expect(parseSpokenMoves('i5', fen, true)).toBeNull();
+  });
+
   it('transcribeAudioWithProvider supports Gemini native inlineData and OpenAI Whisper with strict validation', async () => {
     expect(providerSupportsAudioTranscription('gemini')).toBe(true);
     expect(providerSupportsAudioTranscription('openai')).toBe(true);

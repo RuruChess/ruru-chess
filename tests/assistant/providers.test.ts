@@ -1,0 +1,249 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { START_FEN } from '../../src/core/chess.ts';
+import { runAssistantTurn } from '../../src/server/assistant/agent.ts';
+import { AssistantConfigStore } from '../../src/server/assistant/config.ts';
+import { createToolRegistry, fitArguments, type AssistantServices } from '../../src/server/assistant/registry.ts';
+
+// Every AI service has its own rules, and refuses a request that breaks them. The stand-ins below hold to the rules in
+// the documentation of each service, so a request that they accept is one that the real service accepts.
+
+type Json = Record<string, unknown>;
+type Config = Parameters<AssistantConfigStore['update']>[0];
+const dirs: string[] = [];
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+});
+
+const services = {
+  lib: { settings: { engines: [] }, list: () => [] },
+  analysis: {},
+  explorer: {},
+  human: {},
+  previews: new Map(),
+} as unknown as AssistantServices;
+
+/** One message to the Assistant, with a service that answers with `replies`, one after the other. */
+async function ask(config: Config, replies: Json[], message = 'What is attacked here?', extra: Json = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-providers-'));
+  dirs.push(dir);
+  const store = new AssistantConfigStore(dir);
+  store.update({ enabled: true, ...config });
+  const sent: Array<{ url: string; body: Json }> = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    sent.push({ url: String(url), body: JSON.parse(String(init.body)) as Json });
+    return Response.json(replies[Math.min(sent.length, replies.length) - 1]);
+  });
+  const run = runAssistantTurn(store, services, { history: [], message, board: { fen: START_FEN }, lang: 'en', ...extra });
+  return { sent, run };
+}
+
+const facts = { fen: START_FEN };
+const names = (tools: unknown) => (tools as Array<{ name?: string; function?: { name: string } }>).map((t) => t.name ?? t.function!.name);
+
+describe('requests as each AI service wants them', () => {
+  it('Claude: no temperature, the same tools all the way, and its thinking back untouched', async () => {
+    const thought = [
+      { type: 'thinking', thinking: '', signature: 'signed-1' },
+      { type: 'tool_use', id: 'toolu_1', name: 'get_position_facts', input: facts },
+    ];
+    const wrong = [{ type: 'thinking', thinking: '', signature: 'signed-2' }, { type: 'text', text: 'Play ⟨Qh5⟩.' }];
+    const { sent, run } = await ask(
+      { provider: 'anthropic', model: 'claude-sonnet-5-6', apiKey: 'dummy-anthropic-token' },
+      [{ content: thought }, { content: wrong }, { content: [{ type: 'text', text: 'Play ⟨e4⟩.' }] }],
+      'What is attacked here?',
+      { history: [{ role: 'assistant', text: 'Hello' }, { role: 'user', text: 'Hi' }, { role: 'assistant', text: 'Yes?' }] },
+    );
+    const { reply } = await run;
+    expect(reply.text).toBe('Play ⟨e4⟩.');
+
+    expect(sent).toHaveLength(3);
+    for (const { body } of sent) {
+      expect(body).not.toHaveProperty('temperature');
+      expect(body.max_tokens).toBeGreaterThan(8000);
+      const messages = body.messages as Array<{ role: string }>;
+      expect([messages[0].role, messages.at(-1)!.role]).toEqual(['user', 'user']);
+      // thinking is bound to the tools and the instructions it was made with
+      expect(body.tools).toEqual(sent[0].body.tools);
+      expect(body.system).toEqual(sent[0].body.system);
+    }
+    expect(names(sent[0].body.tools)).toContain('scout_opponent_weaknesses');
+    expect(names(sent[0].body.tools)).not.toContain('more_tools');
+    const last = sent[2].body.messages as Array<{ role: string; content: unknown }>;
+    expect(last.filter((m) => m.role === 'assistant').slice(-2).map((m) => m.content)).toEqual([thought, wrong]);
+    expect(last.at(-3)!.content).toMatchObject([{ type: 'tool_result', tool_use_id: 'toolu_1' }]);
+  });
+
+  it('OpenAI: the Responses API, with its own items back untouched', async () => {
+    const output = [
+      { type: 'reasoning', id: 'rs_1', encrypted_content: 'sealed', summary: [] },
+      { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'get_position_facts', arguments: JSON.stringify(facts) },
+    ];
+    const { sent, run } = await ask({ provider: 'openai', model: 'gpt-6-luna', apiKey: 'dummy-openai-token' }, [
+      { output },
+      { output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Nothing is attacked.' }] }] },
+    ]);
+    expect((await run).reply.text).toBe('Nothing is attacked.');
+
+    expect(sent.map((s) => s.url)).toEqual(Array(2).fill('https://api.openai.com/v1/responses'));
+    for (const { body } of sent) {
+      expect(Object.keys(body).sort()).toEqual(['input', 'max_output_tokens', 'model', 'store', 'tools']);
+      expect(body.store).toBe(false);
+      expect((body.tools as Json[])[0]).toMatchObject({ type: 'function', strict: false, parameters: { type: 'object' } });
+    }
+    const input = sent[1].body.input as Json[];
+    expect(input[0].role).toBe('developer');
+    expect(input.slice(-3)).toMatchObject([...output, { type: 'function_call_output', call_id: 'call_1' }]);
+    expect(typeof input.at(-1)!.output).toBe('string');
+  });
+
+  it('Ollama: its own address, the only one that can set a context where our tools fit', async () => {
+    const { sent, run } = await ask({ provider: 'ollama', model: 'gemma4:12b', baseUrl: 'http://127.0.0.1:11434/v1' }, [
+      { message: { content: '', tool_calls: [{ function: { name: 'get_position_facts', arguments: facts } }] }, done: true },
+      { message: { content: 'Nothing is attacked.' }, done: true },
+    ], 'Find my worst opening in my games, build a repertoire, plan a trip, start a tournament and make the board blue');
+    expect((await run).reply.text).toBe('Nothing is attacked.');
+
+    expect(sent.map((s) => s.url)).toEqual(Array(2).fill('http://127.0.0.1:11434/api/chat'));
+    expect(sent[0].body).toMatchObject({ stream: false, options: { num_ctx: 16384 } });
+    // what goes in must leave room for the answer: about four letters make a token
+    expect(JSON.stringify(sent[0].body).length / 4).toBeLessThan(12_000);
+    expect((sent[1].body.messages as Json[]).slice(-2)).toMatchObject([
+      { role: 'assistant', tool_calls: [{ function: { name: 'get_position_facts', arguments: facts } }] },
+      { role: 'tool', tool_name: 'get_position_facts' },
+    ]);
+  });
+
+  it('Gemini: a call that has an id gets its result with the same id', async () => {
+    const parts = [{ functionCall: { id: 'fn-7', name: 'get_position_facts', args: facts }, thoughtSignature: 'signed' }];
+    const { sent, run } = await ask({ provider: 'gemini', model: 'gemini-3.5-flash-lite', apiKey: 'dummy-gemini-token' }, [
+      { candidates: [{ content: { role: 'model', parts } }] },
+      { candidates: [{ content: { role: 'model', parts: [{ text: 'Nothing is attacked.' }] } }] },
+    ]);
+    expect((await run).reply.text).toBe('Nothing is attacked.');
+    const contents = sent[1].body.contents as Array<{ parts: Json[] }>;
+    expect(contents.at(-2)!.parts).toEqual(parts);
+    expect(contents.at(-1)!.parts).toMatchObject([{ functionResponse: { id: 'fn-7', name: 'get_position_facts' } }]);
+  });
+});
+
+describe('one turn of the Assistant', () => {
+  const local = { provider: 'lmstudio', model: 'local-model', baseUrl: 'http://127.0.0.1:1234/v1' } as const;
+  const says = (content: string): Json => ({ choices: [{ message: { content } }] });
+  const calls = (...list: Array<[string, Json]>): Json => ({
+    choices: [{ message: { content: '', tool_calls: list.map(([name, args], i) => ({ id: `c${i}`, function: { name, arguments: JSON.stringify(args) } })) } }],
+  });
+  const facts1 = calls(['get_position_facts', facts]);
+
+  it('gives the model a tool that the words of the message did not bring', async () => {
+    const { sent, run } = await ask(local, [calls(['more_tools', { names: ['scout_opponent_weaknesses', 'no_such_tool'] }]), says('Who is it?')], 'Turn the page');
+    const { reply } = await run;
+    expect(reply.text).toBe('Who is it?');
+    expect(reply.tools).toBeUndefined(); // not something the user has to see
+    expect(names(sent[0].body.tools)).not.toContain('scout_opponent_weaknesses');
+    expect(names(sent[0].body.tools)).toContain('more_tools');
+    expect(names(sent[1].body.tools)).toContain('scout_opponent_weaknesses');
+    expect((sent[1].body.messages as Json[]).at(-1)).toMatchObject({ role: 'tool', content: '{"added":["scout_opponent_weaknesses"]}' });
+  });
+
+  it('still has its eight steps after asking for tools, and says so when they were not enough', async () => {
+    const { sent, run } = await ask(local, [calls(['more_tools', { names: ['scout_opponent_weaknesses'] }]), facts1]);
+    const { reply } = await run;
+    expect(sent).toHaveLength(9);
+    expect(reply.tools).toHaveLength(8);
+    expect(reply.text).toContain('continue');
+  });
+
+  it('does not go round for ever with a model that asks for tools that do not exist', async () => {
+    const { sent, run } = await ask(local, [calls(['more_tools', { names: ['magic'] }])]);
+    await expect(run).rejects.toThrow('δεν έδωσε απάντηση');
+    expect(sent).toHaveLength(8);
+  });
+
+  it('asks once more when the model says nothing, and never answers "Done." when nothing was done', async () => {
+    const again = await ask(local, [says(''), says('Here I am.')]);
+    expect((await again.run).reply.text).toBe('Here I am.');
+    const silent = await ask(local, [says('')]);
+    await expect(silent.run).rejects.toThrow('δεν έδωσε απάντηση');
+    expect(silent.sent).toHaveLength(2);
+    const worked = await ask(local, [facts1, says('')]);
+    expect((await worked.run).reply.text).toBe('Done.');
+  });
+
+  it('answers in the language of the message, and names the language of the app for bare moves', async () => {
+    const { sent, run } = await ask(local, [says('Hola')], '¿Qué está atacado aquí?', { uiLanguage: 'Español' });
+    await run;
+    const system = String((sent[0].body.messages as Json[])[0].content);
+    expect(system).toContain("in the language of the user's latest message");
+    expect(system).toContain('reply in Español');
+  });
+});
+
+describe('what the user reads when the service refuses', () => {
+  const refused = async (status: number, body: unknown, config: Config = { provider: 'openrouter', model: 'm', apiKey: 'dummy-openrouter-token' }) => {
+    const { run, sent } = await ask(config, [{}]);
+    await run.catch(() => undefined);
+    vi.stubGlobal('fetch', async () => {
+      if (!status) throw new TypeError('fetch failed');
+      return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+    });
+    expect(sent.length).toBeGreaterThan(0);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-providers-'));
+    dirs.push(dir);
+    const store = new AssistantConfigStore(dir);
+    store.update({ enabled: true, ...config });
+    return runAssistantTurn(store, services, { history: [], message: 'What is attacked here?', board: { fen: START_FEN }, lang: 'en' }).then(
+      () => 'no error',
+      (e: Error) => e.message,
+    );
+  };
+
+  it('says what to do about it, in words that the page can translate', async () => {
+    const en = JSON.parse(fs.readFileSync('src/web/locales/server/en.json', 'utf8')) as Record<string, string>;
+    const cases: Array<[number, unknown, string]> = [
+      [401, { error: { message: 'invalid x-api-key' } }, 'κλειδί'],
+      [400, { error: { message: 'API key not valid. Please pass a valid API key.' } }, 'κλειδί'],
+      [400, { error: { message: 'Your credit balance is too low' } }, 'υπόλοιπο'],
+      [404, { error: { message: 'model: claude-sonnet-4-5' } }, 'μοντέλο'],
+      [200, '<html>Welcome to the hotel WiFi</html>', 'επικοινωνίας'],
+    ];
+    for (const [status, body, word] of cases) {
+      const text = await refused(status, body);
+      expect(text, `${status}`).toContain(word);
+      expect(en[text] ?? en[text.replace(/HTTP \d+/, 'HTTP {0}')], text).toBeTruthy();
+    }
+  });
+
+  it('never shows the key', async () => {
+    const text = await refused(400, { error: { message: 'bad request for dummy-openrouter-token' } });
+    expect(text).toBe('HTTP 400: bad request for ***');
+  });
+});
+
+describe('the values that a model gives to a tool', () => {
+  const registry = createToolRegistry(services);
+  const fit = (tool: string, args: Json) => fitArguments(registry.get(tool)!.schema, args);
+
+  it('"Black", "Round Robin" or "new board" are the words of the schema, at any depth', () => {
+    expect(fit('build_repertoire_preview', { side: 'Black', style: 'AGGRESSIVE', elo: '1500' })).toEqual({ side: 'black', style: 'aggressive', elo: 1500 });
+    expect(fit('create_private_tournament', { format: 'Round Robin' })).toEqual({ format: 'round-robin' });
+    expect(fit('open_app_section', { section: 'New board' })).toEqual({ section: 'new_board' });
+    expect(fit('board_edit_game', { treeOp: 'make mainline', pieces: { white: ['Ke1'], black: ['Ke8'], turn: 'Black' } })).toEqual({
+      treeOp: 'make_mainline',
+      pieces: { white: ['Ke1'], black: ['Ke8'], turn: 'black' },
+    });
+    expect(fit('board_draw_shapes', { squares: [{ square: 'e4', color: 'Red' }] })).toEqual({ squares: [{ square: 'e4', color: 'red' }] });
+  });
+
+  it('a word that is not there is refused, never taken for White; an empty one is no value', () => {
+    expect(() => fit('start_bot_game', { color: 'purple' })).toThrow('color must be one of: white, black, random');
+    expect(() => fit('find_gm_specialists', { side: ['black'] })).toThrow('side must be one of: white, black');
+    expect(fit('start_bot_game', { color: '', blindfold: null })).toEqual({ blindfold: null });
+    // a theme of the whole app in the place of the board: the tool knows what to do
+    expect(fit('change_app_settings', { boardTheme: 'dark' })).toEqual({ boardTheme: 'dark' });
+  });
+});

@@ -488,6 +488,7 @@
   "SVG path: αριθμός στη θέση {0}": "SVG path: number at position {0}",
   "SVG path: εντολή {0}": "SVG path: command {0}",
   "Δεν είναι έτοιμη η αποθήκευση τουρνουά.": "Tournament storage is not ready.",
+  "Το μοντέλο AI δεν έδωσε απάντηση. Δοκίμασε ξανά ή πες το με άλλα λόγια.": "The AI model gave no answer. Try again or say it in other words.",
   "Ο πάροχος AI δεν δέχτηκε το κλειδί. Έλεγξέ το στις Ρυθμίσεις. (HTTP {0})": "The AI service did not accept the key. Check it in Settings. (HTTP {0})",
   "Ο λογαριασμός σου στον πάροχο AI δεν έχει υπόλοιπο. (HTTP {0})": "Your account at the AI service has no credit left. (HTTP {0})",
   "Το μοντέλο AI δεν βρέθηκε. Διάλεξε άλλο στις Ρυθμίσεις. (HTTP 404)": "The AI model was not found. Choose another one in Settings. (HTTP 404)",
