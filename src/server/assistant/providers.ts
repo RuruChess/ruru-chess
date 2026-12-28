@@ -2,7 +2,9 @@
  * Lightweight zero-SDK multi-provider LLM client for Ruru Assistant.
  * Supports:
  * - Google Gemini API (native v1beta REST, key in `x-goog-api-key` header, tool calling)
- * - OpenAI / OpenRouter / Ollama / LM Studio / Custom OpenAI-compatible (`/v1/chat/completions`, tool calling)
+ * - OpenAI (`/v1/responses`, tool calling)
+ * - OpenRouter / LM Studio / Custom OpenAI-compatible (`/v1/chat/completions`, tool calling)
+ * - Ollama (`/api/chat`, tool calling)
  * - Anthropic Claude API (`/v1/messages`, tool calling)
  * Strict secret scrubbing guarantees API keys never appear in error messages or logs.
  */
@@ -28,7 +30,7 @@ export interface LlmImagePart {
 export type LlmTurnMessage =
   | { role: 'system'; content: string }
   | { role: 'user'; content: string; images?: LlmImagePart[] }
-  | { role: 'assistant'; content: string; toolCalls?: LlmToolCall[]; rawGeminiParts?: Array<Record<string, unknown>> }
+  | { role: 'assistant'; content: string; toolCalls?: LlmToolCall[]; rawParts?: Array<Record<string, unknown>> }
   | { role: 'tool'; toolCallId: string; name: string; content: string };
 
 /** Build Gemini user turn parts (`text` + optional `inlineData` images). */
@@ -88,8 +90,8 @@ export interface LlmCallOptions {
 export interface LlmCallResult {
   text: string;
   toolCalls: LlmToolCall[];
-  /** Verbatim Gemini model turn parts (preserves Gemini 3.x thoughtSignature on functionCall parts). */
-  rawGeminiParts?: Array<Record<string, unknown>>;
+  /** The turn of the model exactly as it came. It goes back unchanged with the tool results: signatures and thinking belong to it. */
+  rawParts?: Array<Record<string, unknown>>;
 }
 
 function scrubSecret(msg: string, secret: string): string {
@@ -109,6 +111,12 @@ function safeParseJsonObj(raw: unknown): Record<string, unknown> {
   }
   return {};
 }
+
+/** A model on this computer may need minutes for the first answer. */
+const LOCAL_TIMEOUT_MS = 290_000;
+
+/** Today's models think before they answer, and their thinking counts in the limit of the answer. */
+const THINKING_ROOM = 8000;
 
 const RETRYABLE_HTTP = new Set([429, 502, 503, 504]);
 
@@ -130,11 +138,30 @@ function sleepAbortable(ms: number, signal?: AbortSignal | null): Promise<void> 
   });
 }
 
+/** What the user reads when a request is refused: what to do about it, and the code. */
+function refusal(status: number, detail: string, raw: string): string {
+  if (status === 401 || status === 403 || /api key not valid/i.test(detail)) {
+    return `Ο πάροχος AI δεν δέχτηκε το κλειδί. Έλεγξέ το στις Ρυθμίσεις. (HTTP ${status})`;
+  }
+  if (status === 402 || /credit balance|insufficient_quota/i.test(raw)) {
+    return `Ο λογαριασμός σου στον πάροχο AI δεν έχει υπόλοιπο. (HTTP ${status})`;
+  }
+  if (status === 404) return 'Το μοντέλο AI δεν βρέθηκε. Διάλεξε άλλο στις Ρυθμίσεις. (HTTP 404)';
+  if (status === 429) {
+    const seconds = /retry in\s+(\d+(?:\.\d+)?)s/i.exec(detail)?.[1];
+    return seconds
+      ? `Έφτασες το όριο του παρόχου AI. Δοκίμασε ξανά σε ${Math.ceil(Number(seconds))} δευτερόλεπτα. (HTTP 429)`
+      : 'Έφτασες το όριο του παρόχου AI. Δοκίμασε ξανά σε λίγο. (HTTP 429)';
+  }
+  if (status >= 500) return `Ο πάροχος AI έχει πρόβλημα αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο. (HTTP ${status})`;
+  return `HTTP ${status}: ${detail}`;
+}
+
 async function fetchJsonWithTimeout(
   url: string,
   init: RequestInit,
   apiKey: string,
-  timeoutMs = 60_000,
+  timeoutMs = 120_000,
   opts: { retry429?: boolean } = {},
 ): Promise<Record<string, unknown>> {
   const MAX_ATTEMPTS = 3;
@@ -158,16 +185,7 @@ async function fetchJsonWithTimeout(
         } catch {
           // plain text error
         }
-        const cleanDetail =
-          res.status === 429
-            ? (() => {
-                const retrySec = /retry in\s+(\d+(?:\.\d+)?)s/i.exec(detail)?.[1];
-                return retrySec
-                  ? `Rate limit reached (retry in ${Math.ceil(Number(retrySec))}s).`
-                  : 'Rate limit reached. Wait a few seconds and try again.';
-              })()
-            : detail;
-        const err = new Error(scrubSecret(`HTTP ${res.status}: ${cleanDetail}`, apiKey));
+        const err = new Error(scrubSecret(refusal(res.status, detail, text), apiKey));
         const shouldRetry =
           RETRYABLE_HTTP.has(res.status) &&
           (res.status !== 429 || opts.retry429 !== false) &&
@@ -192,7 +210,15 @@ async function fetchJsonWithTimeout(
         await sleepAbortable(BACKOFF_MS[attempt] ?? 1600, init.signal);
         continue;
       }
-      throw new Error(scrubSecret(e.message || 'Σφάλμα επικοινωνίας με τον πάροχο AI.', apiKey));
+      if (/fetch failed|ECONNRESET|ETIMEDOUT/i.test(e.message)) {
+        throw new Error(
+          /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/]/.test(url)
+            ? 'Το πρόγραμμα AI σε αυτόν τον υπολογιστή δεν απαντά. Άνοιξέ το και δοκίμασε ξανά.'
+            : 'Δεν υπάρχει σύνδεση με τον πάροχο AI. Έλεγξε το internet και δοκίμασε ξανά.',
+        );
+      }
+      if (!e.message || e instanceof SyntaxError) throw new Error('Σφάλμα επικοινωνίας με τον πάροχο AI.');
+      throw new Error(scrubSecret(e.message, apiKey));
     } finally {
       clearTimeout(timer);
     }
@@ -215,9 +241,8 @@ async function callGemini(opts: LlmCallOptions): Promise<LlmCallResult> {
     } else if (m.role === 'user') {
       contents.push({ role: 'user', parts: buildGeminiUserParts(m.content, m.images) });
     } else if (m.role === 'assistant') {
-      if (m.rawGeminiParts?.length) {
-        // Send verbatim Gemini model turn parts back so thoughtSignature is preserved untouched (no synthetic signatures)
-        contents.push({ role: 'model', parts: m.rawGeminiParts });
+      if (m.rawParts?.length) {
+        contents.push({ role: 'model', parts: m.rawParts });
       } else {
         const parts: Array<Record<string, unknown>> = [];
         if (m.content) parts.push({ text: m.content });
@@ -236,7 +261,7 @@ async function callGemini(opts: LlmCallOptions): Promise<LlmCallResult> {
       } catch {
         respObj = { result: m.content };
       }
-      const frPart = { functionResponse: { name: m.name, response: respObj } };
+      const frPart = { functionResponse: { ...(m.toolCallId.startsWith('gem_') ? {} : { id: m.toolCallId }), name: m.name, response: respObj } };
       const prev = contents[contents.length - 1];
       if (prev && prev.role === 'user' && prev.parts.length > 0 && prev.parts.every((p) => 'functionResponse' in p)) {
         prev.parts.push(frPart);
@@ -250,7 +275,7 @@ async function callGemini(opts: LlmCallOptions): Promise<LlmCallResult> {
     contents,
     generationConfig: {
       temperature: opts.temperature ?? 0.35,
-      maxOutputTokens: opts.maxTokens ?? 1400,
+      maxOutputTokens: opts.maxTokens,
       ...(opts.jsonMode ? { responseMimeType: 'application/json' } : {}),
     },
   };
@@ -294,10 +319,10 @@ async function callGemini(opts: LlmCallOptions): Promise<LlmCallResult> {
   for (const part of parts) {
     if (typeof part.text === 'string' && part.text && part.thought !== true) texts.push(part.text);
     if (part.functionCall && typeof part.functionCall === 'object') {
-      const fc = part.functionCall as { name?: string; args?: unknown };
+      const fc = part.functionCall as { id?: string; name?: string; args?: unknown };
       if (fc.name) {
         toolCalls.push({
-          id: `gem_${++tcSeq}_${fc.name}`,
+          id: fc.id || `gem_${++tcSeq}_${fc.name}`,
           name: fc.name,
           arguments: safeParseJsonObj(fc.args),
         });
@@ -307,11 +332,118 @@ async function callGemini(opts: LlmCallOptions): Promise<LlmCallResult> {
   return {
     text: texts.join('\n').trim(),
     toolCalls,
-    ...(parts.length ? { rawGeminiParts: parts } : {}),
+    ...(parts.length ? { rawParts: parts } : {}),
   };
 }
 
-/** Call OpenAI / OpenRouter / Ollama / LM Studio / Custom OpenAI-compatible `/chat/completions`. */
+/** Call OpenAI `/v1/responses`: its current models take tools only there. */
+async function callOpenAi(opts: LlmCallOptions): Promise<LlmCallResult> {
+  const input: Array<Record<string, unknown>> = [];
+  for (const m of opts.messages) {
+    if (m.role === 'system') {
+      input.push({ role: 'developer', content: m.content });
+    } else if (m.role === 'user') {
+      const images = (m.images ?? []).filter((img) => img.dataBase64);
+      input.push({
+        role: 'user',
+        content: images.length
+          ? [
+              { type: 'input_text', text: m.content },
+              ...images.map((img) => ({ type: 'input_image', image_url: `data:${img.mimeType || 'image/png'};base64,${img.dataBase64}` })),
+            ]
+          : m.content,
+      });
+    } else if (m.role === 'tool') {
+      input.push({ type: 'function_call_output', call_id: m.toolCallId, output: m.content });
+    } else if (m.rawParts?.length) {
+      input.push(...m.rawParts);
+    } else if (m.content) {
+      input.push({ role: 'assistant', content: m.content });
+    }
+  }
+
+  const data = await fetchJsonWithTimeout(
+    `${opts.baseUrl}/responses`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opts.apiKey}` },
+      body: JSON.stringify({
+        model: opts.model,
+        input,
+        store: false,
+        max_output_tokens: opts.maxTokens,
+        ...(opts.tools?.length ? { tools: opts.tools.map((t) => ({ type: 'function', ...t, strict: false })) } : {}),
+        ...(opts.jsonMode ? { text: { format: { type: 'json_object' } }, reasoning: { effort: 'low' } } : {}),
+      }),
+      signal: opts.signal,
+    },
+    opts.apiKey,
+  );
+
+  const output = Array.isArray(data.output) ? (data.output as Array<Record<string, unknown>>) : [];
+  const texts: string[] = [];
+  const toolCalls: LlmToolCall[] = [];
+  for (const item of output) {
+    if (item.type === 'function_call') {
+      toolCalls.push({ id: String(item.call_id), name: String(item.name), arguments: safeParseJsonObj(item.arguments) });
+    } else if (item.type === 'message' && Array.isArray(item.content)) {
+      for (const c of item.content as Array<Record<string, unknown>>) {
+        if (c.type === 'output_text' && typeof c.text === 'string') texts.push(c.text);
+      }
+    }
+  }
+  return { text: texts.join('\n').trim(), toolCalls, ...(output.length ? { rawParts: output } : {}) };
+}
+
+/**
+ * Call Ollama at its own `/api/chat`. Its OpenAI-like address cannot set the size of the context, and on most computers
+ * that is 4k: less than our tools alone.
+ */
+async function callOllama(opts: LlmCallOptions): Promise<LlmCallResult> {
+  const messages = opts.messages.map((m) => {
+    if (m.role === 'user') {
+      const images = (m.images ?? []).map((img) => img.dataBase64).filter(Boolean);
+      return { role: 'user', content: m.content, ...(images.length ? { images } : {}) };
+    }
+    if (m.role === 'tool') return { role: 'tool', tool_name: m.name, content: m.content };
+    if (m.role === 'assistant' && m.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        content: m.content,
+        tool_calls: m.toolCalls.map((tc) => ({ type: 'function', function: { name: tc.name, arguments: tc.arguments } })),
+      };
+    }
+    return { role: m.role, content: m.content };
+  });
+
+  const data = await fetchJsonWithTimeout(
+    `${opts.baseUrl.replace(/\/v1$/, '')}/api/chat`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: opts.model,
+        messages,
+        stream: false,
+        options: { num_ctx: 16_384, num_predict: opts.maxTokens, temperature: opts.temperature ?? 0.35 },
+        ...(opts.tools?.length ? { tools: opts.tools.map((t) => ({ type: 'function', function: t })) } : {}),
+        ...(opts.jsonMode ? { format: 'json' } : {}),
+      }),
+      signal: opts.signal,
+    },
+    '',
+    LOCAL_TIMEOUT_MS,
+  );
+
+  const msg = (data.message ?? {}) as { content?: unknown; tool_calls?: Array<{ function?: { name?: string; arguments?: unknown } }> };
+  const toolCalls: LlmToolCall[] = [];
+  for (const { function: fn } of msg.tool_calls ?? []) {
+    if (fn?.name) toolCalls.push({ id: `oll_${toolCalls.length + 1}`, name: fn.name, arguments: safeParseJsonObj(fn.arguments) });
+  }
+  return { text: typeof msg.content === 'string' ? msg.content.trim() : '', toolCalls };
+}
+
+/** Call OpenRouter / LM Studio / Custom OpenAI-compatible `/chat/completions`. */
 async function callOpenAiCompatible(opts: LlmCallOptions): Promise<LlmCallResult> {
   const base = opts.baseUrl.replace(/\/+$/, '');
   const endpoint = base.endsWith('/v1') ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
@@ -346,7 +478,7 @@ async function callOpenAiCompatible(opts: LlmCallOptions): Promise<LlmCallResult
     model: opts.model,
     messages,
     temperature: opts.temperature ?? 0.35,
-    max_tokens: opts.maxTokens ?? 1400,
+    max_tokens: opts.maxTokens,
   };
   if (opts.tools?.length) {
     body.tools = opts.tools.map((t) => ({
@@ -354,7 +486,7 @@ async function callOpenAiCompatible(opts: LlmCallOptions): Promise<LlmCallResult
       function: { name: t.name, description: t.description, parameters: t.parameters },
     }));
   }
-  if (opts.jsonMode && opts.provider !== 'ollama' && opts.provider !== 'lmstudio') {
+  if (opts.jsonMode && opts.provider !== 'lmstudio') {
     body.response_format = { type: 'json_object' };
   }
 
@@ -369,6 +501,7 @@ async function callOpenAiCompatible(opts: LlmCallOptions): Promise<LlmCallResult
     endpoint,
     { method: 'POST', headers, body: JSON.stringify(body), signal: opts.signal },
     opts.apiKey,
+    opts.provider === 'lmstudio' ? LOCAL_TIMEOUT_MS : undefined,
   );
 
   const choices = Array.isArray(data.choices) ? (data.choices as Array<Record<string, unknown>>) : [];
@@ -403,13 +536,12 @@ async function callAnthropic(opts: LlmCallOptions): Promise<LlmCallResult> {
     } else if (m.role === 'user') {
       messages.push({ role: 'user', content: buildAnthropicUserBlocks(m.content, m.images) });
     } else if (m.role === 'assistant') {
-      const blocks: Array<Record<string, unknown>> = [];
+      let blocks: Array<Record<string, unknown>> = [];
       if (m.content) blocks.push({ type: 'text', text: m.content });
-      if (m.toolCalls?.length) {
-        for (const tc of m.toolCalls) {
-          blocks.push({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.arguments });
-        }
+      for (const tc of m.toolCalls ?? []) {
+        blocks.push({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.arguments });
       }
+      if (m.rawParts?.length) blocks = m.rawParts;
       if (blocks.length) messages.push({ role: 'assistant', content: blocks });
     } else if (m.role === 'tool') {
       const prev = messages[messages.length - 1];
@@ -422,11 +554,13 @@ async function callAnthropic(opts: LlmCallOptions): Promise<LlmCallResult> {
     }
   }
 
+  // No temperature: the models since Claude 4.7 refuse it. The cache makes the tools cheap from the second step on.
   const body: Record<string, unknown> = {
     model: opts.model,
-    max_tokens: opts.maxTokens ?? 1400,
-    temperature: opts.temperature ?? 0.35,
+    max_tokens: opts.maxTokens,
     messages,
+    cache_control: { type: 'ephemeral' },
+    ...(opts.jsonMode ? { output_config: { effort: 'low' } } : {}),
   };
   if (systemParts.length) body.system = systemParts.join('\n\n');
   if (opts.tools?.length) {
@@ -465,7 +599,7 @@ async function callAnthropic(opts: LlmCallOptions): Promise<LlmCallResult> {
       });
     }
   }
-  return { text: texts.join('\n').trim(), toolCalls };
+  return { text: texts.join('\n').trim(), toolCalls, ...(blocks.length ? { rawParts: blocks } : {}) };
 }
 
 /** Unified entry point for all supported LLM providers (validates URL & key before any request). */
@@ -476,9 +610,11 @@ export async function callLlmProvider(opts: LlmCallOptions): Promise<LlmCallResu
   if (preset.needsKey && !opts.apiKey.trim()) {
     throw new Error('Δεν έχει ρυθμιστεί API key για τον επιλεγμένο πάροχο AI.');
   }
-  const normalized: LlmCallOptions = { ...opts, baseUrl: urlCheck.url };
+  const normalized: LlmCallOptions = { ...opts, baseUrl: urlCheck.url, maxTokens: (opts.maxTokens ?? 1400) + THINKING_ROOM };
   if (opts.provider === 'gemini') return callGemini(normalized);
   if (opts.provider === 'anthropic') return callAnthropic(normalized);
+  if (opts.provider === 'ollama') return callOllama(normalized);
+  if (new URL(urlCheck.url).hostname === 'api.openai.com') return callOpenAi(normalized);
   return callOpenAiCompatible(normalized);
 }
 
@@ -591,7 +727,7 @@ function extForMime(mime: string): string {
 /**
  * Transcribe a short spoken chess command or prompt via the user's configured provider:
  * - Gemini: native audio `inlineData` on `generateContent` (multilingual, chess-aware prompt, auto 503 retry).
- * - OpenAI: Whisper (`/audio/transcriptions`) with chess notation hint prompt.
+ * - OpenAI: `/audio/transcriptions` with chess notation hint prompt.
  */
 export async function transcribeAudioWithProvider(opts: {
   provider: AssistantProviderId;
@@ -638,7 +774,7 @@ export async function transcribeAudioWithProvider(opts: {
       ],
       generationConfig: {
         temperature: 0,
-        maxOutputTokens: 320,
+        maxOutputTokens: 320 + THINKING_ROOM,
       },
     };
 
@@ -674,9 +810,9 @@ export async function transcribeAudioWithProvider(opts: {
     const form = new FormData();
     const blob = new Blob([buf], { type: mime });
     form.append('file', blob, `voice.${extForMime(mime)}`);
-    form.append('model', 'whisper-1');
+    form.append('model', 'gpt-transcribe');
     if (opts.langHint && /^[a-z]{2}$/i.test(opts.langHint.trim())) {
-      form.append('language', opts.langHint.trim().toLowerCase());
+      form.append('languages[]', opts.langHint.trim().toLowerCase());
     }
     form.append('prompt', 'Chess moves and commands: e4, d4, Nf3, Nc6, Bc4, O-O, O-O-O, Stockfish, Leela, Maia, Sicilian, Caro-Kann.');
 
@@ -688,7 +824,7 @@ export async function transcribeAudioWithProvider(opts: {
     });
     const raw = await res.text();
     if (!res.ok) {
-      throw new Error(scrubSecret(`HTTP ${res.status}: ${raw.slice(0, 240)}`, key));
+      throw new Error(scrubSecret(refusal(res.status, raw.slice(0, 240), raw), key));
     }
     let parsed: Record<string, unknown> = {};
     try {

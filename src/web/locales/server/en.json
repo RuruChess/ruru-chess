@@ -487,5 +487,13 @@
   "Glicko-2: δεν συγκλίνει η μεταβλητότητα": "Glicko-2: volatility did not converge",
   "SVG path: αριθμός στη θέση {0}": "SVG path: number at position {0}",
   "SVG path: εντολή {0}": "SVG path: command {0}",
-  "Δεν είναι έτοιμη η αποθήκευση τουρνουά.": "Tournament storage is not ready."
+  "Δεν είναι έτοιμη η αποθήκευση τουρνουά.": "Tournament storage is not ready.",
+  "Ο πάροχος AI δεν δέχτηκε το κλειδί. Έλεγξέ το στις Ρυθμίσεις. (HTTP {0})": "The AI service did not accept the key. Check it in Settings. (HTTP {0})",
+  "Ο λογαριασμός σου στον πάροχο AI δεν έχει υπόλοιπο. (HTTP {0})": "Your account at the AI service has no credit left. (HTTP {0})",
+  "Το μοντέλο AI δεν βρέθηκε. Διάλεξε άλλο στις Ρυθμίσεις. (HTTP 404)": "The AI model was not found. Choose another one in Settings. (HTTP 404)",
+  "Έφτασες το όριο του παρόχου AI. Δοκίμασε ξανά σε {0} δευτερόλεπτα. (HTTP 429)": "You reached the limit of the AI service. Try again in {0} seconds. (HTTP 429)",
+  "Έφτασες το όριο του παρόχου AI. Δοκίμασε ξανά σε λίγο. (HTTP 429)": "You reached the limit of the AI service. Try again in a little while. (HTTP 429)",
+  "Ο πάροχος AI έχει πρόβλημα αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο. (HTTP {0})": "The AI service has a problem right now. Try again in a little while. (HTTP {0})",
+  "Το πρόγραμμα AI σε αυτόν τον υπολογιστή δεν απαντά. Άνοιξέ το και δοκίμασε ξανά.": "The AI program on this computer does not answer. Open it and try again.",
+  "Δεν υπάρχει σύνδεση με τον πάροχο AI. Έλεγξε το internet και δοκίμασε ξανά.": "No connection to the AI service. Check your internet and try again."
 }

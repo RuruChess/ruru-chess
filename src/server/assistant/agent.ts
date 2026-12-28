@@ -284,13 +284,14 @@ export async function runAssistantTurn(
   const messages: LlmTurnMessage[] = [
     { role: 'system', content: buildSystemPrompt(effectiveLang, input.board, inferredSide) },
   ];
-  for (const h of input.history.slice(-10)) {
-    messages.push({ role: h.role, content: h.text });
-  }
+  // A conversation starts with the user: Claude refuses anything else
+  const history = input.history.slice(-10);
+  while (history[0]?.role === 'assistant') history.shift();
+  for (const h of history) messages.push({ role: h.role, content: h.text });
   messages.push({ role: 'user', content: input.message });
 
   let finalText = '';
-  let lastRawGeminiParts: Array<Record<string, unknown>> | undefined;
+  let lastRawParts: Array<Record<string, unknown>> | undefined;
   const MAX_ROUNDS = 8;
   let stepCounter = 0;
 
@@ -308,7 +309,7 @@ export async function runAssistantTurn(
 
     if (!res.toolCalls.length) {
       finalText = res.text;
-      lastRawGeminiParts = res.rawGeminiParts;
+      lastRawParts = res.rawParts;
       break;
     }
 
@@ -316,7 +317,7 @@ export async function runAssistantTurn(
       role: 'assistant',
       content: res.text,
       toolCalls: res.toolCalls,
-      ...(res.rawGeminiParts ? { rawGeminiParts: res.rawGeminiParts } : {}),
+      ...(res.rawParts ? { rawParts: res.rawParts } : {}),
     });
 
     for (const tc of res.toolCalls) {
@@ -384,7 +385,7 @@ export async function runAssistantTurn(
       messages.push({
         role: 'assistant',
         content: finalText,
-        ...(lastRawGeminiParts ? { rawGeminiParts: lastRawGeminiParts } : {}),
+        ...(lastRawParts ? { rawParts: lastRawParts } : {}),
       });
       messages.push({ role: 'user', content: correctionPrompt });
 

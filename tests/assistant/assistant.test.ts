@@ -341,9 +341,9 @@ describe('Agent loop: anti-hallucination retry, confirmation cards & JSON repert
     const store = new AssistantConfigStore(dir);
     store.update({
       enabled: true,
-      provider: 'ollama',
-      baseUrl: 'http://127.0.0.1:11434',
-      model: 'qwen2.5:14b',
+      provider: 'lmstudio',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+      model: 'local-model',
     });
 
     let callCount = 0;
@@ -434,9 +434,9 @@ describe('Agent loop: anti-hallucination retry, confirmation cards & JSON repert
     const store = new AssistantConfigStore(dir);
     store.update({
       enabled: true,
-      provider: 'ollama',
-      baseUrl: 'http://127.0.0.1:11434',
-      model: 'qwen2.5:14b',
+      provider: 'lmstudio',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+      model: 'local-model',
     });
 
     const pgn = [
@@ -753,9 +753,9 @@ describe('Agent loop: anti-hallucination retry, confirmation cards & JSON repert
     const store = new AssistantConfigStore(dir);
     store.update({
       enabled: true,
-      provider: 'ollama',
-      baseUrl: 'http://127.0.0.1:11434',
-      model: 'qwen2.5:14b',
+      provider: 'lmstudio',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+      model: 'local-model',
     });
 
     let seenSystemPrompt = '';
@@ -796,9 +796,9 @@ describe('Agent loop: anti-hallucination retry, confirmation cards & JSON repert
     const store = new AssistantConfigStore(dir);
     store.update({
       enabled: true,
-      provider: 'ollama',
-      baseUrl: 'http://127.0.0.1:11434',
-      model: 'qwen2.5:14b',
+      provider: 'lmstudio',
+      baseUrl: 'http://127.0.0.1:1234/v1',
+      model: 'local-model',
     });
 
     const twoChaptersPgn = [

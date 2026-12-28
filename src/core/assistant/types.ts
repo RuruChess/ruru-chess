@@ -27,7 +27,7 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProviderPreset[] = [
     needsBaseUrl: false,
     defaultBaseUrl: 'https://generativelanguage.googleapis.com',
     defaultModel: 'gemini-3.5-flash-lite',
-    models: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-pro'],
+    models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash'],
   },
   {
     id: 'openai',
@@ -36,8 +36,8 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProviderPreset[] = [
     needsKey: true,
     needsBaseUrl: false,
     defaultBaseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4.1-mini',
-    models: ['gpt-4.1-mini', 'gpt-4.1', 'o4-mini', 'gpt-4o-mini'],
+    defaultModel: 'gpt-6-luna',
+    models: ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.3-astra'],
   },
   {
     id: 'anthropic',
@@ -46,8 +46,8 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProviderPreset[] = [
     needsKey: true,
     needsBaseUrl: false,
     defaultBaseUrl: 'https://api.anthropic.com',
-    defaultModel: 'claude-sonnet-4-5',
-    models: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-1'],
+    defaultModel: 'claude-sonnet-5-6',
+    models: ['claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-opus-5-6'],
   },
   {
     id: 'openrouter',
@@ -56,8 +56,8 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProviderPreset[] = [
     needsKey: true,
     needsBaseUrl: false,
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'google/gemini-2.5-flash',
-    models: ['google/gemini-2.5-flash', 'anthropic/claude-sonnet-4.5', 'openai/gpt-4.1-mini'],
+    defaultModel: 'google/gemini-3.5-flash-lite',
+    models: ['google/gemini-3.5-flash-lite', 'anthropic/claude-sonnet-5.6', 'openai/gpt-6-luna'],
   },
   {
     id: 'ollama',
@@ -66,8 +66,8 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProviderPreset[] = [
     needsKey: false,
     needsBaseUrl: true,
     defaultBaseUrl: 'http://127.0.0.1:11434',
-    defaultModel: 'qwen2.5:14b',
-    models: ['qwen2.5:14b', 'qwen2.5:7b', 'llama3.1:8b', 'gemma3:12b'],
+    defaultModel: 'gemma4:12b',
+    models: ['gemma4:12b', 'qwen3:8b', 'gpt-oss:20b'],
     localOnly: true,
   },
   {
@@ -88,7 +88,7 @@ export const ASSISTANT_PROVIDERS: readonly AssistantProviderPreset[] = [
     needsKey: true,
     needsBaseUrl: true,
     defaultBaseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4.1-mini',
+    defaultModel: 'gpt-6-luna',
     models: [],
   },
 ];

@@ -793,7 +793,10 @@ describe('Phase 4.5: Multimodal Vision, Vision Diagram Recovery, Smart Warning C
       if (u.includes('anthropic')) {
         return new Response(JSON.stringify({ content: [{ type: 'text', text: '{"ok":2}' }] }), { status: 200 });
       }
-      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '{"ok":3}' } }] }), { status: 200 });
+      if (u.includes('openai')) {
+        return new Response(JSON.stringify({ output: [{ type: 'message', content: [{ type: 'output_text', text: '{"ok":3}' }] }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '{"ok":4}' } }] }), { status: 200 });
     });
 
     await callLlmProvider({
@@ -805,25 +808,34 @@ describe('Phase 4.5: Multimodal Vision, Vision Diagram Recovery, Smart Warning C
     });
     await callLlmProvider({
       provider: 'anthropic',
-      model: 'claude-3-5-haiku-latest',
+      model: 'claude-haiku-5-5',
       baseUrl: 'https://api.anthropic.com',
       apiKey: 'dummy-anthropic-token',
       messages: [{ role: 'user', content: 'Diagram', images: [sampleImg] }],
     });
     await callLlmProvider({
       provider: 'openai',
-      model: 'gpt-4o-mini',
+      model: 'gpt-6-luna',
       baseUrl: 'https://api.openai.com/v1',
       apiKey: 'dummy-openai-token',
       messages: [{ role: 'user', content: 'Diagram', images: [sampleImg] }],
     });
+    await callLlmProvider({
+      provider: 'openrouter',
+      model: 'google/gemini-3.5-flash-lite',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      apiKey: 'dummy-openrouter-token',
+      messages: [{ role: 'user', content: 'Diagram', images: [sampleImg] }],
+    });
 
-    expect(sentBodies).toHaveLength(3);
+    expect(sentBodies).toHaveLength(4);
     const gemContents = sentBodies[0].contents as Array<{ parts: Array<Record<string, unknown>> }>;
     expect(gemContents[0].parts[1]).toEqual({ inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } });
     const antMsgs = sentBodies[1].messages as Array<{ content: Array<Record<string, unknown>> }>;
     expect(antMsgs[0].content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } });
-    const oaiMsgs = sentBodies[2].messages as Array<{ content: Array<Record<string, unknown>> }>;
+    const oaiInput = sentBodies[2].input as Array<{ content: Array<Record<string, unknown>> }>;
+    expect(oaiInput[0].content[1]).toEqual({ type: 'input_image', image_url: 'data:image/png;base64,iVBORw0KGgo=' });
+    const oaiMsgs = sentBodies[3].messages as Array<{ content: Array<Record<string, unknown>> }>;
     expect(oaiMsgs[0].content[1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } });
   });
 
