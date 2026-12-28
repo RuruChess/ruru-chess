@@ -13,17 +13,16 @@ import { quickFolders } from '../paths.ts';
 export interface LocalBookFile {
   path: string;
   name: string;
-  folder: string;
   ext: '.pdf' | '.epub';
   size: number;
   mtimeMs: number;
-  chessFolder: boolean;
+  /** its name or a folder of it says chess: only then may an AI service hear the name */
+  chess: boolean;
 }
 
 const MAX_SCAN_FILES = 2000;
 const MAX_DEPTH = 2;
 const MAX_TOKENS = 80;
-const CHESS_FOLDER_RE = /chess|σκακ|σκάκ|βιβλ|books?|endgame|opening|tactic|repertoire/i;
 const SKIP_DIR_RE = /^(?:\.|node_modules|__pycache__|windows|appdata|program files|cache|temp|tmp)$/i;
 
 const tokens = new Map<string, { path: string; name: string; ext: '.pdf' | '.epub' }>();
@@ -36,10 +35,37 @@ function normText(s: string): string {
     .trim();
 }
 
+/** Words that mean chess by themselves, in the languages of the app and a few more ("Schachtel" is a box, "Chessington" a town). */
+const CHESS_RE = new RegExp(
+  ' (?:(?:li)?chess(?!ington)|σκακ|skaki|xadrez|enxadris|ajedre|echecs |echiquier|schach(?!t(?!akt|rain|urn|heor|isch))|шахмат|шахов|шахи |шахів |шахіст|satranc|shaxmat|scacch|schaak|szach(?!t)' +
+    '|pgn |zugzwang|fianchett|middle ?game|najdorf|caro kann|nimzo|gru?e?nfeld |ruy lopez|benoni |(?:queen|king) ?s (?:indian|gambit)|1 (?:e4|d4|c4|nf3) )|象棋',
+);
+/** Words of chess that other files have too: one of the first with any other one is enough ("endgame strategy", but not "defense strategy"). */
+const RARE_WORD_RE = /^(?:endgames?|gambits?|grandmasters?|rooks?|pawns?|checkmates?|sicilian|φιναλε|πυργ(?:ο[σς]|οι|ων)|πιονι(?:α|ων)?|γκαμπι|γκρανμετρ)$/;
+const COMMON_WORD_RE =
+  /^(?:openings?|endings?|strateg(?:y|ies)|tactics?|attack(?:s|ing)?|defen[cs]es?|kings?|queens?|knights?|bishops?|positional|sacrifices?|combinations?|mat(?:e|ing)|repertoires?|variations?|structures?|manual|studies|ανοιγμα(?:τα)?|στρατηγικη|τακτικη|αμυνα|επιθεση|θυσι(?:α|ε[σς])|ματ|ρεπερτοριο|συνδυασμοι)$/;
+
+/**
+ * Is it about chess, by the name of a file or folder? An AI service hears only such names: a letter, an invoice or a book about anything
+ * else stays out, even when its name has "opening", "king" or "strategy" in it.
+ */
+export function isChessName(name: string): boolean {
+  const words = normText(name.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')).split(/[^\p{L}\d]+/u);
+  if (CHESS_RE.test(` ${words.join(' ')} `)) return true;
+  const rare = new Set(words.filter((w) => RARE_WORD_RE.test(w))).size;
+  return rare > 1 || (rare === 1 && words.some((w) => COMMON_WORD_RE.test(w)));
+}
+
 function isTempDir(dir: string): boolean {
   const low = path.resolve(dir).toLowerCase();
   const tmp = path.resolve(os.tmpdir()).toLowerCase();
   return low.startsWith(tmp) || /[\\/]temp[\\/]/i.test(low);
+}
+
+/** The folders of a file, without the ones up to the home folder: that one has the name of the user, not of what is in it. */
+function inChessFolder(dir: string): boolean {
+  const below = path.relative(os.homedir(), dir);
+  return (below.startsWith('..') || path.isAbsolute(below) ? dir : below).split(/[\\/]+/).some(isChessName);
 }
 
 function collectRoots(lib: Library): string[] {
@@ -49,7 +75,7 @@ function collectRoots(lib: Library): string[] {
     if (!dir) return;
     const resolved = path.resolve(dir);
     const key = resolved.toLowerCase();
-    if (seen.has(key) || isTempDir(resolved)) return;
+    if (seen.has(key)) return;
     try {
       if (!fs.statSync(resolved).isDirectory()) return;
     } catch {
@@ -62,12 +88,12 @@ function collectRoots(lib: Library): string[] {
   for (const q of quickFolders()) add(q.path);
   // Also include non-temp source folders from already-imported user databases/books
   for (const e of lib.entries) {
-    if (e.source?.path) add(path.dirname(e.source.path));
+    if (e.source?.path && !isTempDir(path.dirname(e.source.path))) add(path.dirname(e.source.path));
   }
   return roots;
 }
 
-/** Scan safe user folders (depth <= 2) for local PDF and EPUB books, prioritizing chess folders. */
+/** Scan safe user folders (depth <= 2) for local PDF and EPUB books, the ones about chess first. */
 export function scanLocalBookFiles(lib: Library): LocalBookFile[] {
   const roots = collectRoots(lib);
   const seenFiles = new Set<string>();
@@ -81,6 +107,7 @@ export function scanLocalBookFiles(lib: Library): LocalBookFile[] {
     } catch {
       return;
     }
+    const chessFolder = inChessFolder(dir);
     for (const ent of ents) {
       if (out.length >= MAX_SCAN_FILES) break;
       const full = path.join(dir, ent.name);
@@ -97,15 +124,13 @@ export function scanLocalBookFiles(lib: Library): LocalBookFile[] {
       try {
         const st = fs.statSync(full);
         if (st.size <= 0 || st.size > 512 * 1024 * 1024) continue;
-        const folder = path.basename(dir);
         out.push({
           path: full,
           name: ent.name,
-          folder,
           ext,
           size: st.size,
           mtimeMs: st.mtimeMs,
-          chessFolder: CHESS_FOLDER_RE.test(dir) || CHESS_FOLDER_RE.test(ent.name),
+          chess: chessFolder || isChessName(ent.name.slice(0, -ext.length)),
         });
       } catch {
         // skip unreadable file
@@ -116,7 +141,7 @@ export function scanLocalBookFiles(lib: Library): LocalBookFile[] {
   for (const r of roots) walk(r, 0);
 
   out.sort((a, b) => {
-    if (a.chessFolder !== b.chessFolder) return a.chessFolder ? -1 : 1;
+    if (a.chess !== b.chess) return a.chess ? -1 : 1;
     return b.mtimeMs - a.mtimeMs;
   });
   return out;
@@ -129,26 +154,26 @@ const BOOK_QUERY_STOPWORDS = new Set([
   'βιβλιο', 'βιβλια', 'σκακι', 'σκακιου', 'σκακιστικο', 'αρχειο', 'μελετη', 'διπλα', 'ανοιξε',
 ]);
 
-/** Match a local PDF/EPUB file by optional query (accent-insensitive, stopword-aware token match). */
+/**
+ * Match a local PDF/EPUB file by optional query (accent-insensitive, stopword-aware token match). A file that is not about chess is found
+ * only by all the words the user said, and is never among the candidates.
+ */
 export function findLocalBookFile(
   lib: Library,
   query?: string,
 ): { match: LocalBookFile | null; candidates: LocalBookFile[] } {
   const all = scanLocalBookFiles(lib);
+  const chess = all.filter((f) => f.chess);
   const q = normText(query ?? '');
-  if (!q) {
-    return { match: all[0] ?? null, candidates: all.slice(0, 12) };
-  }
-
   const allWords = q.split(/[^\p{L}\d]+/u).filter((w) => w.length >= 2);
   const distinctive = allWords.filter((w) => !BOOK_QUERY_STOPWORDS.has(w));
-  // Purely generic query like "chess book pdf" -> pick the top chess folder book
-  if (!distinctive.length) {
-    return { match: all[0] ?? null, candidates: all.slice(0, 12) };
-  }
+  // No query, or a generic one like "chess book pdf" -> the newest chess book
+  if (!distinctive.length) return { match: chess[0] ?? null, candidates: chess.slice(0, 12) };
 
   const minHits = distinctive.length >= 2 ? Math.ceil(distinctive.length * 0.5) : 1;
-  const scored = all
+  // "an opening book", "something on tactics": of chess, never the strategy paper of a company
+  const general = distinctive.every((w) => RARE_WORD_RE.test(w) || COMMON_WORD_RE.test(w));
+  const scored = (general ? chess : all)
     .map((f) => {
       const hay = normText(f.name);
       let score = 0;
@@ -157,20 +182,18 @@ export function findLocalBookFile(
       } else {
         let hits = 0;
         for (const w of distinctive) if (hay.includes(w)) hits++;
-        if (hits >= minHits) {
+        if (hits >= (f.chess ? minHits : distinctive.length)) {
           score += hits === distinctive.length ? 75 : Math.round((hits / distinctive.length) * 55);
         }
       }
-      if (score > 0 && f.chessFolder) score += 10;
+      if (score > 0 && f.chess) score += 10;
       return { f, score };
     })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || b.f.mtimeMs - a.f.mtimeMs);
 
-  return {
-    match: scored[0]?.f ?? null,
-    candidates: (scored.length ? scored.map((x) => x.f) : all).slice(0, 12),
-  };
+  const found = scored.map((x) => x.f).filter((f) => f.chess);
+  return { match: scored[0]?.f ?? null, candidates: (found.length ? found : chess).slice(0, 12) };
 }
 
 /** Register an ephemeral read-only download token for a server-discovered PDF/EPUB file. */

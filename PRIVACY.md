@@ -93,7 +93,7 @@ With a service on the internet (Google Gemini, OpenAI, Anthropic, OpenRouter or 
 - what you write or say to the assistant, with the latest 10 messages of the chat,
 - the position or game on the board, with its players, result and comments,
 - what the assistant looks up to answer you: for example games, names of players and statistics from your databases, or the names and sizes of your tournaments and classes,
-- when it looks for a book: the names of your books, and of up to 25 PDF or EPUB files on your computer (from the Desktop, Downloads, Documents and the folders you opened databases from), with the name of their folder. The files themselves are not sent,
+- when it looks for a book: the names of your books, and of up to 25 PDF or EPUB files on your computer (from the Desktop, Downloads, Documents and the folders you opened databases from) whose name or folder shows that they are about chess. The names of your other files are not sent, and neither are the files themselves,
 - if you choose the AI option for a book or a repertoire: its text, moves and comments, and pictures of its diagrams.
 
 The service applies its own privacy policy and the terms of your account there, and may process the data outside the EU. With an AI program on your own computer, nothing leaves it. The chat is not saved and is gone when you close the window.
@@ -107,7 +107,7 @@ The microphone opens when you press its button. It opens together with the board
 
 ## Other AI programs
 
-Off until you turn it on in Settings. Then AI programs on this computer that have the key of Ruru can read your databases, the position on the board, the answers of your engines, and the names of your books and of PDF or EPUB files, as described under “AI Assistant”. Such a program usually sends what it reads to its own AI service, under that service’s privacy policy. A change or app action (a new or renamed database, a saved repertoire, opening a book or starting a game/room) is made only after you press “Allow” in Ruru. Ruru accepts these connections only from this computer and sends us nothing about them.
+Off until you turn it on in Settings. Then AI programs on this computer that have the key of Ruru can read your databases, the position on the board, the answers of your engines, and the names of your books and of chess PDF or EPUB files, as described under “AI Assistant”. Such a program usually sends what it reads to its own AI service, under that service’s privacy policy. A change or app action (a new or renamed database, a saved repertoire, opening a book or starting a game/room) is made only after you press “Allow” in Ruru. Ruru accepts these connections only from this computer and sends us nothing about them.
 
 ## Other services the app contacts
 
@@ -228,7 +228,7 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 - όσα γράφεις ή λες στον βοηθό, με τα τελευταία 10 μηνύματα της συζήτησης,
 - τη θέση ή την παρτίδα στη σκακιέρα, με τους παίκτες, το αποτέλεσμα και τα σχόλιά της,
 - όσα ψάχνει ο βοηθός για να σου απαντήσει: για παράδειγμα παρτίδες, ονόματα παικτών και στατιστικά από τις βάσεις σου, ή τα ονόματα και το μέγεθος των τουρνουά και των τάξεών σου,
-- όταν ψάχνει βιβλίο: τα ονόματα των βιβλίων σου και έως 25 αρχείων PDF ή EPUB του υπολογιστή σου (από την Επιφάνεια εργασίας, τις Λήψεις, τα Έγγραφα και τους φακέλους απ’ όπου άνοιξες βάσεις), με το όνομα του φακέλου τους. Τα ίδια τα αρχεία δεν στέλνονται,
+- όταν ψάχνει βιβλίο: τα ονόματα των βιβλίων σου και έως 25 αρχείων PDF ή EPUB του υπολογιστή σου (από την Επιφάνεια εργασίας, τις Λήψεις, τα Έγγραφα και τους φακέλους απ’ όπου άνοιξες βάσεις) που το όνομα ή ο φάκελός τους δείχνει ότι είναι για σκάκι. Τα ονόματα των άλλων αρχείων σου δεν στέλνονται, ούτε τα ίδια τα αρχεία,
 - αν διαλέξεις την επιλογή AI σε βιβλίο ή ρεπερτόριο: το κείμενο, τις κινήσεις και τα σχόλιά του, και εικόνες από τα διαγράμματά του.
 
 Η υπηρεσία εφαρμόζει τη δική της πολιτική απορρήτου και τους όρους του λογαριασμού σου εκεί, και μπορεί να επεξεργάζεται τα δεδομένα εκτός ΕΕ. Με πρόγραμμα AI στον υπολογιστή σου δεν φεύγει τίποτα. Η συζήτηση δεν αποθηκεύεται και χάνεται όταν κλείσεις το παράθυρο.
@@ -242,7 +242,7 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 
 ## Άλλα προγράμματα AI
 
-Κλειστό ώσπου να το ανοίξεις στις Ρυθμίσεις. Τότε, προγράμματα AI σε αυτόν τον υπολογιστή που έχουν το κλειδί του Ruru μπορούν να διαβάζουν τις βάσεις σου, τη θέση στη σκακιέρα, τις απαντήσεις των μηχανών σου, και τα ονόματα των βιβλίων σου και αρχείων PDF ή EPUB, όπως γράφει στο «Βοηθός AI». Ένα τέτοιο πρόγραμμα συνήθως στέλνει όσα διαβάζει στη δική του υπηρεσία AI, με τη δική της πολιτική απορρήτου. Κάθε αλλαγή ή δράση στην εφαρμογή (νέα βάση, μετονομασία βάσης, αποθήκευση ρεπερτορίου, άνοιγμα βιβλίου ή εκκίνηση δωματίου/παρτίδας) γίνεται μόνο αφού πατήσεις «Επιτρέπω» στο Ruru. Το Ruru δέχεται αυτές τις συνδέσεις μόνο από αυτόν τον υπολογιστή και δεν μας στέλνει τίποτα γι’ αυτές.
+Κλειστό ώσπου να το ανοίξεις στις Ρυθμίσεις. Τότε, προγράμματα AI σε αυτόν τον υπολογιστή που έχουν το κλειδί του Ruru μπορούν να διαβάζουν τις βάσεις σου, τη θέση στη σκακιέρα, τις απαντήσεις των μηχανών σου, και τα ονόματα των βιβλίων σου και σκακιστικών αρχείων PDF ή EPUB, όπως γράφει στο «Βοηθός AI». Ένα τέτοιο πρόγραμμα συνήθως στέλνει όσα διαβάζει στη δική του υπηρεσία AI, με τη δική της πολιτική απορρήτου. Κάθε αλλαγή ή δράση στην εφαρμογή (νέα βάση, μετονομασία βάσης, αποθήκευση ρεπερτορίου, άνοιγμα βιβλίου ή εκκίνηση δωματίου/παρτίδας) γίνεται μόνο αφού πατήσεις «Επιτρέπω» στο Ruru. Το Ruru δέχεται αυτές τις συνδέσεις μόνο από αυτόν τον υπολογιστή και δεν μας στέλνει τίποτα γι’ αυτές.
 
 ## Άλλες υπηρεσίες με τις οποίες συνδέεται η εφαρμογή
 

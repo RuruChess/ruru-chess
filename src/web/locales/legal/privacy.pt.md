@@ -95,7 +95,7 @@ Com um serviço na internet (Google Gemini, OpenAI, Anthropic, OpenRouter ou um 
 - o que você escreve ou fala ao assistente, com as últimas 10 mensagens da conversa,
 - a posição ou partida no tabuleiro, com seus jogadores, resultado e comentários,
 - o que o assistente consulta para responder: por exemplo, partidas, nomes de jogadores e estatísticas dos seus bancos de dados, ou os nomes e o tamanho dos seus torneios e turmas,
-- quando ele procura um livro: os nomes dos seus livros e de até 25 arquivos PDF ou EPUB do seu computador (da Área de Trabalho, de Downloads, de Documentos e das pastas de onde você abriu bancos de dados), com o nome da pasta deles. Os arquivos em si não são enviados,
+- quando ele procura um livro: os nomes dos seus livros e de até 25 arquivos PDF ou EPUB do seu computador (da Área de Trabalho, de Downloads, de Documentos e das pastas de onde você abriu bancos de dados) cujo nome ou pasta mostra que são sobre xadrez. Os nomes dos seus outros arquivos não são enviados, nem os arquivos em si,
 - se você escolher a opção de IA em um livro ou repertório: o texto, os lances e os comentários dele, e imagens dos seus diagramas.
 
 O serviço aplica a própria política de privacidade e os termos da sua conta nele, e pode tratar os dados fora da UE. Com um programa de IA no seu próprio computador, nada sai dele. A conversa não é salva e desaparece quando você fecha a janela.
@@ -109,7 +109,7 @@ O microfone abre quando você clica no botão dele. Ele só abre junto com o tab
 
 ## Outros programas de IA
 
-Desligado até você ativar em Configurações. A partir daí, programas de IA neste computador que tenham a chave do Ruru podem ler seus bancos de dados, a posição no tabuleiro, as respostas dos seus motores e os nomes dos seus livros e de arquivos PDF ou EPUB, como descrito em “Assistente de IA”. Um programa assim normalmente envia o que lê ao próprio serviço de IA, sob a política de privacidade desse serviço. Uma alteração ou ação no aplicativo (banco de dados novo ou renomeado, repertório salvo, abrir um livro ou iniciar uma sala/partida) só é feita depois que você clica em “Permitir” no Ruru. O Ruru aceita essas conexões somente deste computador e não nos envia nada sobre elas.
+Desligado até você ativar em Configurações. A partir daí, programas de IA neste computador que tenham a chave do Ruru podem ler seus bancos de dados, a posição no tabuleiro, as respostas dos seus motores e os nomes dos seus livros e de arquivos PDF ou EPUB de xadrez, como descrito em “Assistente de IA”. Um programa assim normalmente envia o que lê ao próprio serviço de IA, sob a política de privacidade desse serviço. Uma alteração ou ação no aplicativo (banco de dados novo ou renomeado, repertório salvo, abrir um livro ou iniciar uma sala/partida) só é feita depois que você clica em “Permitir” no Ruru. O Ruru aceita essas conexões somente deste computador e não nos envia nada sobre elas.
 
 ## Outros serviços que o aplicativo contata
 

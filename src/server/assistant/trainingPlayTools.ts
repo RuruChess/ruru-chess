@@ -110,7 +110,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'list_books',
         description:
-          'Lists both (1) chess books already imported into the user\'s local library and (2) local PDF/EPUB book files found on the user\'s computer (Chess folders, Desktop, Downloads, Documents) so you can open any of them beside the board.',
+          'Lists both (1) chess books already imported into the user\'s local library and (2) PDF/EPUB files on the user\'s computer (Desktop, Downloads, Documents, chess folders) whose name or folder says chess, so you can open any of them beside the board.',
         parameters: { type: 'object', properties: {}, required: [] },
       },
       execute: async () => {
@@ -126,10 +126,18 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
             }
             return { id: d.id, name: d.name, games, created: d.created };
           });
+        // only names about chess leave the computer: PRIVACY.md says so
         const localPdfFiles = scanLocalBookFiles(services.lib)
+          .filter((f) => f.chess)
           .slice(0, 25)
-          .map((f) => ({ name: f.name, folder: f.folder, ext: f.ext, chessFolder: f.chessFolder }));
-        return { ok: true, count: books.length, books, localPdfCount: localPdfFiles.length, localPdfFiles };
+          .map((f) => f.name);
+        return {
+          ok: true,
+          count: books.length,
+          books,
+          localPdfFiles,
+          note: 'localPdfFiles has only files whose name or folder says chess. Any other PDF or EPUB opens with open_book_study (mode "pdf") and the words of its name, if the user tells you them.',
+        };
       },
     },
     {
@@ -177,23 +185,26 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
               ...(pdfSearch ? { pdfSearch } : {}),
               title: cleanTitle,
             });
+          } else {
+            pushUi(ctx, {
+              kind: 'open_book_study',
+              pdf: true,
+              ...(pdfPage !== undefined ? { pdfPage } : {}),
+              ...(pdfSearch ? { pdfSearch } : {}),
+              title: query || 'Study a book',
+            });
+          }
+          if (match?.chess) {
             return {
               ok: true,
               mode: 'pdf',
               openedPdfPanel: true,
               loadedFile: match.name,
-              folder: match.folder,
               ...(pdfPage !== undefined ? { page: pdfPage } : {}),
               ...(pdfSearch ? { search: pdfSearch } : {}),
             };
           }
-          pushUi(ctx, {
-            kind: 'open_book_study',
-            pdf: true,
-            ...(pdfPage !== undefined ? { pdfPage } : {}),
-            ...(pdfSearch ? { pdfSearch } : {}),
-            title: query || 'Study a book',
-          });
+          // the same answer for a file that is not about chess and for none: its name stays on this computer
           return {
             ok: true,
             mode: 'pdf',
@@ -202,7 +213,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
             ...(pdfPage !== undefined ? { page: pdfPage } : {}),
             ...(pdfSearch ? { search: pdfSearch } : {}),
             availableFiles: candidates.slice(0, 8).map((c) => c.name),
-            note: 'No matching local PDF/EPUB file was found automatically, so the PDF panel was opened beside the board for manual selection.',
+            note: 'No chess file has these words, so the PDF panel is open beside the board. Ruru does not tell you the names of files that are not about chess: if one has exactly these words, it is open there already; if not, the user chooses the file in the panel.',
           };
         }
 
