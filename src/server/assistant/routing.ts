@@ -23,6 +23,8 @@ const ENGINE_TOOLS = [
   'ask_maia_prediction',
   'get_position_facts',
   'lookup_opening',
+  'compare_moves_deep',
+  'audit_game_report',
 ] as const;
 
 const DB_TOOLS = [
@@ -41,6 +43,8 @@ const DB_TOOLS = [
   'translate_database_comments',
   'analyze_last_game_blunder',
   'find_repertoire_deviations',
+  'scout_opponent_weaknesses',
+  'build_mistake_puzzle_deck',
 ] as const;
 
 const REPERTOIRE_ENDGAME_TOOLS = [
@@ -51,11 +55,14 @@ const REPERTOIRE_ENDGAME_TOOLS = [
   'analyze_my_endgames',
   'open_endgame_drill',
   'find_repertoire_deviations',
+  'build_mistake_puzzle_deck',
 ] as const;
 
 const OTB_PREP_TOOLS = [
   'search_otb_tournaments',
+  'plan_otb_trip',
   'start_opponent_prep',
+  'scout_opponent_weaknesses',
 ] as const;
 
 const TRAINING_PLAY_TOOLS = [
@@ -79,16 +86,16 @@ const WATCH_TOOLS = [
 const SETTINGS_TOOLS = ['change_app_settings'] as const;
 
 const RE_ENGINE =
-  /\b(stockfish|leela|lc0|maia|human|elo|rating|engine|eval|evaluation|best|plan|plans|idea|ideas|explain|why|mistake|blunder|tactic|candidate|opening|eco|structure|weakness|check|analyze|analyse|analysis|review|socratic|quiz\s+me|test\s+me|spoil|spoiler|hint)\b|μηχαν|ανθρωπ|ανθρώπ|αξιολογ|καλυτερ|καλύτερ|πλαν|πλάν|ιδε|ιδέ|εξηγ|εξήγ|γιατι|γιατί|λαθ|λάθ|θεσ|θέσ|ανοιγμ|άνοιγμ|δομ|στρατηγ|αναλυσ|ανάλυσ|δοκιμασ|δοκίμασ|χωρις.*λυση|χωρίς.*λύση|τεσταρ|τεστάρ/i;
+  /\b(stockfish|leela|lc0|maia|human|elo|rating|engine|eval|evaluation|best|plan|plans|idea|ideas|explain|why|mistake|blunder|tactic|candidate|compare|versus|vs\.?|opening|eco|structure|weakness|check|analyze|analyse|analysis|review|diagnostic|audit|acpl|phase|phases|socratic|quiz\s+me|test\s+me|spoil|spoiler|hint)\b|μηχαν|ανθρωπ|ανθρώπ|αξιολογ|καλυτερ|καλύτερ|πλαν|πλάν|ιδε|ιδέ|εξηγ|εξήγ|γιατι|γιατί|λαθ|λάθ|θεσ|θέσ|ανοιγμ|άνοιγμ|δομ|στρατηγ|αναλυσ|ανάλυσ|συγκριν|σύγκριν|διαγνωσ|διάγνωσ|φαση|φάση|φασεις|φάσεις|δοκιμασ|δοκίμασ|χωρις.*λυση|χωρίς.*λύση|τεσταρ|τεστάρ/i;
 
 const RE_DB =
-  /\b(database|databases|db|pgn|pdf|epub|book|books|study|search|find|game|games|tree|stats|statistics|winrate|score|my\s*games|sync|lichess|chess\.?com|save|create|rename|delete|remove|translate|translation|player|blunder|lost\s+game|last\s+game|deviation|deviations|deviate|deviated|compare)\b|βασ|βάσ|βιβλι|βιβλί|μελετ|μελέτ|αναζητ|αναζήτ|ψαξ|ψάξ|βρες|παρτιδ|παρτίδ|δεντρ|δέντρ|στατιστικ|συγχρον|αποθηκ|αποθήκ|δημιουργ|φτιαξ.*βασ|φτιάξ.*βάσ|μετονομασ|διαγραφ|σβησ|σβήσ|μεταφρασ|μετάφρασ|παικτ|παίκτ|λαθ.*παρτιδ|λάθ.*παρτίδ|τελευται.*παρτιδ|τελευταί.*παρτίδ|αποκλισ|απόκλισ|ξεφυγ|ξέφυγ|συγκριν|σύγκριν/i;
+  /\b(database|databases|db|pgn|pdf|epub|book|books|study|search|find|game|games|tree|stats|statistics|winrate|score|my\s*games|sync|lichess|chess\.?com|save|create|rename|delete|remove|translate|translation|player|blunder|lost\s+game|last\s+game|deviation|deviations|deviate|deviated|compare|scout|scouting|weakness|weaknesses|deck|drills|woodpecker)\b|βασ|βάσ|βιβλι|βιβλί|μελετ|μελέτ|αναζητ|αναζήτ|ψαξ|ψάξ|βρες|παρτιδ|παρτίδ|δεντρ|δέντρ|στατιστικ|συγχρον|αποθηκ|αποθήκ|δημιουργ|φτιαξ.*βασ|φτιάξ.*βάσ|μετονομασ|διαγραφ|σβησ|σβήσ|μεταφρασ|μετάφρασ|παικτ|παίκτ|λαθ.*παρτιδ|λάθ.*παρτίδ|τελευται.*παρτιδ|τελευταί.*παρτίδ|αποκλισ|απόκλισ|ξεφυγ|ξέφυγ|συγκριν|σύγκριν|πακετ.*ασκησ|πακέτ.*ασκήσ|αδυναμ/i;
 
 const RE_REPERTOIRE =
-  /\b(repertoire|cozio|sicilian|najdorf|london|french|caro|italian|ruy|spanish|grunfeld|slav|petrov|catalan|gm|grandmaster|specialist|endgame|endgames|drill|drills|weak|tournament|deviation|deviations|deviate|deviated|compare)\b|ρεπερτορ|ρεπερτόρ|χτισ|χτίσ|φτιαξ|φτιάξ|ανοιγμ|άνοιγμ|ειδικ|φιναλ|φινάλ|αδυναμ|αδύναμ|ασκησ.*φιναλ|ασκήσ.*φινάλ|τουρνουα|τουρνουά|αποκλισ|απόκλισ|ξεφυγ|ξέφυγ/i;
+  /\b(repertoire|cozio|sicilian|najdorf|london|french|caro|italian|ruy|spanish|grunfeld|slav|petrov|catalan|gm|grandmaster|specialist|endgame|endgames|drill|drills|deck|woodpecker|weak|tournament|deviation|deviations|deviate|deviated|compare)\b|ρεπερτορ|ρεπερτόρ|χτισ|χτίσ|φτιαξ|φτιάξ|ανοιγμ|άνοιγμ|ειδικ|φιναλ|φινάλ|αδυναμ|αδύναμ|ασκησ.*φιναλ|ασκήσ.*φινάλ|πακετ.*ασκησ|πακέτ.*ασκήσ|τουρνουα|τουρνουά|αποκλισ|απόκλισ|ξεφυγ|ξέφυγ/i;
 
 const RE_OTB_PREP =
-  /\b(otb|tournament|tournaments|fide|norm|norms|fee|fees|prize|prizes|classical|rapid|blitz|filter|filters|hotel|accommodation|greece|cyprus|germany|spain|italy|france|serbia|austria|hungary|poland|england|usa|prep|prepare|opponent|scout|brochure)\b|τουρνουα|τουρνουά|νορμ|νόρμ|παραβολ|παράβολ|επαθλ|έπαθλ|κλασικ|ραπιντ|μπλιτς|φιλτρ|φίλτρ|παραμετρ|παραμέτρ|διαμον|ξενοδοχ|δωρεαν|δωρεάν|προσφορ|ευρω|ευρώ|προετοιμασ|αντιπαλ|αντίπαλ|ελλαδ|ελλάδ|κυπρ|κύπρ|γερμαν|ισπαν|ιταλ|γαλλ|σερβι|αυστρι|ουγγαρ/i;
+  /\b(otb|tournament|tournaments|trip|back-?to-?back|budget|balkans|mediterranean|europe|fide|norm|norms|fee|fees|prize|prizes|classical|rapid|blitz|filter|filters|hotel|accommodation|greece|cyprus|germany|spain|italy|france|serbia|austria|hungary|poland|england|usa|prep|prepare|opponent|scout|scouting|weakness|brochure)\b|τουρνουα|τουρνουά|ταξιδ|ταξίδ|βαλκαν|βαλκάν|μεσογει|μεσόγει|ευρωπ|ευρώπ|νορμ|νόρμ|παραβολ|παράβολ|επαθλ|έπαθλ|κλασικ|ραπιντ|μπλιτς|φιλτρ|φίλτρ|παραμετρ|παραμέτρ|διαμον|ξενοδοχ|δωρεαν|δωρεάν|προσφορ|ευρω|ευρώ|προετοιμασ|αντιπαλ|αντίπαλ|αδυναμ|ελλαδ|ελλάδ|κυπρ|κύπρ|γερμαν|ισπαν|ιταλ|γαλλ|σερβι|αυστρι|ουγγαρ/i;
 
 const RE_TRAINING_PLAY =
   /\b(tactic|tactics|puzzle|puzzles|storm|streak|rush|woodpecker|daily|coordinate|coordinates|trainer|strategy|lesson|lessons|endgame|bot|bots|owl|owls|maia|leela|human\s*play|blindfold|play|match|blitz|rapid|classical|share|shared|room|link|friend|friends|invite|quiz|wise\s*owl|night\s*flight|race|minigame|minigames|pdf|epub|book|study|convert|class|classes|swiss|knockout|round-?robin|tournament|tournaments)\b|τακτικ|ασκησ|ασκήσ|γριφ|γρίφ|συντεταγμεν|συντεταγμέν|προπονησ|προπόνησ|στρατηγικ|μαθημ|μάθημ|φιναλ|φινάλ|μποτ|κουκουβαγι|κουκουβάγι|τυφλ|παιξ|παίξ|παιχνιδ|κοινη|κοινή|δωματι|δωμάτι|φιλ|φίλ|προσκλησ|πρόσκλησ|καλεσ|κάλεσ|κουιζ|κουίζ|σοφη|σοφή|νυχτεριν|πτησ|πτήσ|βιβλι|βιβλί|μελετ|μελέτ|μετατρεψ|μετατρέψ|ταξ|τάξ|τουρνουα|τουρνουά|ελβετικ/i;

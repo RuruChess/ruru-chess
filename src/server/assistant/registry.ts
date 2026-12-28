@@ -14,6 +14,7 @@ import type {
   ConfirmationCard,
 } from '../../core/assistant/types.ts';
 import { createBoardTools } from './boardTools.ts';
+import { createCoachTools } from './coachTools.ts';
 import { createDbAndOtbTools } from './dbOtbTools.ts';
 import { createTrainingPlayTools } from './trainingPlayTools.ts';
 import { createWatchTools } from './watchTools.ts';
@@ -814,6 +815,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
       },
     },
     ...createBoardTools(),
+    ...createCoachTools(services),
     ...createDbAndOtbTools(services),
     ...createTrainingPlayTools(services),
     ...createWatchTools(services),
