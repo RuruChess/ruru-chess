@@ -30,7 +30,7 @@ const services = {
 } as unknown as AssistantServices;
 
 /** One message to the Assistant, with a service that answers with `replies`, one after the other. */
-async function ask(config: Config, replies: Json[], message = 'What is attacked here?', extra: Json = {}) {
+async function ask(config: Config, replies: Json[], message = 'What is attacked here?', extra: Json = {}, use = services) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-providers-'));
   dirs.push(dir);
   const store = new AssistantConfigStore(dir);
@@ -40,7 +40,7 @@ async function ask(config: Config, replies: Json[], message = 'What is attacked 
     sent.push({ url: String(url), body: JSON.parse(String(init.body)) as Json });
     return Response.json(replies[Math.min(sent.length, replies.length) - 1]);
   });
-  const run = runAssistantTurn(store, services, { history: [], message, board: { fen: START_FEN }, lang: 'en', ...extra });
+  const run = runAssistantTurn(store, use, { history: [], message, board: { fen: START_FEN }, lang: 'en', ...extra });
   return { sent, run };
 }
 
@@ -221,6 +221,18 @@ describe('one turn of the Assistant', () => {
 
     const first = await ask(local, [calls(['lookup_opening', { query: 'Najdorf' }]), says('There are many.')], 'the Najdorf lines');
     expect((await first.run).reply.found).toContain('{"lookup_opening":{"matches":[{"eco":"B90"');
+  });
+
+  it('says whether the user plays in the open game', async () => {
+    const lib = { settings: { engines: [], myGames: { lichess: 'HeroPlayer' } }, list: () => [{ id: 'm', kind: 'mygames' }], handle: () => ({ db: { search: () => [], rows: () => [] } }) };
+    const told = async (white: string, black: string, use = { ...services, lib } as unknown as AssistantServices) => {
+      const { sent, run } = await ask(local, [says('Here.')], 'open my last loss', { board: { fen: START_FEN, white, black } }, use);
+      await run;
+      return /The user (.+?) the open game\./.exec(String((sent[0].body.messages as Json[])[0].content))?.[1];
+    };
+    expect(await told('Someone', 'heroplayer')).toBe('plays Black in');
+    expect(await told('Someone', 'Else')).toBe('is not one of the players of');
+    expect(await told('Someone', 'Else', services)).toBeUndefined(); // no games of the user: nothing to say
   });
 
   it('waits when a free key reaches the limit of the minute, and then goes on with the same turn', async () => {

@@ -30,7 +30,7 @@ import type { Library } from '../library.ts';
 import { loadOtbCatalog } from '../otb.ts';
 import { findLeelaEngine, findStockfishEngine } from '../repertoire.ts';
 import { RESULT_TEXT } from '../text.ts';
-import { noDb, resolveDb } from './dbOtbTools.ts';
+import { noDb, resolveDb, sideOfUser } from './dbOtbTools.ts';
 import type { AssistantServices, RegisteredTool, ToolRunContext } from './registry.ts';
 
 const OTB_TITLES = new Set<OtbTitle>(['GM', 'IM', 'FM', 'CM', 'WGM', 'WIM', 'WFM', 'WCM']);
@@ -1000,14 +1000,17 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
         parameters: {
           type: 'object',
           properties: {
-            pgn: { type: 'string', description: 'Optional PGN (defaults to active board game PGN)' },
+            pgn: { type: 'string', description: 'Only for a PGN that the user has pasted: the open game is taken on its own' },
+            side: { type: 'string', enum: ['white', 'black'], description: 'Only the mistakes of this side. "Where did I go wrong" takes the side of the user on its own' },
             jumpToCritical: { type: 'boolean', description: 'Navigate to the #1 critical turning point and draw best/mistake arrows (default true)' },
           },
           required: [],
         },
       },
       execute: async (args, ctx) => {
-        const rawPgn = (typeof args.pgn === 'string' && args.pgn.trim()) || ctx.board?.pgn || '';
+        // The open game itself, not the copy of it that a small model writes. `pgn` counts when the user has pasted one
+        const open = ctx.userMessage === undefined || /\b1\.\s*\S/.test(ctx.userMessage) ? '' : ctx.board?.pgn;
+        const rawPgn = open || (typeof args.pgn === 'string' && args.pgn.trim()) || ctx.board?.pgn || '';
         if (!rawPgn) return { ok: false, error: 'No open game PGN found on the active board.' };
         const parsed = parseGames(rawPgn);
         const game = parsed[0]?.game;
@@ -1107,7 +1110,11 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
 
         if (!turningPoints.length && fallbackWorst) turningPoints.push(fallbackWorst);
         turningPoints.sort((a, b) => b.dropProb - a.dropProb || b.dropCp - a.dropCp);
-        const top3 = turningPoints.slice(0, 3);
+        // "Where did I go wrong?" is not about the mistakes of the opponent
+        const aboutUser = /\b(?:i|my|me)\b|(?<!\p{L})(?:μου|έπαιξα|έκανα|έχασα|πήγα)(?!\p{L})/iu.test(ctx.userMessage ?? '');
+        const user = aboutUser ? sideOfUser(lib, game.headers.White, game.headers.Black) : null;
+        const side = args.side === 'white' || args.side === 'black' ? args.side : user === 'neither' ? null : user;
+        const top3 = turningPoints.filter((t) => !side || t.side === side).slice(0, 3);
         const top = top3[0] ?? null;
 
         if (top && args.jumpToCritical !== false) {
@@ -1135,6 +1142,7 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
             endgame: { whiteAcpl: avg(phases.endgame.wSum, phases.endgame.wCnt), blackAcpl: avg(phases.endgame.bSum, phases.endgame.bCnt) },
           },
           ...(top && args.jumpToCritical !== false ? { boardShows: `the position before ${top.moveLabel}` } : {}),
+          ...(side ? { mistakesOf: side === user ? `the user, who had ${side}` : side, ...(top ? {} : { note: `No mistake of ${side} worth naming.` }) } : {}),
           criticalMoments: top3.map((t) => ({
             side: t.side,
             phase: t.phase,

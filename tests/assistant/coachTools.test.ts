@@ -12,6 +12,7 @@ import {
   createCoachTools,
   findBackToBackTrips,
 } from '../../src/server/assistant/coachTools.ts';
+import { sideOfUser } from '../../src/server/assistant/dbOtbTools.ts';
 import type { AssistantServices, ToolRunContext } from '../../src/server/assistant/registry.ts';
 import { GameDatabase } from '../../src/server/db/store.ts';
 import type { Library } from '../../src/server/library.ts';
@@ -317,5 +318,21 @@ describe('Wave 3 Grandmaster Coach & Trip Superpowers', () => {
     if (draw?.kind === 'draw_shapes') {
       expect(draw.shapes.map((s) => s.color)).toEqual(['G', 'R']);
     }
+
+    // a copy that the model wrote is not the open game, one that the user pasted is
+    const short = { pgn: '1. d4 d5' };
+    const audit = (userMessage: string) => tools.get('audit_game_report')!.execute(short, makeCtx({ board: ctx.board, userMessage }));
+    expect(await audit('how did I play?')).toMatchObject({ ok: true, boardShows: 'the position before 4. Ng5' });
+    expect(await audit('check this: 1. d4 d5')).toMatchObject({ ok: false, error: expect.stringContaining('at least 4 half-moves') });
+
+    // only the mistakes of one side, which is the user's in "where did I go wrong?"
+    const sides = async (args: Record<string, unknown>) => {
+      const r = await tools.get('audit_game_report')!.execute(args, makeCtx({ board: ctx.board }));
+      return [r.mistakesOf, (r.criticalMoments as Array<{ side: string }>).map((c) => c.side)];
+    };
+    expect((await sides({}))[0]).toBeUndefined();
+    expect(await sides({ side: 'white' })).toEqual(['white', ['white']]);
+    expect((await sides({ side: 'black' }))[1]).not.toContain('white');
+    expect(sideOfUser({ settings: { myGames: { lichess: 'Hero' } }, list: () => [{ id: 'm', kind: 'mygames' }], handle: () => ({ db: { search: () => [], rows: () => [] } }) } as unknown as Library, 'Other', 'hero')).toBe('black');
   });
 });

@@ -242,6 +242,27 @@ function myNames(lib: Library, target: DbRef, db: GameDatabase, ids: ArrayLike<n
   return target.kind === 'mygames' ? resolveUserNames(db.rows(Array.from(ids).slice(-500)), [lichess ?? '', chesscom ?? '']) : [];
 }
 
+/** The names of the user: the accounts of "My Games", or the one who plays in most of its games. */
+function namesOfUser(lib: Library): string[] {
+  const mine = lib.list().find((d) => d.kind === 'mygames');
+  if (!mine) return [];
+  const { db } = lib.handle(mine.id);
+  return myNames(lib, mine, db, db.search({ deleted: false }));
+}
+
+/** The side of the user in a game, "neither" for a game of others, null when nobody knows who the user is. */
+export function sideOfUser(lib: Library, white: string | undefined, black: string | undefined): 'white' | 'black' | 'neither' | null {
+  const [w, b] = [white, black].map((name) => name?.trim().toLowerCase() ?? '');
+  if (!w && !b) return null;
+  let names: string[] = [];
+  try {
+    names = namesOfUser(lib);
+  } catch {
+    // "My Games" cannot be read right now
+  }
+  return !names.length ? null : names.includes(w) ? 'white' : names.includes(b) ? 'black' : 'neither';
+}
+
 /** Is this one of the players? Words in any order, like the search: "Magnus Carlsen" is "Carlsen, Magnus". */
 const isOneOf = (names: string[]) => (name: string) => names.some((n) => normStr(n).split(/[\s,]+/).every((w) => normStr(name).includes(w)));
 
@@ -553,7 +574,8 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           properties: {
             dbId: { type: 'string', description: 'Exact database ID (from list_databases)' },
             dbName: { type: 'string', description: 'Database name (partial match, or "My Games")' },
-            player: { type: 'string', description: 'Player name (either color)' },
+            player: { type: 'string', description: 'Player name (either color). Leave it out for the games of the user' },
+            color: { type: 'string', enum: ['white', 'black'], description: 'Only when the user names a color ("with black"): the color of `player`, or of the user without one' },
             white: { type: 'string', description: 'White player name' },
             black: { type: 'string', description: 'Black player name' },
             event: { type: 'string', description: 'Event / tournament name' },
@@ -638,15 +660,16 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         const who = criteria.player ? [criteria.player] : myNames(lib, target, h.db, matchedIds);
         const rival = [Number(args.opponentEloFrom) || 1, Number(args.opponentEloTo) || 9999];
         const byRival = rival[0] > 1 || rival[1] < 9999;
-        if (outcome || byRival) {
+        const color = args.color === 'white' || args.color === 'black' ? args.color : null;
+        if (outcome || byRival || color) {
           // won or lost: with White one result, with Black the other
-          if (!who.length) return { ok: false, error: '"win", "loss" and the Elo of the opponent need the player: give `player`.' };
+          if (!who.length) return { ok: false, error: '`color`, "win", "loss" and the Elo of the opponent need the player: give `player`.' };
           const [asWhite, asBlack] = outcome === 'w' ? [[1], [3]] : outcome ? [[3], [1]] : [criteria.results, criteria.results];
           const withRival = (ids: Int32Array, elo: 'welo' | 'belo') =>
             byRival ? h.db.rows(Array.from(ids)).filter((r) => r[elo] >= rival[0] && r[elo] <= rival[1]).map((r) => r.id) : Array.from(ids);
           const ids = who.flatMap((name) => [
-            ...withRival(h.db.search({ ...criteria, white: name, results: asWhite }), 'belo'),
-            ...withRival(h.db.search({ ...criteria, black: name, results: asBlack }), 'welo'),
+            ...(color === 'black' ? [] : withRival(h.db.search({ ...criteria, white: name, results: asWhite }), 'belo')),
+            ...(color === 'white' ? [] : withRival(h.db.search({ ...criteria, black: name, results: asBlack }), 'welo')),
           ]);
           matchedIds = Int32Array.from(new Set(ids)).sort();
         }
@@ -675,8 +698,8 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
         if (args.openInDbTab === true) {
           const uiFilter: Record<string, unknown> = { ...criteria };
           delete uiFilter.ids;
-          // (the list of games has no filter for won and lost, days, and the Elo of the opponent)
-          if (outcome || byRival || criteria.dateFrom || criteria.dateTo) uiFilter.ids = Array.from(matchedIds).slice(-5000);
+          // (the list of games has no filter for won and lost, the color of a player, days, and the Elo of the opponent)
+          if (outcome || byRival || color || criteria.dateFrom || criteria.dateTo) uiFilter.ids = Array.from(matchedIds).slice(-5000);
           pushUi(ctx, {
             kind: 'open_db_tab',
             dbId: target.id,

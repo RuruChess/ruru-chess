@@ -369,6 +369,10 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
     expect(await search({ player: 'Alpha', result: 'loss' })).toBe(0);
     expect(await search({ player: 'Gamma', result: 'lost' })).toBe(1);
     expect(await search({ player: 'Alpha', result: 'great' })).toContain('Unknown result');
+    // "my wins with Black": without a player the color is the user's
+    expect(await search({ color: 'black', result: 'win' })).toBe(1);
+    expect(await search({ color: 'white', result: 'win' })).toBe(1);
+    expect(await search({ player: 'Alpha', color: 'white' })).toBe(2);
     // and its score too: the wins of White are not the wins of the player
     expect(await tools.get('search_games')!.execute({ player: 'Alex Alpha' }, makeCtx())).toMatchObject({
       summarySampled: { whiteWins: 1, draws: 1, blackWins: 1 },

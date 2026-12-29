@@ -36,6 +36,7 @@ import type { AssistantConfigStore } from './config.ts';
 import { callLlmProvider, limitWait, sleepAbortable, type LlmTurnMessage } from './providers.ts';
 import { createToolRegistry, fitArguments, type AssistantServices, type ToolRunContext } from './registry.ts';
 import { resolveNagToken } from './boardTools.ts';
+import { sideOfUser } from './dbOtbTools.ts';
 import { moreTools, selectToolsForTurn } from './routing.ts';
 
 const BARE_MOVE_TOKEN_RE = /^(?:O-O-O|O-O|0-0-0|0-0|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBNqrbn])?|[a-h][1-8][a-h][1-8][qrbn]?|[nbrqk][a-h]?[1-8]?x?[a-h][1-8])[+#]?(?:!!|\?\?|!\?|\?!|!|\?)?$/;
@@ -118,6 +119,13 @@ const FOUND_MAX = 4000;
 
 const GREEK_WANTED = /greek|griech|gr[eè]c|grieg|grego|yunan|греч|грец|希腊|ελλην/i;
 const mostlyGreek = (text: string) => (text.match(/\p{Script=Greek}/gu) ?? []).length > (text.match(/\p{Script=Latin}/gu) ?? []).length;
+
+/** Does the user play in the open game? Without this a model takes a name from the board and searches "my losses" with it. */
+function userOnBoard(services: AssistantServices, board: ChatBoardContext | undefined): string[] {
+  const side = sideOfUser(services.lib, board?.white, board?.black);
+  if (!side) return [];
+  return [side === 'neither' ? 'The user is not one of the players of the open game.' : `The user plays ${side === 'white' ? 'White' : 'Black'} in the open game.`];
+}
 
 /** Only in English: words of another language in here, and a small model answers English questions in it. */
 function buildSystemPrompt(uiLanguage: string, board: ChatBoardContext | undefined, inferredSide: RepertoireSide | null, now: string[]): string {
@@ -262,6 +270,7 @@ export async function runAssistantTurn(
   const found = input.history.findLast((h) => h.found)?.found;
   const now = [
     `Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long' })} ${localIsoDate()}.`,
+    ...userOnBoard(services, input.board),
     ...(found ? [`What your tools found earlier in this chat, in the order that the user saw it, for words like "the third one" or "open it": ${found}`] : []),
     effectiveLang === 'el'
       ? 'The latest message of the user is in Greek, maybe typed with Latin letters: reply in Greek letters.'
