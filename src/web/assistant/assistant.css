@@ -43,6 +43,19 @@
   border-color: var(--accent);
 }
 
+/* In a room the chat ends in this corner: only the owl's button stays, beside the button that sends */
+body:has(.window.active .share-col .sa-chat) .ra-launcher {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+}
+body:has(.window.active .share-col .sa-chat) .ra-launcher span {
+  display: none;
+}
+body:has(.ra-dock-root) .share-col .sa-chat > form.sa-row {
+  padding-right: 58px;
+}
+
 .ra-panel {
   width: min(390px, calc(100vw - 24px));
   height: min(540px, calc(100vh - 96px));

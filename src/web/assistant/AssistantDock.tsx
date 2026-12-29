@@ -61,7 +61,8 @@ function renderTextWithMoveChips(
   onPlayUci?: (uci: string) => void,
 ) {
   const map = new Map((verifiedMoves ?? []).map((m) => [m.san, m.uci]));
-  const boldSegments = text.split(/(\*\*[^*\n]+?\*\*)/g);
+  // The models write lists with "* "
+  const boldSegments = text.replace(/^[*-] +/gm, '• ').split(/(\*\*[^*\n]+?\*\*)/g);
   return boldSegments.map((seg, i) => {
     if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
       return <strong key={`b-${i}`}>{renderMoveChips(seg.slice(2, -2), map, onPlayUci, `b-${i}`)}</strong>;
