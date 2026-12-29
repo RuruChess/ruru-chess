@@ -375,13 +375,13 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       },
       execute: async (args, ctx) => {
         const humanPlay = typeof args.humanPlay === 'boolean' ? args.humanPlay : undefined;
-        const picked = resolveBotSelection(
-          typeof args.bot === 'string' ? args.bot : undefined,
-          typeof args.elo === 'number' && Number.isFinite(args.elo) ? args.elo : undefined,
-          humanPlay,
-        );
+        const elo = typeof args.elo === 'number' && Number.isFinite(args.elo) ? args.elo : undefined;
+        // "Make it 10 minutes", "now with black": whatever is not said stays as in the game that goes on
+        const going = ctx.board?.playing;
+        const opponent = elo !== undefined ? undefined : going === 'white' ? ctx.board?.black : going && ctx.board?.white;
+        const picked = resolveBotSelection(typeof args.bot === 'string' ? args.bot : opponent, elo, humanPlay);
         const color: 'white' | 'black' | 'random' =
-          args.color === 'black' || args.color === 'random' ? args.color : 'white';
+          args.color === 'white' || args.color === 'black' || args.color === 'random' ? args.color : (going ?? 'white');
         const rawTc = typeof args.timeControl === 'string' ? args.timeControl.trim().replace(/\s+/g, '') : '';
         if (rawTc && !VALID_TC.has(rawTc)) return { ok: false, error: `No clock "${rawTc}" here: use one of ${[...VALID_TC].join(', ')}, or none.` };
         const tc = rawTc || undefined;

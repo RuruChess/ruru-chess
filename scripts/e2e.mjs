@@ -704,6 +704,52 @@ async function main() {
     }
   });
 
+  await check('Παρτίδα με bot: η κίνηση που γράφω στον Βοηθό παίζεται εκεί, μία κάθε φορά και στη σειρά μου', async () => {
+    const say = async (text, answer) => {
+      await page.locator('.ra-foot input[type=text]').fill(text);
+      await page.locator('.ra-foot input[type=text]').press('Enter');
+      await page.locator('.ra-msg.assistant').last().getByText(answer, { exact: true }).waitFor();
+    };
+    // the pieces of White: the bot answers whatever it likes (and the other categories have boards of their own)
+    const shows = (white) => win().locator(`.bots-board svg.board[aria-label*="${white} "]`).waitFor();
+    const [start, e4, nf3] = ['8/PPPPPPPP/RNBQKBNR', '4P3/8/PPPP1PPP/RNBQKBNR', '4P3/5N2/PPPP1PPP/RNBQKB1R'];
+    const myTurn = () => win().getByText('Σειρά σου', { exact: true }).waitFor();
+    await ok('POST', '/api/assistant/config', { enabled: true });
+    await page.locator('.tab .tab-title', { hasText: /^Παίξε$/ }).click();
+    await win().getByRole('tab', { name: 'Bots', exact: true }).click();
+    const tabs = await page.locator('.tab').count();
+    await win().locator('.bots-start').click();
+    await shows(start);
+    await page.locator('.ra-launcher').click();
+    await say('e4 e5 Nf3', 'Στην παρτίδα με το bot παίζεις μία κίνηση τη φορά.');
+    await say('e4', 'Παίχτηκε: e4.');
+    await shows(e4);
+    await say('Nf3', 'Περίμενε: παίζει το bot.');
+    await myTurn();
+    await keys('Home');
+    await shows(start);
+    await say('Nf3', 'Κοιτάς μια παλιότερη θέση. Πήγαινε πρώτα στην τελευταία (πλήκτρο End).');
+    await keys('End');
+    await shows(e4);
+    await say('Nf3', 'Παίχτηκε: Nf3.');
+    await shows(nf3);
+    assert((await page.locator('.tab').count()) === tabs, 'άνοιξε άλλη σκακιέρα');
+    page.once('dialog', (d) => void d.accept());
+    await win().getByRole('button', { name: 'Εγκατάλειψη', exact: true }).click();
+    await win().getByText('Έχασες', { exact: true }).waitFor();
+    await say('d4', 'Αυτή η παρτίδα τελείωσε.');
+    // the game is left: the chat is about boards for analysis again
+    await win().locator('.gl-bar .btn-ghost').click();
+    await win().locator('.bots-start').waitFor();
+    await say('d4', 'Παίχτηκε: d4.');
+    await page.waitForFunction((n) => document.querySelectorAll('.tab').length === n + 1, tabs);
+    await ok('POST', '/api/assistant/config', { enabled: false });
+    await page.locator('.ra-launcher').waitFor({ state: 'detached' });
+    await tabClose().click();
+    await page.getByRole('button', { name: 'Όχι', exact: true }).click();
+    await page.waitForFunction((n) => document.querySelectorAll('.tab').length === n, tabs);
+  });
+
   await check('8 παράθυρα μαζί: όλα ανοίγουν και παίρνουν τα γεγονότα', async () => {
     // until 28/11 each window held one SSE connection, and browsers allow up to 6 per origin: from the 6th window
     // onward every request hung forever (the window stayed stuck on "Ruru...")

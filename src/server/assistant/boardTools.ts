@@ -14,6 +14,7 @@ import type {
   AssistantAppTab,
   AssistantShapeColor,
   AssistantUiAction,
+  ChatBoardContext,
   ConfirmationCard,
 } from '../../core/assistant/types.ts';
 import type { RegisteredTool, ToolRunContext } from './registry.ts';
@@ -341,6 +342,37 @@ function resolvePgnPositionAtPly(pgn: string, targetPly: number): { fen: string;
   }
 }
 
+/** The game against a bot has a result: it stays on the screen, and nothing is played in it any more. */
+export const isOver = (board: ChatBoardContext): boolean => Boolean(board.result && board.result !== '*');
+const sideToMove = (fen: string): 'white' | 'black' => (fen.split(' ')[1] === 'b' ? 'black' : 'white');
+
+/** Why `count` moves cannot be played now in the game against a bot, in Greek and in English; null when they can. */
+export function notNowInGame(board: ChatBoardContext | undefined, count: number): [string, string] | null {
+  if (!board?.playing) return null;
+  if (isOver(board)) return ['Αυτή η παρτίδα τελείωσε.', 'This game is over.'];
+  if ((board.ply ?? 0) < (board.totalPlies ?? 0)) return ['Κοιτάς μια παλιότερη θέση. Πήγαινε πρώτα στην τελευταία (πλήκτρο End).', 'You are looking at an earlier position. Go to the last one first (the End key).'];
+  if (sideToMove(board.fen) !== board.playing) return ['Περίμενε: παίζει το bot.', 'Wait: it is the turn of the bot.'];
+  return count > 1 ? ['Στην παρτίδα με το bot παίζεις μία κίνηση τη φορά.', 'In the game against the bot you play one move at a time.'] : null;
+}
+
+/** "Take back my last move", and not "take me back to move 5". */
+const TAKE_BACK = /\btake\s+(?!me\b)(?:[\w']+\s+){0,4}back\b|\btakeback\b|\bundo\b|π[άα]ρε\s+(?:\S+\s+){0,4}π[ίι]σω|αν[αά][ίι]ρεσ/iu;
+
+/** In a game against a bot, like the button of the page: the last move of the user goes, and the answer of the bot to it. */
+function takeBack(ctx: ToolRunContext): Record<string, unknown> {
+  const { pgn = '', totalPlies = 0, playing } = ctx.board!;
+  if (isOver(ctx.board!)) return { ok: false, error: 'This game is over.' };
+  const now = resolvePgnPositionAtPly(pgn, totalPlies);
+  const answered = now !== null && sideToMove(now.fen) === playing;
+  const count = answered ? 2 : 1;
+  const before = resolvePgnPositionAtPly(pgn, totalPlies - count);
+  if (!before || totalPlies < count) return { ok: false, error: 'The user has not played a move yet.' };
+  pushUi(ctx, { kind: 'remove_last', count });
+  ctx.virtualFen = before.fen;
+  ctx.seenFens.add(before.fen);
+  return { ok: true, tookBack: `the last move of the user${answered ? ' and the answer of the bot' : ''}`, resultingFen: before.fen, lastMove: before.lastMove };
+}
+
 export function createBoardTools(): RegisteredTool[] {
   return [
     {
@@ -384,6 +416,8 @@ export function createBoardTools(): RegisteredTool[] {
         const tokens = parseMoveTokens(args.moves);
         if (!tokens.length) return { ok: false, error: 'No moves provided.' };
         const fromStart = args.fromStart === true;
+        const notNow = fromStart ? null : notNowInGame(ctx.board, tokens.length);
+        if (notNow) return { ok: false, error: `${notNow[1]} Nothing was played.` };
         const pos = Position.fromFen(fromStart ? START_FEN : currentFenOf(ctx));
         const ucis: string[] = [];
         const sans: string[] = [];
@@ -473,6 +507,7 @@ export function createBoardTools(): RegisteredTool[] {
         if (!['start', 'end', 'back', 'forward', 'ply'].includes(target)) {
           return { ok: false, error: 'Invalid navigation target.' };
         }
+        if (target === 'back' && ctx.board?.playing && TAKE_BACK.test(ctx.userMessage ?? '')) return takeBack(ctx);
         const steps = typeof args.steps === 'number' ? Math.max(1, Math.min(200, Math.round(args.steps))) : 1;
         let ply: number | undefined;
         if (target === 'ply') {
@@ -977,9 +1012,7 @@ export function createBoardTools(): RegisteredTool[] {
         if (typeof args.showClocks === 'boolean') uiPatch.showClocks = args.showClocks;
         if (typeof args.showEvals === 'boolean') uiPatch.showEvals = args.showEvals;
 
-        const hasBoardView =
-          flip ||
-          Boolean(orientation) ||
+        const onlyInAnalysis =
           Object.keys(panes).length > 0 ||
           Boolean(startFullAnalysis) ||
           Boolean(layoutMode) ||
@@ -991,7 +1024,13 @@ export function createBoardTools(): RegisteredTool[] {
           videoPanel !== undefined ||
           Boolean(rawVideoUrl) ||
           Object.keys(uiPatch).length > 0;
+        const hasBoardView = flip || Boolean(orientation) || onlyInAnalysis;
 
+        if (ctx.board?.playing && onlyInAnalysis) {
+          if (!isOver(ctx.board)) return { ok: false, error: 'The game against the bot goes on: only flip, orientation, copyClipboard and stopVoice work there. The engine, the books and the other panels open when it is over.' };
+          // as the button "Analyse the game" of the page: on a board of its own
+          pushUi(ctx, { kind: 'load_game', pgn: ctx.board.pgn, newTab: true });
+        }
         if (!hasBoardView && !stopVoice && !copyClipboard) {
           return { ok: false, error: 'No board control action specified.' };
         }

@@ -173,6 +173,8 @@ export interface ChatBoardContext {
   openingName?: string;
   tabId?: string;
   targetElo?: number;
+  /** The colour of the user, when this is the board of a game against a bot and not one for analysis (`result`: it is over). */
+  playing?: 'white' | 'black';
 }
 
 export type AssistantShapeColor = 'R' | 'G' | 'Y' | 'B';

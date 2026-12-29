@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Position, START_FEN } from '../../src/core/chess.ts';
 import { encodeGame } from '../../src/core/codec.ts';
 import { parseGames } from '../../src/core/pgn.ts';
-import type { AssistantUiAction, ConfirmationCard } from '../../src/core/assistant/types.ts';
+import type { AssistantUiAction, ChatBoardContext, ConfirmationCard } from '../../src/core/assistant/types.ts';
 import { tryFastPathBoardMoves } from '../../src/server/assistant/agent.ts';
 import { createDbAndOtbTools, detectRepertoireDeviations, resolveDb } from '../../src/server/assistant/dbOtbTools.ts';
 import { callLlmProvider } from '../../src/server/assistant/providers.ts';
@@ -461,6 +461,31 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
     // Prose question or illegal move MUST fall back to LLM
     expect(tryFastPathBoardMoves('Play e4 and explain why', { fen: START_FEN }, 'en')).toBeNull();
     expect(tryFastPathBoardMoves('e4 Ke2', { fen: START_FEN }, 'en')).toBeNull();
+  });
+
+  it('a move written during a game against a bot is one move, at the turn of the user, in the position of now', () => {
+    const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const say = (text: string, board: Partial<ChatBoardContext> = {}, lang: 'el' | 'en' = 'en') =>
+      tryFastPathBoardMoves(text, { fen: START_FEN, playing: 'white', ply: 0, totalPlies: 0, ...board }, lang)?.reply;
+    for (const text of ['e4', '1. e4', 'e2e4', 'pawn to e4']) expect(say(text)?.uiActions, text).toEqual([{ kind: 'play_moves', ucis: ['e2e4'] }]);
+    expect(say('knight f3')?.text).toBe('Played: Nf3.');
+
+    const refused: Array<[string, Partial<ChatBoardContext>, string]> = [
+      ['e4 e5 Nf3', {}, 'one move at a time'],
+      ['pawn to e4 and pawn to e5', {}, 'one move at a time'],
+      ['Nf3', { fen: afterE4 }, 'turn of the bot'],
+      ['e5', { fen: afterE4 }, 'turn of the bot'],
+      ['e4', { totalPlies: 6 }, 'earlier position'],
+      ['e4', { result: '0-1' }, 'game is over'],
+    ];
+    for (const [text, board, why] of refused) {
+      expect(say(text, board)?.text, text).toContain(why);
+      expect(say(text, board)?.uiActions, text).toBeUndefined();
+    }
+    expect(say('Nf3', { fen: afterE4 }, 'el')?.text).toBe('Περίμενε: παίζει το bot.');
+    expect(say('e5', { fen: afterE4, playing: 'black' })?.uiActions).toEqual([{ kind: 'play_moves', ucis: ['e7e5'] }]);
+    // a question and a move that the rules forbid go to the AI, as on every board
+    for (const text of ['e4?', 'what should I play', 'Ke2']) expect(say(text), text).toBeUndefined();
   });
 
   it('callLlmProvider automatically retries transient HTTP 503 spikes before succeeding', async () => {

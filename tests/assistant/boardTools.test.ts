@@ -288,6 +288,48 @@ describe('Phase 1 Full-Hands Assistant: board & navigation tools', () => {
     });
   });
 
+  it('in a game against a bot the AI plays only the move of the user, and opens no panels', async () => {
+    const at = (board: object) => makeCtx({ board: { fen: START_FEN, playing: 'white', ply: 0, totalPlies: 0, ...board }, virtualFen: START_FEN });
+    const play = async (moves: string[], board = {}, more = {}) => {
+      const ctx = at(board);
+      const r = await tools.get('board_play_moves')!.execute({ moves, ...more }, ctx);
+      return [r.ok, r.error, ctx.uiActions.map((a) => a.kind)];
+    };
+    expect(await play(['e4'])).toEqual([true, undefined, ['play_moves']]);
+    expect(await play(['e4', 'e5'])).toEqual([false, expect.stringContaining('one move at a time'), []]);
+    expect(await play(['e4'], { playing: 'black' })).toEqual([false, expect.stringContaining('turn of the bot'), []]);
+    expect(await play(['e4'], { totalPlies: 4 })).toEqual([false, expect.stringContaining('earlier position'), []]);
+    // a line to look at gets a board of its own
+    expect(await play(['e4', 'e5'], {}, { fromStart: true })).toEqual([true, undefined, ['load_game', 'play_moves']]);
+
+    const look = async (args: object, board = {}) => {
+      const ctx = at(board);
+      return [(await tools.get('board_controls')!.execute({ ...args }, ctx)).ok, ctx.uiActions];
+    };
+    expect(await look({ flip: true })).toEqual([true, [{ kind: 'board_view', flip: true }]]);
+    for (const args of [{ openEngine: true }, { flip: true, layoutMode: 'below' }, { evalGraph: true }]) expect(await look(args)).toEqual([false, []]);
+    // when it is over, its analysis opens on a board of its own
+    expect(await look({ startFullAnalysis: true }, { result: '1-0', pgn: '1. e4 e5 1-0' })).toMatchObject([true, [{ kind: 'load_game', pgn: '1. e4 e5 1-0', newTab: true }, { kind: 'board_view' }]]);
+    expect(await look({ flip: true }, { result: '1-0' })).toEqual([true, [{ kind: 'board_view', flip: true }]]);
+  });
+
+  it('takes back the move of the user in a game against a bot, and goes back in the game for any other "back"', async () => {
+    const back = async (userMessage: string, board: object) => {
+      const ctx = makeCtx({ board: { fen: START_FEN, pgn: '1. e4 c5 2. Nf3 d6 *', ply: 4, totalPlies: 4, playing: 'white', ...board }, userMessage });
+      const r = await tools.get('board_navigate')!.execute({ target: 'back' }, ctx);
+      return [r.lastMove ?? r.error, ctx.uiActions[0]];
+    };
+    for (const text of ['take back my last move', 'take it back', 'can I take that move back?', 'undo', 'πάρε πίσω την κίνησή μου']) {
+      expect(await back(text, {}), text).toEqual(['1... c5', { kind: 'remove_last', count: 2 }]);
+    }
+    // the bot has not answered yet
+    expect(await back('undo', { playing: 'black' })).toEqual(['2. Nf3', { kind: 'remove_last', count: 1 }]);
+    expect(await back('undo', { pgn: '*', ply: 0, totalPlies: 0 })).toEqual(['The user has not played a move yet.', undefined]);
+    expect(await back('undo', { result: '1/2-1/2' })).toEqual(['This game is over.', undefined]);
+    for (const text of ['go back one move', 'take me back', 'πήγαινε πίσω']) expect((await back(text, {}))[1], text).toMatchObject({ kind: 'navigate', target: 'back' });
+    expect((await back('undo', { playing: undefined }))[1]).toMatchObject({ kind: 'navigate' });
+  });
+
   it('save_active_game NEVER auto-executes and always emits a 1-click ConfirmationCard', async () => {
     const ctx = makeCtx();
     const res = await tools.get('save_active_game')!.execute({}, ctx);

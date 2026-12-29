@@ -7,7 +7,7 @@ import type { Shape } from '../../core/game.ts';
 
 const EMPTY_SHAPES: Shape[] = [];
 
-export function useDrawnShapes(fen: string | undefined): { shapes: Shape[]; onShape: (s: Shape) => void } {
+export function useDrawnShapes(fen: string | undefined): { shapes: Shape[]; onShape: (s: Shape) => void; show: (fen: string, shapes: Shape[], keep: boolean) => void } {
   const [st, setSt] = useState<{ fen: string; list: Shape[] }>({ fen: '', list: EMPTY_SHAPES });
   const key = fen ?? '';
   const onShape = useCallback(
@@ -21,5 +21,6 @@ export function useDrawnShapes(fen: string | undefined): { shapes: Shape[]; onSh
       }),
     [key],
   );
-  return { shapes: key && st.fen === key ? st.list : EMPTY_SHAPES, onShape };
+  const show = useCallback((at: string, list: Shape[], keep: boolean) => setSt((d) => ({ fen: at, list: keep && d.fen === at ? [...d.list, ...list] : list })), []);
+  return { shapes: key && st.fen === key ? st.list : EMPTY_SHAPES, onShape, show };
 }

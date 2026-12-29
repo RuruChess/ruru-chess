@@ -36,7 +36,7 @@ import { findLeelaEngine, findStockfishEngine } from '../repertoire.ts';
 import type { AssistantConfigStore } from './config.ts';
 import { callLlmProvider, limitWait, sleepAbortable, type LlmTurnMessage } from './providers.ts';
 import { createToolRegistry, fitArguments, type AssistantServices, type ToolRunContext } from './registry.ts';
-import { resolveNagToken } from './boardTools.ts';
+import { isOver, notNowInGame, resolveNagToken } from './boardTools.ts';
 import { sideOfUser } from './dbOtbTools.ts';
 import { moreTools, selectToolsForTurn } from './routing.ts';
 
@@ -88,9 +88,8 @@ export function tryFastPathBoardMoves(
     };
   };
 
-  const askWhich = (sans: string[]): AgentTurnOutput => {
-    const names = sans.map((san) => `⟨${san}⟩`);
-    const text = lang === 'el' ? `Ποια κίνηση εννοείς: ${names.join(' ή ')};` : `Which move do you mean: ${names.join(' or ')}?`;
+  const say = (el: string, en: string): AgentTurnOutput => {
+    const text = lang === 'el' ? el : en;
     return {
       reply: {
         id: `fast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -100,6 +99,10 @@ export function tryFastPathBoardMoves(
         verifiedMoves: extractClickableMoves(text, board?.fen || START_FEN),
       },
     };
+  };
+  const askWhich = (sans: string[]): AgentTurnOutput => {
+    const names = sans.map((san) => `⟨${san}⟩`);
+    return say(`Ποια κίνηση εννοείς: ${names.join(' ή ')};`, `Which move do you mean: ${names.join(' or ')}?`);
   };
 
   // As on a score sheet ("e4 e5?", "1. e4 c5 2. Nf3!"): the symbol after the last move goes on the board.
@@ -111,9 +114,14 @@ export function tryFastPathBoardMoves(
 
   const unclear: string[] = [];
   const moves = parseSpokenMoves(isScore ? written.map((token) => token.replace(/[!?]+$/, '')).join(' ') : trimmed, board?.fen || START_FEN, true, unclear);
+  const notNow = isScore || moves ? notNowInGame(board, moves?.ucis.length ?? written.length) : null;
+  if (notNow) return say(...notNow);
   if (moves) return tryBuildFastReply(moves.ucis, moves.sans, symbol);
   return unclear.length ? askWhich(unclear) : null;
 }
+
+/** Only a board for analysis can do these, not a game against a bot. */
+const NOT_IN_A_GAME = ['board_annotate', 'board_edit_game', 'save_active_game'];
 
 /** The lists of the tools that the next message may be about ("open the third one"): so many letters of them are kept. */
 const FOUND_MAX = 4000;
@@ -123,6 +131,7 @@ const mostlyGreek = (text: string) => (text.match(/\p{Script=Greek}/gu) ?? []).l
 
 /** Does the user play in the open game? Without this a model takes a name from the board and searches "my losses" with it. */
 function userOnBoard(services: AssistantServices, board: ChatBoardContext | undefined): string[] {
+  if (board?.playing) return [];
   const side = sideOfUser(services.lib, board?.white, board?.black);
   if (!side) return [];
   return [side === 'neither' ? 'The user is not one of the players of the open game.' : `The user plays ${side === 'white' ? 'White' : 'Black'} in the open game.`];
@@ -136,6 +145,14 @@ function buildSystemPrompt(uiLanguage: string, board: ChatBoardContext | undefin
     if (board.ply !== undefined) boardBits.push(`Current ply: ${board.ply}/${board.totalPlies ?? board.ply}${board.lastMoveSan ? ` (last move: ${numberedMove(board.fen, board.lastMoveSan)})` : ''}.`);
     if (board.white || board.black) boardBits.push(`Players: ${board.white || '?'} vs ${board.black || '?'}${board.result ? ` (${board.result})` : ''}.`);
     if (board.currentComment) boardBits.push(`Current move comment: "${board.currentComment.slice(0, 160)}".`);
+    if (board.playing) {
+      const side = board.playing === 'white' ? 'White' : 'Black';
+      boardBits.push(
+        isOver(board)
+          ? `This is the user's own game against a bot, and it is over: the user played ${side}. Answer about it and draw on it. To write in it or save it, the user presses "Analyse the game" beside the board.`
+          : `This is the user's own game against a bot and it goes on right now: the user plays ${side}. Answer about it and draw on it, and play a move there only when the user names it, one at a time. To take back the last move of the user, call \`board_navigate\` with "back". "Offer draw", "Resign" and the hints are buttons beside the board, for the user to press.`,
+      );
+    }
   } else {
     boardBits.push('No board is open, so there is no "this position" or "this game": for a question about it, say so and ask the user to open the board (you can still use `board_play_moves`, `board_edit_game`, or `open_app_section` to open a fresh board or any app section).');
   }
@@ -210,6 +227,7 @@ export async function runAssistantTurn(
   }
 
   const registry = createToolRegistry(services);
+  if (input.board?.playing) for (const name of NOT_IN_A_GAME) registry.delete(name);
   // An online model gets every tool, always the same ones: the provider keeps them ready, and Claude asks for it.
   // The small context of a model on this computer has room only for those that fit the message
   const offered = providerPreset(cfg.provider).localOnly

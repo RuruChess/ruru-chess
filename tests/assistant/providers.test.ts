@@ -292,6 +292,24 @@ describe('one turn of the Assistant', () => {
   const steps: Json[] = [];
 });
 
+describe('a game against a bot on the screen', () => {
+  it('is what the chat is about, without the tools that write in a game', async () => {
+    const turn = async (board: object) => {
+      const { sent, run } = await ask({ provider: 'anthropic', model: 'm', apiKey: 'dummy-anthropic-token' }, [{ content: [{ type: 'text', text: 'You are fine.' }] }], 'How am I doing?', { board });
+      await run;
+      return { system: JSON.stringify(sent[0].body.system ?? sent[0].body.messages), tools: names(sent[0].body.tools) };
+    };
+    const board = { fen: START_FEN, white: 'Player', black: 'Owlet', ply: 0, totalPlies: 0 };
+    const game = await turn({ ...board, playing: 'white' });
+    const open = await turn(board);
+    expect(game.system).toContain('goes on right now: the user plays White');
+    expect((await turn({ ...board, playing: 'black', result: '0-1' })).system).toContain('it is over: the user played Black');
+    expect(open.system).not.toContain('against a bot');
+    expect(open.tools.filter((name) => !game.tools.includes(name)).sort()).toEqual(['board_annotate', 'board_edit_game', 'save_active_game']);
+    expect(game.tools).toContain('board_draw_shapes');
+  });
+});
+
 describe('what the user reads when the service refuses', () => {
   const refused = async (status: number, body: unknown, config: Config = { provider: 'openrouter', model: 'm', apiKey: 'dummy-openrouter-token' }) => {
     const { run, sent } = await ask(config, [{}]);

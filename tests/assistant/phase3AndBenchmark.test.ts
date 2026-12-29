@@ -128,6 +128,25 @@ describe('Phase 3 Full-Hands Assistant: Training, Bots, Shared Analysis, Tournam
     expect(badCtx.uiActions).toEqual([]);
   });
 
+  it('start_bot_game keeps the opponent and the side of the game that goes on, when the user names no other', async () => {
+    const tools = new Map(createTrainingPlayTools(services).map((t) => [t.schema.name, t]));
+    const again = async (args: object, board: object = { white: 'Player', black: 'Ziggy', playing: 'white' }) => {
+      const ctx = makeCtx({ board: { fen: START_FEN, ...board } });
+      await tools.get('start_bot_game')!.execute({ ...args }, ctx);
+      const [a] = ctx.uiActions;
+      return a?.kind === 'start_bot_game' ? [a.botId, a.color, a.tc] : a;
+    };
+    const [ziggy, club] = ['Ziggy', 'club'].map((name) => resolveBotSelection(name).botId);
+    expect(ziggy).not.toBe(club);
+    expect(await again({ timeControl: '10+0' })).toEqual([ziggy, 'white', '10+0']);
+    expect(await again({ color: 'black' })).toEqual([ziggy, 'black', undefined]);
+    expect(await again({}, { white: 'Ziggy', black: 'Player', playing: 'black' })).toEqual([ziggy, 'black', undefined]);
+    expect(await again({ bot: 'club' })).toEqual([club, 'white', undefined]);
+    expect((await again({ elo: 2000 })) as string[]).not.toContain(ziggy);
+    // the players of a game that is only open are not opponents
+    expect(await again({ timeControl: '10+0' }, { white: 'Player', black: 'Ziggy' })).toEqual([club, 'white', '10+0']);
+  });
+
   it('start_shared_analysis preloads the current board PGN and list_private_tournaments reads local tournaments & classes', async () => {
     const tools = new Map(createTrainingPlayTools(services).map((t) => [t.schema.name, t]));
     const ctx = makeCtx();

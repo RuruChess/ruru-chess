@@ -1113,7 +1113,7 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
         turningPoints.sort((a, b) => b.dropProb - a.dropProb || b.dropCp - a.dropCp);
         // "Where did I go wrong?" is not about the mistakes of the opponent
         const aboutUser = /\b(?:i|my|me)\b|(?<!\p{L})(?:μου|έπαιξα|έκανα|έχασα|πήγα)(?!\p{L})/iu.test(ctx.userMessage ?? '');
-        const user = aboutUser ? sideOfUser(lib, game.headers.White, game.headers.Black) : null;
+        const user = !aboutUser ? null : (open && ctx.board?.playing) || sideOfUser(lib, game.headers.White, game.headers.Black);
         const side = args.side === 'white' || args.side === 'black' ? args.side : user === 'neither' ? null : user;
         const top3 = turningPoints.filter((t) => !side || t.side === side).slice(0, 3);
         const top = top3[0] ?? null;

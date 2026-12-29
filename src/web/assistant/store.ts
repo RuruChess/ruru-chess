@@ -79,6 +79,8 @@ interface AssistantUiState {
   open: boolean;
   messages: AssistantChatMessage[];
   board: ActiveBoardBridge | null;
+  /** The game against a bot that is on the screen: until the user leaves it, the chat is about this one and not about `board`. */
+  liveGame: ActiveBoardBridge | null;
   pendingBoardActions: AssistantUiAction[];
   pendingDrill: PersonalizedEndgameDrill | null;
   pendingBotGame: PendingBotGameRequest | null;
@@ -97,6 +99,7 @@ interface AssistantUiState {
   closeDock: () => void;
   toggleDock: () => void;
   setBoard: (board: ActiveBoardBridge | null) => void;
+  setLiveGame: (game: ActiveBoardBridge | null) => void;
   setStopVoiceFn: (fn: (() => void) | null) => void;
   setChatListening: (on: boolean) => void;
   enqueueBoardActions: (actions: AssistantUiAction[]) => void;
@@ -132,6 +135,7 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   open: false,
   messages: [],
   board: null,
+  liveGame: null,
   pendingBoardActions: [],
   pendingDrill: null,
   pendingBotGame: null,
@@ -149,6 +153,7 @@ export const useAssistantStore = create<AssistantUiState>((set, get) => ({
   closeDock: () => set({ open: false }),
   toggleDock: () => set((s) => ({ open: !s.open })),
   setBoard: (board) => set({ board }),
+  setLiveGame: (liveGame) => set({ liveGame }),
   setStopVoiceFn: (stopVoiceFn) => set({ stopVoiceFn }),
   setChatListening: (chatListening) => set({ chatListening }),
   enqueueBoardActions: (actions) => set((s) => ({ pendingBoardActions: [...s.pendingBoardActions, ...actions] })),

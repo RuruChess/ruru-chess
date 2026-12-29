@@ -29,7 +29,7 @@ export function McpHost() {
       onServerEvent('mcpUiActions', ({ id }: { id: string }) => {
         if (OPEN_KEY) return;
         setTimeout(
-          () => api.post<{ actions: AssistantUiAction[] }>('/api/assistant/mcp/take', { id }).then(({ actions }) => executeAssistantUiActions(actions), reportError),
+          () => api.post<{ actions: AssistantUiAction[] }>('/api/assistant/mcp/take', { id }).then(({ actions }) => executeAssistantUiActions(actions, true), reportError),
           Date.now() - answeredAt.current < 5000 ? 0 : 250,
         );
       }),

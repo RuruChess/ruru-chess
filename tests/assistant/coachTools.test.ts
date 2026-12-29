@@ -332,6 +332,9 @@ describe('Wave 3 Grandmaster Coach & Trip Superpowers', () => {
     };
     expect((await sides({}))[0]).toBeUndefined();
     expect(await sides({ side: 'white' })).toEqual(['white', ['white']]);
+    // in a game against a bot the user is the one who plays it
+    const asPlayer = await tools.get('audit_game_report')!.execute({}, makeCtx({ board: { ...ctx.board!, playing: 'black' }, userMessage: 'where did I go wrong?' }));
+    expect(asPlayer.mistakesOf).toBe('the user, who had black');
     expect((await sides({ side: 'black' }))[1]).not.toContain('white');
     expect(sideOfUser({ settings: { myGames: { lichess: 'Hero' } }, list: () => [{ id: 'm', kind: 'mygames' }], handle: () => ({ db: { search: () => [], rows: () => [] } }) } as unknown as Library, 'Other', 'hero')).toBe('black');
   });

@@ -75,8 +75,9 @@ function openSectionTab(tab: AssistantAppTab, opts?: { fen?: string; pgn?: strin
 /**
  * Execute an ordered list of verified UI actions returned by Ruru Assistant.
  * Non-board actions run immediately; board actions run on the active board bridge or open a new board tab and queue cleanly.
+ * The chat acts on the game against a bot that is on the screen; another program (`fromMcp`) knows only the boards for analysis.
  */
-export function executeAssistantUiActions(actions: readonly AssistantUiAction[]): void {
+export function executeAssistantUiActions(actions: readonly AssistantUiAction[], fromMcp = false): void {
   if (OPEN_KEY && actions.some(inMainWindow)) {
     api.post<{ done: boolean }>('/api/assistant/main-window', { actions: actions.filter(inMainWindow) }).then(({ done }) => {
       const { toast } = useApp.getState();
@@ -86,6 +87,9 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
     actions = actions.filter((a) => !inMainWindow(a));
   }
   let openedNewBoard = false;
+  const front = useApp.getState().active;
+  /** That game, as long as none of these actions has brought another tab to the front. */
+  const liveGame = () => (fromMcp || openedNewBoard || useApp.getState().active !== front ? null : useAssistantStore.getState().liveGame);
 
   for (let action of actions) {
     const store = useAssistantStore.getState();
@@ -335,7 +339,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
       continue;
     }
 
-    if (action.kind === 'load_game' && action.newTab) {
+    if (action.kind === 'load_game' && (action.newTab || liveGame())) {
       app.openTab({
         id: newTabId('game'),
         kind: 'game',
@@ -344,6 +348,12 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[])
         ...(action.orientation ? { orientation: action.orientation } : {}),
       }, true);
       openedNewBoard = true;
+      continue;
+    }
+
+    const game = liveGame();
+    if (game) {
+      game.onExecuteAction?.(action);
       continue;
     }
 

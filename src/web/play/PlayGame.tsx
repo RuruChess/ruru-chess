@@ -23,6 +23,8 @@ import { L, Lv, language } from '../i18n.ts';
 import { playMoveSound, playSound } from '../sounds.ts';
 import { cancelSpeech, speakMove, speakPrompt, unlockSpeech } from '../speech.ts';
 import { useApp } from '../store.ts';
+import type { AssistantUiAction } from '../../core/assistant/types.ts';
+import { useAssistantStore } from '../assistant/store.ts';
 import { MoveInput, useBoardSettings, useScreenKeys } from '../tactics/common.tsx';
 import { setUiLater } from '../tactics/store.ts';
 import { evalLabel, keepsGoal, solverEval } from '../tactics/practice.ts';
@@ -495,6 +497,48 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     flip: () => setOrientation((o) => (o === 'white' ? 'black' : 'white')),
     toast,
   });
+
+  // While the game is on the screen, the chat of the Assistant is about it: a move written there is played here
+  const fromChat = useRef<(action: AssistantUiAction) => void>(() => {});
+  fromChat.current = (action) => {
+    if (action.kind === 'play_moves') playUciMove(action.ucis[0]);
+    else if (action.kind === 'remove_last') takeback();
+    else if (action.kind === 'board_view') setOrientation((o) => action.orientation ?? (action.flip ? (o === 'white' ? 'black' : 'white') : o));
+    else if (action.kind === 'copy_clipboard') {
+      void navigator.clipboard?.writeText(action.format === 'pgn' ? ctrl.pgn() : node.fen).catch(() => {});
+      toast(L('Αντιγράφηκε', 'Copied'), 'ok');
+    } else if (action.kind === 'draw_shapes' && !blindActive) {
+      drawn.show(ctrl.node.fen, action.shapes, !action.clearFirst);
+    } else if (action.kind === 'navigate' && !blindActive) {
+      const line = [ctrl.game.root, ...main];
+      const at = line.indexOf(ctrl.node);
+      const steps = action.steps ?? 1;
+      const to = { start: 0, end: main.length, back: at - steps, forward: at + steps, ply: action.ply ?? at }[action.target];
+      ctrl.goTo(line[Math.max(0, Math.min(main.length, to))]);
+    }
+  };
+  const inChat = active && !friend;
+  useEffect(() => {
+    if (!inChat) return;
+    const { setLiveGame } = useAssistantStore.getState();
+    const { White, Black, Event } = ctrl.game.headers;
+    setLiveGame({
+      fen: node.fen,
+      pgn: ctrl.pgn(),
+      ply: node.ply,
+      totalPlies: tip.ply,
+      lastMoveSan: node.san || undefined,
+      white: White,
+      black: Black,
+      event: Event,
+      result: over?.result,
+      orientation,
+      playing: s.color,
+      onPlayUci: (uci) => fromChat.current({ kind: 'play_moves', ucis: [uci] }),
+      onExecuteAction: (action) => fromChat.current(action),
+    });
+    return () => setLiveGame(null);
+  }, [inChat, node, tip, over, orientation, ctrl, s.color]);
 
   // premove: played immediately once the bot moves if legal (otherwise cleared silently);
   // also cleared at game end or if the user navigates away from the latest position

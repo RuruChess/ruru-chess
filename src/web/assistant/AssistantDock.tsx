@@ -86,7 +86,7 @@ export function AssistantDock() {
 function Dock() {
   const open = useAssistantStore((s) => s.open);
   const messages = useAssistantStore((s) => s.messages);
-  const board = useAssistantStore((s) => s.board);
+  const board = useAssistantStore((s) => s.liveGame ?? s.board);
   const toggleDock = useAssistantStore((s) => s.toggleDock);
   const closeDock = useAssistantStore((s) => s.closeDock);
   const pushMessage = useAssistantStore((s) => s.pushMessage);
@@ -183,7 +183,7 @@ function Dock() {
     if (!text || busyRef.current) return;
     setInput('');
     const liveState = useAssistantStore.getState();
-    const liveBoard = liveState.board;
+    const liveBoard = liveState.liveGame ?? liveState.board;
     const userMsg: AssistantChatMessage = {
       id: `u_${Date.now()}`,
       role: 'user',
@@ -217,6 +217,7 @@ function Dock() {
             eco: liveBoard.eco,
             openingName: liveBoard.openingName,
             tabId: liveBoard.tabId,
+            ...(liveBoard.playing ? { playing: liveBoard.playing } : {}),
           }
         : undefined;
       const r = await api.post<{ reply: AssistantChatMessage }>('/api/assistant/chat', {
@@ -274,7 +275,8 @@ function Dock() {
       if (!clean) return;
       if (voiceAutoSend) {
         // 0ms client-side instant board execution for pure legal chess move sequences (no server roundtrip!)
-        const liveBoard = useAssistantStore.getState().board;
+        const { liveGame, board: openBoard } = useAssistantStore.getState();
+        const liveBoard = liveGame ?? openBoard;
         if (liveBoard?.onExecuteAction && !busyRef.current && voiceQueueRef.current.length === 0) {
           const parsed = parseSpokenMoves(clean, liveBoard.fen);
           if (parsed && parsed.ucis.length > 0) {
