@@ -231,7 +231,6 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[],
         ...(action.color ? { color: action.color } : {}),
         ...(action.tc ? { tc: action.tc } : {}),
         ...(action.fen ? { fen: action.fen } : {}),
-        ...(action.humanPlay !== undefined ? { humanPlay: action.humanPlay } : {}),
         ...(action.blindfold ? { blindfold: action.blindfold } : {}),
       });
       app.openPlay('bots');

@@ -1802,17 +1802,6 @@ button:focus-visible,
   white-space: nowrap;
 }
 
-.speech-voice-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.speech-voice-field select,
-.speech-voice-select {
-  max-width: 100%;
-}
-
 .voice-line {
   display: flex;
   align-items: center;

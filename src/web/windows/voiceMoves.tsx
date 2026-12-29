@@ -17,16 +17,13 @@ import { openMoveMic, type MoveMic } from '../assistant/moveMic.ts';
 import { isChatField, useAssistantStore } from '../assistant/store.ts';
 import type { GameController } from '../gameModel.ts';
 import { shortcutKey } from '../commands.ts';
-import { L, Lv, language } from '../i18n.ts';
+import { L, Lv } from '../i18n.ts';
 import { playSayAgain, tellSounds } from '../sounds.ts';
 import {
   cancelSpeech,
-  listEnglishVoices,
-  setPreferredVoice,
   speakAskOptions,
   speakMove,
   speakPrompt,
-  subscribeVoices,
   tellSpeech,
   unlockSpeech,
 } from '../speech.ts';
@@ -218,22 +215,22 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
         voice.current = played(voice.current, changed ? ctrl.node.fen : null);
         if (allowed) {
           show({ kind: 'played', san: act.move.san, next: changed && !b.careful ? act.next?.san : undefined });
-          if (b.confirmMove) speakMove(act.move.san, language());
+          if (b.confirmMove) speakMove(act.move.san);
         } else {
           show({ kind: 'text', text: L('Δεν παίζεις εσύ τώρα', 'It is not your move now') }, 2500);
-          if (b.spokenFeedback) speakPrompt('It is not your move now.', 'Δεν παίζεις εσύ τώρα.', language());
+          if (b.spokenFeedback) speakPrompt('not-now');
         }
       } else if (act.do === 'takeBack') {
         doTakeBack();
-        if (b.spokenFeedback) speakPrompt('Taken back. Say it again.', 'Πήγε πίσω. Πες το ξανά.', language());
+        if (b.spokenFeedback) speakPrompt('back-again');
         else playSayAgain();
         show({ kind: 'again', text: L('Πίσω. Πες την ξανά', 'Taken back. Say it again') }, 4000);
       } else if (act.do === 'ask') {
         show({ kind: 'ask', options: act.options });
-        if (b.spokenFeedback) speakAskOptions(act.options.map((o) => o.san), language());
+        if (b.spokenFeedback) speakAskOptions(act.options.map((o) => o.san));
       } else if (act.do === 'confirm') {
         show({ kind: 'confirm', san: act.move.san });
-        if (b.spokenFeedback) speakAskOptions([act.move.san], language());
+        if (b.spokenFeedback) speakAskOptions([act.move.san]);
         else playSayAgain();
       } else if (act.do === 'pick') b.pick(act.index);
       else if (act.do === 'command') {
@@ -242,20 +239,20 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
         if (command === 'repeat') {
           const { question } = voice.current;
           if (question && b.spokenFeedback) {
-            speakAskOptions(question.options.slice(0, question.confirm ? 1 : undefined).map((o) => o.san), language());
+            speakAskOptions(question.options.slice(0, question.confirm ? 1 : undefined).map((o) => o.san));
           } else {
             b.repeat?.();
           }
           return;
         }
         if (command === 'undo') {
-          if (b.undo() !== false && b.spokenFeedback) speakPrompt('Taken back.', 'Πήγε πίσω.', language());
+          if (b.undo() !== false && b.spokenFeedback) speakPrompt('back');
         } else if (command === 'back') b.back();
         else if (command === 'forward') b.forward();
         else if (command === 'flip') b.flip();
         else if (command === 'cancel') {
           if (b.choices) b.pick(null);
-          if (b.spokenFeedback) speakPrompt('Cancelled.', 'Ακυρώθηκε.', language());
+          if (b.spokenFeedback) speakPrompt('cancelled');
         }
         setState(b.pushToTalk ? (holdingRef.current ? 'ptt' : 'standby') : voice.current.asleep ? 'asleep' : 'on');
         show(command === 'sleep' ? { kind: 'text', text: L('Κοιμάμαι. Πες «wake up»', 'Asleep. Say "wake up"') } : command === 'wake' ? { kind: 'text', text: L('Σε ακούω', 'Listening') } : null, 4000);
@@ -346,7 +343,7 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
           voice.current = reaction.state;
           const loud = !heard.noise && ++misses.current <= ASK_AGAIN_IN_A_ROW;
           if (loud) {
-            if (spokenFeedback) speakPrompt("Didn't catch that, say again.", 'Δεν το κατάλαβα, πες το ξανά.', language());
+            if (spokenFeedback) speakPrompt('again');
             else playSayAgain();
           }
           // (an open question stays where it is)
@@ -576,77 +573,6 @@ export function VoiceCalibrateButton({ voice }: { voice: VoiceMoves }) {
       )}
       {voice.calibrating && <VoiceCalibrationDialog onDone={voice.onCalibrated} onClose={voice.closeCalibration} />}
     </>
-  );
-}
-
-/** Formats a SpeechSynthesis voice name cleanly for compact dropdowns. */
-function formatVoiceLabel(v: SpeechSynthesisVoice): string {
-  const clean = v.name
-    .replace(/\s*-\s*English\s*\([^)]*\)/i, '')
-    .replace(/\s+Online\s+/i, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return `${clean || v.name} (${v.lang})`;
-}
-
-/**
- * Simple English speech-voice selector shown only when the browser exposes more than 1 English voice.
- * Selecting a voice updates `speech.ts`, persists the preference, and plays a quick move sample.
- */
-export function SpeechVoiceSelect({
-  value,
-  onChange,
-  compact = false,
-}: {
-  value: string;
-  onChange: (name: string) => void;
-  compact?: boolean;
-}) {
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => listEnglishVoices());
-  useEffect(() => {
-    setVoices(listEnglishVoices());
-    return subscribeVoices(() => setVoices(listEnglishVoices()));
-  }, []);
-
-  if (voices.length <= 1) return null;
-  const selected = voices.some((v) => v.name === value || v.voiceURI === value) ? value : '';
-  const handleChange = (next: string) => {
-    setPreferredVoice(next);
-    onChange(next);
-    speakMove('Nf3', language());
-  };
-
-  if (compact) {
-    return (
-      <select
-        className="select select-sm speech-voice-select"
-        aria-label={L('Φωνή εκφώνησης', 'Speech voice')}
-        title={L('Φωνή εκφώνησης', 'Speech voice')}
-        value={selected}
-        onChange={(e) => handleChange(e.target.value)}
-      >
-        <option value="">{L('Αυτόματη (φυσική φωνή)', 'Auto (natural voice)')}</option>
-        {voices.map((v) => (
-          <option key={v.voiceURI || v.name} value={v.name}>
-            {formatVoiceLabel(v)}
-          </option>
-        ))}
-      </select>
-    );
-  }
-
-  return (
-    <label className="field speech-voice-field">
-      <span className="field-label">{L('Φωνή εκφώνησης', 'Speech voice')}</span>
-      <select className="select" value={selected} onChange={(e) => handleChange(e.target.value)}>
-        <option value="">{L('Αυτόματη (φυσική φωνή)', 'Auto (natural voice)')}</option>
-        {voices.map((v) => (
-          <option key={v.voiceURI || v.name} value={v.name}>
-            {formatVoiceLabel(v)}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }
 

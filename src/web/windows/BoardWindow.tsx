@@ -32,7 +32,7 @@ import { rememberStudy, type StudyRecord } from '../study.ts';
 import { MENU_NAGS, NAG_GROUPS, NAG_NAMES, isNagTextPrefix, nagGroup, nagSymbol, qualityNag, sameNag, textToNag } from '../../core/nag.ts';
 import { api, type PvLine } from '../api.ts';
 import { shortcutKey } from '../commands.ts';
-import { L, Lo, Lt, language } from '../i18n.ts';
+import { L, Lo, Lt } from '../i18n.ts';
 import { speakMove } from '../speech.ts';
 import { controllerFor, dropController, GameController, useController, useMoveSounds } from '../gameModel.ts';
 import { newTabId, reportError, useApp, type Tab } from '../store.ts';
@@ -1135,7 +1135,7 @@ export function BoardWindow({
         if (m && ctrl.node.fen === fen && playRef.current) {
           const san = p.san(m);
           ctrl.play(m, { replaceMainline: true });
-          if (ui.voiceSpeakOpponent === true) speakMove(san, language());
+          if (ui.voiceSpeakOpponent === true) speakMove(san);
         }
       })
       .catch(reportError)
@@ -1663,7 +1663,7 @@ export function BoardWindow({
     // in practice the position stays, like with the keys
     undo: () => !practice && ctrl.undo(),
     repeat: () => {
-      if (!ctrl.node.isRoot) speakMove(ctrl.node.san, language());
+      if (!ctrl.node.isRoot) speakMove(ctrl.node.san);
     },
     back: () => !practice && ctrl.back(),
     forward: () => !practice && goForward(),

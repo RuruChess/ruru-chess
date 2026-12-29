@@ -439,6 +439,9 @@ export function nextRival(stats: Record<string, BotRecord | undefined>): BotSpec
   return OWLS[OWLS.findLastIndex(beaten) + 1] ?? OWLS.find((b) => !beaten(b)) ?? null;
 }
 
+/** The owl whose rating is the closest. */
+export const nearestOwl = (elo: number): BotSpec => OWLS.reduce((a, b) => (Math.abs(b.elo - elo) < Math.abs(a.elo - elo) ? b : a));
+
 /** Leela (Lc0 with its network): a neural network that avoids settling for a draw. */
 export const LEELA_BOT: BotSpec = {
   id: 'leela',

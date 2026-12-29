@@ -93,7 +93,8 @@ function create(): AudioContext | null {
   return ctx;
 }
 
-function audio(): AudioContext | null {
+/** The audio of the app, for its sounds and its voice (speech.ts). */
+export function audioContext(): AudioContext | null {
   const a = create();
   // browsers only allow audio after a user gesture (click, key): we are inside one here
   if (a?.state === 'suspended') void a.resume().catch(() => {});
@@ -126,7 +127,7 @@ if (typeof window !== 'undefined') {
     if (ctx) {
       if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
     } else if (cfg.on) {
-      const a = audio();
+      const a = audioContext();
       if (a) preload(a, cfg);
     }
   };
@@ -169,7 +170,7 @@ export function playSound(kind: MoveSound, opts: SoundOptions = {}): void {
   const c = opts.preview ?? cfg;
   const url = urlFor(c, kind);
   if ((!c.on && !opts.preview) || !url || c.volume <= 0) return;
-  const a = audio();
+  const a = audioContext();
   if (!a) return;
   // custom sound missing from disk (or unreadable): fall back to Wood instead of silence
   const wood = c.theme === 'custom' ? woodUrl(kind) : null;
@@ -204,7 +205,7 @@ export function playSayAgain(): void {
 /** Tones as [Hz, start in s, loudness]. */
 function playTones(tones: ReadonlyArray<readonly [number, number, number]>, loud: number): void {
   if (!cfg.on || cfg.volume <= 0) return;
-  const a = audio();
+  const a = audioContext();
   if (!a) return;
   const peak = loud * (cfg.volume / 100) ** 1.5;
   const t0 = a.currentTime + 0.01;

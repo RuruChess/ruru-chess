@@ -224,15 +224,14 @@ describe('Ruru Assistant multi-step tool chains (4+ sequential steps + confirmat
     // Test start_bot_game with Human Play + Blindfold
     const botCtx = { lang: 'en' as const, seenFens: new Set<string>(), confirmations: [], badges: [], uiActions: [] };
     const botRes = await registry.get('start_bot_game')!.execute(
-      { bot: 'oracle', color: 'black', humanPlay: true, blindfold: 'none' },
+      { bot: 'oracle', color: 'black', blindfold: 'none' },
       botCtx,
     );
     expect(botRes.ok).toBe(true);
     expect(botRes.botId).toBe('oracle');
-    expect(botRes.humanPlay).toBe(true);
     expect(botRes.blindfold).toBe('none');
     expect(botCtx.uiActions).toEqual([
-      { kind: 'start_bot_game', botId: 'oracle', elo: expect.any(Number), color: 'black', humanPlay: true, blindfold: 'none' },
+      { kind: 'start_bot_game', botId: 'oracle', elo: expect.any(Number), color: 'black', blindfold: 'none' },
     ]);
 
     // Test start_night_flight with 30 puzzles + friends invite

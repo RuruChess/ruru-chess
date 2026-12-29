@@ -1,7 +1,7 @@
 /**
  * Phase 3+ Full-Hands Ruru Assistant tools:
  * - Training sessions (Tactics modes/themes, Coordinates, Openings Repertoire Trainer, Endgames, Strategy)
- * - Play vs Bots (any of the owls with Human Play & Blindfold, Leela, Maia, or custom Elo, optionally from the current board FEN)
+ * - Play vs Bots (any of the owls, which play like people of their rating, Leela, or an engine at a given Elo, also blindfold, optionally from the current board FEN)
  * - Book Study (list imported library books and open a book directly in Book Study beside the board)
  * - Live Shared Analysis room creation + friend invites + automatic Wise Owl quiz with N auto-selected puzzles
  * - Night Flight tactics race (solo or with friends + invites, N auto-selected puzzles, level selection)
@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { Position, START_FEN } from '../../core/chess.ts';
 import type { AssistantUiAction, ConfirmationCard } from '../../core/assistant/types.ts';
 import { parseGames } from '../../core/pgn.ts';
-import { OWLS, owl } from '../../core/play/owls.ts';
+import { OWLS, nearestOwl, owl } from '../../core/play/owls.ts';
 import { clampRaceCount, type RaceLevel } from '../../core/race.ts';
 import { GF_DELETED } from '../db/store.ts';
 import { findLocalBookFile, registerLocalBookToken, scanLocalBookFiles } from '../books/localFiles.ts';
@@ -55,26 +55,15 @@ function pushUi(ctx: ToolRunContext, ...actions: AssistantUiAction[]): void {
   ctx.uiActions.push(...actions);
 }
 
-/** Resolve botId/name/Elo into a clean built-in bot id (`chick`..`full` across all owls, `leela`, `maia-XXXX`, or `custom`). */
-export function resolveBotSelection(
-  rawBot?: string,
-  rawElo?: number,
-  humanPlay?: boolean,
-): { botId: string; elo?: number } {
+/** Resolve botId/name/Elo into a clean built-in bot id (`chick`..`full` across all owls, `leela`, or `custom`). */
+export function resolveBotSelection(rawBot?: string, rawElo?: number): { botId: string; elo?: number } {
   const q = normText(rawBot ?? '');
   if (q === 'leela' || q === 'lc0') return { botId: 'leela' };
-  const maiaMatch = /^maia[\s_-]*(\d{3,4})$/.exec(q);
-  if (maiaMatch) {
-    const allowed = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
-    const target = Number(maiaMatch[1]);
-    const closest = allowed.reduce((a, b) => (Math.abs(b - target) < Math.abs(a - target) ? b : a));
-    return { botId: `maia-${closest}`, elo: closest };
-  }
-  if (q === 'maia') {
-    const allowed = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900];
-    const target = typeof rawElo === 'number' && Number.isFinite(rawElo) ? rawElo : 1500;
-    const closest = allowed.reduce((a, b) => (Math.abs(b - target) < Math.abs(a - target) ? b : a));
-    return { botId: `maia-${closest}`, elo: closest };
+  // Maia, the network that plays like people, is in the owls
+  const maia = /^maia[\s_-]*(\d{3,4})?$/.exec(q);
+  if (maia) {
+    const o = nearestOwl(Number(maia[1] ?? rawElo ?? 1500));
+    return { botId: o.id, elo: o.elo };
   }
   if (q === 'custom') {
     const elo = typeof rawElo === 'number' && Number.isFinite(rawElo) ? Math.max(1320, Math.min(3190, Math.round(rawElo))) : 1600;
@@ -90,13 +79,8 @@ export function resolveBotSelection(
     if (direct) return { botId: direct.id, elo: direct.elo };
   }
   if (typeof rawElo === 'number' && Number.isFinite(rawElo)) {
-    const target = Math.max(600, Math.min(3500, Math.round(rawElo)));
-    const closest = OWLS.reduce((a, b) => (Math.abs(b.elo - target) < Math.abs(a.elo - target) ? b : a));
-    // If the user asked specifically for an owl character or enabled Maia-2 Human Play, always pick the nearest named owl!
-    if (wantsOwl || humanPlay === true) return { botId: closest.id, elo: closest.elo };
-    // Otherwise the engine has a custom level of its own for every rating from 1320 to 3190
-    if (Math.abs(closest.elo - target) > 25 && target >= 1320 && target <= 3190) return { botId: 'custom', elo: target };
-    return { botId: closest.id, elo: closest.elo };
+    const o = nearestOwl(rawElo);
+    return { botId: o.id, elo: o.elo };
   }
   return { botId: 'club', elo: owl('club').elo };
 }
@@ -341,23 +325,19 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_bot_game',
         description:
-          `Starts a game against any of the ${OWLS.length} owl bots (${OWLS.map((b) => `${b.id}/${b.name[1]} ${b.id === 'full' ? 'full strength' : b.elo}`).join(', ')}), leela, maia-1100..1900, or custom Elo. Supports Human Play (Maia-2), Blindfold Chess ("empty" squares or "none" no board), and starting from the active board FEN.`,
+          `Starts a game against any of the ${OWLS.length} owl bots (${OWLS.map((b) => `${b.id}/${b.name[1]} ${b.id === 'full' ? 'full strength' : b.elo}`).join(', ')}), leela, or custom (a plain engine at an Elo). The owls play like people of their rating. Supports Blindfold Chess ("empty" squares or "none" no board), and starting from the active board FEN.`,
         parameters: {
           type: 'object',
           properties: {
             bot: {
               type: 'string',
-              description: 'Bot id or name in English or Greek (e.g. "club", "Ziggy", "Pip", "Oracle", "leela", "maia-1500", "custom", "full")',
+              description: 'Bot id or name in English or Greek (e.g. "club", "Ziggy", "Pip", "Oracle", "leela", "custom", "full")',
             },
-            elo: { type: 'number', description: 'Target Elo (600-3500); automatically chooses the closest owl or custom Elo' },
+            elo: { type: 'number', description: 'Target Elo (600-3500): the closest owl' },
             color: { type: 'string', enum: ['white', 'black', 'random'], description: 'Side the user plays (default white)' },
             timeControl: {
               type: 'string',
               description: 'Optional clock preset: "1+0", "2+1", "3+0", "3+2", "5+0", "5+3", "10+0", "10+5", "15+10", "30+0"',
-            },
-            humanPlay: {
-              type: 'boolean',
-              description: 'Enable or disable Human Play (Maia-2) style for owls in its rating range',
             },
             blindfold: {
               type: 'string',
@@ -374,12 +354,11 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
         },
       },
       execute: async (args, ctx) => {
-        const humanPlay = typeof args.humanPlay === 'boolean' ? args.humanPlay : undefined;
         const elo = typeof args.elo === 'number' && Number.isFinite(args.elo) ? args.elo : undefined;
         // "Make it 10 minutes", "now with black": whatever is not said stays as in the game that goes on
         const going = ctx.board?.playing;
         const opponent = elo !== undefined ? undefined : going === 'white' ? ctx.board?.black : going && ctx.board?.white;
-        const picked = resolveBotSelection(typeof args.bot === 'string' ? args.bot : opponent, elo, humanPlay);
+        const picked = resolveBotSelection(typeof args.bot === 'string' ? args.bot : opponent, elo);
         const color: 'white' | 'black' | 'random' =
           args.color === 'white' || args.color === 'black' || args.color === 'random' ? args.color : (going ?? 'white');
         const rawTc = typeof args.timeControl === 'string' ? args.timeControl.trim().replace(/\s+/g, '') : '';
@@ -423,7 +402,6 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           color,
           ...(tc ? { tc } : {}),
           ...(startFen ? { fen: startFen } : {}),
-          ...(humanPlay !== undefined ? { humanPlay } : {}),
           ...(blindfold ? { blindfold } : {}),
         });
         return {
@@ -433,7 +411,6 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           elo: picked.elo ?? null,
           color,
           tc: tc ?? null,
-          humanPlay: humanPlay ?? null,
           blindfold: blindfold ?? 'off',
           fromCustomFen: Boolean(startFen),
         };

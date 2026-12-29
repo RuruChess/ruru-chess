@@ -22,7 +22,6 @@ import { ReleaseNotesWindow, useReleaseNotesAutoOpen, useUnseenReleaseNotes } fr
 import { ScreenSnipHost, ScreenSnipTopButton } from './components/ScreenSnip.tsx';
 import { SoundButton } from './components/SoundControl.tsx';
 import { setSoundConfig, soundConfig } from './sounds.ts';
-import { setPreferredVoice } from './speech.ts';
 import { LibraryWindow } from './windows/LibraryWindow.tsx';
 import { DatabaseWindow } from './windows/DatabaseWindow.tsx';
 import { BoardWindow } from './windows/BoardWindow.tsx';
@@ -162,10 +161,6 @@ export function App() {
   const hiddenTabsKey = useApp((s) => JSON.stringify([...hiddenTabsOf(s.settings?.ui as Record<string, unknown> | undefined)]));
   const notationKey = useApp((s) => JSON.stringify(notationPrefsOf(s.settings?.ui as Record<string, unknown> | undefined)));
   const soundKey = useApp((s) => JSON.stringify(soundConfig(s.settings?.ui as Record<string, unknown> | undefined)));
-  const speechVoice = useApp((s) => {
-    const v = (s.settings?.ui as Record<string, unknown> | undefined)?.voiceSpeechVoice;
-    return typeof v === 'string' ? v : '';
-  });
   const socialKey = useApp((s) => {
     if (!s.settings || OPEN_KEY) return '';
     const a = accountOf(s.settings.ui as Record<string, unknown> | undefined);
@@ -224,11 +219,6 @@ export function App() {
     const ui = useApp.getState().settings?.ui as Record<string, unknown> | undefined;
     setSoundConfig(soundConfig(ui));
   }, [soundKey, hasSettings]);
-
-  useEffect(() => {
-    if (!hasSettings) return;
-    setPreferredVoice(speechVoice);
-  }, [speechVoice, hasSettings]);
 
   // Friends: single connection, in the main window
   useEffect(() => {

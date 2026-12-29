@@ -21,7 +21,6 @@ export interface PendingBotGameRequest {
   color?: 'white' | 'black' | 'random';
   tc?: string;
   fen?: string;
-  humanPlay?: boolean;
   blindfold?: 'off' | 'empty' | 'none';
 }
 

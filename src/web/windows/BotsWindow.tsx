@@ -1,6 +1,6 @@
 /**
- * "Bots" in the "Play" tab: the owls on a path (from a chick up to the full-strength engine) and other opponents, options
- * (color, clock, hints), and the bot game inline in the tab; post-game analysis, rematch, or next opponent.
+ * "Bots" in the "Play" tab: the owls (from a chick up to the full-strength engine), which play like people of their rating,
+ * or an engine; options (color, clock, hints), and the bot game inline in the tab; post-game analysis, rematch, or next opponent.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Activity, ArrowRight, Check, EyeOff, FlipVertical2, Mic, RotateCcw, Settings as SettingsIcon, SlidersHorizontal, Swords } from 'lucide-react';
@@ -14,14 +14,12 @@ import { newTabId, useApp } from '../store.ts';
 import { useAssistantStore } from '../assistant/store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { addOutcome, type BotRecord, type BotSpec } from '../../core/play/bots.ts';
-import { LEELA_BOT, OWLS, customBot, maiaBot, nextRival, owl } from '../../core/play/owls.ts';
+import { LEELA_BOT, OWLS, customBot, nearestOwl, nextRival } from '../../core/play/owls.ts';
 import { useLc0 } from '../play/lc0.ts';
-import { useMaia2 } from '../play/maia2.ts';
-import { Lc0Install } from '../components/Lc0Install.tsx';
+import { fetchMaia2 } from '../play/maia2.ts';
 import { Maia2Install } from '../components/Maia2Install.tsx';
 import { NO_HINTS, type BlindfoldMode, type PlayHints, type PlaySettings } from '../play/session.ts';
 import { unlockSpeech } from '../speech.ts';
-import { SpeechVoiceSelect } from './voiceMoves.tsx';
 import { VoiceCalibrationDialog } from './VoiceCalibration.tsx';
 import { BotAvatar, PlayGame, count, eloTag, t2 } from '../play/PlayGame.tsx';
 import type { Mood } from '../play/faces.tsx';
@@ -43,7 +41,6 @@ interface Remembered {
   blindfold?: BlindfoldMode;
   speakMoves?: boolean;
   confirmOwnMove?: boolean;
-  humanPlay?: boolean;
   customElo?: number;
   customMode?: 'elo' | 'level';
   customLevel?: number;
@@ -52,6 +49,13 @@ interface Remembered {
 
 function remembered(): Remembered {
   return (((useApp.getState().settings?.ui as Record<string, unknown> | undefined)?.bots ?? {}) as Remembered) || {};
+}
+
+/** An opponent by its id: an owl, or an engine if it is there. "maia-1500" (up to 4.x) is the owl of that rating. */
+function rival(id: string, custom: BotSpec, leela: boolean): BotSpec {
+  if (id === 'custom') return custom;
+  if (id === 'leela' && leela) return LEELA_BOT;
+  return OWLS.find((b) => b.id === id) ?? nearestOwl(Number(/^maia-(\d+)$/.exec(id)?.[1] ?? 1550));
 }
 
 /** The engine at the user's own strength. The number of positions that goes with a strength is Stockfish's: any other engine gets time. */
@@ -74,18 +78,8 @@ export function BotsWindow({ active, blindfoldPreset = false }: { active: boolea
     const req = pendingBotGame;
     setPendingBotGame(null);
     const engineId = settings?.defaultEngine && engines.some((e) => e.id === settings.defaultEngine) ? settings.defaultEngine : engines[0].id;
-    const maiaMatch = /^maia-(\d+)$/.exec(req.botId);
-    const maiaLevels = (lc0?.maia ?? []).map((m) => m.elo);
-    let bot: BotSpec;
-    if (req.botId === 'custom') {
-      bot = engineBot({ elo: Math.max(1320, Math.min(3190, req.elo ?? 1600)) }, engines.find((e) => e.id === engineId)?.name);
-    } else if (req.botId === 'leela' && lc0?.leela) {
-      bot = LEELA_BOT;
-    } else if (maiaMatch && maiaLevels.includes(Number(maiaMatch[1]))) {
-      bot = maiaBot(Number(maiaMatch[1]));
-    } else {
-      bot = OWLS.find((b) => b.id === req.botId) ?? owl('club');
-    }
+    const strength = { elo: Math.max(ELO_RANGE.min, Math.min(ELO_RANGE.max, req.elo ?? 1600)) };
+    const bot = rival(req.botId, engineBot(strength, engines.find((e) => e.id === engineId)?.name), Boolean(lc0?.leela));
     const rawColor = req.color ?? 'white';
     const finalColor: 'white' | 'black' = rawColor === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : rawColor;
     const clock = req.tc && req.tc.includes('+') ? { base: Number(req.tc.split('+')[0]) * 60, inc: Number(req.tc.split('+')[1]) } : null;
@@ -104,7 +98,6 @@ export function BotsWindow({ active, blindfoldPreset = false }: { active: boolea
         engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '',
         clock,
         hints: NO_HINTS,
-        humanPlay: req.humanPlay ?? remembered().humanPlay !== false,
         ...(mappedBlind ? { blindfold: mappedBlind } : {}),
       },
       req.fen,
@@ -163,9 +156,6 @@ function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean
   const settings = useApp((s) => s.settings);
   const openTab = useApp((s) => s.openTab);
   const mem = ((settings?.ui as Record<string, unknown> | undefined)?.bots ?? {}) as Remembered;
-  const speechVoice = typeof (settings?.ui as Record<string, unknown> | undefined)?.voiceSpeechVoice === 'string'
-    ? ((settings?.ui as Record<string, unknown>).voiceSpeechVoice as string)
-    : '';
   const stats = mem.stats ?? {};
   const engines = (settings?.engines ?? []).filter((e) => !e.human);
   // the last opponent again, but once an owl is beaten the next one
@@ -198,7 +188,6 @@ function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean
     refresh();
     return onServerEvent('scanPack', refresh);
   }, [blindfoldPreset]);
-  const [humanPlay, setHumanPlay] = useState<boolean>(mem.humanPlay !== false);
   const [customMode, setCustomMode] = useState<'elo' | 'level'>(mem.customMode ?? 'elo');
   const [customElo, setCustomElo] = useState(mem.customElo ?? 1600);
   const [customLevel, setCustomLevel] = useState(mem.customLevel ?? 8);
@@ -227,32 +216,9 @@ function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean
   const useElo = customMode === 'elo' && eloRange !== null;
   const custom = engineBot(useElo ? { elo: eloValue } : { skill: customLevel }, engines.find((e) => e.id === engineId)?.name);
   const lc0 = useLc0();
-  const maia2 = useMaia2();
-  const prevMaia2Installed = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (maia2 === null) return;
-    if (prevMaia2Installed.current === false && maia2.installed) {
-      setHumanPlay(true);
-      setUiLater({ bots: { ...remembered(), humanPlay: true } });
-    }
-    prevMaia2Installed.current = maia2.installed;
-  }, [maia2?.installed]);
-
-  const toggleHumanPlay = (on: boolean) => {
-    setHumanPlay(on);
-    setUiLater({ bots: { ...remembered(), humanPlay: on } });
-  };
-  const maiaLevels = (lc0?.maia ?? []).map((m) => m.elo).sort((a, b) => a - b);
   const hasLeela = Boolean(lc0?.leela);
-  const maiaElo = /^maia-(\d+)$/.exec(botId)?.[1];
-  const chosen =
-    botId === 'custom'
-      ? custom
-      : botId === 'leela' && hasLeela
-        ? LEELA_BOT
-        : maiaElo && maiaLevels.includes(Number(maiaElo))
-          ? maiaBot(Number(maiaElo))
-          : (OWLS.find((b) => b.id === botId) ?? OWLS[0]);
+  const chosen = rival(botId, custom, hasLeela);
+  useEffect(() => void fetchMaia2(settings), [settings]);
   const clock = tc ? { base: Number(tc.split('+')[0]) * 60, inc: Number(tc.split('+')[1]) } : null;
   const noEngine = !engines.length;
 
@@ -262,20 +228,16 @@ function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean
     const finalColor = color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color;
     const finalHints = blindfold !== 'off' ? NO_HINTS : hints;
     const finalSpeak = blindfold !== 'off' ? speakMoves !== false : speakMoves;
-    setUiLater({ bots: { ...remembered(), bot: bot.id, color, tc, hints, blindfold, speakMoves: finalSpeak, confirmOwnMove, humanPlay, customElo, customMode, customLevel } satisfies Remembered });
-    onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints: finalHints, blindfold, speakMoves: finalSpeak, confirmOwnMove, humanPlay });
+    setUiLater({ bots: { ...remembered(), bot: bot.id, color, tc, hints, blindfold, speakMoves: finalSpeak, confirmOwnMove, customElo, customMode, customLevel } satisfies Remembered });
+    onStart({ color: finalColor, bot, engineId: bot.id === 'custom' ? engineId : bot.kind === 'leela' ? (lc0?.leela ?? '') : '', clock, hints: finalHints, blindfold, speakMoves: finalSpeak, confirmOwnMove });
   };
 
   const rec = stats[chosen.id];
   const recText = (r: BotRecord) =>
     [count(r.w, ['νίκη', 'νίκες'], ['win', 'wins']), count(r.d, ['ισοπαλία', 'ισοπαλίες'], ['draw', 'draws']), count(r.l, ['ήττα', 'ήττες'], ['loss', 'losses'])].join(' · ');
-  const other = (b: BotSpec, name: string, text: string) => (
-    <button type="button" className={`bot-card${chosen.id === b.id ? ' is-sel' : ''}`} aria-pressed={chosen.id === b.id} onClick={() => setBotId(b.id)} onDoubleClick={() => start(b)}>
-      <BotAvatar bot={b} />
-      <span className="bot-txt">
-        <span className="bot-name">{name}</span>
-        <span className="bot-blurb">{text}</span>
-      </span>
+  const engine = (b: BotSpec) => (
+    <button type="button" className={`chip${chosen.id === b.id ? ' is-on' : ''}`} aria-pressed={chosen.id === b.id} title={t2(b.blurb)} onClick={() => setBotId(b.id)}>
+      {t2(b.name)}
     </button>
   );
 
@@ -293,28 +255,12 @@ function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean
           )}
         </h1>
         <OwlGrid stats={stats} chosen={chosen.id} onPick={setBotId} onPlay={start} />
-        <Maia2Install variant="tx" compact enabled={humanPlay} onToggle={toggleHumanPlay} />
-        <h2 className="bots-sub">{L('Κι άλλοι αντίπαλοι', 'More opponents')}</h2>
-        <div className="bot-grid">
-          {hasLeela && other(LEELA_BOT, t2(LEELA_BOT.name), t2(LEELA_BOT.blurb))}
-          {maiaLevels.length > 0 && (
-            <div className={`bot-card maia-card${chosen.kind === 'maia' ? ' is-sel' : ''}`}>
-              <BotAvatar bot={maiaBot(maiaLevels[0])} />
-              <span className="bot-txt">
-                <span className="bot-name">{L('Maia: σαν άνθρωπος', 'Maia: like a human')}</span>
-                <span className="maia-chips" role="group" aria-label={L('Elo της Maia', 'Maia rating')}>
-                  {maiaLevels.map((elo) => (
-                    <button key={elo} type="button" className={`chip tnum${chosen.id === `maia-${elo}` ? ' is-on' : ''}`} aria-pressed={chosen.id === `maia-${elo}`} onClick={() => setBotId(`maia-${elo}`)}>
-                      {elo}
-                    </button>
-                  ))}
-                </span>
-              </span>
-            </div>
-          )}
-          {other(custom, t2(custom.name), t2(custom.blurb))}
+        <Maia2Install compact />
+        <div className="bots-engines">
+          <span>{L('Ή παίξε με μηχανή:', 'Or play an engine:')}</span>
+          {hasLeela && engine(LEELA_BOT)}
+          {engine(custom)}
         </div>
-        {!(hasLeela || maiaLevels.length) && <Lc0Install variant="tx" compact />}
       </div>
 
       <aside className="bots-setup" aria-label={L('Ρυθμίσεις της παρτίδας', 'Game settings')}>
@@ -418,7 +364,6 @@ function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean
             }}
             label={L('Εκφώνηση κίνησης αντιπάλου', 'Speak opponent’s move')}
           />
-          {speakMoves && <SpeechVoiceSelect compact value={speechVoice} onChange={(v) => setUiLater({ voiceSpeechVoice: v })} />}
           {blindfold !== 'off' && speakMoves && (
             <Switch
               checked={confirmOwnMove}

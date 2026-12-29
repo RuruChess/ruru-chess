@@ -19,7 +19,7 @@ import { Switch } from '../components/ui/Switch.tsx';
 import { api, type PvLine } from '../api.ts';
 import { GameController, useController } from '../gameModel.ts';
 import { shortcutKey } from '../commands.ts';
-import { L, Lv, language } from '../i18n.ts';
+import { L, Lv } from '../i18n.ts';
 import { playMoveSound, playSound } from '../sounds.ts';
 import { cancelSpeech, speakMove, speakPrompt, unlockSpeech } from '../speech.ts';
 import { useApp } from '../store.ts';
@@ -33,7 +33,7 @@ import { acceptsDraw, outcomeFor, practiceSuccess, repetitions, type BotSpec } f
 import { NO_HINTS, clockMovetime, reasonText, requestBotMove, type BlindfoldMode, type EndReason, type PlayHints, type PlayResult, type PlaySettings } from './session.ts';
 import { usePlayHints } from './useHints.ts';
 import { BotFace, feeling, type Mood } from './faces.tsx';
-import { SpeechVoiceSelect, VoiceButton, VoiceCalibrateButton, VoiceLine, useVoiceMoves } from '../windows/voiceMoves.tsx';
+import { VoiceButton, VoiceCalibrateButton, VoiceLine, useVoiceMoves } from '../windows/voiceMoves.tsx';
 
 export const t2 = (p: [string, string]) => L(p[0], p[1]);
 
@@ -178,7 +178,6 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const speakOnRef = useRef(speakOn);
   speakOnRef.current = speakOn;
   const [confirmOwnMove, setConfirmOwnMove] = useState<boolean>(!friend && s.confirmOwnMove === true);
-  const speechVoice = typeof ui.voiceSpeechVoice === 'string' ? ui.voiceSpeechVoice : '';
   const blindActive = blindMode !== 'off' && !over && !peeking;
 
   const changeBlindMode = (next: BlindfoldMode) => {
@@ -212,7 +211,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
 
   const repeatLastMove = () => {
     if (tip.isRoot) return;
-    speakMove(tip.san, language());
+    speakMove(tip.san);
   };
 
   const repeatLastBotMove = () => {
@@ -226,10 +225,10 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
     }
     const chosen = target ?? (tip.isRoot ? null : tip);
     if (!chosen) {
-      speakPrompt('No moves yet.', 'Δεν υπάρχουν κινήσεις ακόμα.', language());
+      speakPrompt('no-moves');
       return;
     }
-    speakMove(chosen.san, language());
+    speakMove(chosen.san);
   };
   const moveInputRef = useRef<HTMLInputElement>(null);
   const [say, setSay] = useState(speech && !friend ? t2(bot.says.hi) : '');
@@ -366,7 +365,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
         if (ctrl.node === cur) ctrl.play(m);
         else ctrl.addLine(cur, [m]);
         sound(san);
-        if (speakOnRef.current) speakMove(san, language(), { queue: true });
+        if (speakOnRef.current) speakMove(san, { queue: true });
       })
       .catch((e) => id === reqId.current && setError(e instanceof Error ? e.message : String(e)))
       .finally(() => {
@@ -812,7 +811,6 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
                 {L('Επανάληψη τελευταίας κίνησης', 'Repeat last move')}
               </button>
             </div>
-            {speakOn && <SpeechVoiceSelect compact value={speechVoice} onChange={(v) => setUiLater({ voiceSpeechVoice: v })} />}
             {blindMode !== 'off' && speakOn && (
               <Switch
                 checked={confirmOwnMove}

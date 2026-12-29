@@ -21,6 +21,7 @@ import { OWLS } from '../../core/play/owls.ts';
 import { useLc0 } from '../play/lc0.ts';
 import { BotAvatar, PlayGame } from '../play/PlayGame.tsx';
 import { NO_HINTS, type PlayResult, type PlaySettings } from '../play/session.ts';
+import { fetchMaia2 } from '../play/maia2.ts';
 import { newTabId, useApp } from '../store.ts';
 import { botSpecFor, patchTournamentPgnHeaders } from './botMatch.ts';
 import { LiveBotArena } from './LiveBotArena.tsx';
@@ -405,6 +406,11 @@ export function TournamentPage({ id }: { id: string }) {
   const cancelBots = useCallback(() => {
     stopLiveSession(id);
   }, [id, stopLiveSession]);
+
+  const owls = doc?.state.players.some((p) => p.bot) ?? false;
+  useEffect(() => {
+    if (owls) void fetchMaia2(settings);
+  }, [owls, settings]);
 
   // Auto-start Bot-vs-Bot boards of the active round LIVE in the background whenever a new round is paired!
   useEffect(() => {

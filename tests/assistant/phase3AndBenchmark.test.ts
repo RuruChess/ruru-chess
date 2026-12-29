@@ -70,16 +70,18 @@ describe('Phase 3 Full-Hands Assistant: Training, Bots, Shared Analysis, Tournam
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it('resolveBotSelection maps bot names, Maia, Leela, and target Elos cleanly', () => {
+  it('resolveBotSelection maps bot names, Leela, and target Elos cleanly', () => {
     expect(resolveBotSelection('leela')).toEqual({ botId: 'leela' });
-    expect(resolveBotSelection('maia 1520')).toEqual({ botId: 'maia-1500', elo: 1500 });
+    // Maia plays inside the owls
+    expect(resolveBotSelection('maia 1520')).toEqual({ botId: 'club', elo: 1550 });
+    expect(resolveBotSelection('maia', 1800)).toEqual({ botId: 'wall', elo: 1850 });
     expect(resolveBotSelection('Ziggy')).toEqual({ botId: 'attacker', elo: 1700 });
     expect(resolveBotSelection('τον Ruru')).toEqual({ botId: 'full', elo: 3500 });
     expect(resolveBotSelection('Stockfish')).toEqual({ botId: 'full', elo: 3500 });
     expect(resolveBotSelection(undefined, 1550)).toEqual({ botId: 'club', elo: 1550 });
     expect(resolveBotSelection(undefined, 1850)).toEqual({ botId: 'wall', elo: 1850 });
-    expect(resolveBotSelection(undefined, 1480)).toEqual({ botId: 'custom', elo: 1480 });
-    expect(resolveBotSelection(undefined, 1500, true)).toEqual({ botId: 'club', elo: 1550 });
+    expect(resolveBotSelection(undefined, 1470)).toEqual({ botId: 'student', elo: 1400 });
+    expect(resolveBotSelection('custom', 1480)).toEqual({ botId: 'custom', elo: 1480 });
     expect(resolveBotSelection('owl', 1500)).toEqual({ botId: 'club', elo: 1550 });
     expect(resolveBotSelection(undefined, 760)).toEqual({ botId: 'beginner', elo: 800 });
   });

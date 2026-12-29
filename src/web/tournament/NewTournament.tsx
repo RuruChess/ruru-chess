@@ -13,7 +13,7 @@ import type { Format, TournamentBot } from '../../core/tournament/types.ts';
 import { api, ApiError } from '../api.ts';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv } from '../i18n.ts';
-import { LEELA_BOT, OWLS, maiaBot } from '../../core/play/owls.ts';
+import { LEELA_BOT, OWLS } from '../../core/play/owls.ts';
 import { useLc0 } from '../play/lc0.ts';
 import { eloTag } from '../play/PlayGame.tsx';
 import { useSocial, socialSend } from '../social/social.ts';
@@ -165,10 +165,6 @@ function BotsSource({
     ...(lc0?.leela
       ? [{ name: 'Leela', rating: String(LEELA_BOT.elo), bot: { botId: 'leela', elo: LEELA_BOT.elo } }]
       : []),
-    ...(lc0?.maia ?? []).map((m) => {
-      const mb = maiaBot(m.elo);
-      return { name: L(mb.name[0], mb.name[1]), rating: String(mb.elo), bot: { botId: mb.id, elo: mb.elo } };
-    }),
   ];
 
   const keys = new Set(players.map((p) => nameKey(p.name)));
