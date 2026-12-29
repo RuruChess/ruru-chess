@@ -2093,7 +2093,6 @@
   "Best flight {time}": "Bester Flug {time}",
   "Friends, bots, tournaments and minigames in one place": "Freunde, Bots, Turniere und Minispiele an einem Ort",
   "Read a chess book beside the board, or turn it into a database": "Lies ein Schachbuch neben dem Brett oder mach eine Datenbank daraus",
-  "PDF or EPUB beside the board: click a diagram and the position is set up": "PDF oder EPUB neben dem Brett: ein Klick auf ein Diagramm stellt die Stellung auf",
   "scanned books too": "auch gescannte Bücher",
   "Moves, variations, comments and diagrams, one game per chapter": "Züge, Varianten, Kommentare und Diagramme, eine Partie pro Kapitel",
   "page {n} of {total}": "Seite {n} von {total}",
@@ -2181,7 +2180,6 @@
   "It also reads photos of handwritten scoresheets: with the Screen Snip, or from the menu “More” of the board.": "Er liest auch Fotos handgeschriebener Partieformulare: mit dem Bildschirmausschnitt oder über das Menü „Mehr“ am Brett.",
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "Wähle ein Foto des Partieformulars oder füge mit Strg+V eines ein",
   "1 move needs a look": "1 Zug bitte prüfen",
-  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Zwei Wege für deine Schachbücher. „Ein Buch studieren“: ein PDF oder EPUB neben dem Brett, auch gescannt. Klicke auf ein Diagramm und die Stellung wird aufgebaut. „Buch zu Datenbank“: Das ganze Buch wird zu einer Datenbank, jede Partie mit ihren Varianten und Kommentaren. Am besten mit digitalen PDFs und DRM-freien EPUBs, experimentell mit Scans.",
   "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Taktik für ein scharfes Auge, Eröffnungen für Repertoiretraining, Endspiele zum Lernen und Üben, Strategie für die Pläne großer Spieler und Koordinaten, um jedes Feld zu kennen. Hier auswählen.",
   "Comment on this move": "Kommentar zu diesem Zug",
   "Variation in place of this move": "Variante anstelle dieses Zuges",
@@ -2193,5 +2191,7 @@
   "There is no such command": "Diesen Befehl gibt es nicht",
   "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "Züge tippen (z. B. Nf3! d5) und Enter, oder / für Befehle",
   "Commands: comment, variation, delete…": "Befehle: Kommentar, Variante, Löschen …",
+  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Zwei Wege für deine Schachbücher. „Ein Buch studieren“: ein PDF oder EPUB neben dem Brett, auch gescannt. Klicke auf ein Diagramm und die Stellung wird aufgebaut. „Ausschnitt“ holt die Züge, die du umrahmst, und „Seiten importieren“ ganze Seiten, auch eine Partie, die auf den nächsten Seiten weitergeht. „Buch zu Datenbank“: Das ganze Buch wird zu einer Datenbank, jede Partie mit ihren Varianten und Kommentaren. Am besten mit digitalen PDFs und DRM-freien EPUBs, experimentell mit Scans.",
+  "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "PDF oder EPUB neben dem Brett: Stellungen per Klick, Züge mit „Ausschnitt“ oder „Seiten importieren“",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Züge mit der Tastatur eingeben: ein Feld unter dem Brett (Nf3, exd4, e2e4). Für Befehle / drücken"
 }

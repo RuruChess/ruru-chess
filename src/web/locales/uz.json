@@ -2093,7 +2093,6 @@
   "Best flight {time}": "Eng yaxshi parvoz {time}",
   "Friends, bots, tournaments and minigames in one place": "Do'stlar, botlar, turnirlar va mini o'yinlar bir joyda",
   "Read a chess book beside the board, or turn it into a database": "Shaxmat kitobini taxta yonida o'qing yoki uni bazaga aylantiring",
-  "PDF or EPUB beside the board: click a diagram and the position is set up": "Taxta yonida PDF yoki EPUB: diagrammani bosing, pozitsiya quriladi",
   "scanned books too": "skanerlangan kitoblar ham",
   "Moves, variations, comments and diagrams, one game per chapter": "Yurishlar, variantlar, izohlar va diagrammalar, har bir bobga bitta partiya",
   "page {n} of {total}": "{n}-sahifa, jami {total}",
@@ -2181,7 +2180,6 @@
   "It also reads photos of handwritten scoresheets: with the Screen Snip, or from the menu “More” of the board.": "U qo‘lda yozilgan blanklarning suratlarini ham o‘qiydi: ekran parchasi yoki doskaning “Yana” menyusi orqali.",
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "Partiya blankining suratini tanlang yoki Ctrl+V bilan joylang",
   "1 move needs a look": "1 ta yurishni tekshirish kerak",
-  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Shaxmat kitoblaringizdan foydalanishning ikki usuli. \"Kitob o'rganish\": taxta yonida PDF yoki EPUB, skanerlangan kitoblar ham. Diagrammani bosing va pozitsiya teriladi. \"Kitobdan bazaga\": butun kitob bazaga aylanadi, har bir partiya variantlari va izohlari bilan. Raqamli PDF va DRMsiz EPUB bilan eng yaxshi ishlaydi, skanerlanganlarda tajribaviy.",
   "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Ko'zni charxlash uchun Taktika, repertuar mashqlari uchun Debyutlar, o'rganish va mashq qilish uchun Endshpillar, kuchli o'yinchilar rejalarini tushunish uchun Strategiya va har bir katakni bilish uchun Koordinatalar. Bu yerdan tanlang.",
   "Comment on this move": "Bu yurishga izoh",
   "Variation in place of this move": "Bu yurish o‘rniga variant",
@@ -2193,5 +2191,7 @@
   "There is no such command": "Bunday buyruq yo‘q",
   "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "Yurishlarni yozing (masalan, Nf3! d5) va Enter, buyruqlar uchun /",
   "Commands: comment, variation, delete…": "Buyruqlar: izoh, variant, o‘chirish…",
+  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Shaxmat kitoblaringizdan foydalanishning ikki usuli. \"Kitob o'rganish\": taxta yonida PDF yoki EPUB, skanerlangan kitoblar ham. Diagrammani bosing va pozitsiya teriladi. \"Kesma\" siz belgilagan yurishlarni, \"Sahifalarni import qilish\" esa butun sahifalarni keltiradi, keyingi sahifalarda davom etadigan partiyani ham. \"Kitobdan bazaga\": butun kitob bazaga aylanadi, har bir partiya variantlari va izohlari bilan. Raqamli PDF va DRMsiz EPUB bilan eng yaxshi ishlaydi, skanerlanganlarda tajribaviy.",
+  "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "Taxta yonida PDF yoki EPUB: pozitsiyalar bir bosishda, yurishlar \"Kesma\" yoki \"Sahifalarni import qilish\" bilan",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Yurishlarni klaviaturadan yozish: taxta ostidagi maydon (Nf3, exd4, e2e4). Buyruqlar uchun / ni bosing"
 }

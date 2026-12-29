@@ -2093,7 +2093,6 @@
   "Best flight {time}": "En iyi uçuş {time}",
   "Friends, bots, tournaments and minigames in one place": "Arkadaşlar, botlar, turnuvalar ve mini oyunlar tek yerde",
   "Read a chess book beside the board, or turn it into a database": "Tahtanın yanında bir satranç kitabı oku ya da onu veritabanına çevir",
-  "PDF or EPUB beside the board: click a diagram and the position is set up": "Tahtanın yanında PDF ya da EPUB: bir diyagrama tıkla, konum kurulsun",
   "scanned books too": "taranmış kitaplar da",
   "Moves, variations, comments and diagrams, one game per chapter": "Hamleler, varyantlar, yorumlar ve diyagramlar, her bölüm için bir oyun",
   "page {n} of {total}": "sayfa {n} / {total}",
@@ -2181,7 +2180,6 @@
   "It also reads photos of handwritten scoresheets: with the Screen Snip, or from the menu “More” of the board.": "Elle yazılmış notasyon kâğıtlarının fotoğraflarını da okur: ekran alıntısıyla veya tahtanın “Daha fazla” menüsünden.",
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "Notasyon kâğıdının bir fotoğrafını seç veya Ctrl+V ile yapıştır",
   "1 move needs a look": "1 hamle kontrol edilmeli",
-  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Satranç kitaplarınızı kullanmanın iki yolu. \"Kitap çalış\": tahtanın yanında bir PDF veya EPUB, taranmış kitaplar da olur. Bir diyagrama tıklayın, konum kurulur. \"Kitaptan veritabanına\": tüm kitap, her oyun varyantları ve yorumlarıyla bir veritabanına dönüşür. En iyi sonucu dijital PDF'ler ve DRM'siz EPUB'lar verir, taranmışlarda deneyseldir.",
   "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Gözünü keskinleştirmek için Taktik, repertuvar çalışması için Açılışlar, öğrenip pratik yapmak için Oyunsonları, büyük ustaların planları için Strateji ve her kareyi tanımak için Koordinatlar. Buradan seç.",
   "Comment on this move": "Bu hamleye yorum",
   "Variation in place of this move": "Bu hamlenin yerine varyant",
@@ -2193,5 +2191,7 @@
   "There is no such command": "Böyle bir komut yok",
   "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "Hamle yaz (ör. Nf3! d5) ve Enter, komutlar için /",
   "Commands: comment, variation, delete…": "Komutlar: yorum, varyant, silme…",
+  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Satranç kitaplarınızı kullanmanın iki yolu. \"Kitap çalış\": tahtanın yanında bir PDF veya EPUB, taranmış kitaplar da olur. Bir diyagrama tıklayın, konum kurulur. \"Kesit\" çerçevelediğiniz hamleleri, \"Sayfa aktar\" ise tüm sayfaları getirir, sonraki sayfalarda süren bir oyunu da. \"Kitaptan veritabanına\": tüm kitap, her oyun varyantları ve yorumlarıyla bir veritabanına dönüşür. En iyi sonucu dijital PDF'ler ve DRM'siz EPUB'lar verir, taranmışlarda deneyseldir.",
+  "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "Tahtanın yanında PDF veya EPUB: konumlar tek tıkla, hamleler \"Kesit\" veya \"Sayfa aktar\" ile",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Hamleleri klavyeyle yaz: tahtanın altında bir kutu (Nf3, exd4, e2e4). Komutlar için / tuşuna bas"
 }

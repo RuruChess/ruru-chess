@@ -16,6 +16,7 @@ import { START_FEN } from '../../core/chess.ts';
 import { APP_LANGS, type AppLang } from '../../core/lang.ts';
 import type { BookIssue, BookLevel, BookVerdict } from '../../core/bookquality.ts';
 import { useAssistantStore } from '../assistant/store.ts';
+import { bookName } from '../books/bookName.ts';
 import { forgetBook, recentBooks, type RecentBook } from '../books/recentBooks.ts';
 import { ScanPack } from '../books/ScanPack.tsx';
 import { BoardCorner, Hub, HubNav, type HubItem } from '../components/Hub.tsx';
@@ -161,10 +162,11 @@ function Reading({ onOpen }: { onOpen: (b: RecentBook) => void }) {
       <h2>{L('Συνέχισε το διάβασμα', 'Go on reading')}</h2>
       <div className="hub-books">
         {books.slice(0, 4).map((b) => {
-          const title = b.name.replace(/\.(pdf|epub)$/i, '');
+          const file = b.name.replace(/\.(pdf|epub)$/i, '');
+          const title = bookName(file);
           return (
             <div key={`${b.name}:${b.size}`} className="hub-book">
-              <button type="button" onClick={() => onOpen(b)} title={title}>
+              <button type="button" onClick={() => onOpen(b)} title={file}>
                 <i className="books-cover" style={{ '--c': coverColor(title) } as CSSProperties} aria-hidden>
                   {initials(title)}
                 </i>
@@ -384,7 +386,7 @@ export function BooksWindow({ active }: { active: boolean }) {
       id: 'study',
       icon: FileText,
       name: L('Μελέτη με βιβλίο', 'Study a book'),
-      text: L('PDF ή EPUB δίπλα στη σκακιέρα: ένα κλικ σε διάγραμμα και στήνεται η θέση', 'PDF or EPUB beside the board: click a diagram and the position is set up'),
+      text: L('PDF ή EPUB δίπλα στη σκακιέρα: θέσεις με ένα κλικ, κινήσεις με «Απόκομμα» ή «Εισαγωγή σελίδων»', 'PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”'),
       progress: (
         <>
           <span>PDF</span>
@@ -1028,7 +1030,7 @@ function Covers({ books, fresh }: { books: DbInfo[]; fresh: Set<string> }) {
   const [find, setFind] = useState('');
   const [all, setAll] = useState(false);
   const words = find.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const found = words.length ? books.filter((d) => words.every((w) => d.name.toLocaleLowerCase().includes(w))) : books;
+  const found = words.length ? books.filter((d) => words.every((w) => `${bookName(d.name)} ${d.name}`.toLocaleLowerCase().includes(w))) : books;
   const shown = all || words.length ? found : found.slice(0, ON_SHELF);
   return (
     <section className="hub-shelf">
@@ -1049,7 +1051,7 @@ function Covers({ books, fresh }: { books: DbInfo[]; fresh: Set<string> }) {
           {shown.map((d) => (
             <button key={d.id} type="button" className="hub-cover" title={d.name} onClick={() => openBook(d)}>
               <span className="hub-cover-face" style={{ '--c': coverColor(d.name) } as CSSProperties}>
-                <b>{d.name}</b>
+                <b>{bookName(d.name)}</b>
                 <i aria-hidden>{PIECES[hash(d.name) % PIECES.length]}</i>
               </span>
               <small className="tnum">
@@ -1085,10 +1087,10 @@ function Shelf({ fresh }: { fresh: Set<string> }) {
             <li key={d.id}>
               <button type="button" className="books-item" onClick={() => openBook(d)}>
                 <span className="books-cover" style={{ '--c': coverColor(d.name) } as CSSProperties} aria-hidden>
-                  {initials(d.name)}
+                  {initials(bookName(d.name))}
                 </span>
                 <span className="books-bt">
-                  <b title={d.name}>{d.name}</b>
+                  <b title={d.name}>{bookName(d.name)}</b>
                   <span>{gamesOf(d)}</span>
                 </span>
                 {fresh.has(d.id) ? <span className="kb-pill ok">{L('Νέο', 'New')}</span> : <ChevronRight className="books-chev" aria-hidden />}

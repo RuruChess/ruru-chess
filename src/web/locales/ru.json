@@ -2093,7 +2093,6 @@
   "Best flight {time}": "Лучший полёт {time}",
   "Friends, bots, tournaments and minigames in one place": "Друзья, боты, турниры и мини-игры в одном месте",
   "Read a chess book beside the board, or turn it into a database": "Читай шахматную книгу рядом с доской или преврати её в базу данных",
-  "PDF or EPUB beside the board: click a diagram and the position is set up": "PDF или EPUB рядом с доской: щёлкни по диаграмме, и позиция на доске",
   "scanned books too": "и сканы книг",
   "Moves, variations, comments and diagrams, one game per chapter": "Ходы, варианты, комментарии и диаграммы, одна партия на главу",
   "page {n} of {total}": "страница {n} из {total}",
@@ -2181,7 +2180,6 @@
   "It also reads photos of handwritten scoresheets: with the Screen Snip, or from the menu “More” of the board.": "Он также читает фото бланков, заполненных от руки: через снимок экрана или из меню «Ещё» у доски.",
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "Выберите фото бланка партии или вставьте его через Ctrl+V",
   "1 move needs a look": "Один ход для проверки",
-  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Два способа работать с шахматными книгами. «Изучать книгу»: PDF или EPUB рядом с доской, в том числе скан. Нажмите на диаграмму, и позиция будет расставлена. «Книга в базу данных»: вся книга становится базой, каждая партия с вариантами и комментариями. Лучше всего с цифровыми PDF и EPUB без DRM, экспериментально со сканами.",
   "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Тактика для развития зрения, Дебюты для тренировки репертуара, Эндшпили для изучения и практики, Стратегия для понимания планов сильных игроков и Координаты, чтобы знать каждое поле. Выберите раздел здесь.",
   "Comment on this move": "Комментарий к этому ходу",
   "Variation in place of this move": "Вариант вместо этого хода",
@@ -2193,5 +2191,7 @@
   "There is no such command": "Такой команды нет",
   "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "Введите ходы (напр. Nf3! d5) и Enter, или / для команд",
   "Commands: comment, variation, delete…": "Команды: комментарий, вариант, удаление…",
+  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Два способа работать с шахматными книгами. «Изучать книгу»: PDF или EPUB рядом с доской, в том числе скан. Нажмите на диаграмму, и позиция будет расставлена. «Фрагмент» переносит ходы, которые вы обведёте, а «Импорт страниц» целые страницы, и партию, которая продолжается на следующих. «Книга в базу данных»: вся книга становится базой, каждая партия с вариантами и комментариями. Лучше всего с цифровыми PDF и EPUB без DRM, экспериментально со сканами.",
+  "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "PDF или EPUB рядом с доской: позиции одним нажатием, ходы через «Фрагмент» или «Импорт страниц»",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Ввод ходов с клавиатуры: поле под доской (Nf3, exd4, e2e4). Для команд нажмите /"
 }

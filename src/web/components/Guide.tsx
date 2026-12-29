@@ -289,8 +289,8 @@ const TOPICS: Topic[] = [
         title: () => L('Βιβλία', 'Books'),
         text: () =>
           L(
-            'Δύο τρόποι για τα σκακιστικά σου βιβλία. «Μελέτη με βιβλίο»: ένα PDF ή EPUB δίπλα στη σκακιέρα, και σκαναρισμένο. Πάτα ένα διάγραμμα και στήνεται η θέση. «Βιβλίο σε βάση»: όλο το βιβλίο γίνεται βάση, κάθε παρτίδα με τις βαριάντες και τα σχόλιά της. Καλύτερα με ψηφιακά PDF και EPUB χωρίς DRM, πειραματικά με σκαναρισμένα.',
-            'Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.',
+            'Δύο τρόποι για τα σκακιστικά σου βιβλία. «Μελέτη με βιβλίο»: ένα PDF ή EPUB δίπλα στη σκακιέρα, και σκαναρισμένο. Πάτα ένα διάγραμμα και στήνεται η θέση. Με το «Απόκομμα» φέρνεις τις κινήσεις που θα κυκλώσεις και με την «Εισαγωγή σελίδων» ολόκληρες σελίδες, και παρτίδα που συνεχίζεται στις επόμενες. «Βιβλίο σε βάση»: όλο το βιβλίο γίνεται βάση, κάθε παρτίδα με τις βαριάντες και τα σχόλιά της. Καλύτερα με ψηφιακά PDF και EPUB χωρίς DRM, πειραματικά με σκαναρισμένα.',
+            'Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.',
           ),
       },
     ],

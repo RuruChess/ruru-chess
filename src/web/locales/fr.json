@@ -2093,7 +2093,6 @@
   "Best flight {time}": "Meilleur vol {time}",
   "Friends, bots, tournaments and minigames in one place": "Amis, bots, tournois et mini-jeux au même endroit",
   "Read a chess book beside the board, or turn it into a database": "Lis un livre d'échecs à côté de l'échiquier, ou fais-en une base de données",
-  "PDF or EPUB beside the board: click a diagram and the position is set up": "PDF ou EPUB à côté de l'échiquier : un clic sur un diagramme et la position est en place",
   "scanned books too": "livres numérisés aussi",
   "Moves, variations, comments and diagrams, one game per chapter": "Coups, variantes, commentaires et diagrammes, une partie par chapitre",
   "page {n} of {total}": "page {n} sur {total}",
@@ -2181,7 +2180,6 @@
   "It also reads photos of handwritten scoresheets: with the Screen Snip, or from the menu “More” of the board.": "Il lit aussi les photos de feuilles de partie manuscrites : avec la capture d’écran ou depuis le menu « Plus » de l’échiquier.",
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "Choisis une photo de la feuille de partie, ou colle-la avec Ctrl+V",
   "1 move needs a look": "1 coup à vérifier",
-  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Deux façons d'utiliser vos livres d'échecs. « Étudier un livre » : un PDF ou un EPUB à côté de l'échiquier, même scanné. Cliquez sur un diagramme et la position se met en place. « Livre vers base de données » : tout le livre devient une base de données, chaque partie avec ses variantes et commentaires. Idéal avec les PDF numériques et les EPUB sans DRM, expérimental avec les livres scannés.",
   "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Tactique pour aiguiser votre coup d'oeil, Ouvertures pour le répertoire, Finales pour les apprendre et les pratiquer, Stratégie pour les plans des grands joueurs et Coordonnées pour connaître chaque case. Choisissez ici.",
   "Comment on this move": "Commentaire sur ce coup",
   "Variation in place of this move": "Variante à la place de ce coup",
@@ -2193,5 +2191,7 @@
   "There is no such command": "Cette commande n’existe pas",
   "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "Tapez des coups (ex. Nf3! d5) puis Entrée, ou / pour les commandes",
   "Commands: comment, variation, delete…": "Commandes : commentaire, variante, suppression…",
+  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Deux façons d'utiliser vos livres d'échecs. « Étudier un livre » : un PDF ou un EPUB à côté de l'échiquier, même scanné. Cliquez sur un diagramme et la position se met en place. « Capture » apporte les coups que vous encadrez, et « Importer pages » des pages entières, même une partie qui continue sur les pages suivantes. « Livre vers base de données » : tout le livre devient une base de données, chaque partie avec ses variantes et commentaires. Idéal avec les PDF numériques et les EPUB sans DRM, expérimental avec les livres scannés.",
+  "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "PDF ou EPUB à côté de l'échiquier : les positions en un clic, les coups avec « Capture » ou « Importer pages »",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Saisir les coups au clavier : un champ sous l’échiquier (Nf3, exd4, e2e4). Pour les commandes, tapez /"
 }

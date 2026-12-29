@@ -2093,7 +2093,6 @@
   "Best flight {time}": "最佳飞行 {time}",
   "Friends, bots, tournaments and minigames in one place": "好友、机器人、赛事与小游戏集中于一处",
   "Read a chess book beside the board, or turn it into a database": "在棋盘旁阅读棋书，或将其转为棋谱库",
-  "PDF or EPUB beside the board: click a diagram and the position is set up": "棋盘旁的 PDF 或 EPUB：点击图示即可摆好局面",
   "scanned books too": "也支持扫描版",
   "Moves, variations, comments and diagrams, one game per chapter": "着法、变化、评注与图示，每章一局",
   "page {n} of {total}": "第 {n} 页，共 {total} 页",
@@ -2181,7 +2180,6 @@
   "It also reads photos of handwritten scoresheets: with the Screen Snip, or from the menu “More” of the board.": "它也能读取手写记录表的照片：使用屏幕截图，或从棋盘的“更多”菜单打开。",
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "选择一张记录表照片，或按 Ctrl+V 粘贴",
   "1 move needs a look": "1 个着法需要检查",
-  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "两种方式使用你的国际象棋书籍。“研读棋书”：把 PDF 或 EPUB 放在棋盘旁，扫描版也可以。点击棋图即可摆好局面。“棋书转棋谱库”：整本书变成棋谱库，每局棋都带有变例与评注。最适合文字版 PDF 和无 DRM 的 EPUB，扫描版为实验性支持。",
   "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "用战术磨砺棋感，用开局进行开局库训练，用残局学习和演练基本功，用战略理解大师的计划，用坐标熟悉每一个格子。在此选择。",
   "Comment on this move": "为这步棋写注释",
   "Variation in place of this move": "用变着代替这步棋",
@@ -2193,5 +2191,7 @@
   "There is no such command": "没有这个命令",
   "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "输入着法（如 Nf3! d5）后按 Enter，或按 / 输入命令",
   "Commands: comment, variation, delete…": "命令：注释、变着、删除……",
+  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "两种方式使用你的国际象棋书籍。“研读棋书”：把 PDF 或 EPUB 放在棋盘旁，扫描版也可以。点击棋图即可摆好局面。“截图”导入你框选的着法，“导入页面”导入整页，延续到后面几页的对局也可以。“棋书转棋谱库”：整本书变成棋谱库，每局棋都带有变例与评注。最适合文字版 PDF 和无 DRM 的 EPUB，扫描版为实验性支持。",
+  "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "PDF 或 EPUB 放在棋盘旁：点击即可摆好局面，着法用“截图”或“导入页面”导入",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "用键盘输入着法：棋盘下方的输入框（Nf3、exd4、e2e4）。按 / 输入命令"
 }
