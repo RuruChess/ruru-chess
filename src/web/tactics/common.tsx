@@ -88,6 +88,9 @@ export function Verdict({ ok, children }: { ok: boolean; children: ReactNode }) 
   );
 }
 
+/** Why a written move is not played. */
+export const notPlayed = (m: { either: string[] } | null): string => (m ? `${L('Ποια από αυτές;', 'Which one?')} ${m.either.join(', ')}` : L('Δεν είναι νόμιμη κίνηση εδώ', 'Not a legal move here'));
+
 /** Keys that do nothing in an empty box: they work for the board, as if the box were not there. */
 const BOARD_KEYS = /^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown|Delete|[1-9!?+=~/-])$/;
 
@@ -95,10 +98,21 @@ const BOARD_KEYS = /^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown|Delete|
  * Keyboard move entry (SAN, squares, Greek piece letters) with Enter. While the text is a legal move, `onPreview` gets
  * it (an arrow on the board). A move typed while the opponent is thinking is played as soon as it is the user's turn.
  */
+export interface LineInput {
+  /** Does what is written (moves, signs, a command); returns what is wrong with it, or null. */
+  run: (text: string) => string | null;
+  /** the commands for a word after a "/" */
+  commands: (word: string) => Array<{ id: string; label: string; more: boolean }>;
+  /** how many times the board has sent a "/" here */
+  calls: number;
+  /** nothing more to write */
+  onDone: () => void;
+}
+
 export const MoveInput = forwardRef<
   HTMLInputElement,
-  { fen: string; ready: boolean; disabled?: boolean; onMove: (uci: string) => void; onPreview?: (move: { from: number; to: number } | null) => void; resetKey: string }
->(function MoveInput({ fen, ready, disabled, onMove, onPreview, resetKey }, ref) {
+  { fen: string; ready: boolean; disabled?: boolean; onMove: (uci: string) => void; onPreview?: (move: { from: number; to: number } | null) => void; resetKey: string; line?: LineInput }
+>(function MoveInput({ fen, ready, disabled, onMove, onPreview, resetKey, line }, ref) {
   const [text, setText] = useState('');
   const [bad, setBad] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<string | null>(null);
@@ -109,7 +123,29 @@ export const MoveInput = forwardRef<
     setWaiting(null);
   }, [resetKey]);
 
-  const typed = useMemo(() => (text && ready ? readTypedMove(fen, text) : null), [fen, text, ready]);
+  // a "/" of the board begins a command here
+  const calls = line?.calls ?? 0;
+  useEffect(() => {
+    if (!calls) return;
+    setText('/');
+    setBad(null);
+  }, [calls]);
+
+  /** the commands that fit the word after the "/"; `at`: the one that Enter takes */
+  const [at, setAt] = useState(0);
+  const word = line ? /(?:^|\s)\/(\S*)$/.exec(text)?.[1] : undefined;
+  const list = word === undefined ? [] : line!.commands(word);
+  const chosen = list[Math.min(at, list.length - 1)];
+  const take = (c: { id: string; more: boolean }) => {
+    const whole = `${text.slice(0, text.length - word!.length)}${c.id}`;
+    setAt(0);
+    if (c.more) setText(`${whole} `);
+    else submit(whole);
+  };
+
+  // (of a line only its first move shows on the board)
+  const first = line ? text.trim().split(/\s+/)[0] : text;
+  const typed = useMemo(() => (first && ready ? readTypedMove(fen, first) : null), [fen, first, ready]);
   const legal = typed && 'uci' in typed ? typed : null;
   const preview = useRef(onPreview);
   preview.current = onPreview;
@@ -120,6 +156,13 @@ export const MoveInput = forwardRef<
   }, [legal?.uci]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const play = (t: string) => {
+    if (line) {
+      const wrong = line.run(t);
+      setBad(wrong);
+      if (wrong === null) line.onDone();
+      else setText(t);
+      return;
+    }
     const m = readTypedMove(fen, t);
     if (m && 'uci' in m) {
       setBad(null);
@@ -127,7 +170,12 @@ export const MoveInput = forwardRef<
       return;
     }
     setText(t);
-    setBad(m ? `${L('Ποια από αυτές;', 'Which one?')} ${m.either.join(', ')}` : L('Δεν είναι νόμιμη κίνηση εδώ', 'Not a legal move here'));
+    setBad(notPlayed(m));
+  };
+  const submit = (t: string) => {
+    setText('');
+    if (!ready) setWaiting(t);
+    else play(t);
   };
   useEffect(() => {
     if (!waiting || !ready) return;
@@ -150,14 +198,30 @@ export const MoveInput = forwardRef<
       className="tx-type"
       onSubmit={(e) => {
         e.preventDefault();
-        const t = text.trim();
-        if (!t) return;
-        setText('');
-        if (!ready) setWaiting(t);
-        else play(t);
+        if (text.trim()) submit(text.trim());
       }}
     >
       <span className="tx-type-box">
+        {list.length > 0 && (
+          <div className="tx-cmds" role="listbox" id={`${id}-cmds`} aria-label={L('Εντολές', 'Commands')}>
+            {list.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="option"
+                tabIndex={-1}
+                id={`${id}-${c.id}`}
+                aria-selected={c === chosen}
+                className={c === chosen ? 'on' : ''}
+                // (the box keeps the focus)
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => take(c)}
+              >
+                <kbd>/{c.id[0]}</kbd> {c.label}
+              </button>
+            ))}
+          </div>
+        )}
         <input
           id={id}
           ref={ref}
@@ -169,11 +233,19 @@ export const MoveInput = forwardRef<
           autoCapitalize="off"
           autoCorrect="off"
           spellCheck={false}
-          placeholder={waiting ? '' : L('Γράψε κίνηση (π.χ. Bxh7+ ή e2e4) και Enter', 'Type a move (e.g. Bxh7+ or e2e4) and Enter')}
+          placeholder={
+            waiting
+              ? ''
+              : line
+                ? L('Γράψε κινήσεις (π.χ. Nf3! d5) και Enter, ή / για εντολές', 'Type moves (e.g. Nf3! d5) and Enter, or / for commands')
+                : L('Γράψε κίνηση (π.χ. Bxh7+ ή e2e4) και Enter', 'Type a move (e.g. Bxh7+ or e2e4) and Enter')
+          }
+          {...(line ? { role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': list.length > 0, 'aria-controls': `${id}-cmds`, 'aria-activedescendant': chosen ? `${id}-${chosen.id}` : undefined } : {})}
           aria-invalid={bad !== null || undefined}
           aria-describedby={bad !== null ? `${id}-err` : undefined}
           onChange={(e) => {
             setText(e.target.value);
+            setAt(0);
             setBad(null);
             setWaiting(null);
           }}
@@ -185,6 +257,15 @@ export const MoveInput = forwardRef<
               setBad(null);
               setWaiting(null);
               e.currentTarget.blur();
+              line?.onDone();
+              return;
+            }
+            if (chosen && !e.nativeEvent.isComposing) {
+              const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? list.length - 1 : 0;
+              if (step) setAt((list.indexOf(chosen) + step) % list.length);
+              else if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) take(chosen);
+              else return;
+              e.preventDefault();
               return;
             }
             if (text || e.nativeEvent.isComposing) return;
@@ -206,7 +287,8 @@ export const MoveInput = forwardRef<
         {waiting ? (
           <span className="tx-type-now is-waiting">{Lv('{move}: περιμένει τη σειρά σου', '{move}: waits for your turn', { move: waiting })}</span>
         ) : (
-          legal && (
+          legal &&
+          !(line && /\s\S/.test(text)) && (
             <span className="tx-type-now" aria-hidden>
               {legal.san} <kbd>Enter</kbd>
             </span>

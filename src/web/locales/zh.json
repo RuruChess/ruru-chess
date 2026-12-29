@@ -2151,7 +2151,6 @@
   "All in Databases": "在棋谱库中查看全部",
   "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "安装后，2450 及以下的猫头鹰会像同水平的人类一样下棋，也会像他们一样犯错。",
   "Type moves with the keyboard": "用键盘输入着法",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "用键盘输入着法：棋盘下方的输入框（Nf3、exd4、e2e4）",
   "A move with the keyboard (turn it on in the View menu)": "用键盘走棋（在“视图”菜单中开启）",
   "Which one?": "哪一个？",
   "{move}: waits for your turn": "{move}：等待轮到你",
@@ -2183,5 +2182,16 @@
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "选择一张记录表照片，或按 Ctrl+V 粘贴",
   "1 move needs a look": "1 个着法需要检查",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "两种方式使用你的国际象棋书籍。“研读棋书”：把 PDF 或 EPUB 放在棋盘旁，扫描版也可以。点击棋图即可摆好局面。“棋书转棋谱库”：整本书变成棋谱库，每局棋都带有变例与评注。最适合文字版 PDF 和无 DRM 的 EPUB，扫描版为实验性支持。",
-  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "用战术磨砺棋感，用开局进行开局库训练，用残局学习和演练基本功，用战略理解大师的计划，用坐标熟悉每一个格子。在此选择。"
+  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "用战术磨砺棋感，用开局进行开局库训练，用残局学习和演练基本功，用战略理解大师的计划，用坐标熟悉每一个格子。在此选择。",
+  "Comment on this move": "为这步棋写注释",
+  "Variation in place of this move": "用变着代替这步棋",
+  "Back to the main line": "回到主线",
+  "Delete this move and the ones after it": "删除这步棋及之后的着法",
+  "Commands": "命令",
+  "There is no move here": "这里没有着法",
+  "This is already the main line": "这已经是主线",
+  "There is no such command": "没有这个命令",
+  "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "输入着法（如 Nf3! d5）后按 Enter，或按 / 输入命令",
+  "Commands: comment, variation, delete…": "命令：注释、变着、删除……",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "用键盘输入着法：棋盘下方的输入框（Nf3、exd4、e2e4）。按 / 输入命令"
 }

@@ -59,7 +59,7 @@ const GREEK_PIECES: Record<string, string> = { Ρ: 'K', Β: 'Q', Π: 'R', Α: 'B
 
 /** Letters of a Greek or a Cyrillic keyboard by their place: a move is written without changing the language. */
 const BY_PLACE = new Map<string, string>([...'αβψδεφγηχνκροфисвуапрчтлкйщ'].map((c, i) => [c, 'abcdefghxnkroabcdefghxnkrqo'[i]]));
-const byPlace = (t: string): string =>
+export const byPlace = (t: string): string =>
   [...t]
     .map((c) => {
       const low = c.toLowerCase();

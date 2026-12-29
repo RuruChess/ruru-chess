@@ -41,6 +41,7 @@ export function HelpButton({ canRestartGuide, onRestartGuide, onOpenReleaseNotes
         ['Home / End', L('Αρχή / τέλος παρτίδας', 'Start / end of game')],
         ['Ctrl + ↑ / ↓ · PgUp / PgDn', L('Προηγούμενη / επόμενη παρτίδα στη βάση', 'Previous / next game in database')],
         ['F', L('Γύρισμα σκακιέρας', 'Flip board')],
+        ['/', L('Εντολές: σχόλιο, βαριάντα, διαγραφή…', 'Commands: comment, variation, delete…')],
         ['Nf3 + Enter', L('Κίνηση με το πληκτρολόγιο (ανοίγει από το μενού «Προβολή»)', 'A move with the keyboard (turn it on in the View menu)')],
         ['Ctrl + Z / Y', L('Αναίρεση / επανάληψη', 'Undo / redo')],
       ],

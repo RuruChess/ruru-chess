@@ -426,7 +426,7 @@ export function SettingsWindow() {
               </label>
               <label className="check wide">
                 <input type="checkbox" checked={ui.typeMoves === true} onChange={(e) => setUi('typeMoves', e.target.checked)} />
-                <span>{L('Κινήσεις με το πληκτρολόγιο: κουτί κάτω από τη σκακιέρα (Nf3, exd4, e2e4)', 'Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)')}</span>
+                <span>{L('Κινήσεις με το πληκτρολόγιο: κουτί κάτω από τη σκακιέρα (Nf3, exd4, e2e4). Για εντολές πάτα /', 'Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /')}</span>
               </label>
               <label className="check wide">
                 <input

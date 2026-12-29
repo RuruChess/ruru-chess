@@ -2151,7 +2151,6 @@
   "All in Databases": "Hammasi Bazalarda",
   "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Bu to'plam bilan 2450 gacha bo'lgan boyo'g'lilar o'z darajasidagi odamlar kabi o'ynaydi va xato qiladi.",
   "Type moves with the keyboard": "Yurishlarni klaviaturadan yozish",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Yurishlarni klaviaturadan yozish: taxta ostidagi maydon (Nf3, exd4, e2e4)",
   "A move with the keyboard (turn it on in the View menu)": "Klaviaturadan yurish (Ko‘rinish menyusida yoqiladi)",
   "Which one?": "Qaysi biri?",
   "{move}: waits for your turn": "{move}: navbatingizni kutmoqda",
@@ -2183,5 +2182,16 @@
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "Partiya blankining suratini tanlang yoki Ctrl+V bilan joylang",
   "1 move needs a look": "1 ta yurishni tekshirish kerak",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Shaxmat kitoblaringizdan foydalanishning ikki usuli. \"Kitob o'rganish\": taxta yonida PDF yoki EPUB, skanerlangan kitoblar ham. Diagrammani bosing va pozitsiya teriladi. \"Kitobdan bazaga\": butun kitob bazaga aylanadi, har bir partiya variantlari va izohlari bilan. Raqamli PDF va DRMsiz EPUB bilan eng yaxshi ishlaydi, skanerlanganlarda tajribaviy.",
-  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Ko'zni charxlash uchun Taktika, repertuar mashqlari uchun Debyutlar, o'rganish va mashq qilish uchun Endshpillar, kuchli o'yinchilar rejalarini tushunish uchun Strategiya va har bir katakni bilish uchun Koordinatalar. Bu yerdan tanlang."
+  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Ko'zni charxlash uchun Taktika, repertuar mashqlari uchun Debyutlar, o'rganish va mashq qilish uchun Endshpillar, kuchli o'yinchilar rejalarini tushunish uchun Strategiya va har bir katakni bilish uchun Koordinatalar. Bu yerdan tanlang.",
+  "Comment on this move": "Bu yurishga izoh",
+  "Variation in place of this move": "Bu yurish o‘rniga variant",
+  "Back to the main line": "Asosiy variantga qaytish",
+  "Delete this move and the ones after it": "Bu yurishni va keyingilarini o‘chirish",
+  "Commands": "Buyruqlar",
+  "There is no move here": "Bu yerda yurish yo‘q",
+  "This is already the main line": "Bu allaqachon asosiy variant",
+  "There is no such command": "Bunday buyruq yo‘q",
+  "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "Yurishlarni yozing (masalan, Nf3! d5) va Enter, buyruqlar uchun /",
+  "Commands: comment, variation, delete…": "Buyruqlar: izoh, variant, o‘chirish…",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Yurishlarni klaviaturadan yozish: taxta ostidagi maydon (Nf3, exd4, e2e4). Buyruqlar uchun / ni bosing"
 }

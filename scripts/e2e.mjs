@@ -436,7 +436,7 @@ async function main() {
     await waitFen(FEN.nf6);
   });
 
-  await check('Κινήσεις με το πληκτρολόγιο: από την «Προβολή», βελάκι όσο γράφω, Enter, λάθος κίνηση', async () => {
+  await check('Κινήσεις με το πληκτρολόγιο: από την «Προβολή», βελάκι όσο γράφω, Enter, λάθος κίνηση, εντολές με /', async () => {
     const viewMenu = async () => {
       await win().getByTitle('Προβολή: ποια παράθυρα φαίνονται').click();
       await page.getByText('Κινήσεις με το πληκτρολόγιο', { exact: true }).click();
@@ -463,6 +463,20 @@ async function main() {
     await waitFen(FEN.e4e5);
     await viewMenu();
     await box.waitFor({ state: 'detached' });
+    // "/" opens the box for one line, also when it is switched off
+    await page.keyboard.press('/');
+    await win().getByRole('option', { name: /Σχόλιο/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await box.waitFor({ state: 'detached' });
+    await page.keyboard.press('/');
+    await box.fill('/v c5! /c Σικελική');
+    await page.keyboard.press('Enter');
+    await win().locator('.notation-wrap').getByText('Σικελική').waitFor();
+    await box.waitFor({ state: 'detached' });
+    await page.keyboard.press('/');
+    await page.keyboard.type('m');
+    await page.keyboard.press('Enter');
+    await waitFen(FEN.e4e5);
     await tabClose().click();
     await win().getByRole('dialog', { name: 'Παρτίδα' }).getByRole('button', { name: 'Όχι' }).click();
   });

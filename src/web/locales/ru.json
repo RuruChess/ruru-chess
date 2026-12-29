@@ -2151,7 +2151,6 @@
   "All in Databases": "Все в базах данных",
   "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "С этим пакетом совы до 2450 играют и ошибаются как люди их уровня.",
   "Type moves with the keyboard": "Ввод ходов с клавиатуры",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Ввод ходов с клавиатуры: поле под доской (Nf3, exd4, e2e4)",
   "A move with the keyboard (turn it on in the View menu)": "Ход с клавиатуры (включается в меню «Вид»)",
   "Which one?": "Какой?",
   "{move}: waits for your turn": "{move}: ждёт вашего хода",
@@ -2183,5 +2182,16 @@
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "Выберите фото бланка партии или вставьте его через Ctrl+V",
   "1 move needs a look": "Один ход для проверки",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Два способа работать с шахматными книгами. «Изучать книгу»: PDF или EPUB рядом с доской, в том числе скан. Нажмите на диаграмму, и позиция будет расставлена. «Книга в базу данных»: вся книга становится базой, каждая партия с вариантами и комментариями. Лучше всего с цифровыми PDF и EPUB без DRM, экспериментально со сканами.",
-  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Тактика для развития зрения, Дебюты для тренировки репертуара, Эндшпили для изучения и практики, Стратегия для понимания планов сильных игроков и Координаты, чтобы знать каждое поле. Выберите раздел здесь."
+  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Тактика для развития зрения, Дебюты для тренировки репертуара, Эндшпили для изучения и практики, Стратегия для понимания планов сильных игроков и Координаты, чтобы знать каждое поле. Выберите раздел здесь.",
+  "Comment on this move": "Комментарий к этому ходу",
+  "Variation in place of this move": "Вариант вместо этого хода",
+  "Back to the main line": "Назад к главному варианту",
+  "Delete this move and the ones after it": "Удалить этот ход и следующие",
+  "Commands": "Команды",
+  "There is no move here": "Здесь нет хода",
+  "This is already the main line": "Это уже главный вариант",
+  "There is no such command": "Такой команды нет",
+  "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "Введите ходы (напр. Nf3! d5) и Enter, или / для команд",
+  "Commands: comment, variation, delete…": "Команды: комментарий, вариант, удаление…",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Ввод ходов с клавиатуры: поле под доской (Nf3, exd4, e2e4). Для команд нажмите /"
 }

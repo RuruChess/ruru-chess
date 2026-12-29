@@ -49,6 +49,8 @@ import { CommentDialog, HeaderDialog, NagPalette, NoveltyDialog, PlayDialog, Rep
 import { ReviewPanel, gameKey, moveText, useFullAnalysis } from '../components/ReviewPanel.tsx';
 import { RuruCard } from '../components/RuruCard.tsx';
 import { typedMovesLabel, useTypedMoves } from '../components/TypedMoves.tsx';
+import { notPlayed } from '../tactics/common.tsx';
+import { readTypedLine, type TypedLine } from '../tactics/typedLine.ts';
 import type { GameEval } from '../annotate.ts';
 import { openingAt, useEcoBook } from '../eco.ts';
 import { practiceItems, winningChances, type GameReview } from '../../core/review.ts';
@@ -923,6 +925,56 @@ export function BoardWindow({
   const playUciRef = useRef(playUci);
   playUciRef.current = playUci;
 
+  /** What is written in the box under the board: moves with their signs, and a command after a "/" (typedLine.ts). */
+  const runLine = (text: string): string | null => {
+    const noMove = L('Δεν υπάρχει κίνηση εδώ', 'There is no move here');
+    const isMain = L('Αυτή είναι ήδη η κύρια γραμμή', 'This is already the main line');
+    const run = ({ nags, moves, command }: TypedLine): string | null => {
+      for (const nag of nags) ctrl.setNag(ctrl.node, nag);
+      for (const m of moves) {
+        playUci(m.uci);
+        for (const nag of m.nags) ctrl.setNag(ctrl.node, nag);
+      }
+      const at = ctrl.node;
+      switch (command?.id) {
+        case 'comment':
+          if (command.text) ctrl.setComment(at, [at.comment, command.text].filter(Boolean).join(' '));
+          else setDialog({ kind: 'comment', node: at, before: false });
+          break;
+        case 'variation':
+          ctrl.back();
+          return run(command.line!);
+        case 'main': {
+          if (at.isMainline()) return isMain;
+          // the move of the game in whose place the variation is
+          let from = at;
+          while (!from.isMainline()) from = from.parent!;
+          ctrl.goTo(from.children[0]);
+          break;
+        }
+        case 'promote':
+          if (at.isMainline()) return isMain;
+          ctrl.promote(at);
+          break;
+        case 'delete':
+          if (at.isRoot) return noMove;
+          ctrl.deleteMove(at);
+          break;
+        case 'undo':
+          ctrl.undo();
+          break;
+        case 'flip':
+          setOrientation((o) => (o === 'white' ? 'black' : 'white'));
+          break;
+      }
+      return null;
+    };
+    const line = readTypedLine(ctrl.node.fen, ctrl.node.parent?.fen ?? null, text);
+    if ('moves' in line) return run(line);
+    if ('either' in line) return notPlayed(line);
+    return line.wrong === 'move' ? notPlayed(null) : line.wrong === 'start' ? noMove : L('Δεν υπάρχει τέτοια εντολή', 'There is no such command');
+  };
+
   /**
    * Book exercise (header "Exercise"): opens in training mode, from the side to move's perspective, with the
    * solution hidden; "End training" reveals it.
@@ -1718,6 +1770,12 @@ export function BoardWindow({
       e.preventDefault();
       return;
     }
+    // "/" begins a command in the box of the typed moves, unless it continues a sign (+/-)
+    if (e.key === '/' && !ctrlKey && !e.altKey && keyMoves.command && !(/^[+=-]$/.test(typed.current.text) && performance.now() - typed.current.at < 900)) {
+      e.preventDefault();
+      keyMoves.command();
+      return;
+    }
     // keyboard symbols: ! ? !! ?? !? ?! = += =+ +/- -/+ +- -+ ~ (unclear)
     if (!ctrlKey && !e.altKey && e.key.length === 1 && '!?=+-/~'.includes(e.key) && !training) {
       e.preventDefault();
@@ -1956,6 +2014,7 @@ export function BoardWindow({
     // (against the engine the text stays while it plays: the answer can be written before its move)
     resetKey: play ? 'play' : String(node.id),
     hidden: movable === 'none' && !practice && !play,
+    onLine: practice || training || play ? undefined : runLine,
   });
 
   const isBookDb = Boolean(source && library.find((d) => d.id === source.dbId)?.origin === 'book');

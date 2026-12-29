@@ -2151,7 +2151,6 @@
   "All in Databases": "Alle in Datenbanken",
   "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Mit diesem Paket spielen die Eulen bis 2450 wie Menschen ihrer Stärke, Fehler inklusive.",
   "Type moves with the keyboard": "Züge mit der Tastatur eingeben",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Züge mit der Tastatur eingeben: ein Feld unter dem Brett (Nf3, exd4, e2e4)",
   "A move with the keyboard (turn it on in the View menu)": "Ein Zug mit der Tastatur (im Menü „Ansicht“ einschalten)",
   "Which one?": "Welcher?",
   "{move}: waits for your turn": "{move}: wartet, bis du am Zug bist",
@@ -2183,5 +2182,16 @@
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "Wähle ein Foto des Partieformulars oder füge mit Strg+V eines ein",
   "1 move needs a look": "1 Zug bitte prüfen",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Zwei Wege für deine Schachbücher. „Ein Buch studieren“: ein PDF oder EPUB neben dem Brett, auch gescannt. Klicke auf ein Diagramm und die Stellung wird aufgebaut. „Buch zu Datenbank“: Das ganze Buch wird zu einer Datenbank, jede Partie mit ihren Varianten und Kommentaren. Am besten mit digitalen PDFs und DRM-freien EPUBs, experimentell mit Scans.",
-  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Taktik für ein scharfes Auge, Eröffnungen für Repertoiretraining, Endspiele zum Lernen und Üben, Strategie für die Pläne großer Spieler und Koordinaten, um jedes Feld zu kennen. Hier auswählen."
+  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Taktik für ein scharfes Auge, Eröffnungen für Repertoiretraining, Endspiele zum Lernen und Üben, Strategie für die Pläne großer Spieler und Koordinaten, um jedes Feld zu kennen. Hier auswählen.",
+  "Comment on this move": "Kommentar zu diesem Zug",
+  "Variation in place of this move": "Variante anstelle dieses Zuges",
+  "Back to the main line": "Zurück zur Hauptvariante",
+  "Delete this move and the ones after it": "Diesen Zug und die folgenden löschen",
+  "Commands": "Befehle",
+  "There is no move here": "Hier gibt es keinen Zug",
+  "This is already the main line": "Das ist schon die Hauptvariante",
+  "There is no such command": "Diesen Befehl gibt es nicht",
+  "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "Züge tippen (z. B. Nf3! d5) und Enter, oder / für Befehle",
+  "Commands: comment, variation, delete…": "Befehle: Kommentar, Variante, Löschen …",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Züge mit der Tastatur eingeben: ein Feld unter dem Brett (Nf3, exd4, e2e4). Für Befehle / drücken"
 }

@@ -231,6 +231,16 @@ export class GameController {
     });
   }
 
+  /** Deletes a move and everything after it: the board goes to the move before. */
+  deleteMove(node: GameNode = this.node): void {
+    const before = node.parent;
+    if (!before) return;
+    this.edit(() => {
+      before.children = before.children.filter((c) => c !== node);
+      if (!this.game.findNode(this.node.id)) this.node = before;
+    });
+  }
+
   deleteRemaining(node: GameNode = this.node): void {
     this.edit(() => {
       this.game.deleteRemaining(node);

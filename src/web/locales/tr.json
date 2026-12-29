@@ -2151,7 +2151,6 @@
   "All in Databases": "Tümü Veritabanlarında",
   "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Bu paketle 2450'ye kadar olan baykuşlar kendi seviyelerindeki insanlar gibi oynar ve hata yapar.",
   "Type moves with the keyboard": "Hamleleri klavyeyle yaz",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Hamleleri klavyeyle yaz: tahtanın altında bir kutu (Nf3, exd4, e2e4)",
   "A move with the keyboard (turn it on in the View menu)": "Klavyeyle hamle (Görünüm menüsünden açılır)",
   "Which one?": "Hangisi?",
   "{move}: waits for your turn": "{move}: sıranı bekliyor",
@@ -2183,5 +2182,16 @@
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "Notasyon kâğıdının bir fotoğrafını seç veya Ctrl+V ile yapıştır",
   "1 move needs a look": "1 hamle kontrol edilmeli",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Satranç kitaplarınızı kullanmanın iki yolu. \"Kitap çalış\": tahtanın yanında bir PDF veya EPUB, taranmış kitaplar da olur. Bir diyagrama tıklayın, konum kurulur. \"Kitaptan veritabanına\": tüm kitap, her oyun varyantları ve yorumlarıyla bir veritabanına dönüşür. En iyi sonucu dijital PDF'ler ve DRM'siz EPUB'lar verir, taranmışlarda deneyseldir.",
-  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Gözünü keskinleştirmek için Taktik, repertuvar çalışması için Açılışlar, öğrenip pratik yapmak için Oyunsonları, büyük ustaların planları için Strateji ve her kareyi tanımak için Koordinatlar. Buradan seç."
+  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Gözünü keskinleştirmek için Taktik, repertuvar çalışması için Açılışlar, öğrenip pratik yapmak için Oyunsonları, büyük ustaların planları için Strateji ve her kareyi tanımak için Koordinatlar. Buradan seç.",
+  "Comment on this move": "Bu hamleye yorum",
+  "Variation in place of this move": "Bu hamlenin yerine varyant",
+  "Back to the main line": "Ana devam yoluna dön",
+  "Delete this move and the ones after it": "Bu hamleyi ve sonrakileri sil",
+  "Commands": "Komutlar",
+  "There is no move here": "Burada hamle yok",
+  "This is already the main line": "Bu zaten ana devam yolu",
+  "There is no such command": "Böyle bir komut yok",
+  "Type moves (e.g. Nf3! d5) and Enter, or / for commands": "Hamle yaz (ör. Nf3! d5) ve Enter, komutlar için /",
+  "Commands: comment, variation, delete…": "Komutlar: yorum, varyant, silme…",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Hamleleri klavyeyle yaz: tahtanın altında bir kutu (Nf3, exd4, e2e4). Komutlar için / tuşuna bas"
 }
