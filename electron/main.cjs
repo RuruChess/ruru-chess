@@ -51,10 +51,26 @@ if (process.platform === 'win32') {
   app.setPath('userData', path.join(localAppData, 'Ruru', 'electron'));
 }
 
-if (!app.requestSingleInstanceLock()) {
+/** Written when the last window closes, for as long as the server needs to stop. */
+const CLOSING_FILE = path.join(app.getPath('userData'), 'closing');
+
+/** Opened again while the old window is still closing: wait for it. Without this the click was lost and nothing opened. */
+function takeLock() {
+  if (app.requestSingleInstanceLock()) return true;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  const until = Date.now() + 20_000;
+  while (fs.existsSync(CLOSING_FILE) && Date.now() < until) {
+    Atomics.wait(pause, 0, 0, 120);
+    if (app.requestSingleInstanceLock()) return true;
+  }
+  return false;
+}
+
+if (!takeLock()) {
   app.quit();
   process.exit(0);
 }
+fs.rmSync(CLOSING_FILE, { force: true });
 
 /** Same logic as src/server/rename.ts & paths.ts so Electron can read settings.json / errors.log before whenReady(). */
 function resolveAppDir() {
@@ -316,7 +332,7 @@ function handleServerMessage(msg, reply) {
     runUpdate(msg.url, msg.args, msg.meta);
     return;
   }
-  createWindow(msg.url, msg);
+  openWindow(msg.url, msg);
 }
 
 /**
@@ -1095,7 +1111,8 @@ function runUpdate(file, args, meta) {
   if (!isValidSetupFile(file)) return;
   const flags = sanitizeUpdateArgs(args);
   pendingUpdate = { file, flags, silentOnly: false, meta: sanitizeSplashMeta(meta) };
-  const wins = BrowserWindow.getAllWindows().filter((w) => !w.__ruruOverlay);
+  dropSpare();
+  const wins = userWindows();
   const main = wins.find((w) => !w.webContents.getURL().includes('#open=')) || wins[0];
   const others = wins.filter((w) => w !== main);
   const closeMain = () => {
@@ -1161,6 +1178,18 @@ function nodeExecutable() {
   return 'node';
 }
 
+/** Node keeps the compiled code of the server here, so the next starts need about half the time. One folder per version. */
+function compileCacheDir() {
+  const base = path.join(app.getPath('userData'), 'node-cache');
+  const own = APP_VERSION || 'dev';
+  try {
+    for (const v of fs.readdirSync(base)) if (v !== own) fs.rmSync(path.join(base, v), { recursive: true, force: true });
+  } catch {
+    // the first start: no folder yet
+  }
+  return path.join(base, own);
+}
+
 async function startOrConnectServer() {
   const existing = await probeServer(DEFAULT_PORT);
   // If an older version is running (e.g. during upgrade), let main.ts replace it (replaceOlder)
@@ -1179,7 +1208,7 @@ async function startOrConnectServer() {
     cwd: ROOT,
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     windowsHide: true,
-    env: { ...process.env, RURU_ELECTRON: '1' },
+    env: { ...process.env, NODE_COMPILE_CACHE: compileCacheDir(), RURU_ELECTRON: '1' },
   });
   serverProc = child;
   ownsServer = true;
@@ -1377,12 +1406,79 @@ function attachNavigationGuards(wc) {
   });
 }
 
+/**
+ * One window kept ready out of sight, with its page already loaded: a game, a database or the settings open in it at
+ * once. The page waits for the key of its tab (ruruOpen in App.tsx), and after each use another one is prepared.
+ * Not on Linux (a hidden window may never be drawn there) and not on a computer with little memory.
+ */
+const KEEPS_SPARE = process.platform !== 'linux' && os.totalmem() > 7e9;
+let spare = null;
+let spareTimer = null;
+
+/** The windows the user has open: not the ready one, not the overlays of the screen snip. */
+function userWindows() {
+  return BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && !w.__ruruOverlay && w !== spare);
+}
+
+function prepareSpare(wait = 2500) {
+  clearTimeout(spareTimer);
+  if (!KEEPS_SPARE) return;
+  spareTimer = setTimeout(() => {
+    if (spare || quitting || pendingUpdate || !serverUrl || !userWindows().length) return;
+    const { width: w, height: h } = screen.getPrimaryDisplay().workAreaSize;
+    spare = createWindow(`${serverUrl}/#open=ready`, { size: { w, h }, spare: true });
+  }, wait);
+}
+
+function dropSpare() {
+  clearTimeout(spareTimer);
+  const win = spare;
+  if (win && !win.isDestroyed()) win.destroy();
+  spare = null;
+}
+
+function placeOf(opts) {
+  return {
+    width: Math.max(400, Number(opts.size && opts.size.w) || 1400),
+    height: Math.max(300, Number(opts.size && opts.size.h) || 920),
+    pos: opts.pos && Number.isFinite(opts.pos.x) && Number.isFinite(opts.pos.y) ? { x: Math.round(opts.pos.x), y: Math.round(opts.pos.y) } : {},
+  };
+}
+
+/** A window asked for by the server: the ready one if there is one, else a new one. */
+function openWindow(targetUrl, opts) {
+  const key = /\/#open=([\w-]+)$/.exec(targetUrl)?.[1];
+  const win = spare;
+  if (!key || !isLocalOrigin(targetUrl) || !win || win.isDestroyed() || win.webContents.isLoading() || win.webContents.isCrashed()) {
+    createWindow(targetUrl, opts);
+    return;
+  }
+  spare = null;
+  prepareSpare(800);
+  if (!opts.maximized) {
+    const { width, height, pos } = placeOf(opts);
+    win.setSize(width, height);
+    if (pos.x === undefined) win.center();
+    else win.setPosition(pos.x, pos.y);
+  }
+  // its content is slow: the window itself comes first
+  const slow = setTimeout(() => win.__reveal(opts), 500);
+  const anew = () => {
+    clearTimeout(slow);
+    if (!win.isDestroyed()) win.destroy();
+    createWindow(targetUrl, opts);
+  };
+  win.webContents.executeJavaScript(`typeof ruruOpen === 'function' && ruruOpen('${key}')`).then((ok) => {
+    if (ok !== true) return anew();
+    clearTimeout(slow);
+    win.__reveal(opts);
+  }, anew);
+}
+
 function createWindow(targetUrl, opts = {}) {
   if (!isLocalOrigin(targetUrl)) return null;
 
-  const width = Math.max(400, Number(opts.size && opts.size.w) || 1400);
-  const height = Math.max(300, Number(opts.size && opts.size.h) || 920);
-  const pos = opts.pos && Number.isFinite(opts.pos.x) && Number.isFinite(opts.pos.y) ? { x: Math.round(opts.pos.x), y: Math.round(opts.pos.y) } : {};
+  const { width, height, pos } = placeOf(opts);
 
   const isLinux = process.platform === 'linux';
   const win = new BrowserWindow({
@@ -1422,7 +1518,8 @@ function createWindow(targetUrl, opts = {}) {
   });
 
   let revealed = false;
-  const reveal = () => {
+  let revealTimer = null;
+  const reveal = (how) => {
     if (revealed || win.isDestroyed()) return;
     revealed = true;
     clearTimeout(revealTimer);
@@ -1430,21 +1527,30 @@ function createWindow(targetUrl, opts = {}) {
     if (isLinux) {
       // Linux/Wayland: always call show() before maximize(), and focus() to bring it to front
       if (!win.isVisible()) win.show();
-      if (opts.maximized && !win.isMaximized()) win.maximize();
+      if (how.maximized && !win.isMaximized()) win.maximize();
       win.focus();
     } else {
-      if (opts.maximized) win.maximize();
+      if (how.maximized) win.maximize();
       win.show();
     }
   };
-  const revealTimer = setTimeout(reveal, isLinux ? 400 : 1500);
-  win.once('ready-to-show', reveal);
-  wc.once('did-finish-load', reveal);
+  if (opts.spare) win.__reveal = reveal;
+  else {
+    revealTimer = setTimeout(reveal, isLinux ? 400 : 1500, opts);
+    win.once('ready-to-show', () => reveal(opts));
+    wc.once('did-finish-load', () => {
+      reveal(opts);
+      if (!spare) prepareSpare();
+    });
+  }
 
   win.on('closed', () => {
     clearTimeout(revealTimer);
     lastPrevent.delete(wcId);
     askedAt.delete(wcId);
+    if (win === spare) spare = null;
+    // the user closed the last window: the program ends, the ready one does not keep it running
+    else if (!userWindows().some((w) => w !== win)) dropSpare();
   });
 
   void win.loadURL(targetUrl);
@@ -1452,8 +1558,12 @@ function createWindow(targetUrl, opts = {}) {
 }
 
 /** Bring the main window (not a game window) to front; if none exists, open a new one (once the server is ready). */
+/** The last window has closed and the program is on its way out: no new window here. */
+let closing = false;
+
 function focusMainWindow() {
-  const wins = BrowserWindow.getAllWindows().filter((w) => !w.__ruruOverlay);
+  if (closing) return;
+  const wins = userWindows();
   const mainWin = wins.find((w) => !w.webContents.getURL().includes('#open=')) || wins[0];
   if (mainWin) {
     if (mainWin.isMinimized()) mainWin.restore();
@@ -1470,6 +1580,14 @@ app.on('second-instance', focusMainWindow);
 app.on('activate', focusMainWindow);
 
 app.on('window-all-closed', () => {
+  closing = true;
+  if (!pendingUpdate) {
+    try {
+      fs.writeFileSync(CLOSING_FILE, String(process.pid));
+    } catch {
+      // only the wait of a second start needs it
+    }
+  }
   app.quit();
 });
 
