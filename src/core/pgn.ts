@@ -16,20 +16,26 @@ export const T_VEND = 5;
 export const T_RESULT = 6;
 
 function isSpace(c: number): boolean {
-  return c === 32 || c === 10 || c === 13 || c === 9 || c === 12 || c === 0xfeff || c === 0xa0 || c === 0x2800;
+  if (c < 128) return c === 32 || c === 10 || c === 13 || c === 9 || c === 12;
+  // no-break, thin and other spaces of web pages and word processors
+  return c === 0xa0 || c === 0xfeff || c === 0x2800 || (c >= 0x2000 && c <= 0x200a) || c === 0x202f || c === 0x205f || c === 0x3000;
 }
 
+/** Spaces and the signs that are not seen: zero width, direction of the text (left to right marks and isolates). */
 function isIgnorableLead(c: number): boolean {
-  return isSpace(c) || (c >= 0x200b && c <= 0x200d) || c === 0x2060;
+  return isSpace(c) || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069);
 }
 
-const UNICODE_NOISE_RE = /[\u200B-\u200D\uFEFF\u2060\u2020\u2021]/;
+const UNSEEN_RE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+const DASHES_RE = /[\u2010-\u2015\u2212]/g;
+const UNICODE_NOISE_RE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u2010-\u2015\u2212\u2020\u2021]/;
 
-/** Strips invisible pasted Unicode characters and normalises dagger check/mate symbols inside a movetext token. */
+/** A movetext token without the signs that are not seen, with a plain hyphen for every dash (1-0, O-O) and + # for daggers. */
 function cleanMovetextToken(tok: string): string {
   if (!UNICODE_NOISE_RE.test(tok)) return tok;
   return tok
-    .replace(/[\u200B-\u200D\uFEFF\u2060]/g, '')
+    .replace(UNSEEN_RE, '')
+    .replace(DASHES_RE, '-')
     .replace(/\u2020/g, '+')
     .replace(/\u2021/g, '#');
 }
@@ -145,8 +151,8 @@ export class MovetextTokenizer {
       if (!tok) continue;
       const tc0 = tok.charCodeAt(0);
       if (tc0 >= 48 && tc0 <= 57) {
-        if (tok === '1-0' || tok === '0-1' || tok === '1/2-1/2' || tok === '1/2' || tok === '½-½') {
-          this.value = tok === '1/2' || tok === '½-½' ? '1/2-1/2' : tok;
+        if (tok === '1-0' || tok === '0-1' || tok === '1/2-1/2' || tok === '1/2') {
+          this.value = tok === '1/2' ? '1/2-1/2' : tok;
           return T_RESULT;
         }
         if (tok.startsWith('0-0')) {
@@ -163,6 +169,10 @@ export class MovetextTokenizer {
         // dots without a number, alone or before a black move ("...Nf6")
         tok = tok.replace(/^[.…]+/, '');
         if (!tok) continue;
+      }
+      if (tok === '½-½' || tok === '½') {
+        this.value = '1/2-1/2';
+        return T_RESULT;
       }
       const nag = textToNag(tok);
       if (nag && !/^[a-hNBRQKO]/.test(tok)) {

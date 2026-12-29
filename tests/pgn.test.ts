@@ -179,6 +179,29 @@ describe('moves copied from a page or a book', () => {
     expect(moves('1. d4 ...Nf6 2. c4 …e6').sans).toEqual(['d4', 'Nf6', 'c4', 'e6']);
   });
 
+  it('ignores signs that are not seen, and takes thin spaces and long dashes for plain ones', () => {
+    const want = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'O-O', 'Nf6'];
+    const text = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 1-0';
+    for (const hidden of ['\u200B', '\u200E', '\u200F', '\u202A', '\u2060', '\u2066', '\uFEFF']) {
+      expect(moves(hidden + text + hidden)).toEqual({ sans: want, error: null });
+      expect(moves(text.replaceAll(' ', ` ${hidden}`))).toEqual({ sans: want, error: null });
+    }
+    for (const space of ['\u00A0', '\u2009', '\u202F', '\u3000']) expect(moves(text.replaceAll(' ', space))).toEqual({ sans: want, error: null });
+    for (const dash of ['\u2011', '\u2013', '\u2014', '\u2212']) {
+      const r = parseGames(text.replaceAll('-', dash))[0];
+      expect(r.error).toBeNull();
+      expect(r.game.headers.Result).toBe('1-0');
+      expect(r.game.mainline().map((n) => n.san)).toEqual(want);
+    }
+  });
+
+  it('reads a draw written with the sign for a half', () => {
+    for (const draw of ['½-½', '½\u2013½', '½', '1/2', '1/2-1/2']) {
+      const r = parseGames(`1. e4 e5 ${draw}`)[0];
+      expect([r.error, r.game.headers.Result]).toEqual([null, '1/2-1/2']);
+    }
+  });
+
   it('stops at an unknown letter instead of playing a pawn move', () => {
     for (const text of ['1. e4 e5 2. \u0399f3', '1. e4 e5 2. nf3', '1. e4 e5 2. zf3']) {
       const r = moves(text);
