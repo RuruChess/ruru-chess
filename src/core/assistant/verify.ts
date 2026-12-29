@@ -392,6 +392,11 @@ export function numberOutsideTag(text: string, activeFen?: string): string {
     .replace(/⟨\s*(\d+\.{1,3})\s*([^\s⟩]+)\s*⟩/g, (full, at: string, san: string) => (at === turn ? `${at} ⟨${san}⟩` : full));
 }
 
+/** "The bishop on ⟨f4⟩" speaks of a square, so it is no move to check or to click. */
+export function squaresAreNoMoves(text: string): string {
+  return text.replace(/((?:\b(?:on|at|from|squares?|pawns?|(?:knight|bishop|rook|queen|king)\s+(?:(?:goes|comes|moves)\s+)?to)|(?<!\p{L})(?:στο|στα|τετράγων[οα]|πιόνι))\s+)⟨([a-h][1-8])⟩/giu, '$1$2');
+}
+
 /** The move that led to `fen`, with its number as people write it: "16. Rb1" or "16... Rb1". */
 export function numberedMove(fen: string, san: string): string {
   const [, side, , , , number] = fen.trim().split(/\s+/);

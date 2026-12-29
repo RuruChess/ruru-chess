@@ -28,6 +28,7 @@ import {
   evalToCp,
   extractEndgameCandidate,
   extractPositionFacts,
+  looseAndAttacked,
   parseOpeningMoves,
   resolveUserNames,
   searchOpeningsTsv,
@@ -598,7 +599,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
       labelEn: 'Board facts',
       schema: {
         name: 'get_position_facts',
-        description: 'Extracts deterministic board-verified pawn structures, open/half-open files, legal pawn breaks, outposts, and bishop pair.',
+        description: 'Board-verified facts of a position: undefended and attacked pieces of each side, pawn structures, open/half-open files, legal pawn breaks, outposts, and bishop pair.',
         parameters: {
           type: 'object',
           properties: {
@@ -616,6 +617,7 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
         const f = extractPositionFacts(pos.fen(), side);
         return {
           fen: pos.fen(),
+          pieces: looseAndAttacked(pos.fen()),
           structures: f.structures,
           openFiles: f.openFiles,
           halfOpenWhite: f.halfOpenWhite,

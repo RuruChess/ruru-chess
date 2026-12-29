@@ -702,6 +702,13 @@ export function BoardWindow({
         else if (action.op === 'redo') ctrl.redo();
         return;
       }
+      if (action.kind === 'remove_last') {
+        if (practice || shareHideMoves) return;
+        ctrl.toEnd();
+        for (let i = 0; i < action.count; i++) ctrl.back();
+        ctrl.deleteRemaining();
+        return;
+      }
       if (action.kind === 'load_game') {
         if (action.pgn) ctrl.loadPgn(action.pgn);
         else if (action.fen) ctrl.newGame(action.fen, false);

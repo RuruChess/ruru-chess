@@ -198,6 +198,7 @@ export type AssistantUiAction =
   | { kind: 'navigate'; target: 'start' | 'end' | 'back' | 'forward' | 'ply'; ply?: number; steps?: number }
   | { kind: 'set_comment'; text: string; mode?: 'replace' | 'append'; before?: boolean }
   | { kind: 'set_nags'; nags: number[]; mode?: 'add' | 'replace' | 'clear' }
+  | { kind: 'remove_last'; count: number }
   | { kind: 'draw_shapes'; shapes: Array<{ color: AssistantShapeColor; from: number; to: number }>; clearFirst?: boolean }
   | { kind: 'edit_tree'; op: 'promote' | 'make_mainline' | 'delete_variation' | 'delete_remaining' | 'undo' | 'redo' | 'strip_comments' | 'strip_variations' | 'strip_all' }
   | { kind: 'load_game'; fen?: string; pgn?: string; orientation?: 'white' | 'black'; newTab?: boolean; title?: string }

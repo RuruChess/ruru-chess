@@ -13,6 +13,7 @@ import {
   movesInText,
   inferRepertoireSideFromPrompt,
   numberOutsideTag,
+  squaresAreNoMoves,
   parseAiAnnotationJson,
   sanitizeAssistantProse,
   validateProviderUrl,
@@ -179,6 +180,13 @@ describe('Anti-hallucination verifier & structured JSON repertoire annotator', (
     // another turn, or a whole line, is not one click
     expect(numberOutsideTag('⟨1. d4⟩, ⟨7... e5⟩ and ⟨1... e5 2. Nf3⟩', black)).toBe('⟨1. d4⟩, ⟨7... e5⟩ and ⟨1... e5 2. Nf3⟩');
     expect(numberOutsideTag('⟨1. d4⟩')).toBe('⟨1. d4⟩');
+  });
+
+  it('takes the square of a piece for a square, not for a move', () => {
+    expect(squaresAreNoMoves('The bishop on ⟨f4⟩ and the pawn ⟨a4⟩ hang; the knight goes to ⟨d5⟩.')).toBe('The bishop on f4 and the pawn a4 hang; the knight goes to d5.');
+    expect(squaresAreNoMoves('Ο αξιωματικός στο ⟨f4⟩')).toBe('Ο αξιωματικός στο f4');
+    // these are moves
+    expect(squaresAreNoMoves('Play ⟨e4⟩ or ⟨Nf3⟩, then ⟨d4⟩.')).toBe('Play ⟨e4⟩ or ⟨Nf3⟩, then ⟨d4⟩.');
   });
 
   it('verifies legal SAN mentions and flags illegal moves on the live board', () => {

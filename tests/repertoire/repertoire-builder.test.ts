@@ -23,6 +23,7 @@ import {
   extractPvPlan,
   formatMovePath,
   isPositionUnsettled,
+  looseAndAttacked,
   openingHeuristicScore,
   parseOpeningMoves,
   presetForElo,
@@ -56,6 +57,13 @@ describe('Signal 6: Board-verified PositionFacts', () => {
     expect(facts.halfOpenWhite).toContain('e');
     expect(facts.whiteCastled).toBe('K');
     expect(facts.blackCastled).toBe('K');
+  });
+
+  it('names the undefended and the attacked pieces of each side', () => {
+    expect(looseAndAttacked('rq2kb1r/pQp2ppp/8/4P3/PnPN1B2/6n1/1P1N1P1P/R3KR2 w Qkq - 0 13')).toEqual({
+      white: { undefended: ['Ra1', 'pawn b2', 'pawn h2', 'Nd4', 'Bf4', 'Qb7'], attacked: ['Rf1', 'Qb7'] },
+      black: { undefended: ['Ng3', 'Rh8'], attacked: ['Ng3', 'Nb4', 'pawn a7', 'pawn c7', 'Ra8', 'Qb8'] },
+    });
   });
 
   it('extracts 100% engine-verified pawn breaks and arrows strictly from Leela PV and never glues recaptures', () => {

@@ -927,6 +927,26 @@ export function buildPunishmentLeafComment(
     : 'Completes the refutation with a clear advantage.';
 }
 
+/** Pieces and pawns of each side without a defender, and the ones the other side attacks ("Bf4", "pawn a4"). The king is left out. */
+export function looseAndAttacked(fen: string): Record<RepertoireSide, { undefended: string[]; attacked: string[] }> {
+  const pos = Position.fromFen(fen);
+  const out = { white: { undefended: [] as string[], attacked: [] as string[] }, black: { undefended: [] as string[], attacked: [] as string[] } };
+  for (let sq = 0; sq < 128; sq++) {
+    if (sq & 0x88) {
+      sq += 7;
+      continue;
+    }
+    const p = pos.board[sq];
+    if (!p || (p & 7) === KING) continue;
+    const own = p >> 3;
+    const name = `${(p & 7) === PAWN ? 'pawn ' : ' PNBRQ'[p & 7]}${squareName(sq)}`;
+    const side = out[own === WHITE ? 'white' : 'black'];
+    if (!pos.isAttacked(sq, own)) side.undefended.push(name);
+    if (pos.isAttacked(sq, own ^ 1)) side.attacked.push(name);
+  }
+  return out;
+}
+
 /**
  * Extract concrete board-verified tactical threats created by `moveUci` (used to ground AI Coach notes
  * in real threats and refutations instead of generic opening prose).

@@ -206,6 +206,24 @@ describe('Phase 1 Full-Hands Assistant: board & navigation tools', () => {
     expect(ctxBad.uiActions).toEqual([]);
   });
 
+  it('says that eight moves are eight of each side', async () => {
+    const play = async (moves: string[], userMessage: string) => (await tools.get('board_play_moves')!.execute({ moves, fromStart: true }, makeCtx({ userMessage }))).note;
+    expect(await play(['d4', 'Nf6', 'c4', 'g6'], 'show me the first 4 moves of the main line')).toContain('only at move 2');
+    expect(await play(['d4', 'Nf6', 'c4', 'g6', 'Nc3', 'd5', 'cxd5', 'Nxd5'], 'show me the first 4 moves of the main line')).toBeUndefined();
+    expect(await play(['d4', 'Nf6'], 'show me the King\'s Indian')).toBeUndefined();
+  });
+
+  it('removes the last moves of the game and says where that leaves the board', async () => {
+    const ctx = makeCtx();
+    const res = await tools.get('board_edit_game')!.execute({ removeLast: 2 }, ctx);
+    expect(res).toMatchObject({ ok: true, removed: 2, lastMoveNow: '3. d4' });
+    expect(ctx.uiActions).toEqual([{ kind: 'remove_last', count: 2 }]);
+    expect(ctx.virtualFen).toBe(res.resultingFen);
+
+    // more than there are: the board is empty of moves
+    expect(await tools.get('board_edit_game')!.execute({ removeLast: 50 }, makeCtx())).toMatchObject({ removed: 7, resultingFen: START_FEN });
+  });
+
   it('board_controls and open_app_section emit clean UI actions', async () => {
     const ctx = makeCtx();
     const c1 = await tools.get('board_controls')!.execute(

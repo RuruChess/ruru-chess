@@ -394,12 +394,15 @@ export function createBoardTools(): RegisteredTool[] {
           if (nags.length) actions.push({ kind: 'set_nags', nags, mode: 'add' });
         }
         pushUi(ctx, ...actions);
+        // "The first 8 moves" are 16 of these, and small models stop at 8
+        const asked = fromStart ? Number(/\b(\d{1,2})\s+moves\b/i.exec(ctx.userMessage ?? '')?.[1] ?? 0) : 0;
         return {
           ok: true,
           playedSan: sans,
           playedUci: ucis,
           resultingFen: pos.fen(),
           sideToMove: pos.turn === 0 ? 'white' : 'black',
+          ...(sans.length <= asked && asked > 2 ? { note: `The board is only at move ${Math.ceil(sans.length / 2)} and the user asked for ${asked} moves, ${asked} of each side: play the rest from here now, without fromStart.` } : {}),
         };
       },
     },
@@ -675,6 +678,11 @@ export function createBoardTools(): RegisteredTool[] {
               description:
                 'Tree edit or cleanup operation: "strip_comments" removes all comments/NAGs/arrows, "strip_variations" removes all sidelines, "strip_all" leaves only a clean mainline with zero comments/variations/clocks/evals (undoable)',
             },
+            removeLast: {
+              type: 'number',
+              description:
+                'Removes the last N moves of the open game, as in "remove the last two moves" (each move of one side counts as one). Going back with board_navigate removes nothing.',
+            },
             headers: {
               type: 'object',
               description: 'Header fields to update',
@@ -808,6 +816,15 @@ export function createBoardTools(): RegisteredTool[] {
               | 'strip_all',
           });
           didAny = true;
+        }
+        const count = typeof args.removeLast === 'number' ? Math.min(400, Math.round(args.removeLast)) : 0;
+        if (count > 0) {
+          pushUi(ctx, { kind: 'remove_last', count });
+          const left = ctx.board?.pgn ? resolvePgnPositionAtPly(ctx.board.pgn, (ctx.board.totalPlies ?? 0) - count) : null;
+          if (!left) return { ok: true, removed: count };
+          ctx.virtualFen = left.fen;
+          ctx.seenFens.add(left.fen);
+          return { ok: true, removed: left.totalPlies - left.ply, lastMoveNow: left.lastMove || 'none, the board is at the start', resultingFen: left.fen };
         }
         if (!didAny) return { ok: false, error: 'No valid edit operation provided.' };
         return { ok: true, ...(ctx.virtualFen ? { resultingFen: ctx.virtualFen } : {}) };
