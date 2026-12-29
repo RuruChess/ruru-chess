@@ -18,7 +18,7 @@ import {
 import { L, Lv, fmtNum } from '../i18n.ts';
 import { useApp, type Tab } from '../store.ts';
 import { useAssistantStore } from '../assistant/store.ts';
-import { BOARD_THEMES, DEFAULT_BOARD_THEME, pieceUrl } from '../components/Board.tsx';
+import { BoardCorner, Hub, HubBar, HubNav, type Corner, type HubItem } from '../components/Hub.tsx';
 import { sectionName, sectionNote, type Section } from '../tactics/sections.ts';
 import { Coordinates } from '../tactics/Coordinates.tsx';
 import { GameLessons } from '../tactics/GameLessons.tsx';
@@ -29,7 +29,6 @@ import { gamesApi, useGameProgress } from '../tactics/gameLessons.ts';
 import { setUiLater, useTactics } from '../tactics/store.ts';
 import { EndgamePlay } from '../play/EndgamePlay.tsx';
 import { TacticsWindow } from './TacticsWindow.tsx';
-import '../tactics/improve.css';
 
 type TacticsTab = Extract<Tab, { kind: 'tactics' }>;
 type ImprovePage = 'tactics' | 'openings' | 'endgame' | 'strategy' | 'coordinates';
@@ -63,17 +62,6 @@ function pageText(p: ImprovePage): string {
   return L('Βρες και ονόμασε τετράγωνα γρήγορα στη σκακιέρα', 'Find & name squares fast on the board');
 }
 
-interface Corner {
-  /** from the top rank, one character a square (FEN letters, a dot for empty) */
-  rows: string[];
-  /** the square at the top left: file 0 is a */
-  file: number;
-  rank: number;
-  marks: string[];
-  /** write the names of the marked squares */
-  named?: boolean;
-}
-
 const CORNERS: Record<ImprovePage, Corner> = {
   // the knight came from g5 and attacks the king and the queen
   tactics: { rows: ['r.bq...k', 'pp...Npp', '..n.....', '..b.p...'], file: 0, rank: 8, marks: ['g5', 'f7'] },
@@ -84,33 +72,6 @@ const CORNERS: Record<ImprovePage, Corner> = {
   strategy: { rows: ['p...p', '..p..', '..Np.', '...P.'], file: 1, rank: 7, marks: ['d5'] },
   coordinates: { rows: ['.....', '.....', '.....', '.....'], file: 2, rank: 6, marks: ['e4'], named: true },
 };
-
-/** The corner of a real board on a card, with the board and pieces of the user. */
-function BoardCorner({ rows, file, rank, marks, named }: Corner) {
-  const boardTheme = useApp((s) => s.settings?.boardTheme);
-  const pieceSet = useApp((s) => s.settings?.pieceSet) ?? 'cburnett';
-  const theme = BOARD_THEMES[boardTheme ?? DEFAULT_BOARD_THEME] ?? BOARD_THEMES[DEFAULT_BOARD_THEME];
-  return (
-    <span className="imp-corner" style={{ gridTemplateColumns: `repeat(${rows[0].length}, 1fr)` }} aria-hidden>
-      {rows.flatMap((row, r) =>
-        [...row].map((ch, c) => {
-          const square = `${'abcdefgh'[file + c]}${rank - r}`;
-          const marked = marks.includes(square);
-          const piece = ' PNBRQK'.indexOf(ch.toUpperCase());
-          return (
-            <span
-              key={square}
-              style={{ background: (file + c + rank - r) % 2 === 1 ? theme.dark : theme.light, boxShadow: marked ? `inset 0 0 0 40px ${theme.lastFrom}` : undefined }}
-            >
-              {piece > 0 && <img src={pieceUrl(pieceSet, piece + (ch === ch.toLowerCase() ? 8 : 0))} alt="" draggable={false} />}
-              {marked && named && square}
-            </span>
-          );
-        }),
-      )}
-    </span>
-  );
-}
 
 export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolean }) {
   const savedRaw = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.improvePage);
@@ -173,10 +134,9 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
   }, [coordsBestMap]);
 
   const lessons = (done: number, total: number) => (
-    <span className="imp-part">
-      <i style={{ ['--at' as string]: `${(100 * done) / Math.max(1, total)}%` }} />
+    <HubBar done={done} total={total}>
       {Lv('{done}/{total} μαθήματα', '{done}/{total} lessons', { done, total })}
-    </span>
+    </HubBar>
   );
   const progress: Record<ImprovePage, ReactNode> = {
     tactics: (
@@ -212,70 +172,34 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
   // single nav bar when inside a section: "<- Improve" + subtle quick-switcher + section modes/tools
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
 
+  const items: HubItem<ImprovePage>[] = PAGES.map((p) => ({
+    id: p,
+    icon: ICONS[p],
+    name: pageName(p),
+    text: pageText(p),
+    note: pageNote(p),
+    progress: progress[p],
+    art: <BoardCorner {...CORNERS[p]} />,
+    guide: `nav-${p}`,
+  }));
+
   return (
     <div className="improve">
       {page !== 'hub' && (
-        <nav className="imp-nav" aria-label={L('Βελτίωση', 'Improve')}>
-          <button type="button" className="kb-btn ghost sm imp-back" onClick={() => openPage('hub')}>
-            <ArrowLeft size={15} aria-hidden />
-            {L('Βελτίωση', 'Improve')}
-          </button>
-          <span className="imp-vr" aria-hidden />
-          <div className="imp-quick" data-guide="improve" role="tablist" aria-label={L('Γρήγορη εναλλαγή', 'Quick switch')}>
-            {PAGES.map((s) => {
-              const Icon = ICONS[s];
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  role="tab"
-                  data-guide={`nav-${s}`}
-                  aria-selected={s === page}
-                  aria-label={pageName(s)}
-                  title={pageNote(s)}
-                  onClick={() => s !== page && openPage(s)}
-                >
-                  <Icon size={14} aria-hidden />
-                  <span className="imp-lbl">{pageName(s)}</span>
-                </button>
-              );
-            })}
-          </div>
+        <HubNav title={L('Βελτίωση', 'Improve')} items={items} value={page} onOpen={(p) => openPage(p ?? 'hub')} guide="improve">
           <div className="imp-slot" ref={setSlot} />
-        </nav>
+        </HubNav>
       )}
 
       <div className="improve-body">
         {page === 'hub' && (
-          <div className="tx imp-hub-wrap">
-            <div className="imp-hub" data-guide="improve">
-              <header className="imp-hub-head">
-                <h1 className="kb-title">{L('Βελτίωση', 'Improve')}</h1>
-                <p className="muted">
-                  {L('Τακτικά, ανοίγματα, φινάλε, στρατηγική και συντεταγμένες σε ένα μέρος', 'Tactics, openings, endgames, strategy and board vision in one place')}
-                </p>
-              </header>
-
-              <div className="imp-hub-grid">
-                {PAGES.map((p) => {
-                  const Icon = ICONS[p];
-                  return (
-                    <button key={p} type="button" className={`imp-card is-${p}`} data-guide={`nav-${p}`} onClick={() => openPage(p)}>
-                      <span className="imp-card-txt">
-                        <span className="imp-card-title">
-                          <Icon size={18} strokeWidth={1.75} aria-hidden />
-                          {pageName(p)}
-                        </span>
-                        <span className="imp-card-desc">{pageText(p)}</span>
-                        <span className="imp-card-progress tnum">{progress[p]}</span>
-                      </span>
-                      <BoardCorner {...CORNERS[p]} />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
+          <Hub
+            title={L('Βελτίωση', 'Improve')}
+            note={L('Τακτικά, ανοίγματα, φινάλε, στρατηγική και συντεταγμένες σε ένα μέρος', 'Tactics, openings, endgames, strategy and board vision in one place')}
+            items={items}
+            onOpen={openPage}
+            guide="improve"
+          />
         )}
 
         {PAGES.filter((s) => visited.current.has(s)).map((s) => (

@@ -2104,5 +2104,20 @@
   "This is not a game (PGN) or a position (FEN).": "Bu bir oyun (PGN) ya da konum (FEN) değil.",
   "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Tarayıcı panonun okunmasına izin vermiyor. Tahtanın üzerinde Ctrl+V tuşlarına basın.",
   "No games found: {name}.": "Oyun bulunamadı: {name}.",
-  "Left out: {n} (Chess960 or another variant, or a broken position).": "Dışarıda kalan: {n} (Chess960 veya başka bir varyant ya da bozuk bir konum)."
+  "Left out: {n} (Chess960 or another variant, or a broken position).": "Dışarıda kalan: {n} (Chess960 veya başka bir varyant ya da bozuk bir konum).",
+  "Invite a friend, a team or anyone by link, with no account": "Bir arkadaşını, bir takımı ya da herkesi bağlantıyla davet et, hesap gerekmez",
+  "Last time {tc}": "Son kez {tc}",
+  "Beat the {n} owls, from a beginner to a very strong one": "{n} baykuşu yen, yeni başlayandan çok güçlüye",
+  "{done}/{total} beaten": "{done}/{total} yenildi",
+  "For friends, a club or a class: Swiss, round-robin or knockout, with pairings and standings": "Arkadaşlar, kulüp ya da sınıf için: İsviçre, döner ya da eleme, eşleşmeler ve sıralama ile",
+  "Night Flight, Wise Owl and Blindfold Chess, with friends, with a class or alone": "Gece uçuşu, Bilge Baykuş ve Körleme Satranç, arkadaşlarla, bir sınıfla ya da tek başına",
+  "Best flight {time}": "En iyi uçuş {time}",
+  "Friends, bots, tournaments and minigames in one place": "Arkadaşlar, botlar, turnuvalar ve mini oyunlar tek yerde",
+  "Read a chess book beside the board, or turn it into a database": "Tahtanın yanında bir satranç kitabı oku ya da onu veritabanına çevir",
+  "PDF or EPUB beside the board: click a diagram and the position is set up": "Tahtanın yanında PDF ya da EPUB: bir diyagrama tıkla, konum kurulsun",
+  "scanned books too": "taranmış kitaplar da",
+  "Moves, variations, comments and diagrams, one game per chapter": "Hamleler, varyantlar, yorumlar ve diyagramlar, her bölüm için bir oyun",
+  "page {n} of {total}": "sayfa {n} / {total}",
+  "Go on reading": "Okumaya devam et",
+  "“{name}” was not found in your folders. Choose it again: it opens on page {n}.": "“{name}” klasörlerinde bulunamadı. Yeniden seç: {n}. sayfada açılır."
 }

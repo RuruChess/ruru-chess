@@ -44,12 +44,8 @@ export function hiddenTabsList(hidden: ReadonlySet<string>): string[] {
 export const PLAY_CATS = ['match', 'bots', 'tournaments', 'minigames'] as const;
 export type PlayCat = (typeof PLAY_CATS)[number];
 
-/** Category the "Play" tab shows: the last one used; before any, Bots for whoever had hidden only "Play a friend". */
-export function playCatOf(ui: Record<string, unknown> | undefined): PlayCat {
-  if (PLAY_CATS.includes(ui?.playCat as PlayCat)) return ui!.playCat as PlayCat;
-  const raw = ui?.hiddenTabs;
-  return Array.isArray(raw) && raw.includes('friend') ? 'bots' : 'match';
-}
+/** Pages of the "Books" tab: a book beside the board, and a book into a database. */
+export type BooksView = 'study' | 'db';
 
 export type NotationFont = 'default' | 'serif' | 'mono';
 export type CommentColorPreset = 'default' | 'contrast' | 'blue' | 'green' | 'amber' | 'purple';

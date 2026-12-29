@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import { api, onServerEvent, onServerOpen, type DbInfo, type JobInfo, type SearchCriteria, type Settings } from './api.ts';
 import { L, Ls, loadLanguage } from './i18n.ts';
-import { shouldOpenInNewWindow, type PlayCat } from './uiPrefs.ts';
+import { shouldOpenInNewWindow, type BooksView, type PlayCat } from './uiPrefs.ts';
 import type { LiveSource } from './watch/useLive.ts';
 
 export type Tab =
@@ -145,8 +145,9 @@ interface AppState {
   shareSessionOpen: boolean;
   /** request from Play -> Minigames ("Wise Owl") to open/start/join a quiz room in Shared Analysis */
   shareQuizRequest: { seq: number; mode: 'host' | 'new' | 'join'; id?: string; server?: string; name?: string } | null;
-  /** category shown in the "Play" tab; null until chosen this session (then the saved one, uiPrefs.playCatOf) */
+  /** what the "Play" and "Books" tabs show; null: their page of cards */
   playCat: PlayCat | null;
+  booksView: BooksView | null;
   /** `here`: in this window, even when the setting gives every database and game its own */
   openTab: (tab: Tab, here?: boolean) => void;
   closeTab: (id: string) => void;
@@ -187,6 +188,7 @@ export const useApp = create<AppState>((set, get) => ({
   shareSessionOpen: false,
   shareQuizRequest: null,
   playCat: null,
+  booksView: null,
   setWatchPickForShare: (on) => set({ watchPickForShare: on }),
   setShareLivePick: (p) => set({ shareLivePick: p }),
 

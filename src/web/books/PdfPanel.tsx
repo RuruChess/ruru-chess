@@ -30,6 +30,7 @@ import type { NameMatch } from '../../core/nameMatch.ts';
 import { L, Ls } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { openPdf } from './pdfjs.ts';
+import { rememberBook } from './recentBooks.ts';
 import { addMark, loadMarks, markLabel, removeMark, renameMark, saveMarks, type PdfMark } from './bookmarks.ts';
 import { bookEvent, diagramsPgn, storeStudyDb, storedStudyDb } from './studyDb.ts';
 import './pdf-panel.css';
@@ -609,7 +610,8 @@ export function PdfPanel({
     } catch {
       /* not saved: next time it opens on the first page */
     }
-  }, [file, page]);
+    if (pages) rememberBook({ name: file.name, size: file.size, page, pages });
+  }, [file, page, pages]);
 
   // width for fit-to-width (debounced slightly while dragging the splitter)
   useEffect(() => {

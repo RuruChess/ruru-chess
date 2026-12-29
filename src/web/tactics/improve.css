@@ -133,6 +133,88 @@
   width: 100%;
   height: 100%;
 }
+/* the pictures that are not a board ("Play", "Books") */
+.hub-art {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-content: center;
+  width: 186px;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 13%, var(--panel));
+}
+.hub-art > i {
+  display: block;
+  overflow: hidden;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #fff;
+}
+.hub-art > i > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hub-art.is-owls {
+  grid-template-columns: 60px 60px;
+  justify-content: center;
+  gap: 8px 12px;
+}
+.hub-art.is-owls > i {
+  width: 60px;
+  height: 60px;
+}
+.hub-art.is-cup {
+  background: color-mix(in srgb, #e0a82e 24%, var(--panel));
+}
+.hub-art.is-cup svg {
+  fill: none;
+  stroke: #a9782a;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hub-art.is-cup rect {
+  fill: var(--panel);
+}
+.hub-art.is-cup .cup {
+  fill: #f2b933;
+}
+.hub-art.is-night {
+  background:
+    radial-gradient(1.6px 1.6px at 22px 22px, #fff, transparent),
+    radial-gradient(1.6px 1.6px at 66px 46px, #fff, transparent),
+    radial-gradient(1.6px 1.6px at 112px 20px, #fff, transparent),
+    radial-gradient(1.6px 1.6px at 40px 68px, #fff, transparent),
+    radial-gradient(1.6px 1.6px at 152px 82px, #fff, transparent),
+    linear-gradient(#12143a, #3a2f78 78%, #6b4d8f);
+}
+.hub-art.is-night > b {
+  position: absolute;
+  top: 18px;
+  right: 22px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #f8ecc0;
+  box-shadow: 0 0 22px rgba(248, 236, 192, 0.55);
+}
+.hub-art.is-night > i {
+  position: absolute;
+  bottom: 18px;
+  left: 24px;
+  width: 62px;
+  height: 62px;
+  border-width: 2px;
+}
+.hub-art.is-night > i + i {
+  bottom: 44px;
+  left: 98px;
+  width: 46px;
+  height: 46px;
+}
 @media (max-width: 980px) {
   .imp-hub {
     padding: var(--sp-5) var(--sp-4) 36px;
@@ -142,9 +224,93 @@
   }
 }
 @media (max-width: 600px) {
-  .imp-corner {
+  .imp-corner,
+  .hub-art {
     display: none;
   }
+}
+
+/* "Go on reading", below the cards of "Books" */
+.hub-shelf {
+  margin-top: 26px;
+}
+.hub-shelf h2 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+.hub-books {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 14px;
+}
+.hub-book {
+  position: relative;
+}
+.hub-book > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 30px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  text-align: left;
+  white-space: normal;
+}
+.hub-book > button:first-child:hover {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+.hub-book span {
+  flex: 1;
+  min-width: 0;
+}
+.hub-book b {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: var(--fw-semibold);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.hub-book small {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.hub-book em {
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 0 / var(--at) 100% var(--border);
+}
+.hub-book-x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--muted);
+  opacity: 0;
+}
+.hub-book:hover > .hub-book-x,
+.hub-book-x:focus-visible {
+  opacity: 1;
+}
+.hub-book-x:hover {
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 /* ---- compact single nav row inside a section ---- */
@@ -191,13 +357,6 @@
 .imp-quick > button[aria-selected='true'] {
   background: var(--accent-soft);
   color: var(--accent-text);
-}
-.imp-nav .kb-sgc.imp-sections {
-  flex: none;
-}
-.imp-nav .kb-sgc.imp-sections > button {
-  flex: none;
-  height: 32px;
 }
 .imp-slot {
   display: flex;
@@ -340,7 +499,6 @@
   .imp-modes > button > svg {
     display: none;
   }
-  .imp-nav .kb-sgc.imp-sections .imp-lbl,
   .imp-quick .imp-lbl {
     display: none;
   }

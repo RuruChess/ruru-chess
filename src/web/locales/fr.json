@@ -2104,5 +2104,20 @@
   "This is not a game (PGN) or a position (FEN).": "Ce n'est ni une partie (PGN) ni une position (FEN).",
   "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Le navigateur n'autorise pas la lecture du presse-papiers. Appuyez sur Ctrl+V sur l'échiquier.",
   "No games found: {name}.": "Aucune partie trouvée : {name}.",
-  "Left out: {n} (Chess960 or another variant, or a broken position).": "Ignorées : {n} (Chess960 ou autre variante, ou position défectueuse)."
+  "Left out: {n} (Chess960 or another variant, or a broken position).": "Ignorées : {n} (Chess960 ou autre variante, ou position défectueuse).",
+  "Invite a friend, a team or anyone by link, with no account": "Invite un ami, une équipe ou n'importe qui avec un lien, sans compte",
+  "Last time {tc}": "Dernière fois {tc}",
+  "Beat the {n} owls, from a beginner to a very strong one": "Bats les {n} chouettes, de la débutante à la très forte",
+  "{done}/{total} beaten": "{done}/{total} battues",
+  "For friends, a club or a class: Swiss, round-robin or knockout, with pairings and standings": "Pour des amis, un club ou une classe : suisse, toutes rondes ou élimination directe, avec appariements et classement",
+  "Night Flight, Wise Owl and Blindfold Chess, with friends, with a class or alone": "Vol de nuit, Chouette sage et Échecs à l'aveugle, avec des amis, une classe ou en solo",
+  "Best flight {time}": "Meilleur vol {time}",
+  "Friends, bots, tournaments and minigames in one place": "Amis, bots, tournois et mini-jeux au même endroit",
+  "Read a chess book beside the board, or turn it into a database": "Lis un livre d'échecs à côté de l'échiquier, ou fais-en une base de données",
+  "PDF or EPUB beside the board: click a diagram and the position is set up": "PDF ou EPUB à côté de l'échiquier : un clic sur un diagramme et la position est en place",
+  "scanned books too": "livres numérisés aussi",
+  "Moves, variations, comments and diagrams, one game per chapter": "Coups, variantes, commentaires et diagrammes, une partie par chapitre",
+  "page {n} of {total}": "page {n} sur {total}",
+  "Go on reading": "Continuer la lecture",
+  "“{name}” was not found in your folders. Choose it again: it opens on page {n}.": "« {name} » n'a pas été trouvé dans tes dossiers. Choisis-le à nouveau : il s'ouvre à la page {n}."
 }

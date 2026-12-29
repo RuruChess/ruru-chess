@@ -2104,5 +2104,20 @@
   "This is not a game (PGN) or a position (FEN).": "Це не партія (PGN) і не позиція (FEN).",
   "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Браузер не дозволяє читати буфер обміну. Натисніть Ctrl+V на дошці.",
   "No games found: {name}.": "Партій не знайдено: {name}.",
-  "Left out: {n} (Chess960 or another variant, or a broken position).": "Пропущено: {n} (шахи-960 чи інший варіант або пошкоджена позиція)."
+  "Left out: {n} (Chess960 or another variant, or a broken position).": "Пропущено: {n} (шахи-960 чи інший варіант або пошкоджена позиція).",
+  "Invite a friend, a team or anyone by link, with no account": "Запроси друга, команду чи будь-кого за посиланням, без акаунта",
+  "Last time {tc}": "Минулого разу {tc}",
+  "Beat the {n} owls, from a beginner to a very strong one": "Переможи {n} сов, від новачка до дуже сильної",
+  "{done}/{total} beaten": "переможено {done}/{total}",
+  "For friends, a club or a class: Swiss, round-robin or knockout, with pairings and standings": "Для друзів, клубу чи класу: швейцарка, коловий або на виліт, з парами й таблицею",
+  "Night Flight, Wise Owl and Blindfold Chess, with friends, with a class or alone": "Нічний політ, Мудра сова та Шахи наосліп, з друзями, з класом чи самому",
+  "Best flight {time}": "Найкращий політ {time}",
+  "Friends, bots, tournaments and minigames in one place": "Друзі, боти, турніри та мініігри в одному місці",
+  "Read a chess book beside the board, or turn it into a database": "Читай шахову книгу поруч із дошкою або перетвори її на базу даних",
+  "PDF or EPUB beside the board: click a diagram and the position is set up": "PDF або EPUB поруч із дошкою: клацни діаграму, і позиція на дошці",
+  "scanned books too": "і скани книг",
+  "Moves, variations, comments and diagrams, one game per chapter": "Ходи, варіанти, коментарі й діаграми, одна партія на розділ",
+  "page {n} of {total}": "сторінка {n} з {total}",
+  "Go on reading": "Продовжити читання",
+  "“{name}” was not found in your folders. Choose it again: it opens on page {n}.": "«{name}» не знайдено у твоїх папках. Вибери його знову: він відкриється на сторінці {n}."
 }

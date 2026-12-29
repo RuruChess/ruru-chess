@@ -2104,5 +2104,20 @@
   "This is not a game (PGN) or a position (FEN).": "Das ist weder eine Partie (PGN) noch eine Stellung (FEN).",
   "The browser does not allow reading the clipboard. Press Ctrl+V on the board.": "Der Browser erlaubt das Lesen der Zwischenablage nicht. Drücke Strg+V auf dem Brett.",
   "No games found: {name}.": "Keine Partien gefunden: {name}.",
-  "Left out: {n} (Chess960 or another variant, or a broken position).": "Ausgelassen: {n} (Chess960 oder eine andere Variante, oder eine fehlerhafte Stellung)."
+  "Left out: {n} (Chess960 or another variant, or a broken position).": "Ausgelassen: {n} (Chess960 oder eine andere Variante, oder eine fehlerhafte Stellung).",
+  "Invite a friend, a team or anyone by link, with no account": "Lade einen Freund, ein Team oder jeden per Link ein, ohne Konto",
+  "Last time {tc}": "Zuletzt {tc}",
+  "Beat the {n} owls, from a beginner to a very strong one": "Besiege die {n} Eulen, von der Anfängerin bis zur sehr starken",
+  "{done}/{total} beaten": "{done}/{total} besiegt",
+  "For friends, a club or a class: Swiss, round-robin or knockout, with pairings and standings": "Für Freunde, Verein oder Klasse: Schweizer System, Rundenturnier oder K.-o., mit Paarungen und Tabelle",
+  "Night Flight, Wise Owl and Blindfold Chess, with friends, with a class or alone": "Nachtflug, Weise Eule und Blindschach, mit Freunden, mit einer Klasse oder allein",
+  "Best flight {time}": "Bester Flug {time}",
+  "Friends, bots, tournaments and minigames in one place": "Freunde, Bots, Turniere und Minispiele an einem Ort",
+  "Read a chess book beside the board, or turn it into a database": "Lies ein Schachbuch neben dem Brett oder mach eine Datenbank daraus",
+  "PDF or EPUB beside the board: click a diagram and the position is set up": "PDF oder EPUB neben dem Brett: ein Klick auf ein Diagramm stellt die Stellung auf",
+  "scanned books too": "auch gescannte Bücher",
+  "Moves, variations, comments and diagrams, one game per chapter": "Züge, Varianten, Kommentare und Diagramme, eine Partie pro Kapitel",
+  "page {n} of {total}": "Seite {n} von {total}",
+  "Go on reading": "Weiterlesen",
+  "“{name}” was not found in your folders. Choose it again: it opens on page {n}.": "„{name}“ wurde in deinen Ordnern nicht gefunden. Wähle die Datei noch einmal: sie öffnet auf Seite {n}."
 }

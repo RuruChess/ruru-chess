@@ -582,7 +582,7 @@ async function main() {
     // the import of a book, with a file chosen: does it offer AI?
     const bookOffersAi = async () => {
       await page.locator('.tab .tab-title', { hasText: /^Βιβλία$/ }).click();
-      await win().getByRole('tab', { name: /^Βιβλίο σε βάση/ }).click();
+      await win().locator('.imp-card, .imp-quick [role=tab]').filter({ hasText: 'Βιβλίο σε βάση' }).first().click();
       await win().locator('input[type=file]').setInputFiles({ name: 'book.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
       await win().getByRole('button', { name: 'Δημιουργία βάσης' }).waitFor();
       return (await win().locator('.books-ai-box').count()) > 0;
@@ -604,7 +604,10 @@ async function main() {
     await page.locator('.tab.active .tab-close').click();
   });
 
-  await check('Καρτέλα «Παίξε»: Φίλος, Bots, Τουρνουά και Minigames, τελευταία κατηγορία, απόκρυψη', async () => {
+  // a choice of «Παίξε» or «Βιβλία»: its card, or its button in the row when another one is open
+  const choose = (name) => win().locator('.imp-card, .imp-quick [role=tab]').filter({ hasText: name }).first().click();
+
+  await check('Καρτέλα «Παίξε»: κάρτες για Φίλο, Bots, Τουρνουά και Minigames, επιστροφή, απόκρυψη', async () => {
     const playTab = () => page.locator('.tab .tab-title', { hasText: /^Παίξε$/ });
     const cat = (name) => win().getByRole('tab', { name, exact: true });
     const friend = () => win().locator('[data-guide="friend"]');
@@ -617,13 +620,15 @@ async function main() {
       throw new Error(`οι ρυθμίσεις δεν έφτασαν: ${what}`);
     };
     assert((await page.locator('.tab', { hasText: 'Παίξε με bots' }).count()) === 0, 'η παλιά καρτέλα «Παίξε με bots» φαίνεται ακόμα');
-    // first open: Friend, and Bots not loaded until opened
+    // it opens on the cards, and nothing is loaded before it is chosen
     await playTab().click();
+    await win().getByRole('heading', { name: 'Παίξε', exact: true }).waitFor();
+    const cards = await win().locator('.imp-card-title').allTextContents();
+    assert(cards.join() === 'Φίλος,Bots,Τουρνουά,Minigames', `λάθος κάρτες: ${cards.join()}`);
+    assert((await friend().count()) + (await bots().count()) === 0, 'κατηγορίες φόρτωσαν πριν ανοίξουν');
+    await win().locator('.imp-card').first().click();
     await friend().waitFor();
-    const cats = await win().getByRole('tablist', { name: 'Παίξε' }).getByRole('tab').allTextContents();
-    assert(cats.join() === 'Φίλος,Bots,Τουρνουά,Minigames', `λάθος κατηγορίες: ${cats.join()}`);
-    assert((await cat('Φίλος').getAttribute('aria-selected')) === 'true', 'δεν άνοιξε στην κατηγορία Φίλος');
-    assert((await bots().count()) === 0, 'τα Bots φόρτωσαν πριν ανοίξουν');
+    assert((await cat('Φίλος').getAttribute('aria-selected')) === 'true', 'η γραμμή δεν δείχνει τον Φίλο');
     // invitation: Friend, Team, Link; without a Friends account it starts on Link
     const via = (name) => win().getByRole('group', { name: 'Κάλεσε' }).getByRole('button', { name, exact: true });
     assert((await via('Link').getAttribute('aria-pressed')) === 'true', 'η πρόσκληση δεν ξεκίνησε στο Link χωρίς λογαριασμό');
@@ -646,20 +651,18 @@ async function main() {
     await cat('Τουρνουά').click();
     await win().getByRole('heading', { name: 'Ιδιωτικά τουρνουά' }).waitFor();
     assert(!(await friend().isVisible()), 'ο Φίλος φαίνεται μαζί με τα Τουρνουά');
-    await settled('playCat = tournaments', (ui) => ui.playCat === 'tournaments');
     await cat('Bots').click();
     await bots().waitFor();
     assert(!(await friend().isVisible()), 'ο Φίλος φαίνεται μαζί με τα Bots');
-    await settled('playCat = bots', (ui) => ui.playCat === 'bots');
-    // after a restart it opens on the last category, and Friend loads only when opened
+    assert((await friend().count()) === 1, 'ο Φίλος δεν έμεινε φορτωμένος');
+    // the way back, and again on the cards after a restart
+    await win().locator('.imp-back').click();
+    await win().locator('.imp-card').first().waitFor();
+    assert(!(await bots().isVisible()), 'τα Bots φαίνονται μαζί με τις κάρτες');
     await page.reload();
     await page.getByRole('button', { name: 'Νέα βάση' }).waitFor();
     await playTab().click();
-    await bots().waitFor();
-    assert((await friend().count()) === 0, 'ο Φίλος φόρτωσε χωρίς να ανοίξει');
-    await cat('Φίλος').click();
-    await friend().waitFor();
-    assert((await bots().count()) === 1 && !(await bots().isVisible()), 'τα Bots δεν έμειναν φορτωμένα και κρυφά');
+    await win().locator('.imp-card').first().waitFor();
     // hiding "Play" in Settings writes both ids and removes the tab; showing it again brings it back
     await page.getByRole('button', { name: 'Ρυθμίσεις', exact: true }).click();
     const box = win().getByRole('checkbox', { name: 'Παίξε', exact: true });
@@ -686,7 +689,7 @@ async function main() {
     });
     try {
       await page.locator('.tab .tab-title', { hasText: /^Παίξε$/ }).click();
-      await win().getByRole('tab', { name: 'Minigames', exact: true }).click();
+      await choose('Minigames');
       const card = win().getByRole('button', { name: 'Νυχτερινή πτήση' });
       await card.click();
       await win().getByRole('button', { name: 'Σόλο' }).click();
@@ -726,7 +729,7 @@ async function main() {
     const myTurn = () => win().getByText('Σειρά σου', { exact: true }).waitFor();
     await ok('POST', '/api/assistant/config', { enabled: true });
     await page.locator('.tab .tab-title', { hasText: /^Παίξε$/ }).click();
-    await win().getByRole('tab', { name: 'Bots', exact: true }).click();
+    await choose('Bots');
     const tabs = await page.locator('.tab').count();
     await win().locator('.bots-start').click();
     await shows(start);

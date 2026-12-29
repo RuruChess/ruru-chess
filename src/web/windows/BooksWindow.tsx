@@ -1,5 +1,5 @@
 /**
- * "Books", in two parts (toggle matching Endgames in "Training"):
+ * "Books" opens on a page of cards (components/Hub.tsx) with the books read last, and has two parts:
  * - "Study with PDF": board alongside the PDF book (PdfPanel), for any digital or scanned PDF.
  * - "Book to Database": converts a PDF or EPUB chess book into a new database in Databases, with all moves,
  *   variations, sub-variations, comments, plan arrows, and weakness circles (server: books/import.ts).
@@ -9,15 +9,18 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { BookOpen, Bot, Check, ChevronRight, Crop, Database, FileInput, FileText, FolderOpen, GitBranch, Info, Lock, ScanLine, ScanSearch, Upload, X } from 'lucide-react';
 import { ApiError, api, onServerEvent } from '../api.ts';
-import { L, fmtBytes, fmtNum, localizeServer } from '../i18n.ts';
+import { L, Lv, fmtBytes, fmtNum, localizeServer } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { START_FEN } from '../../core/chess.ts';
 import { APP_LANGS, type AppLang } from '../../core/lang.ts';
-import { setUiLater } from '../tactics/store.ts';
 import type { BookIssue, BookLevel, BookVerdict } from '../../core/bookquality.ts';
 import { useAssistantStore } from '../assistant/store.ts';
+import { forgetBook, recentBooks, type RecentBook } from '../books/recentBooks.ts';
 import { ScanPack } from '../books/ScanPack.tsx';
+import { Hub, HubNav, type HubItem } from '../components/Hub.tsx';
 import { triggerScreenSnip, useCanScreenSnip } from '../components/ScreenSnip.tsx';
+import { setUiLater } from '../tactics/store.ts';
+import type { BooksView } from '../uiPrefs.ts';
 import '../tactics/tactics.css';
 import '../books/books.css';
 
@@ -148,13 +151,57 @@ const STUDY = [
   { Icon: FileInput, t: () => L('Εισαγωγή σελίδων & Απόκομμα', 'Import pages & Snip'), d: () => L('Οι κινήσεις ή οι θέσεις λίγων σελίδων', 'The moves or positions of a few pages') },
 ];
 
-type BooksView = 'study' | 'db';
+/** "Go on reading": the books that were open last, at the page where each was left. */
+function Reading({ onOpen }: { onOpen: (b: RecentBook) => void }) {
+  const [books, setBooks] = useState(recentBooks);
+  if (!books.length) return null;
+  return (
+    <section className="hub-shelf">
+      <h2>{L('Συνέχισε το διάβασμα', 'Go on reading')}</h2>
+      <div className="hub-books">
+        {books.slice(0, 4).map((b) => {
+          const title = b.name.replace(/\.(pdf|epub)$/i, '');
+          return (
+            <div key={`${b.name}:${b.size}`} className="hub-book">
+              <button type="button" onClick={() => onOpen(b)} title={title}>
+                <i className="books-cover" style={{ '--c': coverColor(title) } as CSSProperties} aria-hidden>
+                  {initials(title)}
+                </i>
+                <span>
+                  <b>{title}</b>
+                  <small className="tnum">{Lv('σελίδα {n} από {total}', 'page {n} of {total}', { n: b.page, total: b.pages })}</small>
+                  <em style={{ ['--at' as string]: `${(100 * b.page) / b.pages}%` }} />
+                </span>
+              </button>
+              <button type="button" className="hub-book-x" title={L('Αφαίρεση από τη λίστα', 'Remove from list')} aria-label={L('Αφαίρεση από τη λίστα', 'Remove from list')} onClick={() => setBooks(forgetBook(b))}>
+                <X size={14} aria-hidden />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+const PAGE = (
+  <g>
+    <rect x="1" y="1" width="64" height="84" rx="4" fill="#fff" stroke="#b9c6da" />
+    <path d="M10 13h46M10 21h46M10 29h34" stroke="#9fb0c8" strokeWidth="3" strokeLinecap="round" />
+    <rect x="14" y="38" width="38" height="38" fill="#e7c48f" />
+    <path d="M23.5 38h9.5v38h-9.5zM42.5 38h9.5v38h-9.5z" fill="#a5683a" />
+    <path d="M14 47.5h38v9.5h-38zM14 66.5h38v9.5h-38z" fill="#e7c48f" />
+    <path d="M14 47.5h9.5v9.5h-9.5zM33 47.5h9.5v9.5h-9.5zM14 66.5h9.5v9.5h-9.5zM33 66.5h9.5v9.5h-9.5z" fill="#a5683a" />
+  </g>
+);
 
 export function BooksWindow({ active }: { active: boolean }) {
   const openTab = useApp((st) => st.openTab);
   const canScreenSnip = useCanScreenSnip();
-  const savedView = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.booksView);
-  const view: BooksView = savedView === 'db' ? 'db' : 'study';
+  const toast = useApp((st) => st.toast);
+  const inDatabases = useApp((st) => st.library.filter((d) => d.origin === 'book').length);
+  const view = useApp((s) => s.booksView);
+  const show = (v: BooksView | null) => useApp.setState({ booksView: v });
   const dropOn = active && view === 'db';
   const [pdf, setPdf] = useState<File | null>(null);
   const [title, setTitle] = useState('');
@@ -294,20 +341,81 @@ export function BooksWindow({ active }: { active: boolean }) {
               ? 3
               : null;
 
+  const openBoard = (pdfFile?: { url: string; name: string }) =>
+    openTab({ id: newTabId('game'), kind: 'game', title: L('Νέα παρτίδα', 'New game'), fen: START_FEN, pdf: true, ...(pdfFile ? { pdfFile } : {}) });
+  const resume = async (b: RecentBook) => {
+    const { url } = await api.post<{ url: string | null }>('/api/book/find', { name: b.name, size: b.size }).catch(() => ({ url: null }));
+    openBoard(url ? { url, name: b.name } : undefined);
+    if (!url) toast(Lv('Το «{name}» δεν βρέθηκε στους φακέλους σου. Διάλεξέ το ξανά: ανοίγει στη σελίδα {n}.', '“{name}” was not found in your folders. Choose it again: it opens on page {n}.', { name: b.name, n: b.page }));
+  };
+  const cards: HubItem<BooksView>[] = [
+    {
+      id: 'study',
+      icon: FileText,
+      name: L('Μελέτη με βιβλίο', 'Study a book'),
+      text: L('PDF ή EPUB δίπλα στη σκακιέρα: ένα κλικ σε διάγραμμα και στήνεται η θέση', 'PDF or EPUB beside the board: click a diagram and the position is set up'),
+      progress: (
+        <>
+          <span>PDF</span>
+          <span>EPUB</span>
+          <span>{L('και σκαναρισμένα', 'scanned books too')}</span>
+        </>
+      ),
+      art: (
+        <span className="hub-art" aria-hidden>
+          <svg width="66" height="86" viewBox="0 0 66 86">
+            {PAGE}
+          </svg>
+        </span>
+      ),
+    },
+    {
+      id: 'db',
+      icon: Database,
+      name: L('Βιβλίο σε βάση', 'Book to database'),
+      text: L('Κινήσεις, βαριάντες, σχόλια και διαγράμματα, μία παρτίδα ανά κεφάλαιο', 'Moves, variations, comments and diagrams, one game per chapter'),
+      progress: running && newest.pages > 0 ? (
+        <>
+          <span>{newest.title || newest.file}</span>
+          <span>{Lv('σελίδα {n} από {total}', 'page {n} of {total}', { n: newest.page, total: newest.pages })}</span>
+        </>
+      ) : (
+        inDatabases > 0 && (
+          <span>
+            {L('Τα βιβλία σου', 'Your books')} {fmtNum(inDatabases)}
+          </span>
+        )
+      ),
+      art: (
+        <span className="hub-art" aria-hidden>
+          <svg width="132" height="86" viewBox="0 0 132 86">
+            <g transform="translate(0 8) scale(.8)">{PAGE}</g>
+            <g fill="none" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M61 43h16m-6-6 6 6-6 6" />
+              <path d="M88 24v38c0 5 9 8 19 8s19-3 19-8V24M88 43c0 5 9 8 19 8s19-3 19-8" />
+              <ellipse cx="107" cy="24" rx="19" ry="8" />
+            </g>
+          </svg>
+        </span>
+      ),
+    },
+  ];
+
   return (
     <div className="books" aria-hidden={!active}>
-      <nav className="imp-nav" aria-label={L('Βιβλία', 'Books')}>
-        <div className="kb-sgc imp-sections" data-guide="books" role="tablist" aria-label={L('Βιβλία', 'Books')}>
-          <button type="button" role="tab" aria-selected={view === 'study'} onClick={() => setUiLater({ booksView: 'study' })}>
-            <FileText size={15} aria-hidden />
-            <span className="imp-lbl">{L('Μελέτη με βιβλίο', 'Study a book')}</span>
-          </button>
-          <button type="button" role="tab" aria-selected={view === 'db'} onClick={() => setUiLater({ booksView: 'db' })}>
-            <Database size={15} aria-hidden />
-            <span className="imp-lbl">{L('Βιβλίο σε βάση (PDF / EPUB)', 'Book to database (PDF / EPUB)')}</span>
-          </button>
-        </div>
-      </nav>
+      {view ? (
+        <HubNav title={L('Βιβλία', 'Books')} items={cards} value={view} onOpen={show} guide="books" />
+      ) : (
+        <Hub
+          title={L('Βιβλία', 'Books')}
+          note={L('Διάβασε ένα σκακιστικό βιβλίο δίπλα στη σκακιέρα, ή κάνε το βάση', 'Read a chess book beside the board, or turn it into a database')}
+          items={cards}
+          onOpen={show}
+          guide="books"
+        >
+          <Reading onOpen={(b) => void resume(b)} />
+        </Hub>
+      )}
 
       <div className="books-page" role="tabpanel" hidden={view !== 'study'}>
         <header className="books-head">
@@ -344,7 +452,7 @@ export function BooksWindow({ active }: { active: boolean }) {
             <button
               type="button"
               className="kb-btn primary lg"
-              onClick={() => openTab({ id: newTabId('game'), kind: 'game', title: L('Νέα παρτίδα', 'New game'), fen: START_FEN, pdf: true })}
+              onClick={() => openBoard()}
             >
               <BookOpen aria-hidden />
               {L('Άνοιγμα σκακιέρας με βιβλίο', 'Open the board with a book')}

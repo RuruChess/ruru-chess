@@ -36,7 +36,7 @@ import { headerOcr } from './headerOcr.ts';
 import { decodePng } from './imgdecode.ts';
 import { ocrRuntimeAvailable } from './ocr.ts';
 import { pageDiagrams, warmReader } from './pagediagrams.ts';
-import { resolveLocalBookToken } from './localFiles.ts';
+import { registerLocalBookToken, resolveLocalBookToken, scanLocalBookFiles } from './localFiles.ts';
 import { pdfjsDir, readPdfBook, readPdfClips, type PdfBook, type PdfClip } from './pdf.ts';
 import { parseWithBoards } from './pieces.ts';
 import { findPpocr } from './ppocr.ts';
@@ -819,6 +819,12 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
     },
     { stream: true },
   );
+
+  // "Go on reading": a book that was open before, by name and size, if it is still in the folders of the user
+  r.post('/api/book/find', (req) => {
+    const hit = scanLocalBookFiles(lib).find((f) => f.name === req.body?.name && f.size === req.body?.size);
+    return { url: hit ? `/api/book/local-file/${registerLocalBookToken(hit)}` : null };
+  });
 
   r.get('/api/book/local-file/:token', (req) => {
     const entry = resolveLocalBookToken(req.params.token);

@@ -101,7 +101,7 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[],
 
     if (action.kind === 'open_app_tab') {
       if (action.tab === 'books' && action.booksView) {
-        setUiLater({ booksView: action.booksView });
+        useApp.setState({ booksView: action.booksView });
       }
       openSectionTab(action.tab, { fen: action.fen, pgn: action.pgn, engine: action.engine, title: action.title });
       if (action.tab === 'new_board') openedNewBoard = true;
