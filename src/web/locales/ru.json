@@ -1829,7 +1829,6 @@
   "A neural network that always plays to win": "Нейросеть, которая всегда играет на победу",
   "Plays like a human of this level": "Играет как человек этого уровня",
   "Human play": "Человеческая игра",
-  "With this pack the owls play, and make mistakes, like people of their level.": "С этим пакетом совы играют и ошибаются как люди их уровня.",
   "The Maia-2 network (github.com/CSSLab/maia2, MIT) runs on your computer, offline.": "Сеть Maia-2 (github.com/CSSLab/maia2, MIT) работает на твоём компьютере без интернета.",
   "Downloading… {p}%": "Загрузка… {p}%",
   "Installed": "Установлено",
@@ -2152,5 +2151,6 @@
   "Show all {n}": "Показать все {n}",
   "Or play an engine:": "Или сыграйте с движком:",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "Лучше всего работают цифровые PDF и EPUB · сканированные книги экспериментальны",
-  "All in Databases": "Все в базах данных"
+  "All in Databases": "Все в базах данных",
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "С этим пакетом совы до 2450 играют и ошибаются как люди их уровня."
 }

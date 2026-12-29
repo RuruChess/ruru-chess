@@ -1829,7 +1829,6 @@
   "A neural network that always plays to win": "Doim yutish uchun o'ynaydigan neyron tarmoq",
   "Plays like a human of this level": "Shu darajadagi odamdek o'ynaydi",
   "Human play": "Insondek o'yin",
-  "With this pack the owls play, and make mistakes, like people of their level.": "Bu to'plam bilan boyo'g'lilar o'z darajasidagi odamlar kabi o'ynaydi va xato qiladi.",
   "The Maia-2 network (github.com/CSSLab/maia2, MIT) runs on your computer, offline.": "Maia-2 tarmog'i (github.com/CSSLab/maia2, MIT) kompyuteringizda internetsiz ishlaydi.",
   "Downloading… {p}%": "Yuklab olinmoqda… {p}%",
   "Installed": "O'rnatilgan",
@@ -2152,5 +2151,6 @@
   "Show all {n}": "Hammasini ko'rsatish ({n})",
   "Or play an engine:": "Yoki dvigatel bilan o'ynang:",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "Raqamli PDF va EPUB eng yaxshi ishlaydi · skanerlangan kitoblar sinov tarzida",
-  "All in Databases": "Hammasi Bazalarda"
+  "All in Databases": "Hammasi Bazalarda",
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Bu to'plam bilan 2450 gacha bo'lgan boyo'g'lilar o'z darajasidagi odamlar kabi o'ynaydi va xato qiladi."
 }

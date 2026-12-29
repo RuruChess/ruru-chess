@@ -4411,7 +4411,6 @@
   "A neural network that always plays to win": "Uma rede neural que sempre joga para vencer",
   "Plays like a human of this level": "Joga como um humano desse nível",
   "Human play": "Jogo humano",
-  "With this pack the owls play, and make mistakes, like people of their level.": "Com este pacote, as corujas jogam, e erram, como pessoas do nível delas.",
   "The Maia-2 network (github.com/CSSLab/maia2, MIT) runs on your computer, offline.": "A rede Maia-2 (github.com/CSSLab/maia2, MIT) roda no seu computador, sem conexão.",
   "Downloading… {p}%": "Baixando… {p}%",
   "Installed": "Instalado",
@@ -4696,5 +4695,6 @@
   "No book matches.": "Nenhum livro corresponde.",
   "Show all {n}": "Mostrar os {n}",
   "Or play an engine:": "Ou jogue contra um motor:",
-  "Digital PDFs and EPUBs work best · scanned books are experimental": "PDFs digitais e EPUBs funcionam melhor · os escaneados são experimentais"
+  "Digital PDFs and EPUBs work best · scanned books are experimental": "PDFs digitais e EPUBs funcionam melhor · os escaneados são experimentais",
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Com este pacote, as corujas até 2450 jogam, e erram, como pessoas do nível delas."
 }

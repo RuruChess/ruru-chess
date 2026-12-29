@@ -1829,7 +1829,6 @@
   "A neural network that always plays to win": "Her zaman kazanmak için oynayan bir sinir ağı",
   "Plays like a human of this level": "Bu seviyedeki bir insan gibi oynar",
   "Human play": "İnsan gibi oyun",
-  "With this pack the owls play, and make mistakes, like people of their level.": "Bu paketle baykuşlar kendi seviyelerindeki insanlar gibi oynar ve hata yapar.",
   "The Maia-2 network (github.com/CSSLab/maia2, MIT) runs on your computer, offline.": "Maia-2 ağı (github.com/CSSLab/maia2, MIT) bilgisayarında çevrimdışı çalışır.",
   "Downloading… {p}%": "İndiriliyor… %{p}",
   "Installed": "Kurulu",
@@ -2152,5 +2151,6 @@
   "Show all {n}": "Tümünü göster ({n})",
   "Or play an engine:": "Ya da bir motorla oyna:",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "En iyi dijital PDF ve EPUB çalışır · taranmış kitaplar deneyseldir",
-  "All in Databases": "Tümü Veritabanlarında"
+  "All in Databases": "Tümü Veritabanlarında",
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Bu paketle 2450'ye kadar olan baykuşlar kendi seviyelerindeki insanlar gibi oynar ve hata yapar."
 }

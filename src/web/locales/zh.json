@@ -1829,7 +1829,6 @@
   "A neural network that always plays to win": "永远为胜利而战的神经网络",
   "Plays like a human of this level": "像这个水平的人类一样下棋",
   "Human play": "拟人下法",
-  "With this pack the owls play, and make mistakes, like people of their level.": "安装后，猫头鹰会像同水平的人类一样下棋，也会像他们一样犯错。",
   "The Maia-2 network (github.com/CSSLab/maia2, MIT) runs on your computer, offline.": "Maia-2 网络（github.com/CSSLab/maia2，MIT 许可证）在你的电脑上离线运行。",
   "Downloading… {p}%": "正在下载… {p}%",
   "Installed": "已安装",
@@ -2152,5 +2151,6 @@
   "Show all {n}": "显示全部 {n} 本",
   "Or play an engine:": "或与引擎对弈：",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "电子版 PDF 和 EPUB 效果最好 · 扫描书籍为实验性功能",
-  "All in Databases": "在棋谱库中查看全部"
+  "All in Databases": "在棋谱库中查看全部",
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "安装后，2450 及以下的猫头鹰会像同水平的人类一样下棋，也会像他们一样犯错。"
 }

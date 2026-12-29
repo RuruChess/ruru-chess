@@ -25,7 +25,7 @@ export function Maia2Install({ compact = false }: { compact?: boolean }) {
       <div className="lc0-title">{L('Ανθρώπινο παίξιμο', 'Human play')}</div>
       {!(compact && busy) && (
         <p className="muted small">
-          {L('Με αυτό το πακέτο οι κουκουβάγιες παίζουν, και κάνουν λάθη, όπως οι άνθρωποι του επιπέδου τους.', 'With this pack the owls play, and make mistakes, like people of their level.')}
+          {L('Με αυτό το πακέτο οι κουκουβάγιες ως το 2450 παίζουν, και κάνουν λάθη, όπως οι άνθρωποι του επιπέδου τους.', 'With this pack the owls up to 2450 play, and make mistakes, like people of their level.')}
         </p>
       )}
       {!compact && <p className="faint small">{L('Το δίκτυο Maia-2 (github.com/CSSLab/maia2, MIT) τρέχει στον υπολογιστή σου, χωρίς σύνδεση.', 'The Maia-2 network (github.com/CSSLab/maia2, MIT) runs on your computer, offline.')}</p>}

@@ -47,13 +47,13 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       en: 'Ruru Chess 5.0: 20 Owl Bots with Maia-2, Blindfold Voice Chess, Minigames, Private Tournaments & a New Improve Hub',
     },
     subtitle: {
-      el: '20 κουκουβάγιες bots που παίζουν σαν άνθρωποι (Maia-2), Τυφλό Σκάκι με τοπική φωνή και εκφώνηση, 2 νέα κοινωνικά minigames («Νυχτερινή πτήση» και «Σοφή Κουκουβάγια»), ιδιωτικά τουρνουά, νέο Improve Visual Hub, χτίσιμο ρεπερτορίου με έλεγχο αποκλίσεων, Προβολή Βιβλίου, βάσεις HIARCS (.hce) και Πορτογαλικά Βραζιλίας. Και, μόνο αν τον ανοίξεις από τις Ρυθμίσεις, Βοηθός AI με σύνδεση MCP.',
-      en: '20 owl bots that play like people (Maia-2), Blindfold Chess with local voice moves and speech, 2 new social minigames (Night Flight and Wise Owl), private tournaments, a new Improve Visual Hub, a repertoire builder with a deviation check, Book View, HIARCS databases (.hce), and Brazilian Portuguese. And, only if you turn it on in Settings, an AI Assistant with an MCP connection.',
+      el: '20 κουκουβάγιες bots, οι 16 με ανθρώπινο παίξιμο (Maia-2), Τυφλό Σκάκι με τοπική φωνή και εκφώνηση, 2 νέα κοινωνικά minigames («Νυχτερινή πτήση» και «Σοφή Κουκουβάγια»), ιδιωτικά τουρνουά, νέο Improve Visual Hub, χτίσιμο ρεπερτορίου με έλεγχο αποκλίσεων, Προβολή Βιβλίου, βάσεις HIARCS (.hce) και Πορτογαλικά Βραζιλίας. Και, μόνο αν τον ανοίξεις από τις Ρυθμίσεις, Βοηθός AI με σύνδεση MCP.',
+      en: '20 owl bots, 16 of them with human play (Maia-2), Blindfold Chess with local voice moves and speech, 2 new social minigames (Night Flight and Wise Owl), private tournaments, a new Improve Visual Hub, a repertoire builder with a deviation check, Book View, HIARCS databases (.hce), and Brazilian Portuguese. And, only if you turn it on in Settings, an AI Assistant with an MCP connection.',
     },
     devNote: [
       {
-        el: 'Γεια σε όλους. Αυτή η έκδοση συγκεντρώνει πολλές από τις ιδέες που στείλατε στο Feedback και στο GitHub. Τα ιδιωτικά τουρνουά για φίλους, ομίλους και τάξεις ήρθαν από δικό σας μήνυμα, και δίπλα τους μπήκαν 20 κουκουβάγιες bots που παίζουν σαν άνθρωποι, το Τυφλό Σκάκι με τοπική αναγνώριση φωνής, η Νυχτερινή πτήση με φίλους και το κουίζ Σοφή Κουκουβάγια. Οι βάσεις, τα ονόματα και τα αποτελέσματα μένουν στον υπολογιστή σας.',
-        en: 'Hello everyone. This release brings together many of the ideas you sent via Feedback and GitHub. Private tournaments for friends, clubs and classes came from one of your messages, and alongside them are 20 owl bots that play like people, Blindfold Chess with local voice moves, Night Flight with friends and the Wise Owl quiz. Your databases, names and results stay on your computer.',
+        el: 'Γεια σε όλους. Αυτή η έκδοση συγκεντρώνει πολλές από τις ιδέες που στείλατε στο Feedback και στο GitHub. Τα ιδιωτικά τουρνουά για φίλους, ομίλους και τάξεις ήρθαν από δικό σας μήνυμα, και δίπλα τους μπήκαν 20 κουκουβάγιες bots, που οι περισσότερες παίζουν σαν άνθρωποι, το Τυφλό Σκάκι με τοπική αναγνώριση φωνής, η Νυχτερινή πτήση με φίλους και το κουίζ Σοφή Κουκουβάγια. Οι βάσεις, τα ονόματα και τα αποτελέσματα μένουν στον υπολογιστή σας.',
+        en: 'Hello everyone. This release brings together many of the ideas you sent via Feedback and GitHub. Private tournaments for friends, clubs and classes came from one of your messages, and alongside them are 20 owl bots, most of which play like people, Blindfold Chess with local voice moves, Night Flight with friends and the Wise Owl quiz. Your databases, names and results stay on your computer.',
       },
       {
         el: 'Ο Βοηθός AI είναι προαιρετικός: δεν τον βλέπετε πουθενά ώσπου να τον ανοίξετε εσείς από τις Ρυθμίσεις. Για να σας απαντήσει ψάχνει στις βάσεις σας και ρωτά τη μηχανή, εκτελεί αλυσίδες βημάτων με καθαρή πρόοδο, ελέγχει τις κινήσεις στη σκακιέρα και ζητά πάντα επιβεβαίωση πριν από κάθε διαγραφή. Με υπηρεσία AI στο internet στέλνει εκεί όσα χρειάζεται η απάντηση, ενώ με μοντέλο στον υπολογιστή σας δεν φεύγει τίποτα από αυτόν. Αν δεν θέλετε AI, το Ruru δουλεύει όπως πριν.',
@@ -69,8 +69,8 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
         icon: 'share',
         title: { el: '20 Κουκουβάγιες (Maia-2), Minigames & Τουρνουά', en: '20 Owl Bots (Maia-2), Minigames & Tournaments' },
         desc: {
-          el: '20 κουκουβάγιες με ανθρώπινες κινήσεις Maia-2, Νυχτερινή πτήση με φίλους (3 έως 50 ασκήσεις), ζωντανό κουίζ Σοφή Κουκουβάγια, Τυφλό Σκάκι με φωνή και ιδιωτικά τουρνουά.',
-          en: '20 owl bots with Maia-2 human play, Night Flight tactics race with friends (3 to 50 puzzles), Wise Owl live quiz, Blindfold Chess by voice and private tournaments.',
+          el: '20 κουκουβάγιες, οι 16 με ανθρώπινες κινήσεις (Maia-2), Νυχτερινή πτήση με φίλους (3 έως 50 ασκήσεις), ζωντανό κουίζ Σοφή Κουκουβάγια, Τυφλό Σκάκι με φωνή και ιδιωτικά τουρνουά.',
+          en: '20 owl bots, 16 with human play (Maia-2), Night Flight tactics race with friends (3 to 50 puzzles), Wise Owl live quiz, Blindfold Chess by voice and private tournaments.',
         },
       },
       {
@@ -107,8 +107,8 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
             kind: 'new',
             title: { el: '20 κουκουβάγιες bots & Ανθρώπινο Παίξιμο (Maia-2)', en: '20 owl bots & Human Play (Maia-2)' },
             desc: {
-              el: '20 κουκουβάγιες με δικό τους χαρακτήρα, ρεπερτόριο ανοιγμάτων και μετρημένη δύναμη. Παίζουν τις κινήσεις, και κάνουν τα λάθη, που κάνουν οι άνθρωποι στο Elo τους (Maia-2: κατεβαίνει μόνο του την πρώτη φορά και τρέχει στον υπολογιστή σου).',
-              en: '20 owls with their own character, opening repertoire and measured strength. They play the moves, and make the mistakes, of people of their rating (Maia-2: it downloads by itself the first time and runs on your computer).',
+              el: '20 κουκουβάγιες με δικό τους χαρακτήρα, ρεπερτόριο ανοιγμάτων και μετρημένη δύναμη. Ως το 2450 παίζουν τις κινήσεις, και κάνουν τα λάθη, που κάνουν οι άνθρωποι του επιπέδου τους (Maia-2: κατεβαίνει μόνο του την πρώτη φορά και τρέχει στον υπολογιστή σου). Οι 4 πιο δυνατές παίζουν με Stockfish.',
+              en: '20 owls with their own character, opening repertoire and measured strength. Up to 2450 they play the moves, and make the mistakes, of people of their level (Maia-2: it downloads by itself the first time and runs on your computer). The 4 strongest play with Stockfish.',
             },
           },
           {

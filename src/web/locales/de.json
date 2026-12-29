@@ -1829,7 +1829,6 @@
   "A neural network that always plays to win": "Ein neuronales Netz, das immer auf Gewinn spielt",
   "Plays like a human of this level": "Spielt wie ein Mensch dieser Stärke",
   "Human play": "Menschliches Spiel",
-  "With this pack the owls play, and make mistakes, like people of their level.": "Mit diesem Paket spielen die Eulen wie Menschen ihrer Stärke, Fehler inklusive.",
   "The Maia-2 network (github.com/CSSLab/maia2, MIT) runs on your computer, offline.": "Das Maia-2-Netz (github.com/CSSLab/maia2, MIT) läuft offline auf deinem Computer.",
   "Downloading… {p}%": "Wird heruntergeladen… {p} %",
   "Installed": "Installiert",
@@ -2152,5 +2151,6 @@
   "Show all {n}": "Alle {n} anzeigen",
   "Or play an engine:": "Oder spiel gegen eine Engine:",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "Digitale PDFs und EPUBs funktionieren am besten · gescannte Bücher sind experimentell",
-  "All in Databases": "Alle in Datenbanken"
+  "All in Databases": "Alle in Datenbanken",
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Mit diesem Paket spielen die Eulen bis 2450 wie Menschen ihrer Stärke, Fehler inklusive."
 }
