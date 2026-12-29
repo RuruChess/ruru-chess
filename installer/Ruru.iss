@@ -93,18 +93,43 @@ Name: "{autodesktop}\Ruru Chess"; Filename: "{app}\Ruru.exe"; AppUserModelID: "c
 [Run]
 ; without skipifsilent: one-click update runs the installer silently (/SILENT) and relaunches the app afterwards;
 ; silent install on close passes /NORELAUNCH so Ruru stays closed after updating
-Filename: "{app}\Ruru.exe"; Description: "{cm:LaunchProgram,Ruru Chess}"; Flags: nowait postinstall; Check: ShouldLaunchAfterInstall
+Filename: "{app}\Ruru.exe"; Description: "{cm:LaunchProgram,Ruru Chess}"; Flags: nowait postinstall; Check: ShouldLaunchAfterInstall(False)
+Filename: "{app}\node\node.exe"; Parameters: """{app}\src\server\main.ts"" --open"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Ruru Chess}"; Flags: nowait postinstall runminimized; Check: ShouldLaunchAfterInstall(True)
 
 [UninstallDelete]
 ; databases and settings (Documents\Ruru or Documents\KnightBase) are preserved
 Type: files; Name: "{app}\preset.json"
 
 [Code]
-function ShouldLaunchAfterInstall: Boolean;
+var
+  Blocked: Boolean;
+
+// Smart App Control (Windows 11) starts only programs that are signed or already well known to Microsoft, and Ruru.exe
+// has no signature yet. node.exe has one, so where Windows does not let Ruru.exe start, the shortcuts open the same app
+// through it, in a window of Edge.
+function WindowsBlocksRuru: Boolean;
+var
+  State: Cardinal;
+  ResultCode: Integer;
+begin
+  Result := False;
+  if RegQueryDWordValue(HKLM, 'SYSTEM\CurrentControlSet\Control\CI\Policy', 'VerifiedAndReputablePolicyState', State) then
+    if State = 1 then
+      Result := not Exec(ExpandConstant('{app}\Ruru.exe'), '--can-start', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+procedure OpenThroughNode(Link: String);
+begin
+  if FileExists(Link) then
+    CreateShellLink(Link, 'Ruru Chess', ExpandConstant('{app}\node\node.exe'), ExpandConstant('"{app}\src\server\main.ts" --open'),
+      ExpandConstant('{app}'), ExpandConstant('{app}\Ruru.ico'), 0, SW_SHOWMINNOACTIVE);
+end;
+
+function ShouldLaunchAfterInstall(ThroughNode: Boolean): Boolean;
 var
   I: Integer;
 begin
-  Result := True;
+  Result := ThroughNode = Blocked;
   for I := 1 to ParamCount do
     if CompareText(ParamStr(I), '/NORELAUNCH') = 0 then
     begin
@@ -127,7 +152,15 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
+  begin
     WritePreset;
+    Blocked := WindowsBlocksRuru;
+    if Blocked then
+    begin
+      OpenThroughNode(ExpandConstant('{autoprograms}\Ruru Chess.lnk'));
+      OpenThroughNode(ExpandConstant('{autodesktop}\Ruru Chess.lnk'));
+    end;
+  end;
 end;
 
 // The app may still be running (Ruru.exe / legacy RuruChess.exe / electron.exe / node.exe in its folder): stop before uninstall

@@ -12,6 +12,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { app, BrowserWindow, Menu, desktopCapturer, dialog, screen, session, shell, systemPreferences } = require('electron');
 
+// the installer only asks whether Windows lets this program start (installer/Ruru.iss)
+if (process.argv.includes('--can-start')) process.exit(0);
+
 const ROOT = path.resolve(__dirname, '..');
 // Electron reads .ico only on Windows; PNG elsewhere (on macOS the window icon is unused)
 const ICON_PATH = process.platform === 'win32' ? path.join(ROOT, 'Ruru.ico') : path.join(ROOT, 'public', 'icon.png');
