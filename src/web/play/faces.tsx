@@ -1,6 +1,9 @@
 /**
- * Portraits of the opponents: owls drawn here (no images), each with its own colours and its own thing, and a face that
- * changes with the game. Leela, Maia and the engine with the user's settings are owls too.
+ * Portraits of the opponents: owls drawn here (no images), one drawing for all of them, in the manner of the app's icon:
+ * flat colours in two tones, light from the left, no outlines. Each stands for a kind of owl and has the tufts and the eyes
+ * of that kind (barn, snowy, little and tawny owls have a round head; horned, eagle and long-eared owls have tufts), its own
+ * colours and one thing of its own, and a face that changes with the game. Leela, Maia and the engine with the user's
+ * settings are owls too.
  */
 import type { ReactNode } from 'react';
 import type { BotSpec } from '../../core/play/bots.ts';
@@ -20,19 +23,52 @@ interface Look {
   feathers: string;
   /** around the eyes, and the belly */
   face: string;
-  eyes: string;
-  tufts?: 'long' | 'short' | 'down' | 'flame';
+  /** from the beak over the eye to the side of the head, or to the tip of the tuft */
+  brow: string;
+  eyes: keyof typeof EYES;
+  /** of the eyes, 1 = as usual */
+  size?: number;
+  pupil?: number;
+  beak?: string;
+  /** none: a round head */
+  tufts?: keyof typeof TUFTS;
   /** heart-shaped face of a barn owl */
   heart?: boolean;
-  /** sleepy eyelids by nature */
-  sleepy?: boolean;
-  stern?: boolean;
-  /** behind the head, and in front of everything */
+  /** a kinder look: how much higher the brow is over the beak */
+  kind?: number;
+  /** eyelids at rest: how low they are on the outer and on the inner side of the eye (-12 = open) */
+  lids?: [number, number];
+  belly?: string;
+  marks?: keyof typeof MARKS;
+  markColor?: string;
+  /** behind the owl, on its head (under the brows), and in front of everything */
   back?: ReactNode;
+  hat?: ReactNode;
   front?: ReactNode;
+  /** other colours for its right half */
+  right?: Look;
 }
 
-const INK = '#2b1d14';
+/** The tip of the left tuft. */
+const TUFTS = { plain: [18, 15], small: [22, 19], tall: [22, 9], wide: [13, 18] } as const;
+
+/** Owls have yellow, orange or nearly black eyes. The second tone is the shadow of the brow. */
+const EYES = {
+  yellow: ['#f6cf45', '#d9a01f'],
+  gold: ['#f6ab2f', '#d07f17'],
+  orange: ['#ee862c', '#bf5f18'],
+  amber: ['#cf8a35', '#9a5f1e'],
+  dark: ['#5a3a2c', '#38221a'],
+} as const;
+
+/** Feathers of the belly, on it and on the forehead. */
+const MARKS = {
+  bars: 'M38 90h7M46.5 90h7M55 90h7M34 95.5h7M42.5 95.5h7M51 95.5h7M59.5 95.5h7',
+  drops: 'M41 87v4.5M50 87v4.5M59 87v4.5M36.5 94v4.5M45.5 94v4.5M54.5 94v4.5M63.5 94v4.5',
+  chevrons: 'M38 88l3.5 3 3.5-3M46.5 88l3.5 3 3.5-3M55 88l3.5 3 3.5-3M42 94.5l3.5 3 3.5-3M51 94.5l3.5 3 3.5-3',
+} as const;
+
+const INK = '#1b1820';
 
 /** Adjust color darker (amt < 0) or lighter (amt > 0). */
 function shade(hex: string, amt: number): string {
@@ -41,297 +77,363 @@ function shade(hex: string, amt: number): string {
   return `#${((ch(n >> 16) << 16) | (ch((n >> 8) & 255) << 8) | ch(n & 255)).toString(16).padStart(6, '0')}`;
 }
 
-const star = (x: number, y: number, r: number, fill: string, key?: string) => (
-  <path key={key} d={`M${x} ${y - r}l${r * 0.28} ${r * 0.72} ${r * 0.72} ${r * 0.28}-${r * 0.72} ${r * 0.28}-${r * 0.28} ${r * 0.72}-${r * 0.28}-${r * 0.72}-${r * 0.72}-${r * 0.28} ${r * 0.72}-${r * 0.28}Z`} fill={fill} />
+/** What shows only on the right half (an inner svg cuts what is outside it): the side away from the light. */
+const RightHalf = ({ children }: { children: ReactNode }) => (
+  <svg x="50" y="0" width="50" height="100" viewBox="50 0 50 100">
+    {children}
+  </svg>
 );
-const leaf = (x: number, y: number, turn: number) => <ellipse key={`${x}-${y}`} cx={x} cy={y} rx="5.2" ry="2.4" transform={`rotate(${turn} ${x} ${y})`} fill="#e3b341" stroke="#a87b17" strokeWidth="0.7" />;
+/** A flat shape in two tones. */
+const Duo = ({ d, fill, dark }: { d: string; fill: string; dark?: string }) => (
+  <>
+    <path d={d} fill={fill} />
+    <RightHalf>
+      <path d={d} fill={dark ?? shade(fill, -0.16)} />
+    </RightHalf>
+  </>
+);
+
+/** `count` points of a star around the middle. */
+const burst = (count: number, r1: number, r2: number) =>
+  `M${Array.from({ length: count * 2 }, (_, i) => {
+    const [a, r] = [(Math.PI * i) / count, i % 2 ? r1 : r2];
+    return `${(50 + r * Math.sin(a)).toFixed(1)} ${(50 - r * Math.cos(a)).toFixed(1)}`;
+  }).join('L')}Z`;
 
 const LOOKS: Record<string, Look> = {
   chick: {
-    bg: '#dff1f7', feathers: '#f1cf6b', face: '#fff3cf', eyes: '#4b3a2b', tufts: 'down',
-    front: <path d="M25 29l7 6 6-7 6 7 6-7 6 7 6-7 6 7 7-6C73 11 63 4 50 4S27 11 25 29Z" fill="#fffdf6" stroke="#d6c9ac" strokeWidth="1.6" strokeLinejoin="round" />,
-  },
-  beginner: {
-    bg: '#fbe3ee', feathers: '#b8699a', face: '#fbe6ee', eyes: '#7fc4e8', tufts: 'short',
+    bg: '#7fb3c8', feathers: '#f0c964', face: '#fbe9b4', brow: '#d9a83c', eyes: 'dark', size: 1.06, pupil: 6.8, beak: '#e58a2c', kind: 4,
     front: (
       <g>
-        <path d="M35 20 31 5l9 7L50 1l10 11 9-7-4 15Q50 25 35 20Z" fill="#f4c542" stroke="#b0800f" strokeWidth="1.5" strokeLinejoin="round" />
-        <circle cx="50" cy="15" r="2.4" fill="#d8415f" />
-        <path d="M23 41l-5-3M22 46l-6-1M77 41l5-3M78 46l6-1" stroke={INK} strokeWidth="1.8" strokeLinecap="round" />
+        <Duo d="M33 32Q31 8 50 7t17 25l-6-6-5 7-6-7-6 7-5-7Z" fill="#fbf6ea" />
+        <Duo d="M5 104V80l9 6 8-8 8 8 7-7 7 8 6-7 6 7 7-8 7 7 8-8 8 8 9-6v24Z" fill="#fbf6ea" />
+      </g>
+    ),
+  },
+  beginner: {
+    bg: '#e9b7a6', feathers: '#8e3f5d', face: '#f4d9cf', brow: '#6d2a47', eyes: 'amber', pupil: 6.4, kind: 3, marks: 'chevrons',
+    hat: (
+      <g>
+        <Duo d="M35 29.5 31 12.5l9 7 3-11 7 10 7-10 3 11 9-7-4 17Z" fill="#e8b33d" />
+        {[[31, 11.5], [43, 7.5], [57, 7.5], [69, 11.5]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="2.6" fill={x > 50 ? '#c3932e' : '#e8b33d'} />)}
       </g>
     ),
   },
   kid: {
-    bg: '#fbe9cf', feathers: '#8d5a33', face: '#f3dcb7', eyes: '#f2a93b', tufts: 'short',
+    bg: '#e3b566', feathers: '#7a4a2b', face: '#ecd2a4', brow: '#57301a', eyes: 'dark', size: 1.04, pupil: 6.8, kind: 3,
     front: (
       <g>
-        <path d="M31 77Q50 88 69 77L74 100H26Z" fill="#fff" stroke="#d9cbb8" strokeWidth="1.2" />
-        <path d="M35 80v20M45 83v17M55 83v17M65 80v20M28 88h44M27 95h46" stroke="#e0605a" strokeWidth="2.2" opacity="0.75" />
-        <circle cx="41" cy="70" r="1.3" fill="#c98b3f" />
-        <circle cx="60" cy="72" r="1.1" fill="#c98b3f" />
+        <Duo d="M18 76Q50 92 82 76L74 104H26Z" fill="#f7f1e6" />
+        <Duo d="M40 104q0-5 4-6 2.5-3.5 2.6-6.5H43V88.6h3.2a6 6 0 1 1 7.6 0H57v2.900h-3.6q.1 3 2.6 6.500 4 1 4 6Z" fill="#4a2c1a" dark="#33190d" />
       </g>
     ),
   },
   knight: {
-    bg: '#e8efd2', feathers: '#7f8c48', face: '#eff0d3', eyes: '#f0b429', tufts: 'long',
+    bg: '#c9cf9b', feathers: '#5f6b34', face: '#e7e6bd', brow: '#454f22', eyes: 'orange', tufts: 'tall', kind: 2, belly: '#454f22',
+    hat: <Duo d="M41 27Q38 9 53 6q-4 5 2 7 5 3 3 9 4 5-1 10-3 5-7 7-5-5-9-12Z" fill="#33391a" />,
     front: (
-      <g fill="none" strokeLinecap="round">
-        <path d="M28 76Q50 90 72 76" stroke="#6d4a2a" strokeWidth="2" />
-        <path d="M44.5 84.5C40 97 47 99 50 99s10-2 5.5-14.5" stroke="#aab2ba" strokeWidth="4.5" />
-        <path d="M43.7 90v.1M45.5 95v.1M56.3 90v.1M54.5 95v.1" stroke="#5f676f" strokeWidth="1.7" />
+      <g>
+        <path d="M63 104C65 93 61.5 84 54 78.5L51.8 82.5C46 84 41 88.5 37.5 94.5L41.3 98.5 48.5 95.5C48.5 99 45.5 101 44.5 104Z" fill="#f4f0d8" />
+        <path d="M54 78.5C61.5 84 65 93 63 104H58.5C60 94 58.5 87.5 54 78.5Z" fill="#c9c59a" />
+        <circle cx="50.3" cy="88" r="1.4" fill="#33391a" />
       </g>
     ),
   },
   cafe: {
-    bg: '#dfe5ea', feathers: '#77706c', face: '#e6dfd6', eyes: '#f08a24', tufts: 'short', stern: true,
+    bg: '#9fb0b8', feathers: '#6e6661', face: '#ddd5ca', brow: '#4b4542', eyes: 'yellow', tufts: 'plain', lids: [-8, -3], marks: 'bars',
     front: (
       <g>
-        <path d="M80 27l13-7-4 11 7 5-15-1Z" fill="#b42f2f" />
-        <path d="M18 34Q50 15 82 34L80 25Q50 7 20 25Z" fill="#d94141" />
-        <path d="M66 63l9-5M69.5 58.5l3 5" stroke="#f2d3b3" strokeWidth="4" strokeLinecap="round" />
+        <path d="M82 36l14-6-5 9 6 7-16-3Z" fill="#8f2b27" />
+        <Duo d="M16.6 41Q50 27 83.4 41L82.6 33Q50 18 17.4 33Z" fill="#c23c35" />
       </g>
     ),
   },
   student: {
-    bg: '#dcefe2', feathers: '#5b8a6b', face: '#e9f3e6', eyes: '#c58a3d', tufts: 'short',
+    bg: '#e8d9a8', feathers: '#3f7359', face: '#dcebd9', brow: '#29513e', eyes: 'amber', pupil: 6.4, tufts: 'plain',
     front: (
       <g>
-        <g fill="none" stroke="#33404a" strokeWidth="2.4">
-          <circle cx="35.5" cy="47" r="14.5" />
-          <circle cx="64.5" cy="47" r="14.5" />
-          <path d="M48 43q2-1.5 4 0" />
+        <g fill="none" stroke="#1f2a30" strokeWidth="2.6">
+          <circle cx="34.5" cy="51.5" r="14.5" />
+          <circle cx="65.5" cy="51.5" r="14.5" />
+          <path d="M49 49q1-1 2 0" />
         </g>
-        <path d="M29 88q10-6 21 0 11-6 21 0v14H29Z" fill="#fffdf5" stroke="#b9ab8d" strokeWidth="1.3" />
-        <path d="M50 88v12M34 92q6-2 11 0M34 96q6-2 11 0M55 92q6-2 11 0M55 96q6-2 11 0" stroke="#b9ab8d" strokeWidth="1.3" fill="none" />
+        <Duo d="M12 84Q33 78 50 86 67 78 88 84V104H12Z" fill="#fbf5e4" />
+        <path d="M50 86v18M21 88.5q10-2.5 21 .5M22 94q10-2.5 20 .5M58 89q11-3 21-.5M58 94.5q10-3 20-.5" stroke="#a89a7c" strokeWidth="1.5" fill="none" />
       </g>
     ),
   },
   club: {
-    bg: '#d8e3f1', feathers: '#5e7391', face: '#e4ebf3', eyes: '#e9b44c', sleepy: true,
+    bg: '#c7d3dd', feathers: '#4a6079', face: '#dde5ec', brow: '#33465b', eyes: 'yellow', size: 0.88, pupil: 5.4, lids: [-3, -3],
     front: (
       <g>
-        <path d="M17 71Q50 88 83 71l3 11Q50 101 14 82Z" fill="#c8553d" />
-        <path d="M62 83l12-3 3 20H64Z" fill="#b04732" />
-        <path d="M27 76l-2 10M38 80l-1 10M50 81.5V92M62 80l1 10M73 76l2 10" stroke="#e58a6f" strokeWidth="2.2" strokeLinecap="round" />
+        <Duo d="M61 86 74 84 78 104H64Z" fill="#a33f2d" />
+        <Duo d="M14 74Q50 92 86 74l2 12Q50 104 12 86Z" fill="#c9553c" />
+        <path d="M24 78.5l-1.5 12M37 82.5l-1 12M50 84v12M63 82.5l1 12M76 78.5l1.5 12" stroke="#f0dcc0" strokeWidth="3.6" />
       </g>
     ),
   },
-  attacker: { bg: '#ffe2cc', feathers: '#c4492c', face: '#ffdfbf', eyes: '#ffd23f', tufts: 'flame', stern: true },
+  attacker: {
+    bg: '#f2c14e', feathers: '#b3341f', face: '#f6cf9f', brow: '#7d1f12', eyes: 'yellow', pupil: 5, tufts: 'wide', lids: [-11, -3], marks: 'chevrons',
+    hat: (
+      <g>
+        <Duo d="M32 29Q27 19 34 11q1 5 5 6.5Q39.5 9 50 4q-1.5 7.5 6 11.5 2-2.5 1-6 10 8 8 22.5Q50 21 32 29Z" fill="#e8641f" />
+        <Duo d="M41 28q-1-7 4.5-10.5 1 3.5 3.5 3.5-1-5 3-8 .8 5 4.5 7 4.5 3.5 2.5 9Q50 23 41 28Z" fill="#ffd23f" />
+      </g>
+    ),
+  },
   wall: {
-    bg: '#e2ded8', feathers: '#8b8580', face: '#ece7df', eyes: '#d9822b', tufts: 'short', stern: true, sleepy: true,
+    bg: '#8fa6a0', feathers: '#7d766f', face: '#ded7cc', brow: '#57514c', eyes: 'orange', size: 0.94, lids: [-4, -2],
     front: (
       <g>
-        <path d="M0 78h100v22H0Z" fill="#b5563c" />
-        <path d="M0 78h100M0 89h100M14 78v11M38 78v11M62 78v11M86 78v11M2 89v11M26 89v11M50 89v11M74 89v11M98 89v11" stroke="#e9d5c4" strokeWidth="1.8" />
+        <Duo d="M4 104V76h18v8h18v-8h20v8h18v-8h18v28Z" fill="#dccbb0" />
+        <path d="M4 91h92M31 84v7M69 84v7M22 91v10M50 91v10M78 91v10" stroke="#94836a" strokeWidth="1.6" />
       </g>
     ),
   },
   solid: {
-    bg: '#efe6d3', feathers: '#c79a5b', face: '#fffaf0', eyes: '#3b2a1e', heart: true,
+    bg: '#5d7a6c', feathers: '#c58f4a', face: '#fbf5e9', brow: '#a06f31', eyes: 'dark', size: 1.04, pupil: 6.8, beak: '#e2c4a2', heart: true, kind: 2, belly: '#a4722f',
     front: (
-      <g fill="#fffefb" stroke="#cfc3ae" strokeWidth="0.9">
-        {[[25, 78], [32, 82.5], [40.5, 85.5], [50, 86.5], [59.5, 85.5], [68, 82.5], [75, 78]].map(([x, y]) => (
-          <circle key={x} cx={x} cy={y} r="3.9" />
+      <g>
+        {[[19, 78], [26.5, 83.5], [35, 87.5], [45, 89.5], [55, 89.5], [65, 87.5], [73.5, 83.5], [81, 78]].map(([x, y]) => (
+          <circle key={x} cx={x} cy={y} r="4.9" fill={x > 50 ? '#ddd3c2' : '#fbf7ee'} />
         ))}
       </g>
     ),
   },
   endgame: {
-    bg: '#2c3661', feathers: '#6571b3', face: '#d9dcf2', eyes: '#f3d36b', tufts: 'long', sleepy: true,
-    back: <g>{[[12, 24, 3.4], [88, 36, 2.6], [9, 52, 2.4], [91, 14, 3]].map(([x, y, r]) => star(x, y, r, '#f8e7a6', `${x}`))}</g>,
-    front: <path d="M55 15a8.5 8.5 0 1 0 5 13 7.3 7.3 0 1 1-5-13Z" fill="#f8dd7c" />,
+    bg: '#1f2850', feathers: '#4c5a9c', face: '#c9cfea', brow: '#333e78', eyes: 'yellow', pupil: 7, tufts: 'tall', lids: [-1.5, -1.5], marks: 'drops',
+    back: <path d="M66 5A47.5 47.5 0 1 1 20 87 52 52 0 0 0 66 5Z" fill="#f3dc8c" />,
   },
   expert: {
-    bg: '#e4dcf6', feathers: '#7a55b4', face: '#ede3fb', eyes: '#35c2b4', tufts: 'long',
-    back: <path d="M8 40q10-14 20 0t20 0M92 68q-8 12-18 2" stroke="#b79be6" strokeWidth="3" fill="none" strokeLinecap="round" />,
-    front: (
-      <g>
-        <path d="M47 18l-5 9 7-2-4 10 12-13-7 1 5-7Z" fill="#35c2b4" stroke="#1d8378" strokeWidth="0.9" strokeLinejoin="round" />
-        {star(22, 66, 5, '#35c2b4')}
-        {star(78, 66, 5, '#35c2b4')}
-      </g>
-    ),
+    bg: '#3c2466', feathers: '#7b52b5', face: '#e6daf5', brow: '#56348c', eyes: 'yellow', tufts: 'tall', marks: 'chevrons',
+    back: <path d={burst(14, 36, 50)} fill="#f0b93f" />,
   },
   hunter: {
-    bg: '#d5ece9', feathers: '#2f6f73', face: '#d8efe9', eyes: '#f4a62a', tufts: 'long', stern: true,
+    bg: '#dcb65c', feathers: '#1f5c60', face: '#cfe5dd', brow: '#123f43', eyes: 'orange', pupil: 5.2, tufts: 'plain', lids: [-11, -4],
     front: (
       <g>
-        {[[50, 26], [41, 21.5], [59, 21.5], [22, 90], [78, 90], [33, 95], [67, 95]].map(([x, y]) => (
-          <g key={`${x}-${y}`}>
-            <ellipse cx={x} cy={y} rx="3.7" ry="2.6" fill="#c9efe2" />
-            <circle cx={x} cy={y} r="1.6" fill="#17393c" />
+        {[[50, 33], [32, 90], [50, 91], [68, 90]].map(([x, y]) => (
+          <g key={x + y}>
+            <ellipse cx={x} cy={y} rx="5.2" ry="3.6" fill="#bfe3d2" />
+            <circle cx={x} cy={y} r="2.3" fill="#123f43" />
           </g>
         ))}
-        <circle cx="64.5" cy="47" r="14" fill="#dff6ff" fillOpacity="0.25" stroke="#d9a520" strokeWidth="2.6" />
-        <path d="M77 54q6 12 2 26" stroke="#d9a520" strokeWidth="1.5" fill="none" strokeDasharray="2.5 1.8" />
+        <circle cx="65.5" cy="51.5" r="14.5" fill="none" stroke="#e9b93f" strokeWidth="3" />
+        <path d="M78 59q7 12 2 26" stroke="#e9b93f" strokeWidth="1.8" fill="none" />
       </g>
     ),
   },
   master: {
-    bg: '#f3dfd6', feathers: '#6b4a3a', face: '#f0ddc9', eyes: '#8fbf5a', tufts: 'long',
+    bg: '#cfa58b', feathers: '#4a3027', face: '#e6cfb4', brow: '#2f1c16', eyes: 'amber', lids: [-8, -8],
     front: (
       <g>
-        <path d="M70 32C66 18 74 5 90 2c2 13-3 25-17 31Z" fill="#fffdf8" stroke="#b9a58c" strokeWidth="1.3" strokeLinejoin="round" />
-        <path d="M67 41Q74 20 88 5M75 20l-3-7M80 14l-1-7M76 22l9-1M81 14l7-1" stroke="#b9a58c" strokeWidth="1.3" fill="none" strokeLinecap="round" />
-        <path d="M10 100C10 82 22 73 34 73q16 13 32 0c12 0 24 9 24 27H64L50 85 36 100Z" fill="#8c2a46" />
-        <path d="M34 73q16 13 32 0" stroke="#e8c164" strokeWidth="2" fill="none" />
-        <circle cx="50" cy="83" r="3.4" fill="#e8c164" stroke="#a87b17" strokeWidth="0.9" />
+        <Duo d="M4 104Q4 84 26 76l24 14 24-14q22 8 22 28Z" fill="#7c2338" />
+        <circle cx="50" cy="90" r="4" fill="#e3b04a" />
+        <path d="M64 44Q61 20 84 11 88 30 69 41Z" fill="#f8f2e6" />
+        <path d="M64 44Q70 26 84 11 88 30 69 41Z" fill="#d9ccb6" />
       </g>
     ),
   },
   oracle: {
-    bg: '#e7ecf3', feathers: '#85776a', face: '#f7f2ea', eyes: '#ffd84a',
-    front: (
+    bg: '#c3c7cc', feathers: '#76695c', face: '#eee7db', brow: '#574c42', eyes: 'yellow', size: 1.04, lids: [-9, -6], marks: 'drops',
+    back: <circle cx="50" cy="50" r="46" fill="none" stroke="#9aa0a7" strokeWidth="2.6" strokeLinecap="round" strokeDasharray="0 5.78" />,
+    hat: (
       <g>
-        <g fill="#f7f2ea">
-          {[[42, 25], [50, 22], [58, 25], [46, 30], [54, 30], [24, 86], [32, 92], [76, 86], [68, 92]].map(([x, y]) => (
-            <circle key={`${x}-${y}`} cx={x} cy={y} r="1.7" />
-          ))}
-        </g>
-        <path d="M16 43Q18 20 45 11M84 43Q82 20 55 11" stroke="#a87b17" strokeWidth="1.5" fill="none" />
-        {[[16, 38, 100], [19, 30, 120], [24.5, 22.5, 135], [32, 16.5, 150], [40.5, 12.5, 165], [84, 38, 80], [81, 30, 60], [75.5, 22.5, 45], [68, 16.5, 30], [59.5, 12.5, 15]].map(([x, y, t]) => leaf(x, y, t))}
-      </g>
-    ),
-  },
-  full: {
-    bg: '#1f2430', feathers: '#5a3a24', face: '#d8b98a', eyes: '#c7ee3a', stern: true,
-    back: (
-      <g>
-        <circle cx="50" cy="48" r="43" fill="#c7ee3a" opacity="0.16" />
-        <circle cx="50" cy="48" r="37" fill="#c7ee3a" opacity="0.2" />
-      </g>
-    ),
-    front: (
-      <g>
-        <path d="M36 19 33 7l8 5.5L50 3l9 9.5L67 7l-3 12Q50 24 36 19Z" fill="#f4c542" stroke="#a87b17" strokeWidth="1.4" strokeLinejoin="round" />
-        <g fill="#e9d3ab">
-          {[[27, 84], [35, 90], [73, 84], [65, 90], [31, 95], [69, 95]].map(([x, y]) => (
-            <circle key={`${x}-${y}`} cx={x} cy={y} r="1.9" />
-          ))}
-        </g>
-      </g>
-    ),
-  },
-  leela: {
-    bg: '#e6defa', feathers: '#9a82d6', face: '#f1ebff', eyes: '#f25fd0', tufts: 'short',
-    front: (
-      <g stroke="#fff" strokeWidth="1.3" fill="#fff">
-        <path d="M38 27 50 19l12 8M50 19v11M38 27l12 3 12-3" fill="none" />
-        {[[38, 27], [50, 19], [62, 27], [50, 30]].map(([x, y]) => (
-          <circle key={x + y} cx={x} cy={y} r="2.2" />
+        <path d="M50 26Q40 17 27 16M50 26Q60 17 73 16" stroke="#4d5a2c" strokeWidth="1.6" fill="none" />
+        {[[42, 14, 60], [35, 10.5, 40], [30, 21, -30], [58, 14, -60], [65, 10.5, -40], [70, 21, 30], [50, 15.5, 90]].map(([x, y, t]) => (
+          <ellipse key={x} cx={x} cy={y} rx="6" ry="2.7" transform={`rotate(${t} ${x} ${y})`} fill={x > 50 ? '#647637' : '#7f9447'} />
         ))}
       </g>
     ),
   },
-  maia: {
-    bg: '#d6efe8', feathers: '#5fae9c', face: '#e8f6f0', eyes: '#ffb627', tufts: 'short',
+  full: {
+    bg: '#0f1a33', feathers: '#2563c9', face: '#e9eef8', brow: '#3f86f5', eyes: 'gold', pupil: 5.6, tufts: 'wide', lids: [-11, -4],
+    hat: <Duo d="M37 28.5 33 9.5l10 8L50 3.5l7 14 10-8-4 19Q50 22.5 37 28.5Z" fill="#f2c14e" />,
     front: (
       <g>
-        <path d="M22 30C24 13 36 8 50 8s26 5 28 22Q50 20 22 30Z" fill="#3f6fb5" />
-        <path d="M22 30q28-10 56 0l12 3Q82 22 50 21T10 33Z" fill="#2f558c" />
+        <path d="M37 82h26v10q0 8-13 14-13-6-13-14Z" fill="#fff" />
+        <path d="M37 82h6.5v6.5H37ZM50 82h6.5v6.5H50ZM43.5 88.5H50V95h-6.5ZM56.5 88.5H63V95h-6.5ZM37 95h6.5v6.5H37ZM50 95h6.5v6.5H50Z" fill="#2563c9" />
+      </g>
+    ),
+  },
+  mimic: {
+    bg: '#2a2730', feathers: '#efe4cf', face: '#fffaf0', brow: '#cbb996', eyes: 'gold',
+    right: { bg: '#efe4cf', feathers: '#2f2b36', face: '#8d8693', brow: '#141218', eyes: 'gold' },
+  },
+  sprinter: {
+    bg: '#f0c63b', feathers: '#33363d', face: '#c9ccd1', brow: '#1d1f24', eyes: 'orange', pupil: 5.4, tufts: 'wide', lids: [-10, -5],
+    back: <path d="M0 40h30v5H0ZM0 54h24v5H0ZM0 68h30v5H0ZM70 40h30v5H70ZM76 54h24v5H76ZM70 68h30v5H70Z" fill="#d9a61f" />,
+    front: (
+      <g>
+        <path d="M18.4 37.5Q50 20 81.6 37.5L80.6 30Q50 12.5 19.4 30Z" fill="#8a4b22" />
+        {[38, 62].map((x) => (
+          <g key={x}>
+            <circle cx={x} cy="27" r="10" fill="#c9cdd3" />
+            <circle cx={x} cy="27" r="7" fill={x > 50 ? '#2f7f95' : '#47a5bd'} />
+            <path d={`M${x - 4.5} 28.5l6-6`} stroke="#d9f1f7" strokeWidth="2" />
+          </g>
+        ))}
+      </g>
+    ),
+  },
+  romantic: {
+    bg: '#d98f8a', feathers: '#40302f', face: '#ead2c0', brow: '#261a1a', eyes: 'amber', tufts: 'plain', lids: [-5, -8],
+    front: (
+      <g>
+        <Duo d="M30 80q20 14 40 0l5 11q-8 8-15 3-2 9-10 9t-10-9q-7 5-15-3Z" fill="#f7f1e8" />
+        <path d="M33 69Q50 63 71 72" stroke="#3f6b3a" strokeWidth="2.2" fill="none" />
+        <path d="M58 67q4-6 10-4-3 6-10 4Z" fill="#4f8448" />
+        <circle cx="30" cy="69" r="7.5" fill="#b3202e" />
+        <path d="M30 63.5a5.5 5.5 0 0 1 5 7.5M27 73a4.5 4.5 0 0 1-1-7M29 69.5a2 2 0 1 1 2.5 1.5" stroke="#7a0f1c" strokeWidth="1.5" fill="none" />
+      </g>
+    ),
+  },
+  north: {
+    bg: '#2d5f86', feathers: '#e8edf1', face: '#ffffff', brow: '#b9c7d3', eyes: 'yellow', size: 0.96, pupil: 5.2, beak: '#3b434c', lids: [-10, -4], marks: 'bars', markColor: '#a9b8c4',
+    back: <g fill="#cfe3f1">{[[10, 30, 2.6], [17, 14, 1.8], [36, 7, 2.2], [66, 8, 1.7], [84, 15, 2.6], [92, 34, 1.8], [8, 56, 1.8], [93, 60, 2.4], [50, 14, 1.6]].map(([x, y, r]) => <circle key={x} cx={x} cy={y} r={r} />)}</g>,
+    hat: <path d="M43 28.5h5M52 28.5h5M46 33h3M51 33h3" stroke="#93a5b3" strokeWidth="2" />,
+  },
+  leela: {
+    bg: '#d6c9ee', feathers: '#6a55a3', face: '#ece5f8', brow: '#4b3a7c', eyes: 'gold', tufts: 'plain',
+    front: (
+      <g stroke="#4b3a7c" strokeWidth="1.8" fill="#4b3a7c">
+        <path d="M39 91.5 50 84.5l11 7M50 84.5v14M39 91.5l11 7 11-7" fill="none" />
+        {[[39, 91.5], [50, 84.5], [61, 91.5], [50, 98.5]].map(([x, y]) => <circle key={x + y} cx={x} cy={y} r="2.8" />)}
+      </g>
+    ),
+  },
+  maia: {
+    bg: '#f0d9a4', feathers: '#3f8b7c', face: '#dcefe8', brow: '#286356', eyes: 'amber', marks: 'bars',
+    front: (
+      <g>
+        <Duo d="M24 33Q26 13 50 13t26 20Q50 24 24 33Z" fill="#2f5597" />
+        <Duo d="M22 34Q50 22 78 34l9 5Q50 24 13 39Z" fill="#223f73" />
       </g>
     ),
   },
   custom: {
-    bg: '#e4e7eb', feathers: '#8a929c', face: '#eceff2', eyes: '#7ccf3a', tufts: 'short',
-    front: (
-      <g>
-        <path d="M50 16v14M43 23h14M45 18l10 10M55 18 45 28" stroke="#4d555f" strokeWidth="3" strokeLinecap="round" />
-        <circle cx="50" cy="23" r="4.6" fill="#c9d0d8" stroke="#4d555f" strokeWidth="1.6" />
-      </g>
-    ),
+    bg: '#cdd2d8', feathers: '#7b838d', face: '#e9ecef', brow: '#555d67', eyes: 'yellow', tufts: 'plain',
+    front: <path d="M50 81l3 .4 1 3 2.8-1.4 2.4 2-.8 3 2.9 1.2v3.2l-2.9 1.2.8 3-2.4 2-2.8-1.4-1 3h-6l-1-3-2.8 1.4-2.4-2 .8-3-2.9-1.2v-3.2l2.9-1.2-.8-3 2.4-2 2.8 1.4 1-3ZM50 87.5a4 4 0 1 0 .1 0Z" fill="#3f464f" fillRule="evenodd" />,
   },
 };
 
-const R = 11.5;
-/** Part of the eye covered from above, down to `outer` and `inner` (from the middle, up is negative). */
-function lid(cx: number, outer: number, inner: number): string {
-  const left = cx < 50;
-  const [a, b] = left ? [outer, inner] : [inner, outer];
-  const at = (y: number) => Math.sqrt(R * R - y * y) + 0.6;
-  return `M${cx - at(a)} ${47 + a}A${R + 0.6} ${R + 0.6} 0 0 1 ${cx + at(b)} ${47 + b}Z`;
+type Tip = readonly [number, number] | undefined;
+/** The outline of the head, round or with tufts, and the brow of the left eye (`inner`, `outer`: how much lower it is). */
+const headOf = (tip: Tip) => {
+  if (!tip) return 'M50 17C29 17 16 31 16 50C16 70 31 83 50 83S84 70 84 50C84 31 71 17 50 17Z';
+  const [x, y] = tip;
+  return `M50 18C41 18 34 20 29 23Q${x + 5} ${y + 5} ${x} ${y}Q${x - 1} ${y + 10} 18.5 35C16.5 40 16 45 16 50C16 70 31 83 50 83S84 70 84 50C84 45 83.5 40 81.5 35Q${101 - x} ${y + 10} ${100 - x} ${y}Q${95 - x} ${y + 5} 71 23C66 20 59 18 50 18Z`;
+};
+const browOf = (tip: Tip, inner: number, outer: number) => {
+  const over = `M50 ${58 + inner / 2}C47 ${46 + inner} 39 ${39.5 + (inner + outer) / 2} 28 ${37.5 + outer}`;
+  const back = `C43 ${29 + inner / 2} 47 ${34 + inner / 2} 50 ${41 + inner / 2}Z`;
+  if (!tip) return `${over}C23 ${36.8 + outer} 19.5 ${39 + outer} 16.5 ${45 + outer}C16.5 ${32 + outer} 27 ${24 + outer / 2} 37 ${27 + outer / 2}${back}`;
+  const [x, y] = tip;
+  return `${over}C22 ${36 + outer} ${x + 1} ${y + 15} ${x} ${y}Q${x + 7} ${y + 8} 36 ${27 + outer / 2}${back}`;
+};
+
+/** The left eye: its middle, and the half width of the dark rim and of the iris. */
+const [EX, EY, R, IRIS] = [34.5, 51.5, 11.2, 9.9];
+/** Part of the left eye that an eyelid covers: from above down to `outer` and `inner` (from the middle, up is negative), or from below. */
+function lid(outer: number, inner: number, below = false): string {
+  const at = (y: number) => Math.sqrt(Math.max(0, R * R - y * y)) + 0.5;
+  return `M${EX - at(outer)} ${EY + outer}A${R + 0.5} ${R + 0.5} 0 0 ${below ? 0 : 1} ${EX + at(inner)} ${EY + inner}Z`;
 }
 
-function Eyes({ look, mood }: { look: Look; mood: Mood }) {
-  if (mood === 'happy')
-    return <path d="M25 50q10.5-13 21 0M54 50q10.5-13 21 0" stroke={INK} strokeWidth="3.6" strokeLinecap="round" fill="none" />;
-  const r = mood === 'surprised' ? R + 1.8 : R;
-  const pupil = mood === 'surprised' ? 4.2 : mood === 'worried' ? 5 : 6.6;
-  const [dx, dy] = mood === 'think' ? [-1.5, 3.2] : mood === 'worried' ? [2.2, 1.5] : mood === 'sad' ? [0, 2.6] : [0, 0];
-  // [outer, inner] edge of the eyelids
-  const lids: [number, number] | null =
-    mood === 'sad' ? [-1, -7] : mood === 'proud' ? [-2.5, -2.5] : mood === 'think' ? [-6, -5] : mood !== 'calm' ? null : look.sleepy ? [-4, look.stern ? -2.5 : -4] : look.stern ? [-9.5, -5] : null;
-  return (
-    <g className="owl-eyes">
-      {[35.5, 64.5].map((x) => (
-        <g key={x}>
-          <circle cx={x} cy="47" r={r} fill={look.eyes} stroke={INK} strokeWidth="1.5" />
-          <circle cx={x + dx} cy={47 + dy} r={pupil} fill="#19110b" />
-          <circle cx={x + dx - 2.4} cy={47 + dy - 2.6} r={pupil / 3} fill="#fff" />
-          <circle cx={x + dx + 2} cy={47 + dy + 2.4} r="1" fill="#fff" opacity="0.8" />
-          {lids && <path d={lid(x, ...lids)} fill={shade(look.feathers, 0.18)} stroke={INK} strokeWidth="1.3" strokeLinejoin="round" />}
-        </g>
-      ))}
-    </g>
-  );
-}
+/** What a mood changes: brow [inner, outer], eyelids above [outer, inner], the lower ones, the pupil and where it looks. */
+const MOODS: Record<Mood, { brow: [number, number]; lids?: [number, number]; low?: number; pupil?: number; to?: [number, number]; open?: boolean }> = {
+  calm: { brow: [0, 0] },
+  think: { brow: [1, -1.5], lids: [-6, -5], to: [-2.5, 2.5] },
+  happy: { brow: [-3, -2], lids: [-12, -12], low: 4.5, open: true },
+  worried: { brow: [-6, 3], lids: [-6, -12], pupil: 4.2, to: [1.5, 1.5] },
+  surprised: { brow: [-5, -4], lids: [-12, -12], pupil: 3.6, open: true },
+  proud: { brow: [-1, -2], lids: [-1.5, -1.5], low: 7 },
+  sad: { brow: [-7, 4], lids: [-1, -7], to: [0, 3] },
+};
 
 /** The colour of an owl's feathers. */
 export const feathersOf = (id: string): string => (LOOKS[id] ?? LOOKS.custom).feathers;
 
-/** Opponent portrait (fills its container; the container cuts it round). */
-export function BotFace({ bot, mood = 'calm' }: { bot: Pick<BotSpec, 'id' | 'kind'>; mood?: Mood }) {
-  const f = LOOKS[bot.kind === 'maia' ? 'maia' : bot.id] ?? LOOKS.custom;
-  const dark = shade(f.feathers, -0.28);
-  const brow = mood === 'surprised' ? 'M25 29q10-8 19-3' : mood === 'worried' || mood === 'sad' ? 'M23 38q9-9 21-9' : mood === 'happy' ? 'M24 35q10-7 20-3' : f.stern ? 'M20 31q13-1 25 8' : 'M22 35q11-7 23-1';
-  const open = mood === 'surprised' || mood === 'happy';
+const MIRROR = 'matrix(-1 0 0 1 100 0)';
+
+function Eye({ look: f, mood, right }: { look: Look; mood: Mood; right?: boolean }) {
+  const m = MOODS[mood];
+  const [iris, shadow] = EYES[f.eyes];
+  const lids = m.lids ?? f.lids ?? [-9, -8.5];
+  const [dx, dy] = m.to ?? [0, 0];
+  const r = m.pupil ?? f.pupil ?? 6;
+  // both look at the same point in front of them: a little towards the beak
+  const x = EX + (right ? -dx : dx) + 0.8;
+  const y = EY + dy;
+  // the light stays whole under a low eyelid
+  const light = Math.max(y - 2.4, EY + Math.max(...lids) + 2.3);
+  const lidColor = shade(f.feathers, right ? -0.2 : -0.05);
   return (
-    <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false" className={`owl-face is-${mood}`}>
+    <g transform={`translate(${EX} ${EY}) scale(${f.size ?? 1}) translate(${-EX} ${-EY})`}>
+      <circle cx={EX} cy={EY} r={R} fill={shade(f.brow, -0.45)} />
+      <circle cx={EX} cy={EY} r={IRIS} fill={iris} />
+      <path d={`M${EX - IRIS} ${EY}A${IRIS} ${IRIS} 0 0 1 ${EX + IRIS} ${EY}Q${EX} ${EY - 8} ${EX - IRIS} ${EY}Z`} fill={shadow} />
+      <circle cx={x} cy={y} r={r} fill={INK} />
+      <circle cx={x + (right ? 2.1 : -2.1)} cy={light} r={Math.min(1.7, r / 3)} fill="#fff" />
+      {lids[0] + lids[1] > -23 && <path d={lid(...lids)} fill={lidColor} />}
+      {m.low !== undefined && <path d={lid(m.low, m.low, true)} fill={shade(f.face, right ? -0.18 : -0.1)} />}
+    </g>
+  );
+}
+
+function Owl({ look: f, mood }: { look: Look; mood: Mood }) {
+  const tip = f.tufts && TUFTS[f.tufts];
+  const m = MOODS[mood];
+  const beak = f.beak ?? '#e8a033';
+  const stern = m === MOODS.calm && f.lids && f.lids[1] > f.lids[0] ? 2.5 : 0;
+  const brow = browOf(tip, m.brow[0] + stern - (f.kind ?? 0), m.brow[1]);
+  return (
+    <>
       <rect width="100" height="100" fill={f.bg} />
       {f.back}
-      <path d="M10 100C10 78 26 68 50 68s40 10 40 32Z" fill={f.feathers} />
-      <path d="M33 100c0-13 7-20 17-20s17 7 17 20Z" fill={f.face} />
-      <path d="M41 89q2.5 2.5 5 0M54 89q2.5 2.5 5 0M47.5 95q2.5 2.5 5 0" stroke={dark} strokeWidth="1.6" fill="none" strokeLinecap="round" opacity="0.6" />
-      <g className="owl-head">
-        {f.tufts === 'flame' && (
-          <>
-            <path d="M26 32C16 18 30 14 28 2c10 4 11 12 13 14C41 7 47 4 52-3c1 11 10 12 8 20 4-2 5-6 4-11 9 6 13 16 9 27Z" fill="#ef7d1a" />
-            <path d="M35 28c-4-7 3-9 3-16 5 3 5 8 7 9 1-5 5-7 6-11 2 7 6 8 5 13 3-1 4-3 3-6 5 3 6 8 4 12Z" fill="#ffd23f" />
-          </>
-        )}
-        {(f.tufts === 'long' || f.tufts === 'short') && (
-          <path
-            d={f.tufts === 'long' ? 'M22 33 13 8l28 13ZM78 33 87 8 59 21Z' : 'M23 31l-6-15 22 6ZM77 31l6-15-22 6Z'}
-            fill={dark}
-            stroke={dark}
-            strokeWidth="3"
-            strokeLinejoin="round"
+      <Duo d="M4 104C6 86 24 76 50 76S94 86 96 104Z" fill={shade(f.feathers, -0.14)} />
+      <path d="M27 104C28 89 37 82 50 82S72 89 73 104Z" fill={f.belly ?? f.face} />
+      {f.marks && <path d={MARKS[f.marks]} stroke={f.markColor ?? shade(f.feathers, 0.08)} strokeWidth="2.4" fill="none" />}
+      <Duo d={headOf(tip)} fill={f.feathers} />
+      {f.hat}
+      {f.heart ? (
+        <Duo d="M50 42C44 31 23 33 20 50c-1 16 15 28 30 31 15-3 31-15 30-31-3-17-24-19-30-8Z" fill={f.face} dark={shade(f.face, -0.09)} />
+      ) : (
+        <>
+          {[MIRROR, undefined].map((t) => (
+            <circle key={t ?? ''} cx="33.5" cy="53" r="18.5" fill={shade(f.feathers, t ? -0.34 : -0.22)} transform={t} />
+          ))}
+          <Duo
+            d="M33.5 36.5a16.5 16.5 0 1 0 6 31.9Q44 72 50 78q6-6 10.5-9.6a16.5 16.5 0 1 0 6-31.9Q56 37 50 50 44 37 33.5 36.5Z"
+            fill={f.face}
+            dark={shade(f.face, -0.09)}
           />
-        )}
-        <path d="M50 17c23 0 35 13 35 31S70 77 50 77 15 66 15 48s12-31 35-31Z" fill={f.feathers} />
-        {f.heart ? (
-          <path d="M50 35C45 23 22 24 20 44c-1 17 17 28 30 31 13-3 31-14 30-31-2-20-25-21-30-9Z" fill={f.face} stroke={dark} strokeWidth="1.6" />
-        ) : (
-          <>
-            <path d="M43 25l3 3 3-3M51 25l3 3 3-3M47 31l3 3 3-3" stroke={dark} strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.7" />
-            <path d="M35.5 30C46 30 50 38 50 42c0-4 4-12 14.5-12a17 17 0 0 1 0 34C57 64 54 67 50 70c-4-3-7-6-14.5-6a17 17 0 0 1 0-34Z" fill={f.face} />
-          </>
-        )}
-        <Eyes look={f} mood={mood} />
-        <path d={brow} stroke={dark} strokeWidth="4" strokeLinecap="round" fill="none" />
-        <path d={brow} stroke={dark} strokeWidth="4" strokeLinecap="round" fill="none" transform="matrix(-1 0 0 1 100 0)" />
-        {open && <path d="M45.5 62q4.5 11 9 0Z" fill="#a33b2e" stroke={INK} strokeWidth="1.2" strokeLinejoin="round" />}
-        <path d={open ? 'M50 53c4 0 6.5 3 6.5 6.5 0 2-3 4-6.5 4s-6.5-2-6.5-4C43.5 56 46 53 50 53Z' : 'M50 53c4 0 6.5 3 6 6.5-.6 4-3.5 8-6 9.5-2.5-1.5-5.4-5.5-6-9.5-.5-3.5 2-6.5 6-6.5Z'} fill="#f0a52b" stroke="#a5670f" strokeWidth="1.2" />
-        {(mood === 'happy' || mood === 'proud') && (
-          <g fill="#ef7f74" opacity="0.55">
-            <ellipse cx="24" cy="60" rx="4.5" ry="2.6" />
-            <ellipse cx="76" cy="60" rx="4.5" ry="2.6" />
-          </g>
-        )}
-      </g>
+        </>
+      )}
+      {[undefined, MIRROR].map((t) => (
+        <g key={t ?? ''} transform={t}>
+          <Eye look={f} mood={mood} right={!!t} />
+          <path d={brow} fill={t ? shade(f.brow, -0.16) : f.brow} />
+        </g>
+      ))}
+      {m.open && <path d="M45 63h10l-5 13Z" fill="#7d2320" />}
+      <Duo d={m.open ? 'M50 51 56.5 58Q56 65 50 68 44 65 43.5 58Z' : 'M50 51 56.5 58Q56 66 50 73 44 66 43.5 58Z'} fill={beak} dark={shade(beak, -0.22)} />
       {f.front}
-      {mood === 'worried' && <path d="M83 26c0 5-4.5 8-4.5 11.5a4.5 4.5 0 0 0 9 0C87.5 34 83 31 83 26Z" fill="#5bbcf2" stroke="#2a83ba" strokeWidth="1" />}
-      {mood === 'sad' && <path d="M27 57c0 4-3.5 6.5-3.5 9.5a3.5 3.5 0 0 0 7 0C30.5 63.5 27 61 27 57Z" fill="#5bbcf2" stroke="#2a83ba" strokeWidth="1" />}
+    </>
+  );
+}
+
+/** Opponent portrait (fills its container; the container cuts it round). */
+export function BotFace({ bot, mood = 'calm' }: { bot: Pick<BotSpec, 'id' | 'kind'>; mood?: Mood }) {
+  const look = LOOKS[bot.kind === 'maia' ? 'maia' : bot.id] ?? LOOKS.custom;
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false" className={`owl-face is-${mood}`}>
+      <Owl look={look} mood={mood} />
+      {look.right && (
+        <RightHalf>
+          <Owl look={look.right} mood={mood} />
+        </RightHalf>
+      )}
     </svg>
   );
 }
