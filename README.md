@@ -105,12 +105,11 @@ Or double-click `Ruru.cmd` on Windows.
 - Terms of Use: [TERMS.md](TERMS.md) (English & Greek)
 - Third-Party Credits & Notices: [CREDITS.md](CREDITS.md) · [licenses/NOTICES.txt](licenses/NOTICES.txt)
 
-## Code Signing Policy
+## Code Signing
 
-- Status: Windows release binaries are currently unsigned while applying for free open-source code signing through [SignPath Foundation](https://signpath.org/). Once approved, official Windows releases will be signed via [SignPath.io](https://signpath.io/) with a certificate issued by SignPath Foundation.
+- Status: Windows release binaries are not signed yet, so Windows SmartScreen may ask once before the installer runs.
+- Smart App Control (Windows 11): where it is on, it starts only signed or well-known programs. The installer notices this and its shortcuts then open Ruru in an Edge window, through the bundled and signed `node.exe`.
 - Build & Origin: Official release artifacts are built cleanly from this public repository via GitHub Actions on GitHub-hosted runners ([`.github/workflows/release.yml`](.github/workflows/release.yml)), with SHA-256 checksums published on each release.
-- Scope: Only the packaged Windows application binaries (`Ruru.exe` and `Ruru-Chess-Setup.exe`) will be signed. Bundled third-party CLI tools (`node.exe`, `7za.exe`) are not re-signed.
-- Team & Approval: Repository maintainer and signing approver is `@bapoliss` (with 2FA enabled on GitHub and SignPath). Every release signing request requires manual approval.
 - Privacy & Behavior: Ruru Chess has no ads, analytics, or telemetry. Databases stay local; all optional network connections (such as update checks and tablebase queries, and how to disable them) are documented in [PRIVACY.md](PRIVACY.md).
 
 ---
