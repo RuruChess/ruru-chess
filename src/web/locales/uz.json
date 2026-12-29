@@ -2152,5 +2152,11 @@
   "Or play an engine:": "Yoki dvigatel bilan o'ynang:",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "Raqamli PDF va EPUB eng yaxshi ishlaydi · skanerlangan kitoblar sinov tarzida",
   "All in Databases": "Hammasi Bazalarda",
-  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Bu to'plam bilan 2450 gacha bo'lgan boyo'g'lilar o'z darajasidagi odamlar kabi o'ynaydi va xato qiladi."
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Bu to'plam bilan 2450 gacha bo'lgan boyo'g'lilar o'z darajasidagi odamlar kabi o'ynaydi va xato qiladi.",
+  "Type moves with the keyboard": "Yurishlarni klaviaturadan yozish",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Yurishlarni klaviaturadan yozish: taxta ostidagi maydon (Nf3, exd4, e2e4)",
+  "A move with the keyboard (turn it on in the View menu)": "Klaviaturadan yurish (Ko‘rinish menyusida yoqiladi)",
+  "Which one?": "Qaysi biri?",
+  "{move}: waits for your turn": "{move}: navbatingizni kutmoqda",
+  "Black (AMOLED)": "Qora (AMOLED)"
 }

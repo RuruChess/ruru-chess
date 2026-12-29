@@ -2152,5 +2152,11 @@
   "Or play an engine:": "或与引擎对弈：",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "电子版 PDF 和 EPUB 效果最好 · 扫描书籍为实验性功能",
   "All in Databases": "在棋谱库中查看全部",
-  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "安装后，2450 及以下的猫头鹰会像同水平的人类一样下棋，也会像他们一样犯错。"
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "安装后，2450 及以下的猫头鹰会像同水平的人类一样下棋，也会像他们一样犯错。",
+  "Type moves with the keyboard": "用键盘输入着法",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "用键盘输入着法：棋盘下方的输入框（Nf3、exd4、e2e4）",
+  "A move with the keyboard (turn it on in the View menu)": "用键盘走棋（在“视图”菜单中开启）",
+  "Which one?": "哪一个？",
+  "{move}: waits for your turn": "{move}：等待轮到你",
+  "Black (AMOLED)": "纯黑（AMOLED）"
 }

@@ -1,14 +1,15 @@
 /** Shared tactics trainer parts: board settings, screen shortcuts, theme badges, and result badges. */
-import { forwardRef, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CircleCheck, CircleX } from 'lucide-react';
 import { intlLocale } from '../../core/lang.ts';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, Lv, fmtNum, language } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { soundConfig } from '../sounds.ts';
 import { dialogs } from '../components/ui/Dialog.tsx';
-import type { Command } from '../commands.ts';
+import { shortcutKey, type Command } from '../commands.ts';
 import type { ThemeName } from './api.ts';
-import { parseTypedMove } from './logic.ts';
+import { readTypedMove } from './logic.ts';
+import '../components/typed-moves.css';
 
 /** Board settings for puzzles (theme, pieces, animation, sounds). */
 export function useBoardSettings() {
@@ -87,36 +88,63 @@ export function Verdict({ ok, children }: { ok: boolean; children: ReactNode }) 
   );
 }
 
+/** Keys that do nothing in an empty box: they work for the board, as if the box were not there. */
+const BOARD_KEYS = /^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown|Delete|[1-9!?+=~/-])$/;
+
 /**
- * Keyboard move entry (SAN, UCI, Greek piece letters) with Enter. A move typed
- * while the opponent is replying is played as soon as it is the user's turn.
+ * Keyboard move entry (SAN, squares, Greek piece letters) with Enter. While the text is a legal move, `onPreview` gets
+ * it (an arrow on the board). A move typed while the opponent is thinking is played as soon as it is the user's turn.
  */
-export const MoveInput = forwardRef<HTMLInputElement, { fen: string; ready: boolean; disabled?: boolean; onMove: (uci: string) => void; resetKey: string }>(function MoveInput({ fen, ready, disabled, onMove, resetKey }, ref) {
+export const MoveInput = forwardRef<
+  HTMLInputElement,
+  { fen: string; ready: boolean; disabled?: boolean; onMove: (uci: string) => void; onPreview?: (move: { from: number; to: number } | null) => void; resetKey: string }
+>(function MoveInput({ fen, ready, disabled, onMove, onPreview, resetKey }, ref) {
   const [text, setText] = useState('');
-  const [bad, setBad] = useState(false);
-  const pending = useRef<string | null>(null);
+  const [bad, setBad] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<string | null>(null);
   const id = useId();
   useEffect(() => {
     setText('');
-    setBad(false);
-    pending.current = null;
+    setBad(null);
+    setWaiting(null);
   }, [resetKey]);
+
+  const typed = useMemo(() => (text && ready ? readTypedMove(fen, text) : null), [fen, text, ready]);
+  const legal = typed && 'uci' in typed ? typed : null;
+  const preview = useRef(onPreview);
+  preview.current = onPreview;
+  useEffect(() => {
+    if (!legal) return;
+    preview.current?.({ from: legal.from, to: legal.to });
+    return () => preview.current?.(null);
+  }, [legal?.uci]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const play = (t: string) => {
-    const uci = parseTypedMove(fen, t);
-    if (!uci) {
-      setText(t);
-      setBad(true);
+    const m = readTypedMove(fen, t);
+    if (m && 'uci' in m) {
+      setBad(null);
+      onMove(m.uci);
       return;
     }
-    setBad(false);
-    onMove(uci);
+    setText(t);
+    setBad(m ? `${L('Ποια από αυτές;', 'Which one?')} ${m.either.join(', ')}` : L('Δεν είναι νόμιμη κίνηση εδώ', 'Not a legal move here'));
   };
   useEffect(() => {
-    const t = pending.current;
-    if (!t || !ready) return;
-    pending.current = null;
-    play(t);
-  }, [ready, fen]);
+    if (!waiting || !ready) return;
+    setWaiting(null);
+    play(waiting);
+  }, [ready, fen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // (a wrong move stays to be corrected, selected: the next letter starts a new one)
+  useEffect(() => {
+    if (bad !== null) (document.getElementById(id) as HTMLInputElement | null)?.select();
+  }, [bad, id]);
+
+  /** Hands an event of the empty box to the board. */
+  const toBoard = (e: React.SyntheticEvent, copy: Event) => {
+    e.stopPropagation();
+    if (!document.body.dispatchEvent(copy)) e.preventDefault();
+  };
   return (
     <form
       className="tx-type"
@@ -125,41 +153,69 @@ export const MoveInput = forwardRef<HTMLInputElement, { fen: string; ready: bool
         const t = text.trim();
         if (!t) return;
         setText('');
-        if (!ready) pending.current = t;
+        if (!ready) setWaiting(t);
         else play(t);
       }}
     >
-      <label className="sr-only" htmlFor={id}>
-        {L('Πληκτρολόγηση κίνησης', 'Type a move')}
-      </label>
-      <input
-        id={id}
-        ref={ref}
-        className="input input-sm"
-        value={text}
-        disabled={disabled}
-        autoComplete="off"
-        spellCheck={false}
-        placeholder={L('Γράψε κίνηση (π.χ. Bxh7+ ή e2e4) και Enter', 'Type a move (e.g. Bxh7+ or e2e4) and Enter')}
-        aria-invalid={bad || undefined}
-        aria-describedby={bad ? `${id}-err` : undefined}
-        onChange={(e) => {
-          setText(e.target.value);
-          setBad(false);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
+      <span className="tx-type-box">
+        <input
+          id={id}
+          ref={ref}
+          className="input input-sm"
+          value={text}
+          disabled={disabled}
+          aria-label={L('Πληκτρολόγηση κίνησης', 'Type a move')}
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder={waiting ? '' : L('Γράψε κίνηση (π.χ. Bxh7+ ή e2e4) και Enter', 'Type a move (e.g. Bxh7+ or e2e4) and Enter')}
+          aria-invalid={bad !== null || undefined}
+          aria-describedby={bad !== null ? `${id}-err` : undefined}
+          onChange={(e) => {
+            setText(e.target.value);
+            setBad(null);
+            setWaiting(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              setText('');
+              setBad(null);
+              setWaiting(null);
+              e.currentTarget.blur();
+              return;
+            }
+            if (text || e.nativeEvent.isComposing) return;
+            const ctrl = e.ctrlKey || e.metaKey;
+            if (ctrl ? !/^([zys]|Arrow(Up|Down))$/.test(shortcutKey(e)) : e.altKey || !BOARD_KEYS.test(e.key)) return;
+            const { key, code, ctrlKey, metaKey, shiftKey, altKey, repeat } = e;
+            toBoard(e, new KeyboardEvent('keydown', { key, code, ctrlKey, metaKey, shiftKey, altKey, repeat, bubbles: true, cancelable: true }));
+          }}
+          onPaste={(e) => {
+            // a whole game or a position is for the board
+            const pasted = e.clipboardData.getData('text/plain');
+            if (text || pasted.trim().length < 12) return;
+            const data = new DataTransfer();
+            data.setData('text/plain', pasted);
             e.preventDefault();
-            e.stopPropagation();
-            setText('');
-            setBad(false);
-            (e.target as HTMLInputElement).blur();
-          }
-        }}
-      />
-      {bad && (
+            toBoard(e, new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+          }}
+        />
+        {waiting ? (
+          <span className="tx-type-now is-waiting">{Lv('{move}: περιμένει τη σειρά σου', '{move}: waits for your turn', { move: waiting })}</span>
+        ) : (
+          legal && (
+            <span className="tx-type-now" aria-hidden>
+              {legal.san} <kbd>Enter</kbd>
+            </span>
+          )
+        )}
+      </span>
+      {bad !== null && (
         <span id={`${id}-err`} className="tx-type-err" role="alert">
-          {L('Δεν είναι νόμιμη κίνηση εδώ', 'Not a legal move here')}
+          {bad}
         </span>
       )}
     </form>

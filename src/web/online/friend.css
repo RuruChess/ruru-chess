@@ -254,7 +254,7 @@
 }
 .tx.friend .play-clock.on {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .tx.friend .play-clock.on.low {

@@ -435,6 +435,37 @@ async function main() {
     await waitFen(FEN.nf6);
   });
 
+  await check('Κινήσεις με το πληκτρολόγιο: από την «Προβολή», βελάκι όσο γράφω, Enter, λάθος κίνηση', async () => {
+    const viewMenu = async () => {
+      await win().getByTitle('Προβολή: ποια παράθυρα φαίνονται').click();
+      await page.getByText('Κινήσεις με το πληκτρολόγιο', { exact: true }).click();
+    };
+    const box = win().getByLabel('Πληκτρολόγηση κίνησης');
+    const arrows = win().locator('.bw-board svg polygon');
+    await keys('Control+n');
+    await waitFen(FEN.start);
+    assert((await box.count()) === 0, 'το κουτί φαίνεται χωρίς να το ανοίξω');
+    await viewMenu();
+    await box.waitFor();
+    // (the letters go to the box by themselves)
+    await page.keyboard.type('e4');
+    await arrows.first().waitFor({ state: 'attached' });
+    await page.keyboard.press('Enter');
+    await arrows.first().waitFor({ state: 'detached' });
+    await page.keyboard.type('E5');
+    await page.keyboard.press('Enter');
+    await waitFen(FEN.e4e5);
+    await page.keyboard.type('Ke4');
+    await page.keyboard.press('Enter');
+    await win().getByText('Δεν είναι νόμιμη κίνηση εδώ').waitFor();
+    await page.keyboard.press('Escape');
+    await waitFen(FEN.e4e5);
+    await viewMenu();
+    await box.waitFor({ state: 'detached' });
+    await tabClose().click();
+    await win().getByRole('dialog', { name: 'Παρτίδα' }).getByRole('button', { name: 'Όχι' }).click();
+  });
+
   await check('Κλείσιμο παρτίδας με αλλαγές: «Αποθήκευση;» Άκυρο / Όχι / Ναι', async () => {
     const prompt = win().getByRole('dialog', { name: 'Παρτίδα' });
     await drag('b1', 'c3');

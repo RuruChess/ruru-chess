@@ -5,6 +5,9 @@ describe('themes', () => {
   it('identifies dark and pattern themes and falls back safely', () => {
     expect(isDarkUiTheme('light')).toBe(false);
     expect(isDarkUiTheme('dark')).toBe(true);
+    expect(isDarkUiTheme('black')).toBe(true);
+    expect(themeOf({ theme: 'black' })).toBe('black');
+    expect(isPatternTheme('black')).toBe(false);
     for (const p of PATTERN_THEMES) {
       expect(isPatternTheme(p)).toBe(true);
       expect(isDarkUiTheme(p)).toBe(true);

@@ -29,7 +29,7 @@
   --press: color-mix(in srgb, var(--text) 9%, transparent);
   --text-3: var(--muted);
   --text-disabled: color-mix(in srgb, var(--muted) 55%, transparent);
-  --text-on-accent: var(--panel);
+  --text-on-accent: var(--on-accent);
   --accent-line: color-mix(in srgb, var(--accent) 40%, transparent);
   --focus-ring: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
   --c-white-adv: var(--white-wins);
@@ -179,15 +179,12 @@
 .tx .ladder li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; min-height: 58px; }
 .tx .ladder li + li { border-top: 1px solid var(--line); }
 .tx .ladder .step { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 12px; font-weight: var(--fw-semibold); background: var(--surface-2); color: var(--text-2); }
-.tx .ladder .done .step { background: var(--accent); color: var(--text-on-accent); }
+.tx .ladder .done .step { background: var(--accent-fill); color: var(--text-on-accent); }
 .tx .ladder .locked { color: var(--text-3); }
 .tx .ladder .l-t { font-size: 14px; font-weight: var(--fw-medium); }
 .tx .ladder .l-a { font-size: 13px; }
 .tx .ladder .done .l-a { color: var(--accent-text); font-weight: var(--fw-medium); }
 .tx .ladder .l-c { font-size: 12px; display: inline-flex; }
-.tx-type { display: grid; gap: 4px; }
-.tx-type .input { width: 100%; }
-.tx-type .input[aria-invalid="true"] { border-color: var(--danger); }
 .tx-type-err { color: var(--danger); font-size: 13px; }
 .tx-actions { display: flex; align-items: center; gap: 4px; margin: 0 -8px -8px; flex-wrap: wrap; }
 .tx-actions-done { margin: 4px 0 0; gap: 8px; flex-wrap: nowrap; }
@@ -361,7 +358,7 @@
   font-size: var(--fs-md); font-weight: var(--fw-medium); white-space: nowrap; line-height: 1;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .tx .btn .ic { color: currentColor; }
-.tx .btn-primary { background: var(--accent); color: var(--text-on-accent); }
+.tx .btn-primary { background: var(--accent-fill); color: var(--text-on-accent); }
 .tx .btn-primary:hover { background: var(--accent-hover); }
 .tx .btn-secondary { background: var(--surface); border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
 .tx .btn-secondary:hover { background: var(--surface-2); }

@@ -2152,5 +2152,11 @@
   "Or play an engine:": "O juega contra un motor:",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "Los PDF y EPUB digitales funcionan mejor · los libros escaneados son experimentales",
   "All in Databases": "Todos en Bases de datos",
-  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Con este paquete los búhos de hasta 2450 juegan, y se equivocan, como personas de su nivel."
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Con este paquete los búhos de hasta 2450 juegan, y se equivocan, como personas de su nivel.",
+  "Type moves with the keyboard": "Escribir jugadas con el teclado",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Escribir jugadas con el teclado: una casilla debajo del tablero (Nf3, exd4, e2e4)",
+  "A move with the keyboard (turn it on in the View menu)": "Una jugada con el teclado (se activa en el menú Vista)",
+  "Which one?": "¿Cuál?",
+  "{move}: waits for your turn": "{move}: espera tu turno",
+  "Black (AMOLED)": "Negro (AMOLED)"
 }

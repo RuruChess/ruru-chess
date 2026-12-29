@@ -1012,7 +1012,9 @@ export class Position {
       if (to >> 4 !== lastRank) promo = 0;
       let from = -1;
       if (fromFile >= 0 && fromFile !== (to & 7)) {
-        from = to - dir + (fromFile - (to & 7));
+        const side = fromFile - (to & 7);
+        if (side !== 1 && side !== -1) return 0; // ("be4": no pawn goes there from the b-file)
+        from = to - dir + side;
         if (from & 0x88 || b[from] !== (PAWN | (us << 3))) return 0;
         const capture = b[to] !== 0 ? b[to] >> 3 === (us ^ 1) : to === this.ep;
         if (!capture) return 0;

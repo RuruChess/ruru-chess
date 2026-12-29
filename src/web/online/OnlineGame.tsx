@@ -10,6 +10,7 @@ import { ONLINE_MAX_CHAT, colorOf, opposite, roomPgn, timeLeft, turnOf, type Col
 import { Board } from '../components/Board.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
 import { OwlEmoteBubble, OwlEmoteDock } from '../components/OwlEmotes.tsx';
+import { TypedMovesButton, useTypedMoves } from '../components/TypedMoves.tsx';
 import type { Premove } from '../components/quickMove.ts';
 import { shortcutKey } from '../commands.ts';
 import { L } from '../i18n.ts';
@@ -281,6 +282,20 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
     listRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   }, [ply]);
 
+  // (what is written while the friend is thinking is played with their move)
+  const typed = useTypedMoves({
+    active,
+    fen: fens[tipPly],
+    ready: Boolean(s?.guestJoined && !s.result && conn.status === 'open' && atTip && !pending && me === turnOf(fens[tipPly])),
+    onMove: (uci) => {
+      const p = Position.fromFen(fens[tipPly]);
+      const m = p.parseUci(uci);
+      if (m) sendMove(p, m);
+    },
+    resetKey: String(s?.game ?? 0),
+    hidden: !s || Boolean(s.result) || me === null,
+  });
+
   if (!s) {
     return (
       <div className="tx-center ol-wait">
@@ -426,6 +441,7 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
               lastMove={ply > 0 ? codes[ply - 1] : undefined}
               shapes={drawn.shapes}
               onShape={drawn.onShape}
+              hintArrows={typed.arrows}
               premovable={connected && !over && atTip && me && s.guestJoined ? (me === 'w' ? 'white' : 'black') : undefined}
               premove={atTip ? premove : null}
               onPremove={setPremove}
@@ -440,6 +456,7 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
         </div>
         <OwlEmoteBubble emote={bottomEmote} side="bottom" sound={Boolean(look.sounds)} />
         {bar(bottom, true)}
+        {typed.box}
         {premove && atTip && !over && (
           <div className="ol-premove" role="status">
             <span>{L('Premove · δεξί κλικ ή Esc για ακύρωση', 'Premove · right-click or Esc to cancel')}</span>
@@ -556,6 +573,7 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
           <button type="button" className="btn btn-ghost btn-sm" title={L('Αναστροφή σκακιέρας (F)', 'Flip board (F)')} onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
             <FlipVertical2 className="ic" aria-hidden />
           </button>
+          {!over && me !== null && <TypedMovesButton typed={typed} />}
         </div>
 
         {!over && me !== null && s.guestJoined && (

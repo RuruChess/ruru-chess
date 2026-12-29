@@ -28,6 +28,7 @@ import { api, onServerEvent } from '../api.ts';
 import { L, Lo, fmtDate, fmtNum, language } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { Board } from '../components/Board.tsx';
+import { useTypedMoves } from '../components/TypedMoves.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
 import { displaySan, type NotationStyle } from '../components/Notation.tsx';
 import { openDbWith } from '../components/QuickSearch.tsx';
@@ -499,7 +500,7 @@ function PrepReport({ prep, progress, onForget, onEdit, active }: { prep: PrepIn
             </button>
           ))}
         </div>
-        <Explorer root={root} color={color} nav={nav} setNav={setNav} name={prep.name} dbId={prep.dbId} dbName={db?.name ?? ''} fig={fig} />
+        <Explorer root={root} color={color} nav={nav} setNav={setNav} name={prep.name} dbId={prep.dbId} dbName={db?.name ?? ''} fig={fig} active={active} />
       </section>
 
       <div className="prep-two-col">
@@ -596,6 +597,7 @@ function Explorer({
   dbId,
   dbName,
   fig,
+  active,
 }: {
   root: PrepNode;
   color: Color;
@@ -605,6 +607,7 @@ function Explorer({
   dbId: string;
   dbName: string;
   fig: (s: string) => string;
+  active: boolean;
 }) {
   const settings = useApp((s) => s.settings);
   const openTab = useApp((s) => s.openTab);
@@ -668,6 +671,12 @@ function Explorer({
   const kids = node?.c ?? [];
 
   const playSan = (san: string) => setNav((n) => playNavMove(n, san));
+  const playMove = (find: (p: Position) => number) => {
+    const p = Position.fromFen(fen);
+    const m = find(p);
+    if (m) playSan(p.san(m));
+  };
+  const typed = useTypedMoves({ active, fen, ready: true, onMove: (uci) => playMove((p) => p.parseUci(uci)), resetKey: fen });
   const atStart = nav.ply === 0;
   const atEnd = nav.ply >= nav.line.length;
 
@@ -698,12 +707,10 @@ function Explorer({
           animationMs={settings?.animationMs ?? 250}
           oneClick={ui.oneClick !== false}
           frame={false}
-          onMove={(from, to, promo) => {
-            const p = Position.fromFen(fen);
-            const m = p.findMove(from, to, promo);
-            if (m) playSan(p.san(m));
-          }}
+          onMove={(from, to, promo) => playMove((p) => p.findMove(from, to, promo))}
+          hintArrows={typed.arrows}
         />
+        {typed.box}
         <div className="prep-board-bar" role="toolbar" aria-label={L('Έλεγχος σκακιέρας', 'Board controls')}>
           <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => setNav((n) => seekNav(n, 0))} disabled={atStart} title={L('Αρχή γραμμής', 'Start of line')} aria-label={L('Αρχή γραμμής', 'Start of line')}>
             <SkipBack size={15} aria-hidden />

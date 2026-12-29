@@ -309,6 +309,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
               en: 'You turn it on in Settings, otherwise you do not see it anywhere. Ask in plain words and it runs up to 8 chained steps with live progress: searches databases, explains positions with the engine, opens books in Book Study, creates Shared Analysis rooms with friend invites and auto Wise Owl quizzes, starts Night Flight, launches any of the 20 owl bots (including Blindfold) or builds a repertoire, and confirms deletions first. Works with your own key or locally (Ollama, LM Studio).',
             },
           },
+          },
           {
             kind: 'new',
             title: { el: 'Ο Βοηθός ως προπονητής', en: 'The Assistant as your coach' },
@@ -347,6 +348,24 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
         category: 'app',
         title: { el: 'Εφαρμογή & Διορθώσεις', en: 'App & Fixes' },
         items: [
+          {
+            kind: 'new',
+            title: { el: 'Κινήσεις με το πληκτρολόγιο', en: 'Type moves with the keyboard' },
+            fromUsers: true,
+            desc: {
+              el: 'Γράφεις Nf3, exd4 ή e2e4, ένα βελάκι δείχνει την κίνηση στη σκακιέρα και με Enter παίζεται. Ανοίγει από το μενού «Προβολή», από το κουμπί με το πληκτρολόγιο στα bots, στον φίλο και στα ανοίγματα, ή από τις Ρυθμίσεις, και ισχύει για κάθε σκακιέρα. Αν γράψεις όσο σκέφτεται ο αντίπαλος, η κίνηση περιμένει τη σειρά σου.',
+              en: 'Write Nf3, exd4 or e2e4: an arrow shows the move on the board and Enter plays it. Turn it on in the View menu, with the keyboard button in games with bots and friends and in the openings, or in Settings, and it works on every board. A move written while your opponent is thinking waits for your turn.',
+            },
+          },
+          {
+            kind: 'new',
+            title: { el: 'Μαύρο θέμα για οθόνες AMOLED', en: 'Black theme for AMOLED screens' },
+            fromUsers: true,
+            desc: {
+              el: 'Καθαρό μαύρο (#000000) με γκρι στη θέση του γαλάζιου: το διαλέγεις στις Ρυθμίσεις. Και στο σκούρο θέμα, τα κουμπιά και η τωρινή κίνηση διαβάζονται πιο εύκολα.',
+              en: 'Pure black (#000000) with grey in the place of blue: choose it in Settings. In the Dark theme, too, the buttons and the current move are easier to read.',
+            },
+          },
           {
             kind: 'new',
             title: { el: 'Πορτογαλικά Βραζιλίας (@DarcioAlberico) & πλήρεις μεταφράσεις', en: 'Brazilian Portuguese (@DarcioAlberico) & complete translations' },

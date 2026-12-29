@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleCheck, FlipVertical2, GraduationCap, HelpCircle, Play, RotateCcw, SkipForward } from 'lucide-react';
 import type { GameNode } from '../../core/game.ts';
 import { Board } from '../components/Board.tsx';
+import { asDrag, useTypedMoves } from '../components/TypedMoves.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
 import { Notation, displaySan, type NotationStyle } from '../components/Notation.tsx';
 import { PgnLine, VariationChooser, pgnStep, variationRoot } from '../components/PgnLine.tsx';
@@ -392,6 +393,16 @@ function GameLessonView({
 
   const boardFen = pending?.fen ?? node.fen;
   const drawn = useDrawnShapes(boardFen);
+  const typed = useTypedMoves({
+    active,
+    fen: node.fen,
+    ready: Boolean(askingNow) && !pending,
+    onMove: (uci) => {
+      const m = asDrag(node.fen, uci);
+      if (m) onBoardMove(...m);
+    },
+    hidden: !askingNow,
+  });
   // moves formatted in the user's notation preference (figurines, English, or Greek letters)
   const mv = (fen: string, san: string) => displaySan(moveText(fen, san), style);
   const label = (n: GameNode) => mv(n.parent!.fen, n.san);
@@ -441,6 +452,7 @@ function GameLessonView({
             movable={askingNow && !pending ? sideToMove(node.fen) : 'none'}
             lastMove={pending ? pending.move : node.isRoot ? undefined : node.move}
             shapes={drawn.shapes}
+            hintArrows={typed.arrows}
             onShape={drawn.onShape}
             theme={bs.theme}
             pieceSet={bs.pieceSet}
@@ -449,6 +461,7 @@ function GameLessonView({
             oneClick={false}
             onMove={onBoardMove}
           />
+          {typed.box}
           {pick && (
             <VariationChooser
               node={pick}

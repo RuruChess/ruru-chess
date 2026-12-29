@@ -336,7 +336,7 @@ button.tour-row:hover:not(:disabled) {
 }
 .tour-stepper .on .n {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .tour-stepper .done .n {
@@ -558,7 +558,7 @@ button.tour-row:hover:not(:disabled) {
   place-items: center;
   overflow: hidden;
   border-right: 2px solid var(--panel);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-size: var(--fs-micro);
   font-style: normal;
@@ -642,7 +642,7 @@ button.tour-row:hover:not(:disabled) {
   border-color: #222;
   background: #222;
 }
-:root[data-theme='dark'] .tour-sw.b {
+:root[data-scheme='dark'] .tour-sw.b {
   border-color: #8a94a3;
 }
 
@@ -752,7 +752,7 @@ button.tour-row:hover:not(:disabled) {
 button.tour-rchip[aria-pressed='true'],
 button.tour-rchip[aria-pressed='true']:hover:not(:disabled) {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .tour-rchip.fut {
@@ -854,7 +854,7 @@ button.tour-rchip[aria-pressed='true']:hover:not(:disabled) {
 }
 .tour-res > button[aria-pressed='true'],
 .tour-res > button[aria-pressed='true']:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .tour-res.sm > button {

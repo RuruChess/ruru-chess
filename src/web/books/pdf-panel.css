@@ -74,8 +74,8 @@
   min-width: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
   font-size: var(--fs-micro);
   font-variant-numeric: tabular-nums;
   line-height: 16px;
@@ -258,7 +258,7 @@
   left: -2px;
   padding: 0 5px;
   border-radius: var(--r-sm) var(--r-sm) 0 0;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-size: var(--fs-micro);
   font-weight: 600;

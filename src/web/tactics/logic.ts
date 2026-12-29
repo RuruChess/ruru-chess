@@ -1,5 +1,5 @@
 /** Pure tactics trainer logic: line positions, keyboard move input, move numbering, day streak, Storm bonus. */
-import { Position } from '../../core/chess.ts';
+import { F_CASTLE, Position, moveFrom, moveTo, squareName } from '../../core/chess.ts';
 import { legalUci, positionAt, standardUci } from '../../core/puzzle.ts';
 import type { Color, CompactPuzzle } from './api.ts';
 
@@ -57,34 +57,68 @@ export function boardUci(fen: string, from: number, to: number, promo: number): 
 /** Greek piece letters (Ρ king, Β queen, Π rook, Α bishop, Ι knight) -> English SAN letters. */
 const GREEK_PIECES: Record<string, string> = { Ρ: 'K', Β: 'Q', Π: 'R', Α: 'B', Ι: 'N' };
 
+/** Letters of a Greek or a Cyrillic keyboard by their place: a move is written without changing the language. */
+const BY_PLACE = new Map<string, string>([...'αβψδεφγηχνκροфисвуапрчтлкйщ'].map((c, i) => [c, 'abcdefghxnkroabcdefghxnkrqo'[i]]));
+const byPlace = (t: string): string =>
+  [...t]
+    .map((c) => {
+      const low = c.toLowerCase();
+      const latin = BY_PLACE.get(low);
+      return latin === undefined ? c : c === low ? latin : latin.toUpperCase();
+    })
+    .join('');
+
+/** What a typed text plays: one move, or the moves it could mean when more pieces of the kind can go there. */
+export type TypedMove = { uci: string; from: number; to: number; san: string } | { either: string[] };
+
 /**
- * Keyboard move input: SAN (Nf3, exd5, O-O, 0-0, including Greek piece letters)
- * or UCI (g1f3, e7e8q). Returns standard UCI or null if illegal / ambiguous.
+ * Reads a move written with the keyboard: SAN (Nf3, exd5, e8Q, O-O, 0-0, also with Greek piece letters, in small or
+ * capital letters, or on a Greek / Cyrillic keyboard) or from-to squares (g1f3, e2-e4, e7e8q). null: no legal move.
  */
-export function parseTypedMove(fen: string, text: string): string | null {
-  let t = text.trim().replace(/[!?+#]+$/, '');
-  if (!t) return null;
-  t = t.replace(/^0-0-0$/, 'O-O-O').replace(/^0-0$/, 'O-O').replace(/^o-o-o$/i, 'O-O-O').replace(/^o-o$/i, 'O-O');
-  if (GREEK_PIECES[t[0]]) t = GREEK_PIECES[t[0]] + t.slice(1);
+export function readTypedMove(fen: string, text: string): TypedMove | null {
+  const raw = text.replace(/\s+/g, '').replace(/^\d+\.+/, '').replace(/[!?+#]+$/, '');
+  if (!raw) return null;
   let pos: Position;
   try {
     pos = Position.fromFen(fen);
   } catch {
     return null;
   }
-  if (/^[a-h][1-8][a-h][1-8][qrbnQRBN]?$/.test(t)) {
-    const m = legalUci(pos, t.toLowerCase());
-    if (m) return standardUci(m);
-  }
-  // promotion without "=" (e8Q) and lowercase leading piece letter (nf3) are accepted
-  const variants = [t, t.replace(/([a-h][18])([QRBN])$/i, (_, s: string, p: string) => `${s}=${p.toUpperCase()}`)];
-  // (pawn first: "bxc3" is a pawn capture when the b-pawn can take, otherwise a bishop)
-  if (/^[nbrqk][a-h1-8x]/.test(t)) variants.push(t[0].toUpperCase() + t.slice(1));
-  for (const v of variants) {
-    const m = pos.parseSan(v);
-    if (m) return standardUci(m);
+  const one = (m: number): TypedMove => ({ uci: standardUci(m), from: moveFrom(m), to: moveTo(m), san: pos.san(m) });
+  const greek = GREEK_PIECES[raw[0]] ?? GREEK_PIECES[raw[0].toUpperCase()];
+  for (const t of new Set([greek ? greek + byPlace(raw.slice(1)) : byPlace(raw), byPlace(raw)])) {
+    const castle = /^[o0]-?[o0](-?[o0])?$/i.exec(t);
+    if (castle) {
+      const m = pos.parseSan(castle[1] ? 'O-O-O' : 'O-O');
+      if (m) return one(m);
+      continue;
+    }
+    const squares = /^([a-h][1-8])[-x:]?([a-h][1-8])=?([qrbn]?)$/i.exec(t);
+    if (squares) {
+      const m = legalUci(pos, (squares[1] + squares[2] + squares[3]).toLowerCase());
+      if (m) return one(m);
+    }
+    // (as written; a small piece letter, after the pawn: "bxc3" is the b-pawn when it can take; with Caps Lock on)
+    const low = t.toLowerCase();
+    for (const v of new Set([t, t[0].toUpperCase() + t.slice(1), t[0] + low.slice(1), low, low[0].toUpperCase() + low.slice(1)])) {
+      const m = pos.parseSan(v);
+      if (!m) continue;
+      const piece = /^([KQRBN])([a-h]?)([1-8]?)[-x:]?([a-h][1-8])$/.exec(v);
+      if (!piece || m & F_CASTLE) return one(m);
+      const same = pos.legalMoves().filter((x) => {
+        const from = squareName(moveFrom(x));
+        return !(x & F_CASTLE) && moveTo(x) === moveTo(m) && pos.san(x)[0] === piece[1] && (!piece[2] || from[0] === piece[2]) && (!piece[3] || from[1] === piece[3]);
+      });
+      return same.length > 1 ? { either: same.map((x) => pos.san(x)) } : one(m);
+    }
   }
   return null;
+}
+
+/** The typed move in standard UCI, or null if it is illegal or could be more than one move. */
+export function parseTypedMove(fen: string, text: string): string | null {
+  const m = readTypedMove(fen, text);
+  return m && 'uci' in m ? m.uci : null;
 }
 
 export interface MoveLabel {

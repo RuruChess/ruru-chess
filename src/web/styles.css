@@ -55,6 +55,7 @@
   --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.12);
   /* secondary text: 4.5:1 and above on --bg (--muted stays for truly lower-emphasis content) */
   --text-2: #475569;
+  --accent-fill: var(--accent);
   --on-accent: #ffffff;
   --accent-hover: #184b8c;
   --accent-text: #1a4d8f;
@@ -92,7 +93,7 @@
   --tab-bg: #0f1621;
   --tab-text: #b6c3d6;
   --tab-active: #15191f;
-  --move-current: #8bb9f5;
+  --move-current: #3871b8;
   --comment: #8ccf9d;
   --var-text: #b8c4d4;
   --white-wins: #e8e8e6;
@@ -120,6 +121,58 @@
   --q-interesting: #e08cf2;
   --q-best: #7bd88f;
   color-scheme: dark;
+}
+
+:root[data-theme='black'] {
+  /* (an AMOLED screen: black is off, and grey takes the place of the blue) */
+  --bg: #000000;
+  --panel: #000000;
+  --panel-2: #101010;
+  --border: #2b2b2b;
+  --border-strong: #454545;
+  --text: #e8e8e8;
+  --muted: #9b9b9b;
+  --accent: #c2c2c2;
+  --accent-2: #dadada;
+  --accent-fill: #3a3a3a;
+  --accent-soft: #212121;
+  --sel: #333333;
+  --cursor: #242424;
+  --tab-bg: #000000;
+  --tab-text: #b4b4b4;
+  --tab-active: #2b2b2b;
+  --move-current: #4a4a4a;
+  --comment: #8ccf9d;
+  --var-text: #bdbdbd;
+  --white-wins: #e8e8e6;
+  --draws: #858585;
+  --black-wins: #1c1c1c;
+  --shadow: 0 0 0 1px #2b2b2b, 0 8px 28px #000000;
+  --shadow-sm: none;
+  --shadow-md: 0 0 0 1px #2b2b2b;
+  --text-2: #bcbcbc;
+  --on-accent: #ffffff;
+  --accent-hover: #4d4d4d;
+  --accent-text: #d6d6d6;
+  --ok-soft: #13281a;
+  --ok-text: #7cc884;
+  --warn-soft: #2c2210;
+  --warn-text: #f0c27a;
+  --danger-soft: #311818;
+  --danger-text: #f2a59c;
+  --q-blunder: #ff6b6b;
+  --q-mistake: #ff8a4c;
+  --q-dubious: #ffb347;
+  --q-good: #6cb4f5;
+  --q-only: #2dd4bf;
+  --q-brilliant: #ffd54a;
+  --q-interesting: #e08cf2;
+  --q-best: #7bd88f;
+  color-scheme: dark;
+  accent-color: #777777;
+}
+:root[data-theme='black'] :is(.modal-backdrop, .win-backdrop) {
+  background: rgba(0, 0, 0, 0.6);
 }
 
 * {
@@ -171,14 +224,14 @@ button:disabled {
 }
 
 button.primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 button.primary:hover:not(:disabled) {
-  background: var(--accent-2);
-  color: #fff;
+  background: var(--accent-hover);
+  color: var(--on-accent);
 }
 
 button.on {
@@ -1572,8 +1625,8 @@ button:focus-visible,
 }
 
 .var-chooser button.on {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
 }
 
 .var-chooser button.on .cont {
@@ -1867,8 +1920,8 @@ button:focus-visible,
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
   font-size: 12px;
   font-style: normal;
   font-weight: 700;
@@ -2115,8 +2168,8 @@ button:focus-visible,
 }
 
 .mode-banner .clock.on {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
 }
 
 .mode-banner .clock.on.low {
@@ -2588,7 +2641,7 @@ button:focus-visible,
 
 .notation .move.current {
   background: var(--move-current);
-  color: #fff;
+  color: var(--on-move, #fff);
 }
 
 .notation .num {
@@ -2598,7 +2651,7 @@ button:focus-visible,
 }
 
 .notation .move.current .num {
-  color: rgba(255, 255, 255, 0.8);
+  color: color-mix(in srgb, var(--on-move, #fff) 80%, transparent);
 }
 
 /* move quality: color on the symbol only (!! ! !? ?! ? ??), the move keeps the text color (the current
@@ -2636,7 +2689,7 @@ button:focus-visible,
   --m-tint: 15%;
   --m-tint-hover: 26%;
 }
-:root[data-theme='dark'] .notation {
+:root[data-scheme='dark'] .notation {
   --m-tint: 24%;
   --m-tint-hover: 36%;
 }
@@ -2985,8 +3038,8 @@ button:focus-visible,
   align-items: center;
   justify-content: space-between;
   padding: 4px 4px 4px 12px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
 }
 
 .win-title button {
@@ -3017,8 +3070,8 @@ button:focus-visible,
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
   font-weight: 700;
   font-size: 19px;
   display: grid;
@@ -3092,8 +3145,8 @@ button:focus-visible,
 }
 
 .win-row.on {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
 }
 
 /* small "Save?" dialog for 0.3.0 windows (compatibility) */
@@ -4201,8 +4254,8 @@ h3.sub {
 }
 
 .rep-dev-filters button.on {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
   border-color: var(--accent);
 }
 
@@ -4353,7 +4406,7 @@ h3.sub {
   margin-left: auto;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
   font-size: 11px;
   font-weight: 600;
@@ -5257,8 +5310,8 @@ button.support:hover:not(:disabled) {
 }
 
 .lib-preview-moves button.cur {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
 }
 
 .lib-preview-open {
@@ -5812,7 +5865,7 @@ button.support:hover:not(:disabled) {
 }
 .kb-btn.primary {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .kb-btn.primary:hover:not(:disabled) {
@@ -6096,7 +6149,7 @@ button.support:hover:not(:disabled) {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .kb-step.active .kb-step-ic {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .kb-step.done .kb-step-ic {
@@ -6180,7 +6233,7 @@ button.support:hover:not(:disabled) {
 }
 .kb-chip[aria-pressed='true'] {
   border-color: var(--accent);
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--on-accent);
 }
 .kb-chip[aria-pressed='true'] > span {
@@ -6510,6 +6563,7 @@ button.support:hover:not(:disabled) {
   --danger-soft: rgba(190, 45, 45, 0.3);
   --danger-text: #ffa2a2;
   --move-current: #f0c86e;
+  --on-move: #181110;
   --comment: #95dda6;
   --var-text: #d0c5bc;
   --white-wins: #eceae5;

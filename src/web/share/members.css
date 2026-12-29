@@ -112,14 +112,14 @@
 .sa-panel .yt-consent-act .sa-btn.yt-play,
 .yt-consent-act .yt-play {
   border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
 }
 .sa-panel .yt-consent-act .sa-btn.yt-play:hover:not(:disabled),
 .yt-consent-act .yt-play:hover:not(:disabled) {
   border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
   filter: brightness(1.06);
 }
 .sa-panel.video-panel {

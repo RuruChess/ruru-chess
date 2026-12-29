@@ -295,7 +295,11 @@
 
 /* ---- the game ---- */
 .tx .bots-main {
-  --B: min(calc(100vh - var(--topbar-h) - var(--statusbar-h) - 2 * var(--pad) - 104px), 52vw);
+  --B: min(calc(100vh - var(--topbar-h) - var(--statusbar-h) - 2 * var(--pad) - 104px - var(--typed, 0px)), 52vw);
+}
+/* (room for the line where moves are typed) */
+.tx .bots-main:has(.typed-moves) {
+  --typed: 36px;
 }
 .tx .bots-board {
   display: grid;

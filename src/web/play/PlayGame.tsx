@@ -9,6 +9,7 @@ import { Position, START_FEN } from '../../core/chess.ts';
 import { Game, type GameNode } from '../../core/game.ts';
 import { Board } from '../components/Board.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
+import { TypedMovesButton, useTypedMoves } from '../components/TypedMoves.tsx';
 import type { Premove } from '../components/quickMove.ts';
 import { EvalBar } from '../components/EnginePanel.tsx';
 import { displaySan, type NotationStyle } from '../components/Notation.tsx';
@@ -238,6 +239,8 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
   const [note, setNote] = useState<CoachNote | null>(null);
   // arrows and circles (right-click): cleared as soon as the position changes
   const drawn = useDrawnShapes(node.fen);
+  const canType = !over && atTip && userTurn && !thinking;
+  const typed = useTypedMoves({ active, fen: tip.fen, ready: canType, onMove: (uci) => void playUciMove(uci), hidden: Boolean(over) || blindMode !== 'off' });
   // premove while the bot is thinking (disabled in pass-and-play)
   const [premove, setPremove] = useState<Premove | null>(null);
   const coachBefore = useRef<number | null>(null);
@@ -700,7 +703,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
                   </button>
                 )}
                 <div className="blind-stage-input">
-                  <MoveInput ref={moveInputRef} fen={tip.fen} ready={Boolean(!over && atTip && userTurn && !thinking)} onMove={playUciMove} resetKey={tip.fen} />
+                  <MoveInput ref={moveInputRef} fen={tip.fen} ready={canType} onMove={playUciMove} resetKey="" />
                 </div>
                 <div className="blind-stage-tools">
                   <VoiceButton voice={voice} />
@@ -723,7 +726,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
                 premovable={!friend && !over && atTip && !blindActive ? s.color : undefined}
                 premove={atTip && !blindActive ? premove : null}
                 onPremove={setPremove}
-                hintArrows={atTip && !blindActive ? hintState.arrows : []}
+                hintArrows={typed.arrows.length ? typed.arrows : atTip && !blindActive ? hintState.arrows : []}
                 numbers={voice.numbers}
                 blindfold={blindActive}
                 theme={bs.theme}
@@ -737,6 +740,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
           </div>
         </div>
         {bar(bottom)}
+        {typed.box}
       </section>
 
       <aside className="tx-side bots-side">
@@ -833,7 +837,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
 
         {!over && blindMode !== 'off' && (blindMode === 'board' || peeking) && (
           <div className="blind-controls">
-            {blindMode === 'board' && <MoveInput ref={moveInputRef} fen={tip.fen} ready={Boolean(atTip && userTurn && !thinking)} onMove={playUciMove} resetKey={tip.fen} />}
+            {blindMode === 'board' && <MoveInput ref={moveInputRef} fen={tip.fen} ready={canType} onMove={playUciMove} resetKey="" />}
             <div className="blind-controls-row">
               <button type="button" className="btn btn-secondary btn-sm" onClick={togglePeek}>
                 {peeking ? <EyeOff className="ic ic-sm" aria-hidden /> : <Eye className="ic ic-sm" aria-hidden />}
@@ -908,6 +912,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
           <button type="button" className="btn btn-ghost btn-sm" title={L('Αντιγραφή FEN της θέσης', 'Copy the position’s FEN')} onClick={copyFen}>
             <Copy className="ic" aria-hidden />
           </button>
+          {!over && blindMode === 'off' && <TypedMovesButton typed={typed} />}
         </div>
 
         {!over && (

@@ -395,9 +395,9 @@
   color: var(--danger, #d64545);
 }
 .mode-banner.live button.is-new {
-  background: var(--accent);
+  background: var(--accent-fill);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .mode-banner.live button.live-share-btn {

@@ -21,6 +21,7 @@ import {
   type RaceRoomState,
 } from '../../core/race.ts';
 import { Board } from '../components/Board.tsx';
+import { useTypedArrow } from '../components/TypedMoves.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { L, Lv, fmtNum } from '../i18n.ts';
@@ -106,6 +107,7 @@ export function FriendsRace({
   stateRef.current = state;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inputRef = useRef<HTMLInputElement>(null);
+  const typed = useTypedArrow();
 
   const putLocal = (next: LocalFlight | null) => {
     localRef.current = next;
@@ -345,6 +347,7 @@ export function FriendsRace({
           movable={canMove ? color : 'none'}
           lastMove={cur?.last}
           shapes={cur?.right ? [cur.right.shape] : undefined}
+          hintArrows={typed.arrows}
           theme={bs.theme}
           pieceSet={bs.pieceSet}
           coordinates={bs.coordinates}
@@ -477,7 +480,7 @@ export function FriendsRace({
                   <i style={{ animationDuration: `${REST_MS}ms` }} aria-hidden />
                 </div>
               ) : countdownLeft === 0 ? (
-                <MoveInput ref={inputRef} fen={cur?.fen ?? ''} ready={canMove} onMove={board.move} resetKey={cur?.p.id ?? ''} />
+                <MoveInput ref={inputRef} fen={cur?.fen ?? ''} ready={canMove} onMove={board.move} onPreview={typed.onPreview} resetKey={cur?.p.id ?? ''} />
               ) : null}
 
               {standings.length > 1 && (

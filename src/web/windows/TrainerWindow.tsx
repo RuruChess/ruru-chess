@@ -27,6 +27,7 @@ import { shortcutKey } from '../commands.ts';
 import { L, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp, type Tab } from '../store.ts';
 import { Board } from '../components/Board.tsx';
+import { TypedMovesButton, asDrag, useTypedMoves } from '../components/TypedMoves.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
 import { Progress } from '../components/ui.tsx';
 import { setUiLater } from '../tactics/store.ts';
@@ -441,6 +442,15 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
 
   const dbs = library.filter((d) => d.games > 0);
   const drawn = useDrawnShapes(line?.fen ?? rootFen);
+  const typed = useTypedMoves({
+    active,
+    fen: line?.fen ?? rootFen,
+    ready: userTurn,
+    onMove: (uci) => {
+      const m = line && asDrag(line.fen, uci);
+      if (m) onMove(...m);
+    },
+  });
   const displayComment: TrainerComment | null =
     line && mainAnswer?.c && line.failed
       ? { move: moveLabelAt(line.fen, mainAnswer.san, mainAnswer.nags), text: mainAnswer.c }
@@ -466,7 +476,7 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
               movable={userTurn ? color : 'none'}
               lastMove={line?.lastMove}
               shapes={boardShapes}
-              hintArrows={hintShapes.arrows}
+              hintArrows={typed.arrows.length ? typed.arrows : hintShapes.arrows}
               onShape={drawn.onShape}
               theme={settings?.boardTheme}
               pieceSet={settings?.pieceSet}
@@ -477,10 +487,12 @@ export function OpeningTrainer({ initialDbId = '', initialColor = 'white', initi
             />
           </div>
         </div>
+        {typed.box}
         <div className="nav-bar">
           <button className="icon-btn" title={L('Γύρισμα σκακιέρας', 'Flip board')} onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
             <FlipVertical2 size={17} />
           </button>
+          <TypedMovesButton typed={typed} className="icon-btn" />
           <span className="spacer" />
           <span className="fen-turn">{color === 'white' ? L('Παίζεις με τα λευκά', 'You play White') : L('Παίζεις με τα μαύρα', 'You play Black')}</span>
         </div>

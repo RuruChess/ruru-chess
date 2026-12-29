@@ -303,6 +303,7 @@ export function SettingsWindow() {
                 >
                   <option value="light">{L('Φωτεινό', 'Light')}</option>
                   <option value="dark">{L('Σκοτεινό', 'Dark')}</option>
+                  <option value="black">{L('Μαύρο (AMOLED)', 'Black (AMOLED)')}</option>
                   <option value="christmas">{L('Χριστούγεννα (Χειμωνιάτικη Νύχτα)', 'Christmas (Winter Night)')}</option>
                   <option value="velvet">{L('Βασιλικό Βελούδο (Μπορντό)', 'Royal Velvet (Crimson)')}</option>
                   <option value="baroque">{L('Μπορντό Μπαρόκ', 'Burgundy Baroque')}</option>
@@ -422,6 +423,10 @@ export function SettingsWindow() {
               <label className="check wide">
                 <input type="checkbox" checked={ui.oneClick !== false} onChange={(e) => setUi('oneClick', e.target.checked)} />
                 <span>{L('Κίνηση με ένα κλικ στον προορισμό (όταν πάει εκεί ένα μόνο κομμάτι)', 'One-click move on the target square (when only one piece can go there)')}</span>
+              </label>
+              <label className="check wide">
+                <input type="checkbox" checked={ui.typeMoves === true} onChange={(e) => setUi('typeMoves', e.target.checked)} />
+                <span>{L('Κινήσεις με το πληκτρολόγιο: κουτί κάτω από τη σκακιέρα (Nf3, exd4, e2e4)', 'Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)')}</span>
               </label>
               <label className="check wide">
                 <input

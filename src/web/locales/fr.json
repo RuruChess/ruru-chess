@@ -2152,5 +2152,11 @@
   "Or play an engine:": "Ou jouez contre un moteur :",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "Les PDF et EPUB numériques marchent le mieux · les livres numérisés sont expérimentaux",
   "All in Databases": "Tout dans Bases de données",
-  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Avec ce pack, les chouettes jusqu’à 2450 jouent, et se trompent, comme des gens de leur niveau."
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Avec ce pack, les chouettes jusqu’à 2450 jouent, et se trompent, comme des gens de leur niveau.",
+  "Type moves with the keyboard": "Saisir les coups au clavier",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Saisir les coups au clavier : un champ sous l’échiquier (Nf3, exd4, e2e4)",
+  "A move with the keyboard (turn it on in the View menu)": "Un coup au clavier (à activer dans le menu Affichage)",
+  "Which one?": "Lequel ?",
+  "{move}: waits for your turn": "{move} : attend votre tour",
+  "Black (AMOLED)": "Noir (AMOLED)"
 }

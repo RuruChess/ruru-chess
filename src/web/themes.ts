@@ -1,15 +1,15 @@
 /**
- * UI themes (light, dark, and 6 pattern themes including Christmas),
+ * UI themes (light, dark, black for AMOLED screens, and 6 pattern themes including Christmas),
  * subtle background snow, and board frame.
  */
 
 export type PatternTheme = 'velvet' | 'baroque' | 'chesterfield' | 'tartan' | 'argyle' | 'christmas';
-export type UiTheme = 'light' | 'dark' | PatternTheme;
+export type UiTheme = 'light' | 'dark' | 'black' | PatternTheme;
 export type BoardFrame = 'none' | 'wood' | 'evergreen';
 
 export const PATTERN_THEMES: readonly PatternTheme[] = ['velvet', 'baroque', 'chesterfield', 'tartan', 'argyle', 'christmas'];
 
-const VALID_THEMES = new Set<string>(['light', 'dark', ...PATTERN_THEMES]);
+const VALID_THEMES = new Set<string>(['light', 'dark', 'black', ...PATTERN_THEMES]);
 const VALID_FRAMES = new Set<string>(['none', 'wood', 'evergreen']);
 
 export function themeOf(ui?: Record<string, unknown>): UiTheme {

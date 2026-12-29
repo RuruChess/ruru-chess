@@ -5,6 +5,7 @@ import { checkAnswer } from '../../core/puzzle.ts';
 import { L, fmtNum } from '../i18n.ts';
 import { reportError } from '../store.ts';
 import { Board } from '../components/Board.tsx';
+import { useTypedArrow } from '../components/TypedMoves.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
 import { Progress, Spinner } from '../components/ui/Progress.tsx';
 import { Keys } from '../components/ui/Kbd.tsx';
@@ -348,6 +349,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
   const record = saved && saved.best && saved.best.id === saved.id && score > 0;
   const failedIds = useMemo(() => run?.done.filter((d) => !d.win).map((d) => d.id) ?? [], [run?.done]);
   const drawn = useDrawnShapes(cur?.fen ?? firstFen);
+  const typed = useTypedArrow();
 
   return (
     <div className="tx-main">
@@ -358,6 +360,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
           movable={cur?.open ? cur.p.color : 'none'}
           lastMove={cur?.last}
           shapes={drawn.shapes}
+          hintArrows={typed.arrows}
           onShape={drawn.onShape}
           theme={bs.theme}
           pieceSet={bs.pieceSet}
@@ -445,7 +448,7 @@ export function RunView({ mode, variant, onVariant, active, commandsRef, onRetry
               <p className="muted tx-prompt" aria-live="polite">
                 {cur?.flash ? L(`Το ${cur.flash} ήταν λάθος.`, `${cur.flash} was wrong.`) : cur?.open ? L('Βρες την καλύτερη συνέχεια.', 'Find the best move.') : '…'}
               </p>
-              {cur && <MoveInput ref={inputRef} fen={cur.fen} ready={cur.open} onMove={move} resetKey={cur.p.id} />}
+              {cur && <MoveInput ref={inputRef} fen={cur.fen} ready={cur.open} onMove={move} onPreview={typed.onPreview} resetKey={cur.p.id} />}
               <RunStrip done={run.done} />
               <div className="tx-actions">
                 {mode === 'streak' && (

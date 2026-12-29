@@ -1091,8 +1091,8 @@ export function createBoardTools(): RegisteredTool[] {
           properties: {
             theme: {
               type: 'string',
-              enum: ['light', 'dark', 'christmas', 'velvet', 'baroque', 'chesterfield', 'tartan', 'argyle'],
-              description: 'App color theme',
+              enum: ['light', 'dark', 'black', 'christmas', 'velvet', 'baroque', 'chesterfield', 'tartan', 'argyle'],
+              description: 'App color theme ("black": pure black for AMOLED screens)',
             },
             boardTheme: {
               type: 'string',
@@ -1106,6 +1106,7 @@ export function createBoardTools(): RegisteredTool[] {
             legalDots: { type: 'boolean', description: 'Show legal move dots' },
             lastMoveHighlight: { type: 'boolean', description: 'Highlight the last move played' },
             oneClick: { type: 'boolean', description: 'Enable one-click move on target square' },
+            typeMoves: { type: 'boolean', description: 'Show a box under the board where moves are typed with the keyboard (Nf3 + Enter)' },
             notation: { type: 'string', enum: ['figurine', 'letters', 'greek'], description: 'Move notation style' },
             notationSize: { type: 'number', description: 'Notation font size in px (13, 14.5, 16, or 18)' },
             language: {
@@ -1127,7 +1128,7 @@ export function createBoardTools(): RegisteredTool[] {
       execute: async (args, ctx) => {
         const patch: Record<string, unknown> = {};
         const uiPatch: Record<string, unknown> = {};
-        const validThemes = new Set(['light', 'dark', 'christmas', 'velvet', 'baroque', 'chesterfield', 'tartan', 'argyle']);
+        const validThemes = new Set(['light', 'dark', 'black', 'christmas', 'velvet', 'baroque', 'chesterfield', 'tartan', 'argyle']);
         const validLangs = new Set(['el', 'en', 'fr', 'de', 'es', 'ru', 'uk', 'tr', 'uz', 'pt', 'zh']);
 
         if (typeof args.theme === 'string' && validThemes.has(args.theme)) uiPatch.theme = args.theme;
@@ -1144,6 +1145,7 @@ export function createBoardTools(): RegisteredTool[] {
         if (typeof args.legalDots === 'boolean') uiPatch.legalDots = args.legalDots;
         if (typeof args.lastMoveHighlight === 'boolean') uiPatch.lastMoveHighlight = args.lastMoveHighlight;
         if (typeof args.oneClick === 'boolean') uiPatch.oneClick = args.oneClick;
+        if (typeof args.typeMoves === 'boolean') uiPatch.typeMoves = args.typeMoves;
         if (args.notation === 'figurine' || args.notation === 'letters' || args.notation === 'greek') uiPatch.notation = args.notation;
         if (typeof args.notationSize === 'number' && [13, 14.5, 16, 18].includes(args.notationSize)) uiPatch.notationSize = args.notationSize;
         if (typeof args.language === 'string' && validLangs.has(args.language)) patch.language = args.language;

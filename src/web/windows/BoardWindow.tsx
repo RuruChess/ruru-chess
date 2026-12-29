@@ -47,6 +47,7 @@ import { PAWN_MODE_LABELS } from '../components/SearchDialog.tsx';
 import { CommentDialog, HeaderDialog, NagPalette, NoveltyDialog, PlayDialog, RepertoireAddDialog, SaveDialog, SetupDialog, setupProblem, type PlaySettings } from '../components/GameDialogs.tsx';
 import { ReviewPanel, gameKey, moveText, useFullAnalysis } from '../components/ReviewPanel.tsx';
 import { RuruCard } from '../components/RuruCard.tsx';
+import { typedMovesLabel, useTypedMoves } from '../components/TypedMoves.tsx';
 import type { GameEval } from '../annotate.ts';
 import { openingAt, useEcoBook } from '../eco.ts';
 import { practiceItems, winningChances, type GameReview } from '../../core/review.ts';
@@ -471,6 +472,11 @@ export function BoardWindow({
           onClick: () => setBookView((v) => !v),
         },
         { separator: true, label: '' },
+        {
+          label: typedMovesLabel(),
+          checked: keyMoves.on,
+          onClick: keyMoves.toggle,
+        },
         {
           label: L('Βέλη μηχανής στη σκακιέρα', 'Engine arrows on board'),
           checked: showArrows,
@@ -1939,6 +1945,15 @@ export function BoardWindow({
             : 'black'
           : 'both';
   movableRef.current = movable;
+  const keyMoves = useTypedMoves({
+    active: active && !dialog && closeRequest !== tab.id,
+    fen,
+    ready: movable === 'both' || movable === (pos.turn === 0 ? 'white' : 'black'),
+    onMove: playUci,
+    // (against the engine the text stays while it plays: the answer can be written before its move)
+    resetKey: play ? 'play' : String(node.id),
+    hidden: movable === 'none' && !practice && !play,
+  });
 
   const isBookDb = Boolean(source && library.find((d) => d.id === source.dbId)?.origin === 'book');
   const hasAnyComments = useMemo(() => {
@@ -2246,7 +2261,7 @@ export function BoardWindow({
             shapes={practice ? [] : node.shapes}
             numbers={voice.numbers}
             // engine arrows, otherwise analysis arrows (disabled in training / practice)
-            hintArrows={practice || training ? [] : showArrows && engineHints.length ? engineHints : reviewArrows}
+            hintArrows={keyMoves.arrows.length ? keyMoves.arrows : practice || training ? [] : showArrows && engineHints.length ? engineHints : reviewArrows}
             theme={settings?.boardTheme}
             pieceSet={settings?.pieceSet}
             coordinates={settings?.showCoordinates ?? true}
@@ -2277,6 +2292,7 @@ export function BoardWindow({
         </div>
       </div>
       {liveState && liveBar(orientation)}
+      {keyMoves.box}
       <div className="nav-bar">
         {share && (
           <>

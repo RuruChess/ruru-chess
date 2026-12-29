@@ -8,6 +8,7 @@ import { L, Lo, fmtNum } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { writeGame } from '../../core/pgn.ts';
 import { Board } from '../components/Board.tsx';
+import { useTypedArrow } from '../components/TypedMoves.tsx';
 import { useDrawnShapes } from '../components/drawnShapes.ts';
 import { VariationChooser, pgnStep } from '../components/PgnLine.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
@@ -345,6 +346,7 @@ export function SolverView({ feed, mode, angle, active, commandsRef, side, empty
   const canMove = s?.phase === 'play' && !session.refute.open;
   // user arrows and circles: persist until the position changes
   const drawn = useDrawnShapes(blind && s && !done ? undefined : shown?.fen);
+  const typed = useTypedArrow();
 
   useScreenKeys(active, (e) => {
     if (!s || pick) return;
@@ -435,7 +437,7 @@ export function SolverView({ feed, mode, angle, active, commandsRef, side, empty
           movable={canMove && p && !hidden ? p.color : 'none'}
           lastMove={shown?.last}
           shapes={drawn.shapes.length ? [...shapes.squares, ...drawn.shapes] : shapes.squares}
-          hintArrows={shapes.arrows}
+          hintArrows={typed.arrows.length ? typed.arrows : shapes.arrows}
           onShape={drawn.onShape}
           theme={bs.theme}
           pieceSet={bs.pieceSet}
@@ -569,7 +571,7 @@ export function SolverView({ feed, mode, angle, active, commandsRef, side, empty
 
                     <HintLadder s={s} onHint={session.hint} rated={mode === 'rated'} />
 
-                    <MoveInput ref={inputRef} fen={s.fen} ready={s.phase === 'play' && !session.refute.open} disabled={session.refute.open} onMove={session.move} resetKey={s.p.id} />
+                    <MoveInput ref={inputRef} fen={s.fen} ready={s.phase === 'play' && !session.refute.open} disabled={session.refute.open} onMove={session.move} onPreview={typed.onPreview} resetKey={s.p.id} />
                   </>
                 ) : (
                   <>

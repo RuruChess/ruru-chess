@@ -2152,5 +2152,11 @@
   "Or play an engine:": "Або зіграйте з рушієм:",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "Найкраще працюють цифрові PDF та EPUB · скановані книги експериментальні",
   "All in Databases": "Усі в базах даних",
-  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "З цим пакетом сови до 2450 грають і помиляються як люди їхнього рівня."
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "З цим пакетом сови до 2450 грають і помиляються як люди їхнього рівня.",
+  "Type moves with the keyboard": "Введення ходів з клавіатури",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Введення ходів з клавіатури: поле під дошкою (Nf3, exd4, e2e4)",
+  "A move with the keyboard (turn it on in the View menu)": "Хід з клавіатури (вмикається в меню «Вигляд»)",
+  "Which one?": "Який?",
+  "{move}: waits for your turn": "{move}: чекає на ваш хід",
+  "Black (AMOLED)": "Чорна (AMOLED)"
 }

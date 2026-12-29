@@ -2463,7 +2463,6 @@
   "Scid 5 support (.si5 / .sn5 / .sg5, including .7z / .zip)": "Suporte ao Scid 5 (.si5 / .sn5 / .sg5, inclusive em .7z / .zip)",
   "Scid 5, Lichess Studies & AI Book Layout": "Scid 5, estudos do Lichess e layout de livros com IA",
   "Score": "Pontuação",
-  "Scoresheet": "Planilha",
   "Scout .xlsx": "Analisar .xlsx",
   "Scout a local Chess-Results .xlsx participant list": "Analisar uma lista de participantes .xlsx do Chess-Results salva no computador",
   "Screen Snip": "Recorte de tela",
@@ -4696,5 +4695,11 @@
   "Show all {n}": "Mostrar os {n}",
   "Or play an engine:": "Ou jogue contra um motor:",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "PDFs digitais e EPUBs funcionam melhor · os escaneados são experimentais",
-  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Com este pacote, as corujas até 2450 jogam, e erram, como pessoas do nível delas."
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Com este pacote, as corujas até 2450 jogam, e erram, como pessoas do nível delas.",
+  "Type moves with the keyboard": "Digitar lances com o teclado",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Digitar lances com o teclado: uma caixa abaixo do tabuleiro (Nf3, exd4, e2e4)",
+  "A move with the keyboard (turn it on in the View menu)": "Um lance com o teclado (ative no menu Exibir)",
+  "Which one?": "Qual?",
+  "{move}: waits for your turn": "{move}: espera a sua vez",
+  "Black (AMOLED)": "Preto (AMOLED)"
 }

@@ -2152,5 +2152,11 @@
   "Or play an engine:": "Ya da bir motorla oyna:",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "En iyi dijital PDF ve EPUB çalışır · taranmış kitaplar deneyseldir",
   "All in Databases": "Tümü Veritabanlarında",
-  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Bu paketle 2450'ye kadar olan baykuşlar kendi seviyelerindeki insanlar gibi oynar ve hata yapar."
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Bu paketle 2450'ye kadar olan baykuşlar kendi seviyelerindeki insanlar gibi oynar ve hata yapar.",
+  "Type moves with the keyboard": "Hamleleri klavyeyle yaz",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Hamleleri klavyeyle yaz: tahtanın altında bir kutu (Nf3, exd4, e2e4)",
+  "A move with the keyboard (turn it on in the View menu)": "Klavyeyle hamle (Görünüm menüsünden açılır)",
+  "Which one?": "Hangisi?",
+  "{move}: waits for your turn": "{move}: sıranı bekliyor",
+  "Black (AMOLED)": "Siyah (AMOLED)"
 }

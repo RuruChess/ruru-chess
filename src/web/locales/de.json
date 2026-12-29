@@ -2152,5 +2152,11 @@
   "Or play an engine:": "Oder spiel gegen eine Engine:",
   "Digital PDFs and EPUBs work best · scanned books are experimental": "Digitale PDFs und EPUBs funktionieren am besten · gescannte Bücher sind experimentell",
   "All in Databases": "Alle in Datenbanken",
-  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Mit diesem Paket spielen die Eulen bis 2450 wie Menschen ihrer Stärke, Fehler inklusive."
+  "With this pack the owls up to 2450 play, and make mistakes, like people of their level.": "Mit diesem Paket spielen die Eulen bis 2450 wie Menschen ihrer Stärke, Fehler inklusive.",
+  "Type moves with the keyboard": "Züge mit der Tastatur eingeben",
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4)": "Züge mit der Tastatur eingeben: ein Feld unter dem Brett (Nf3, exd4, e2e4)",
+  "A move with the keyboard (turn it on in the View menu)": "Ein Zug mit der Tastatur (im Menü „Ansicht“ einschalten)",
+  "Which one?": "Welcher?",
+  "{move}: waits for your turn": "{move}: wartet, bis du am Zug bist",
+  "Black (AMOLED)": "Schwarz (AMOLED)"
 }

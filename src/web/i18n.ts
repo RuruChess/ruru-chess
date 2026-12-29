@@ -117,6 +117,8 @@ export function Ls(text: string): string {
 
 /** Fields of server replies and events that carry its messages; `name` only as a whole known text (folders). */
 const SERVER_FIELDS = new Set(['error', 'message', 'title', 'note', 'name']);
+/** The names that the server gives to the database of the user's own games (library.ts). */
+const MY_GAMES = new Set(['My Games', 'Οι παρτίδες μου', 'Minhas Partidas']);
 
 function localizeIn(v: unknown, depth: number): void {
   if (depth > 6 || !v || typeof v !== 'object') return;
@@ -126,9 +128,9 @@ function localizeIn(v: unknown, depth: number): void {
   }
   const o = v as Record<string, unknown>;
   // the "My Games" database gets its name when created, in that language: shown in the current one
-  if (o.kind === 'mygames' && o.name === 'My Games') {
+  if (o.kind === 'mygames' && MY_GAMES.has(o.name as string)) {
     const mine = L('Οι παρτίδες μου', 'My games');
-    if (mine !== 'My games') o.name = mine;
+    o.name = mine === 'My games' ? 'My Games' : mine;
   }
   // an opponent's preparation database is always created as "Αντίπαλος - <name>" (the server finds it by that prefix)
   if (typeof o.kind === 'string' && typeof o.name === 'string' && o.name.startsWith('Αντίπαλος - ')) {
