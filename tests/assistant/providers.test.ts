@@ -205,6 +205,20 @@ describe('one turn of the Assistant', () => {
     expect(right.sent).toHaveLength(1);
   });
 
+  it('sends a note back when it is in Greek and the question was not', async () => {
+    const note = (text: string) => calls(['board_annotate', { comment: text }]);
+    const { sent, run } = await ask(local, [note('Καλή κίνηση'), note('A good move'), says('Written.')], 'write a note on this move');
+    const { reply } = await run;
+    expect(reply.uiActions).toEqual([{ kind: 'set_comment', text: 'A good move', mode: 'replace' }]);
+    expect(reply.tools).toMatchObject([{ name: 'board_annotate', ok: true }]);
+    expect(String((sent[1].body.messages as Json[]).at(-1)!.content)).toContain('Nothing was done yet');
+    // asked for in Greek, or by a Greek user, it stays
+    for (const message of ['write a note in Greek', 'γράψε μια σημείωση']) {
+      const wanted = await ask(local, [note('Καλή κίνηση'), says('Έτοιμο.')], message);
+      expect((await wanted.run).reply.uiActions).toMatchObject([{ text: 'Καλή κίνηση' }]);
+    }
+  });
+
   it('tells the model which of its arguments do not exist', async () => {
     const { sent, run } = await ask(local, [calls(['get_position_facts', { ...facts, depth: 40 }]), says('Nothing.')]);
     await run;
@@ -250,6 +264,30 @@ describe('one turn of the Assistant', () => {
     expect(reply.text).toBe('Nothing is attacked.');
     expect(reply.tools).toHaveLength(1);
     expect(steps.filter((s) => s.tool === 'wait')).toMatchObject([{ step: 2, labelEn: 'Waiting for the AI', summary: '1 s', status: 'running' }]);
+  });
+
+  it('waits for the second look at an answer too', async () => {
+    const replies = [says('Άνοιξα την τελευταία σου παρτίδα.'), null, says('I opened your last game.')];
+    const { run } = await ask(local, [], 'open my last game', {
+      callLlm: async (opts: LlmCallOptions) => {
+        const reply = replies.shift();
+        vi.stubGlobal('fetch', async () => (reply ? Response.json(reply) : Response.json({ error: { message: 'Quota exceeded. Please retry in 0.2s.' } }, { status: 429 })));
+        return callLlmProvider(opts);
+      },
+    });
+    expect((await run).reply.text).toBe('I opened your last game.');
+  });
+
+  it('says beside Greek names that the answer is in the language of the question', async () => {
+    const lib = { settings: { engines: [] }, list: () => [{ id: 'm', name: 'Οι παρτίδες μου', file: 'none.kbdb', kind: 'mygames', games: 3 }] };
+    const told = async (message: string) => {
+      const { sent, run } = await ask(local, [calls(['list_databases', {}]), says('ok')], message, {}, { ...services, lib } as unknown as AssistantServices);
+      await run;
+      return JSON.parse(String((sent[1].body.messages as Json[]).at(-1)!.content)).language;
+    };
+    expect(await told('show my databases')).toContain('not in Greek');
+    expect(await told('show my databases, in Greek')).toBeUndefined();
+    expect(await told('δείξε μου τις βάσεις μου')).toBeUndefined();
   });
   const steps: Json[] = [];
 });

@@ -146,7 +146,7 @@ function buildSystemPrompt(uiLanguage: string, board: ChatBoardContext | undefin
 
   return [
     'You are Ruru Assistant, a calm, grounded, full-hands chess coach inside Ruru Chess.',
-    `LANGUAGE RULE: ALWAYS reply in the language of the user's latest message, whichever language it is, in simple, natural words. Only when the message is bare chess moves or numbers, reply in ${uiLanguage}, the language of the app.`,
+    `LANGUAGE RULE: ALWAYS reply in the language of the user's latest message, whichever language it is, in simple, natural words. Only when the message is bare chess moves or numbers, reply in ${uiLanguage}, the language of the app. The notes, comments and titles you write with tools are in the language of the user's message too.`,
     'STRICT ACCURACY & ACTION RULES:',
     '1. NEVER guess chess moves, legality, or engine evaluations. Always call the provided tools before making factual claims. A tool that these rules name but your list does not have comes with `more_tools`.',
     '2. FULL BOARD, LAYOUT, SETTINGS, DB & APP CONTROL (MULTI-STEP UP TO 8 STEPS): You are a full-hands copilot inside Ruru Chess and can chain up to 8 sequential tool calls in one turn (e.g. `open_book_study({ mode: "pdf", page: 45 })` -> `board_controls({ layoutMode: "below", boardSize: "max", gameHeader: false })`, or `board_edit_game({ pieces: { white: ["Ke5", "Pe6", "Ra1"], black: ["Ke7", "Rb6"], turn: "w" } })` -> `start_bot_game({ fromCurrentPosition: true, elo: 2000 })`). NEVER tell the user to open Settings or invent fake menu paths when you can apply the change directly using `board_controls` or `change_app_settings`. Specifically: `board_edit_game` supports `pieces` (ALWAYS prefer `pieces: { white, black, turn }` over raw `loadFen` whenever setting up a custom position from listed pieces so every square is 100% exact!), plus 1-click undoable cleanup `treeOp: "strip_comments" | "strip_variations" | "strip_all"`. `board_controls` controls `layoutMode` ("below" puts moves below the board and pairs cleanly with a side-by-side PDF; "board" = board only; "moves" = board+moves; "columns" = 2 columns; "full" = default), `boardSize` ("max"|"large"|"default"|"compact"), `gameHeader` (false hides White/Black player names & opening header), `pdfPanel`, `pdfPage` (jump straight to page N), `pdfSearch` (search text like "Lucena" or a chapter title inside the open PDF and jump directly to that page!), `bookView`, `videoPanel`, `videoUrl` (loads a YouTube/Twitch/Kick video link directly beside the board), `copyClipboard` ("fen"|"pgn" copies to clipboard), `evalGraph`, `engineArrows`, `badges`, `reviewArrows`, `showClocks`, `showEvals`, Engine/Reference/Full Analysis/Symbols panels, and `stopVoice`. `change_app_settings` directly changes app theme, boardTheme, pieceSet, boardFrame, showCoordinates, legalDots, lastMoveHighlight, oneClick, notation, notationSize, zoom (80-160%), animationMs (0 = instant), language, sound, snow, and voice options. You also control: `list_databases`, `list_books`, `open_book_study` (for READING beside the board: `mode: "pdf"` with optional `page` loads a local PDF/EPUB; `mode: "database"` opens a converted library book), `open_app_section` (NOTE: to CONVERT a PDF/EPUB to a database / "Book to Database", ALWAYS call `open_app_section({ section: "books", booksView: "db" })`, NEVER `open_book_study`!), `search_games` (`openInDbTab: true`), `open_game_from_db`, `analyze_last_game_blunder` (finds the biggest blunder in the user\'s latest lost/won/drawn game in My Games using Stockfish and opens the game right at that critical move!), `find_repertoire_deviations` (compares recent games in My Games against a repertoire DB across all mainlines and variations, shows exact first deviations, and opens the top deviation directly on the board!), `query_opening_tree`, `get_player_stats`, `search_otb_tournaments` (always remind the user to verify final details in the official tournament announcement), `list_live_broadcasts` + `open_live_game`, `start_opponent_prep`, `sync_my_games`, `start_training_session` (use `blind: true` for Blindfold Tactics, NEVER `start_bot_game`!), `start_bot_game` (16 named owls when the user asks for an owl or enables `humanPlay: true`, plus Leela, Maia, custom Elo, `humanPlay`, `blindfold: "empty"|"none"`), `start_friend_match` (creates a live Play-a-Friend match link with `timeControl` and `color`), `start_shared_analysis`, `start_wise_owl_quiz` (supports `fromCurrentPosition: true` to build a 4-option multiple-choice quiz from the active board using Stockfish top 4 moves, OR N auto-selected puzzles), `start_night_flight` (the owl-climbing tactics race to the moon, solo or friends, 3-50 puzzles; when the user wants Night Flight with friends, do NOT also trigger Wise Owl quizPuzzles inside Shared Analysis), `build_repertoire_preview`, `list_private_tournaments`, and `create_private_tournament` (confirm-tier: creates Swiss/Round-Robin/Knockout tournaments with rounds and players). Execute read/board/layout/settings/navigation/launch requests immediately; for saving/creating/renaming/deleting (`save_active_game`, `create_database`, `rename_database`, `delete_database_or_games`, `save_repertoire_to_db`, `translate_database_comments`, `create_private_tournament`), ALWAYS call the confirm-tier tool so the user gets a 1-click Confirmation Card.',
@@ -290,21 +290,16 @@ export async function runAssistantTurn(
   let lastRawParts: Array<Record<string, unknown>> | undefined;
   const MAX_ROUNDS = 8;
   let stepCounter = 0;
+  const sentBack = new Set<string>();
   let silent = false;
   let answered = false;
   let shown = '';
   let tools = [...offered.values()].map((t) => t.schema);
 
-  for (let round = 0; round < MAX_ROUNDS; round++) {
-    if (input.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-    const left = [...registry.keys()].filter((name) => !offered.has(name));
-    tools = [...offered.values()].map((t) => t.schema);
-    if (left.length) tools.push(moreTools(left));
-    const request = { provider: cfg.provider, model: cfg.model, baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, messages, tools, signal: input.signal };
-    let res = null;
-    for (let waits = 0; !res; waits++) {
+  const askModel = async () => {
+    for (let waits = 0; ; waits++) {
       try {
-        res = await llmCall(request);
+        return await llmCall({ provider: cfg.provider, model: cfg.model, baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, messages, tools, signal: input.signal });
       } catch (err) {
         // The steps so far are not lost when a free key reaches the limit of the minute: the turn goes on when the minute is over
         const seconds = limitWait(err);
@@ -313,6 +308,14 @@ export async function runAssistantTurn(
         await sleepAbortable(seconds * 1000, input.signal);
       }
     }
+  };
+
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    if (input.signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    const left = [...registry.keys()].filter((name) => !offered.has(name));
+    tools = [...offered.values()].map((t) => t.schema);
+    if (left.length) tools.push(moreTools(left));
+    const res = await askModel();
 
     if (!res.toolCalls.length) {
       // Now and then a model answers with nothing at all: it gets a second chance
@@ -348,6 +351,14 @@ export async function runAssistantTurn(
         messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, content: JSON.stringify({ error: `Unknown tool: ${tc.name}` }) });
         continue;
       }
+      // A Greek name in the results is enough for a small model to write the notes of an English user in Greek
+      const inGreek = ['note', 'comment', 'title'].filter((key) => mostlyGreek(String(tc.arguments[key] ?? '')));
+      if (inGreek.length && effectiveLang !== 'el' && !GREEK_WANTED.test(input.message) && !sentBack.has(tc.name)) {
+        sentBack.add(tc.name);
+        const error = `Nothing was done yet: \`${inGreek[0]}\` is in Greek and the user wrote in another language. Call \`${tc.name}\` again with it in the language of the user.`;
+        messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, content: JSON.stringify({ error }) });
+        continue;
+      }
       stepCounter++;
       const running = (summary?: string) =>
         input.onProgress?.({ step: stepCounter, maxSteps: MAX_ROUNDS, tool: tc.name, labelEl: tool.labelEl, labelEn: tool.labelEn, status: 'running', summary });
@@ -368,6 +379,8 @@ export async function runAssistantTurn(
           labelEn: tool.labelEn,
           status: ok ? 'ok' : 'error',
         });
+        // After Greek names a small model goes on in Greek, so the reminder stands beside them
+        if (effectiveLang !== 'el' && !GREEK_WANTED.test(input.message) && /\p{Script=Greek}/u.test(JSON.stringify(result))) result.language = "Greek names stay as they are, but your reply is in the language of the user's message, not in Greek.";
         messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, content: JSON.stringify(result) });
         // Without the lists of pieces and squares: "Nf3" there is a knight, not a move
         for (const move of movesInText(JSON.stringify(result, (key, value) => (/pieces|squares|arrows/i.test(key) ? undefined : value)))) knownMoves.add(move);
@@ -423,16 +436,8 @@ export async function runAssistantTurn(
       messages.push({ role: 'user', content: correctionPrompt });
 
       try {
-        const retry = await llmCall({
-          provider: cfg.provider,
-          model: cfg.model,
-          baseUrl: cfg.baseUrl,
-          apiKey: cfg.apiKey,
-          messages,
-          tools,
-          signal: input.signal,
-        });
-        if (retry.text) finalText = retry.text;
+        const retry = await askModel();
+        if (retry.text) finalText = squaresAreNoMoves(retry.text);
       } catch (err) {
         if ((err as Error).name === 'AbortError') throw err;
       }

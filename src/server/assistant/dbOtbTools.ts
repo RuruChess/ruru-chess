@@ -1467,13 +1467,13 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
       schema: {
         name: 'find_repertoire_deviations',
         description:
-          'Compares the user\'s played games (default "My Games") against EVERY mainline and variation in a chosen opening repertoire database. Finds the exact move where each game first deviated, who deviated (us vs opponent), the actual move played vs the prepared repertoire continuations, and opens the top deviation directly at that position on the board!',
+          'Compares the user\'s played games (default "My Games") against EVERY mainline and variation in a chosen opening repertoire database. Finds the exact move where each game first deviated, who deviated (us vs opponent), the actual move played vs the prepared repertoire continuations, and opens the top deviation directly at that position on the board. Answers "where did I leave my repertoire" and "when do I go out of book".',
         parameters: {
           type: 'object',
           properties: {
             repertoireDbName: {
               type: 'string',
-              description: 'Name (or partial match) of the repertoire database to compare against (e.g. "Ruy Lopez", "Cozio", "London")',
+              description: 'Name (or partial match) of the repertoire database to compare against (e.g. "Ruy Lopez", "Cozio", "London"). Leave it out when the user names none: the tool finds it',
             },
             repertoireDbId: { type: 'string', description: 'Exact ID of the repertoire database if known' },
             gamesDbName: { type: 'string', description: 'Optional games database name (defaults to My Games)' },
