@@ -901,3 +901,204 @@
   color: var(--muted);
   font-size: 13.5px;
 }
+
+/* ---- the first page: pictures of the cards ---- */
+.book-page {
+  display: grid;
+  flex: none;
+  gap: 5%;
+  align-content: center;
+  width: calc(var(--card-h) * 0.48);
+  height: calc(var(--card-h) * 0.72);
+  padding: 0 calc(var(--card-h) * 0.05);
+  border: 1px solid #b9c6da;
+  border-radius: 2px 5px 5px 2px;
+  background: linear-gradient(90deg, rgb(20 40 80 / 0.12), transparent 9%) #fff;
+  box-shadow: 0 6px 18px rgb(20 40 80 / 0.18);
+}
+.book-page > i {
+  height: 3px;
+  border-radius: 2px;
+  background: #a9b8cd;
+}
+.book-page > i:nth-child(3),
+.book-page > i:last-child {
+  width: 62%;
+}
+.book-page > .imp-corner {
+  justify-self: center;
+  border: 1px solid #8a6a48;
+}
+.book-page > .imp-corner > span {
+  width: calc(var(--card-h) * 0.095);
+  height: calc(var(--card-h) * 0.095);
+}
+.hub-art.is-reading,
+.hub-art.is-rows {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: auto;
+}
+.hub-art.is-reading {
+  gap: calc(var(--card-h) * 0.07);
+  padding-left: calc(var(--card-h) * 0.06);
+}
+.hub-art.is-reading > .imp-corner {
+  align-self: stretch;
+}
+.hub-art.is-reading > .book-click {
+  position: absolute;
+  top: 58%;
+  left: calc(var(--card-h) * 0.36);
+  fill: #fff;
+  color: var(--accent);
+}
+.hub-art.is-rows {
+  gap: calc(var(--card-h) * 0.1);
+  padding: 0 calc(var(--card-h) * 0.1);
+}
+.book-rows {
+  display: grid;
+  overflow: hidden;
+  width: 178px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+  font-size: 11.5px;
+  line-height: 1;
+}
+.book-rows > span {
+  display: flex;
+  gap: 8px;
+  overflow: hidden;
+  padding: 8px 10px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.book-rows > span + span {
+  border-top: 1px solid var(--border);
+}
+.book-rows b {
+  color: var(--accent-text);
+}
+
+/* ---- the first page: the shelf ---- */
+.hub-shelf > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+.hub-shelf > header h2 {
+  flex: 1;
+  margin: 0;
+}
+.hub-shelf > header h2 > span {
+  margin-left: 4px;
+  color: var(--muted);
+  font-weight: var(--fw-medium);
+}
+.hub-find {
+  position: relative;
+}
+.hub-find > svg {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  color: var(--muted);
+  transform: translateY(-50%);
+}
+.hub-find > input {
+  width: 220px;
+  padding-left: 32px;
+}
+.hub-covers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
+  gap: 20px 22px;
+}
+.hub-cover {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  white-space: normal;
+}
+.hub-cover-face {
+  position: relative;
+  display: block;
+  aspect-ratio: 5 / 7;
+  overflow: hidden;
+  padding: 16px 12px 12px 22px;
+  border-radius: 3px 8px 8px 3px;
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0.28) 0 9px, rgb(255 255 255 / 0.16) 9px 10px, transparent 10px),
+    linear-gradient(160deg, rgb(255 255 255 / 0.14), transparent 55%),
+    var(--c);
+  box-shadow: 0 3px 8px rgb(10 20 40 / 0.22);
+  color: #fff;
+  transition:
+    transform var(--dur),
+    box-shadow var(--dur);
+}
+.hub-cover:hover .hub-cover-face,
+.hub-cover:focus-visible .hub-cover-face {
+  box-shadow: 0 10px 20px rgb(10 20 40 / 0.3);
+  transform: translateY(-4px);
+}
+.hub-cover-face b {
+  display: -webkit-box;
+  position: relative;
+  overflow: hidden;
+  font:
+    600 15px/1.28 Georgia,
+    'Times New Roman',
+    serif;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+.hub-cover-face i {
+  position: absolute;
+  right: 6px;
+  bottom: -6px;
+  color: rgb(255 255 255 / 0.2);
+  font:
+    normal 72px/1 'Segoe UI Symbol',
+    'Apple Symbols',
+    'DejaVu Sans',
+    sans-serif;
+}
+.hub-cover small {
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.hub-more {
+  display: block;
+  margin: 18px auto 0;
+}
+.imp-hub > .kb-drop {
+  margin-top: 26px;
+}
+@media (max-width: 1180px) {
+  .hub-art.is-rows > .book-page {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .hub-find,
+  .hub-find > input {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hub-cover:hover .hub-cover-face {
+    transform: none;
+  }
+}

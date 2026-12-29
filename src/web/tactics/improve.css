@@ -4,7 +4,7 @@
  * The Tactics root is `.tx.txk`: keeps `.tx` rules while inheriting tokens from `styles.css`.
  */
 
-/* ---- The hub: five cards ---- */
+/* ---- The hub: cards as tall as the window allows (`--rows`: how many rows of them) ---- */
 .imp-hub-wrap {
   flex: 1;
   min-height: 0;
@@ -12,7 +12,7 @@
 }
 .imp-hub {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1240px;
   margin: 0 auto;
   padding: var(--sp-8) var(--sp-8) 44px;
 }
@@ -27,14 +27,15 @@
   font-size: 14px;
 }
 .imp-hub-grid {
+  --card-h: clamp(150px, calc((100vh - 290px) / var(--rows)), 208px);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 16px;
 }
 .imp-hub-grid > .imp-card {
   display: flex;
   align-items: stretch;
-  min-height: 150px;
+  min-height: var(--card-h);
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -68,7 +69,7 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: var(--fw-semibold);
   line-height: 1.2;
 }
@@ -78,24 +79,28 @@
 }
 .imp-card-desc {
   color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.4;
+  font-size: 14px;
+  line-height: 1.45;
 }
 .imp-card-progress {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
+  gap: 2px 0;
   min-height: 18px;
-  margin-top: 4px;
+  /* the dot of the first in each line is cut away at the left edge */
+  margin: 4px 0 0 -20px;
+  clip-path: inset(0 0 0 20px);
   color: var(--text-2);
   font-size: 12.5px;
   font-weight: var(--fw-medium);
 }
-.imp-card-progress > span + span::before {
+.imp-card-progress > span::before {
   content: '·';
-  margin-right: 8px;
+  display: inline-block;
+  width: 20px;
   color: var(--muted);
+  text-align: center;
 }
 .imp-card-progress > .is-due {
   color: var(--accent-text);
@@ -106,6 +111,9 @@
   align-items: center;
   gap: var(--sp-2);
 }
+.imp-part::before {
+  margin-right: calc(-1 * var(--sp-2));
+}
 .imp-part > i {
   width: 72px;
   height: 4px;
@@ -113,6 +121,7 @@
   background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 0 / var(--at) 100% var(--border);
 }
 .imp-corner {
+  position: relative;
   display: grid;
   flex: none;
   grid-auto-rows: 1fr;
@@ -122,7 +131,7 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 37px;
+  width: calc(var(--card-h) / 4);
   color: #2b1a0c;
   font-size: var(--fs-sm);
   font-weight: 700;
@@ -133,14 +142,26 @@
   width: 100%;
   height: 100%;
 }
-/* the pictures that are not a board ("Play", "Books") */
+.imp-corner-arrow {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: #ffd447;
+  stroke: #ffd447;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.45));
+}
+.imp-corner-arrow .head {
+  stroke: none;
+}
+/* the pictures that are not a board ("Play") */
 .hub-art {
   position: relative;
   display: grid;
   flex: none;
   place-items: center;
   align-content: center;
-  width: 186px;
+  width: calc(var(--card-h) * 1.25);
   overflow: hidden;
   border-left: 1px solid var(--border);
   background: color-mix(in srgb, var(--accent) 13%, var(--panel));
@@ -158,18 +179,21 @@
   height: 100%;
 }
 .hub-art.is-owls {
-  grid-template-columns: 60px 60px;
+  --owl: calc(var(--card-h) * 0.4);
+  grid-template-columns: var(--owl) var(--owl);
   justify-content: center;
-  gap: 8px 12px;
+  gap: 8px 14px;
 }
 .hub-art.is-owls > i {
-  width: 60px;
-  height: 60px;
+  width: var(--owl);
+  height: var(--owl);
 }
 .hub-art.is-cup {
   background: color-mix(in srgb, #e0a82e 24%, var(--panel));
 }
 .hub-art.is-cup svg {
+  width: auto;
+  height: calc(var(--card-h) * 0.82);
   fill: none;
   stroke: #a9782a;
   stroke-width: 2.4;
@@ -193,33 +217,34 @@
 }
 .hub-art.is-night > b {
   position: absolute;
-  top: 18px;
-  right: 22px;
-  width: 38px;
-  height: 38px;
+  top: 12%;
+  right: 12%;
+  width: calc(var(--card-h) * 0.25);
+  height: calc(var(--card-h) * 0.25);
   border-radius: 50%;
   background: #f8ecc0;
   box-shadow: 0 0 22px rgba(248, 236, 192, 0.55);
 }
 .hub-art.is-night > i {
   position: absolute;
-  bottom: 18px;
-  left: 24px;
-  width: 62px;
-  height: 62px;
+  bottom: 12%;
+  left: 13%;
+  width: calc(var(--card-h) * 0.42);
+  height: calc(var(--card-h) * 0.42);
   border-width: 2px;
 }
 .hub-art.is-night > i + i {
-  bottom: 44px;
-  left: 98px;
-  width: 46px;
-  height: 46px;
+  bottom: 30%;
+  left: 53%;
+  width: calc(var(--card-h) * 0.31);
+  height: calc(var(--card-h) * 0.31);
 }
 @media (max-width: 980px) {
   .imp-hub {
     padding: var(--sp-5) var(--sp-4) 36px;
   }
   .imp-hub-grid {
+    --card-h: 150px;
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -236,7 +261,7 @@
 }
 .hub-shelf h2 {
   margin: 0 0 10px;
-  font-size: 16px;
+  font-size: 17px;
 }
 .hub-books {
   display: grid;

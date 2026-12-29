@@ -14,6 +14,7 @@ import { api } from '../api.ts';
 import { useCommandScope, type Command } from '../commands.ts';
 import { Crumb } from '../components/ui/Crumb.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
+import { BoardCorner } from '../components/Hub.tsx';
 import { L, Lv } from '../i18n.ts';
 import { playServer } from '../online/server.ts';
 import { BotAvatar } from '../play/PlayGame.tsx';
@@ -91,7 +92,10 @@ const ON_THE_WAY = [
   { id: 'e', owl: 'endgame', at: 0.74 },
 ].map((f) => ({ ...f, name: '', mood: 'happy' as const }));
 
-/** Decorative right-side scene for Wise Owl: glowing owl, 4 luminous A/B/C/D option tiles, and mini chess board. */
+/**
+ * Picture of Wise Owl: an owl, the question on a board and the four answers. A real question: Black has just taken the
+ * queen (1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 Bxd1), and 6. Bxf7+ Ke7 7. Nd5 is mate.
+ */
 function WiseOwlArt() {
   return (
     <span className="game-art is-quiz" aria-hidden>
@@ -101,7 +105,7 @@ function WiseOwlArt() {
       <span className="quiz-art-opts">
         <span className="quiz-art-tile">
           <b>A</b>
-          <i>Nf3</i>
+          <i>Nxd1</i>
         </span>
         <span className="quiz-art-tile is-right">
           <b>B</b>
@@ -117,18 +121,9 @@ function WiseOwlArt() {
           <i>O-O</i>
         </span>
       </span>
-      <svg className="quiz-art-board" viewBox="0 0 80 80">
-        {Array.from({ length: 16 }, (_, i) => {
-          const r = Math.floor(i / 4);
-          const c = i % 4;
-          const dark = (r + c) % 2 === 1;
-          return <rect key={i} x={c * 20} y={r * 20} width="20" height="20" fill={dark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'} />;
-        })}
-        <rect x="20" y="40" width="20" height="20" fill="rgba(255,212,71,0.28)" />
-        <rect x="60" y="0" width="20" height="20" fill="rgba(74,222,128,0.34)" />
-        <line x1="30" y1="50" x2="66" y2="14" stroke="#ffd447" strokeWidth="3.2" strokeLinecap="round" />
-        <polygon points="71,9 61,11 69,19" fill="#ffd447" />
-      </svg>
+      <span className="quiz-art-board">
+        <BoardCorner rows={['.qkbn', 'p..p.', '.p..p', '..N..', 'B.P..']} file={2} rank={8} marks={['c4', 'f7']} arrow />
+      </span>
     </span>
   );
 }

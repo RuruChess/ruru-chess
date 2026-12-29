@@ -1,5 +1,6 @@
 /**
- * "Books" opens on a page of cards (components/Hub.tsx) with the books read last, and has two parts:
+ * "Books" opens on a page of cards (components/Hub.tsx) with the books read last and a shelf of the books already in
+ * Databases (or, before the first one, the place to drop a book), and has two parts:
  * - "Study with PDF": board alongside the PDF book (PdfPanel), for any digital or scanned PDF.
  * - "Book to Database": converts a PDF or EPUB chess book into a new database in Databases, with all moves,
  *   variations, sub-variations, comments, plan arrows, and weakness circles (server: books/import.ts).
@@ -7,8 +8,8 @@
  *   server. Design: mockups/book-screen.html (first screen using .kb-* classes from styles.css).
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { BookOpen, Bot, Check, ChevronRight, Crop, Database, FileInput, FileText, FolderOpen, GitBranch, Info, Lock, ScanLine, ScanSearch, Upload, X } from 'lucide-react';
-import { ApiError, api, onServerEvent } from '../api.ts';
+import { BookOpen, Bot, Check, ChevronRight, Crop, Database, FileInput, FileText, FolderOpen, GitBranch, Info, Lock, MousePointerClick, ScanLine, ScanSearch, Search, Upload, X } from 'lucide-react';
+import { ApiError, api, onServerEvent, type DbInfo } from '../api.ts';
 import { L, Lv, fmtBytes, fmtNum, localizeServer } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { START_FEN } from '../../core/chess.ts';
@@ -17,7 +18,7 @@ import type { BookIssue, BookLevel, BookVerdict } from '../../core/bookquality.t
 import { useAssistantStore } from '../assistant/store.ts';
 import { forgetBook, recentBooks, type RecentBook } from '../books/recentBooks.ts';
 import { ScanPack } from '../books/ScanPack.tsx';
-import { Hub, HubNav, type HubItem } from '../components/Hub.tsx';
+import { BoardCorner, Hub, HubNav, type HubItem } from '../components/Hub.tsx';
 import { triggerScreenSnip, useCanScreenSnip } from '../components/ScreenSnip.tsx';
 import { setUiLater } from '../tactics/store.ts';
 import type { BooksView } from '../uiPrefs.ts';
@@ -184,25 +185,48 @@ function Reading({ onOpen }: { onOpen: (b: RecentBook) => void }) {
   );
 }
 
-const PAGE = (
-  <g>
-    <rect x="1" y="1" width="64" height="84" rx="4" fill="#fff" stroke="#b9c6da" />
-    <path d="M10 13h46M10 21h46M10 29h34" stroke="#9fb0c8" strokeWidth="3" strokeLinecap="round" />
-    <rect x="14" y="38" width="38" height="38" fill="#e7c48f" />
-    <path d="M23.5 38h9.5v38h-9.5zM42.5 38h9.5v38h-9.5z" fill="#a5683a" />
-    <path d="M14 47.5h38v9.5h-38zM14 66.5h38v9.5h-38z" fill="#e7c48f" />
-    <path d="M14 47.5h9.5v9.5h-9.5zM33 47.5h9.5v9.5h-9.5zM14 66.5h9.5v9.5h-9.5zM33 66.5h9.5v9.5h-9.5z" fill="#a5683a" />
-  </g>
+/** A page of a book with a diagram: the same corner of the board as beside it. */
+const BookPage = () => (
+  <span className="book-page">
+    <i />
+    <i />
+    <i />
+    <BoardCorner {...DIAGRAM} />
+    <i />
+    <i />
+  </span>
 );
+const DIAGRAM = { rows: ['..k.', 'p..p', '.pN.', '..P.'], file: 0, rank: 8, marks: [] };
+
+/** What is written in a database made from a book. */
+const LINES = ['1. e4 e5 2. Nf3 Nc6 3. Bb5', '1. d4 d5 2. c4 e6 3. Nc3', '1. e4 c5 2. Nf3 d6 3. d4', '1. c4 e5 2. Nc3 Nf6 3. g3', '1. d4 Nf6 2. c4 g6 3. Nc3'];
+
+/** Where a book is dropped or picked. */
+function DropBook({ over, onPick }: { over: boolean; onPick: () => void }) {
+  return (
+    <div className={over ? 'kb-drop over' : 'kb-drop'}>
+      <span className="kb-drop-ic">
+        <Upload size={30} aria-hidden />
+      </span>
+      <h2>{over ? L('Άφησε το βιβλίο εδώ', 'Drop the book here') : L('Σύρε ένα PDF ή EPUB εδώ', 'Drag a PDF or EPUB here')}</h2>
+      <p>{L('ή', 'or')}</p>
+      <button type="button" className="kb-btn primary lg" onClick={onPick}>
+        <FolderOpen aria-hidden />
+        {L('Διάλεξε PDF ή EPUB…', 'Choose PDF or EPUB…')}
+      </button>
+      <p className="kb-drop-hint">{L('Καλύτερα ψηφιακά PDF και EPUB · τα σκαναρισμένα είναι πειραματικά', 'Digital PDFs and EPUBs work best · scanned books are experimental')}</p>
+    </div>
+  );
+}
 
 export function BooksWindow({ active }: { active: boolean }) {
   const openTab = useApp((st) => st.openTab);
   const canScreenSnip = useCanScreenSnip();
   const toast = useApp((st) => st.toast);
-  const inDatabases = useApp((st) => st.library.filter((d) => d.origin === 'book').length);
+  const books = useBooks();
   const view = useApp((s) => s.booksView);
   const show = (v: BooksView | null) => useApp.setState({ booksView: v });
-  const dropOn = active && view === 'db';
+  const dropOn = active && view !== 'study';
   const [pdf, setPdf] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -246,7 +270,7 @@ export function BooksWindow({ active }: { active: boolean }) {
     };
   }, []);
 
-  // Drag-and-drop a PDF or EPUB anywhere on the window while "Book to Database" is visible. Elsewhere the file is
+  // Drag-and-drop a PDF or EPUB anywhere on the window, except beside the board. Elsewhere the file is
   // ignored: without preventDefault the browser would navigate to the dropped file.
   useEffect(() => {
     let depth = 0;
@@ -272,7 +296,7 @@ export function BooksWindow({ active }: { active: boolean }) {
       depth = 0;
       setDragging(false);
       const list = [...(e.dataTransfer?.files ?? [])];
-      if (dropOn) acceptPdf(list.find(isBook) ?? list[0], setPdf);
+      if (dropOn) acceptPdf(list.find(isBook) ?? list[0], take);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragleave', leave);
@@ -286,6 +310,12 @@ export function BooksWindow({ active }: { active: boolean }) {
       setDragging(false);
     };
   }, [dropOn]);
+
+  /** a book for the database: its form is in "Book to database" */
+  function take(f: File) {
+    setPdf(f);
+    show('db');
+  }
 
   const start = async () => {
     if (!pdf) return;
@@ -362,10 +392,10 @@ export function BooksWindow({ active }: { active: boolean }) {
         </>
       ),
       art: (
-        <span className="hub-art" aria-hidden>
-          <svg width="66" height="86" viewBox="0 0 66 86">
-            {PAGE}
-          </svg>
+        <span className="hub-art is-reading" aria-hidden>
+          <BookPage />
+          <MousePointerClick className="book-click" size={30} />
+          <BoardCorner {...DIAGRAM} />
         </span>
       ),
     },
@@ -380,22 +410,23 @@ export function BooksWindow({ active }: { active: boolean }) {
           <span>{Lv('σελίδα {n} από {total}', 'page {n} of {total}', { n: newest.page, total: newest.pages })}</span>
         </>
       ) : (
-        inDatabases > 0 && (
+        books.length > 0 && (
           <span>
-            {L('Τα βιβλία σου', 'Your books')} {fmtNum(inDatabases)}
+            {L('Τα βιβλία σου', 'Your books')} {fmtNum(books.length)}
           </span>
         )
       ),
       art: (
-        <span className="hub-art" aria-hidden>
-          <svg width="132" height="86" viewBox="0 0 132 86">
-            <g transform="translate(0 8) scale(.8)">{PAGE}</g>
-            <g fill="none" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M61 43h16m-6-6 6 6-6 6" />
-              <path d="M88 24v38c0 5 9 8 19 8s19-3 19-8V24M88 43c0 5 9 8 19 8s19-3 19-8" />
-              <ellipse cx="107" cy="24" rx="19" ry="8" />
-            </g>
-          </svg>
+        <span className="hub-art is-rows" aria-hidden>
+          <BookPage />
+          <span className="book-rows">
+            {LINES.map((line, i) => (
+              <span key={line}>
+                <b>{i + 1}</b>
+                {line}
+              </span>
+            ))}
+          </span>
         </span>
       ),
     },
@@ -414,6 +445,7 @@ export function BooksWindow({ active }: { active: boolean }) {
           guide="books"
         >
           <Reading onOpen={(b) => void resume(b)} />
+          {!dragging && books.length > 0 ? <Covers books={books} fresh={fresh} /> : <DropBook over={dragging} onPick={pick} />}
         </Hub>
       )}
 
@@ -534,25 +566,12 @@ export function BooksWindow({ active }: { active: boolean }) {
               accept=".pdf,.epub,application/pdf,application/epub+zip"
               hidden
               onChange={(e) => {
-                acceptPdf(e.target.files?.[0], setPdf);
+                acceptPdf(e.target.files?.[0], take);
                 e.target.value = '';
               }}
             />
 
-            {showDrop && (
-              <div className={dragging ? 'kb-drop over' : 'kb-drop'}>
-                <span className="kb-drop-ic">
-                  <Upload size={30} aria-hidden />
-                </span>
-                <h2>{dragging ? L('Άφησε το βιβλίο εδώ', 'Drop the book here') : L('Σύρε ένα PDF ή EPUB εδώ', 'Drag a PDF or EPUB here')}</h2>
-                <p>{L('ή', 'or')}</p>
-                <button type="button" className="kb-btn primary lg" onClick={pick}>
-                  <FolderOpen aria-hidden />
-                  {L('Διάλεξε PDF ή EPUB…', 'Choose PDF or EPUB…')}
-                </button>
-                <p className="kb-drop-hint">{L('Καλύτερα ψηφιακά PDF και EPUB · τα σκαναρισμένα είναι πειραματικά', 'Digital PDFs and EPUBs work best · scanned ones are experimental')}</p>
-              </div>
-            )}
+            {showDrop && <DropBook over={dragging} onPick={pick} />}
 
             {!hasOffer && <ScanPack variant="hint" />}
 
@@ -953,7 +972,7 @@ function Verdict({ v }: { v: BookVerdict }) {
   );
 }
 
-const COVERS = ['#2b4c7e', '#3d5a80', '#7a2e3a', '#2f6b4f', '#9a6b1f', '#1f6f78'];
+const COVERS = ['#2b4c7e', '#8a4a24', '#7a2e3a', '#2f6b4f', '#94661d', '#1f6f78', '#5a4080', '#3f4a5c'];
 const SKIP = new Set(['the', 'a', 'an', 'of', 'on', 'and', 'with', 'for', 'to', 'in', 'pdf']);
 
 /** Two initials for the book "cover" (skipping leading articles). */
@@ -966,44 +985,110 @@ function initials(name: string): string {
     .join('');
 }
 
-function coverColor(name: string): string {
+function hash(name: string): number {
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return COVERS[h % COVERS.length];
+  return h;
 }
 
-/** "Your books": Library databases imported from books (origin: 'book'), newest first. */
-function Shelf({ fresh }: { fresh: Set<string> }) {
+const coverColor = (name: string) => COVERS[hash(name) % COVERS.length];
+
+/** The databases made from books, the one used last first. */
+function useBooks(): DbInfo[] {
   const library = useApp((s) => s.library);
-  const openTab = useApp((s) => s.openTab);
-  const books = useMemo(() => library.filter((d) => d.origin === 'book').sort((a, b) => b.created - a.created), [library]);
+  const used = (d: DbInfo) => Math.max(d.created, d.lastOpened ?? 0);
+  return useMemo(() => library.filter((d) => d.origin === 'book').sort((a, b) => used(b) - used(a)), [library]);
+}
+
+const openBook = (d: DbInfo) => useApp.getState().openTab({ id: `db-${d.id}`, kind: 'db', dbId: d.id, title: d.name });
+const gamesOf = (d: DbInfo) => (d.games === 1 ? L(`${fmtNum(d.games)} παρτίδα`, `${fmtNum(d.games)} game`) : L(`${fmtNum(d.games)} παρτίδες`, `${fmtNum(d.games)} games`));
+
+/** "All in Databases" */
+function AllBooks() {
   const all = () => {
     const ui = (useApp.getState().settings?.ui ?? {}) as Record<string, unknown>;
     setUiLater({ library: { ...((ui.library ?? {}) as Record<string, unknown>), filter: 'books' } });
-    openTab({ id: 'library', kind: 'library', title: 'Βάσεις' });
+    useApp.getState().openTab({ id: 'library', kind: 'library', title: 'Βάσεις' });
   };
+  return (
+    <button type="button" className="kb-link" onClick={all}>
+      {L('Όλα στις Βάσεις', 'All in Databases')}
+      <ChevronRight aria-hidden />
+    </button>
+  );
+}
+
+/** How many covers the shelf has before "Show all". */
+const ON_SHELF = 14;
+const PIECES = '♞♝♜♛♚';
+
+/** The shelf on the first page: the books of the user with their covers. */
+function Covers({ books, fresh }: { books: DbInfo[]; fresh: Set<string> }) {
+  const [find, setFind] = useState('');
+  const [all, setAll] = useState(false);
+  const words = find.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const found = words.length ? books.filter((d) => words.every((w) => d.name.toLocaleLowerCase().includes(w))) : books;
+  const shown = all || words.length ? found : found.slice(0, ON_SHELF);
+  return (
+    <section className="hub-shelf">
+      <header>
+        <h2>
+          {L('Τα βιβλία σου', 'Your books')} <span className="tnum">{fmtNum(books.length)}</span>
+        </h2>
+        {books.length > ON_SHELF && (
+          <label className="hub-find">
+            <Search size={15} aria-hidden />
+            <input className="kb-input" value={find} placeholder={L('Βρες βιβλίο…', 'Find a book…')} aria-label={L('Βρες βιβλίο…', 'Find a book…')} onChange={(e) => setFind(e.target.value)} />
+          </label>
+        )}
+        <AllBooks />
+      </header>
+      {shown.length > 0 ? (
+        <div className="hub-covers">
+          {shown.map((d) => (
+            <button key={d.id} type="button" className="hub-cover" title={d.name} onClick={() => openBook(d)}>
+              <span className="hub-cover-face" style={{ '--c': coverColor(d.name) } as CSSProperties}>
+                <b>{d.name}</b>
+                <i aria-hidden>{PIECES[hash(d.name) % PIECES.length]}</i>
+              </span>
+              <small className="tnum">
+                {gamesOf(d)} {fresh.has(d.id) && <span className="kb-pill ok">{L('Νέο', 'New')}</span>}
+              </small>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">{L('Κανένα βιβλίο δεν ταιριάζει.', 'No book matches.')}</p>
+      )}
+      {found.length > shown.length && (
+        <button type="button" className="kb-btn ghost hub-more" onClick={() => setAll(true)}>
+          {Lv('Δείξε και τα {n}', 'Show all {n}', { n: found.length })}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** "Your books" beside "Book to database". */
+function Shelf({ fresh }: { fresh: Set<string> }) {
+  const books = useBooks();
   return (
     <aside className="kb-card books-shelf" aria-label={L('Τα βιβλία σου', 'Your books')}>
       <div className="books-shelf-h">
         <h2>{L('Τα βιβλία σου', 'Your books')}</h2>
-        {books.length > 0 && (
-          <button type="button" className="kb-link" onClick={all}>
-            {L('Όλα στις Βάσεις', 'All in Databases')}
-            <ChevronRight aria-hidden />
-          </button>
-        )}
+        {books.length > 0 && <AllBooks />}
       </div>
       {books.length ? (
         <ul>
           {books.map((d) => (
             <li key={d.id}>
-              <button type="button" className="books-item" onClick={() => openTab({ id: `db-${d.id}`, kind: 'db', dbId: d.id, title: d.name })}>
+              <button type="button" className="books-item" onClick={() => openBook(d)}>
                 <span className="books-cover" style={{ '--c': coverColor(d.name) } as CSSProperties} aria-hidden>
                   {initials(d.name)}
                 </span>
                 <span className="books-bt">
                   <b title={d.name}>{d.name}</b>
-                  <span>{d.games === 1 ? L(`${fmtNum(d.games)} παρτίδα`, `${fmtNum(d.games)} game`) : L(`${fmtNum(d.games)} παρτίδες`, `${fmtNum(d.games)} games`)}</span>
+                  <span>{gamesOf(d)}</span>
                 </span>
                 {fresh.has(d.id) ? <span className="kb-pill ok">{L('Νέο', 'New')}</span> : <ChevronRight className="books-chev" aria-hidden />}
               </button>

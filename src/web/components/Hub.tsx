@@ -46,7 +46,7 @@ export function Hub<T extends string>({
           <h1 className="kb-title">{title}</h1>
           <p className="muted">{note}</p>
         </header>
-        <div className="imp-hub-grid">
+        <div className="imp-hub-grid" style={{ ['--rows' as string]: Math.ceil(items.length / 2) }}>
           {items.map(({ id, icon: Icon, name, text, progress, art, guide: at }) => (
             <button key={id} type="button" className={`imp-card is-${id}`} data-guide={at} onClick={() => onOpen(id)}>
               <span className="imp-card-txt">
@@ -122,10 +122,12 @@ export interface Corner {
   marks: string[];
   /** write the names of the marked squares */
   named?: boolean;
+  /** an arrow from the first marked square to the second */
+  arrow?: boolean;
 }
 
 /** The corner of a real board on a card, with the board and pieces of the user. */
-export function BoardCorner({ rows, file, rank, marks, named }: Corner) {
+export function BoardCorner({ rows, file, rank, marks, named, arrow }: Corner) {
   const boardTheme = useApp((s) => s.settings?.boardTheme);
   const pieceSet = useApp((s) => s.settings?.pieceSet) ?? 'cburnett';
   const theme = BOARD_THEMES[boardTheme ?? DEFAULT_BOARD_THEME] ?? BOARD_THEMES[DEFAULT_BOARD_THEME];
@@ -147,6 +149,20 @@ export function BoardCorner({ rows, file, rank, marks, named }: Corner) {
           );
         }),
       )}
+      {arrow && <CornerArrow w={rows[0].length} h={rows.length} at={marks.map((m) => [m.charCodeAt(0) - 96 - file - 0.5, rank - Number(m[1]) + 0.5])} />}
     </span>
+  );
+}
+
+function CornerArrow({ w, h, at: [[x1, y1], [x2, y2]] }: { w: number; h: number; at: number[][] }) {
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  const [ux, uy] = [(x2 - x1) / len, (y2 - y1) / len];
+  const [tx, ty] = [x2 + ux * 0.12, y2 + uy * 0.12];
+  const [bx, by] = [tx - ux * 0.42, ty - uy * 0.42];
+  return (
+    <svg className="imp-corner-arrow" viewBox={`0 0 ${w} ${h}`}>
+      <path d={`M${x1} ${y1}L${bx} ${by}`} strokeWidth="0.15" strokeLinecap="round" />
+      <path d={`M${tx} ${ty}L${bx - uy * 0.22} ${by + ux * 0.22}L${bx + uy * 0.22} ${by - ux * 0.22}Z`} className="head" />
+    </svg>
   );
 }

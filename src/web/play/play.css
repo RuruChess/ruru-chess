@@ -676,20 +676,16 @@
   background: var(--surface);
 }
 
-.tx .bots-sub {
-  margin: 22px 0 0;
-  font-size: 16px;
-}
-.tx .maia-card {
-  cursor: default;
-}
-.tx .maia-chips {
+.tx .bots-engines {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  color: var(--text-2);
+  font-size: 13.5px;
 }
-.tx .maia-chips .chip.is-on {
+.tx .bots-engines .chip.is-on {
   background: var(--accent-soft);
   color: var(--accent-text);
   border-color: var(--accent);
@@ -900,12 +896,20 @@
 .tx .quiz-art-board,
 .tx .blind-art-board {
   flex: none;
-  width: 92px;
-  height: 92px;
+  width: 116px;
+  height: 116px;
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 0.22);
   box-shadow: 0 8px 20px rgb(0 0 0 / 0.3);
+}
+.tx .quiz-art-board .imp-corner {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.tx .quiz-art-board .imp-corner > span {
+  width: auto;
 }
 .tx .blind-art-waves {
   flex: none;
@@ -922,7 +926,7 @@
     position: relative;
     inset: auto;
     padding: 16px 20px;
-    max-width: 72%;
+    max-width: 62%;
   }
   .tx .game-hero .sky-lanes {
     left: 62%;
@@ -1031,11 +1035,6 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-.tx .speech-voice-select {
-  width: 100%;
-  max-width: 100%;
-  font-size: 12px;
 }
 .voice-cal-cta {
   white-space: nowrap;
