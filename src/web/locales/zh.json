@@ -1762,8 +1762,6 @@
   "no limits": "无限制",
   "about {n}": "约 {n}",
   "A draw. Good game!": "和棋。下得不错！",
-  "Beat the owls": "战胜猫头鹰",
-  "Owls you have beaten": "已战胜的猫头鹰",
   "More opponents": "更多对手",
   "Fresh out of the egg": "刚刚破壳而出",
   "Which one is the horse?": "哪个是马呀？",
@@ -2103,8 +2101,6 @@
   "Left out: {n} (Chess960 or another variant, or a broken position).": "已跳过：{n}（Chess960 或其他变体，或损坏的局面）。",
   "Invite a friend, a team or anyone by link, with no account": "用链接邀请好友、团队或任何人，无需账号",
   "Last time {tc}": "上次 {tc}",
-  "Beat the {n} owls, from a beginner to a very strong one": "战胜 {n} 只猫头鹰，从新手到高手",
-  "{done}/{total} beaten": "已战胜 {done}/{total}",
   "For friends, a club or a class: Swiss, round-robin or knockout, with pairings and standings": "适合朋友、俱乐部或班级：瑞士制、循环赛或淘汰赛，带配对与排名",
   "Night Flight, Wise Owl and Blindfold Chess, with friends, with a class or alone": "夜间飞行、智慧猫头鹰与盲棋，可与朋友、班级或独自进行",
   "Best flight {time}": "最佳飞行 {time}",
@@ -2157,5 +2153,7 @@
   "Cold calculation, no mercy": "冷静计算，毫不留情",
   "It’s cold up here.": "高处不胜寒。",
   "Your position froze.": "你的局面冻住了。",
-  "I melted. That’s rare.": "我融化了。这很少见。"
+  "I melted. That’s rare.": "我融化了。这很少见。",
+  "Choose an opponent": "选择对手",
+  "{n} owls with a character of their own, from a beginner to a very strong one": "{n} 只各有性格的猫头鹰，从新手到高手"
 }

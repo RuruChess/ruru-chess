@@ -1762,8 +1762,6 @@
   "no limits": "cheklovsiz",
   "about {n}": "taxminan {n}",
   "A draw. Good game!": "Durang. Yaxshi partiya!",
-  "Beat the owls": "Boyo'g'lilarni yenging",
-  "Owls you have beaten": "Siz yenggan boyo'g'lilar",
   "More opponents": "Boshqa raqiblar",
   "Fresh out of the egg": "Endigina tuxumdan chiqqan",
   "Which one is the horse?": "Ot qaysi biri?",
@@ -2103,8 +2101,6 @@
   "Left out: {n} (Chess960 or another variant, or a broken position).": "Tashlab ketildi: {n} (Chess960 yoki boshqa variant, yoki buzilgan pozitsiya).",
   "Invite a friend, a team or anyone by link, with no account": "Do'stingizni, jamoani yoki istalgan kishini havola orqali chaqiring, hisobsiz",
   "Last time {tc}": "Oxirgi marta {tc}",
-  "Beat the {n} owls, from a beginner to a very strong one": "{n} boyo'g'lini yenging, boshlovchidan juda kuchligacha",
-  "{done}/{total} beaten": "{done}/{total} yengildi",
   "For friends, a club or a class: Swiss, round-robin or knockout, with pairings and standings": "Do'stlar, klub yoki sinf uchun: shveytsar, aylanma yoki nokaut, juftliklar va jadval bilan",
   "Night Flight, Wise Owl and Blindfold Chess, with friends, with a class or alone": "Tungi parvoz, Dono boyo'g'li va Ko'rmasdan shaxmat, do'stlar, sinf bilan yoki yolg'iz",
   "Best flight {time}": "Eng yaxshi parvoz {time}",
@@ -2157,5 +2153,7 @@
   "Cold calculation, no mercy": "Sovuq hisob-kitob, rahm yo'q",
   "It’s cold up here.": "Bu yerda, tepada sovuq.",
   "Your position froze.": "Pozitsiyangiz muzlab qoldi.",
-  "I melted. That’s rare.": "Erib ketdim. Bu kamdan-kam bo'ladi."
+  "I melted. That’s rare.": "Erib ketdim. Bu kamdan-kam bo'ladi.",
+  "Choose an opponent": "Raqib tanlang",
+  "{n} owls with a character of their own, from a beginner to a very strong one": "O'z xarakteriga ega {n} boyo'g'li, boshlovchidan juda kuchligacha"
 }

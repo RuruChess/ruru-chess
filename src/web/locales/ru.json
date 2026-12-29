@@ -1762,8 +1762,6 @@
   "no limits": "без ограничений",
   "about {n}": "около {n}",
   "A draw. Good game!": "Ничья. Хорошая партия!",
-  "Beat the owls": "Победи сов",
-  "Owls you have beaten": "Побеждённые совы",
   "More opponents": "Другие соперники",
   "Fresh out of the egg": "Только что из яйца",
   "Which one is the horse?": "А где тут конь?",
@@ -2103,8 +2101,6 @@
   "Left out: {n} (Chess960 or another variant, or a broken position).": "Пропущено: {n} (шахматы-960 или другой вариант либо повреждённая позиция).",
   "Invite a friend, a team or anyone by link, with no account": "Пригласи друга, команду или кого угодно по ссылке, без аккаунта",
   "Last time {tc}": "В прошлый раз {tc}",
-  "Beat the {n} owls, from a beginner to a very strong one": "Победи {n} сов, от новичка до очень сильной",
-  "{done}/{total} beaten": "побеждено {done}/{total}",
   "For friends, a club or a class: Swiss, round-robin or knockout, with pairings and standings": "Для друзей, клуба или класса: швейцарка, круговой или на вылет, с парами и таблицей",
   "Night Flight, Wise Owl and Blindfold Chess, with friends, with a class or alone": "Ночной полёт, Мудрая сова и Шахматы вслепую, с друзьями, с классом или в одиночку",
   "Best flight {time}": "Лучший полёт {time}",
@@ -2157,5 +2153,7 @@
   "Cold calculation, no mercy": "Холодный расчёт, никакой пощады",
   "It’s cold up here.": "Здесь, наверху, холодно.",
   "Your position froze.": "Твоя позиция замёрзла.",
-  "I melted. That’s rare.": "Я растаял. Такое бывает редко."
+  "I melted. That’s rare.": "Я растаял. Такое бывает редко.",
+  "Choose an opponent": "Выбери соперника",
+  "{n} owls with a character of their own, from a beginner to a very strong one": "{n} сов со своим характером, от новичка до очень сильной"
 }

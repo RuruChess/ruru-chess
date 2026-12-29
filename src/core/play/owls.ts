@@ -430,7 +430,7 @@ export const OWLS: BotSpec[] = [
 /** The owl with this id (`full` when there is none). */
 export const owl = (id: string): BotSpec => OWLS.find((b) => b.id === id) ?? OWLS[OWLS.length - 1];
 
-/** Next on the path: the owl after the strongest one beaten, then any left behind; null when all are beaten. */
+/** The owl to suggest: the one after the strongest one beaten, then any left behind; null when all are beaten. */
 export function nextRival(stats: Record<string, BotRecord | undefined>): BotSpec | null {
   const beaten = (b: BotSpec) => (stats[b.id]?.w ?? 0) > 0;
   return OWLS[OWLS.findLastIndex(beaten) + 1] ?? OWLS.find((b) => !beaten(b)) ?? null;

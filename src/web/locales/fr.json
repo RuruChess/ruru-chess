@@ -1762,8 +1762,6 @@
   "no limits": "sans limites",
   "about {n}": "environ {n}",
   "A draw. Good game!": "Nulle. Belle partie !",
-  "Beat the owls": "Bats les chouettes",
-  "Owls you have beaten": "Chouettes que tu as battues",
   "More opponents": "D’autres adversaires",
   "Fresh out of the egg": "Tout juste sorti de l’œuf",
   "Which one is the horse?": "C’est lequel, le cheval ?",
@@ -2103,8 +2101,6 @@
   "Left out: {n} (Chess960 or another variant, or a broken position).": "Ignorées : {n} (Chess960 ou autre variante, ou position défectueuse).",
   "Invite a friend, a team or anyone by link, with no account": "Invite un ami, une équipe ou n'importe qui avec un lien, sans compte",
   "Last time {tc}": "Dernière fois {tc}",
-  "Beat the {n} owls, from a beginner to a very strong one": "Bats les {n} chouettes, de la débutante à la très forte",
-  "{done}/{total} beaten": "{done}/{total} battues",
   "For friends, a club or a class: Swiss, round-robin or knockout, with pairings and standings": "Pour des amis, un club ou une classe : suisse, toutes rondes ou élimination directe, avec appariements et classement",
   "Night Flight, Wise Owl and Blindfold Chess, with friends, with a class or alone": "Vol de nuit, Chouette sage et Échecs à l'aveugle, avec des amis, une classe ou en solo",
   "Best flight {time}": "Meilleur vol {time}",
@@ -2157,5 +2153,7 @@
   "Cold calculation, no mercy": "Calcul froid, sans pitié",
   "It’s cold up here.": "Il fait froid là-haut.",
   "Your position froze.": "Ta position a gelé.",
-  "I melted. That’s rare.": "J’ai fondu. C’est rare."
+  "I melted. That’s rare.": "J’ai fondu. C’est rare.",
+  "Choose an opponent": "Choisis un adversaire",
+  "{n} owls with a character of their own, from a beginner to a very strong one": "{n} chouettes au caractère bien à elles, de la débutante à la très forte"
 }

@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bot, Gamepad2, Trophy, Users } from 'lucide-react';
 import { owl, OWLS } from '../../core/play/owls.ts';
 import { flightTime } from '../../core/race.ts';
-import { BoardCorner, Hub, HubBar, HubNav, type HubItem } from '../components/Hub.tsx';
+import { BoardCorner, Hub, HubNav, type HubItem } from '../components/Hub.tsx';
 import { L, Lv } from '../i18n.ts';
 import { BotFace } from '../play/faces.tsx';
 import { finished } from '../race/NightFlight.tsx';
@@ -66,7 +66,7 @@ const Night = () => (
 );
 
 function useCards(active: boolean): HubItem<PlayCat>[] {
-  const ui = useApp((s) => (s.settings?.ui ?? {}) as { friend?: { tc?: string }; bots?: { stats?: Record<string, { w?: number }> } });
+  const ui = useApp((s) => (s.settings?.ui ?? {}) as { friend?: { tc?: string } });
   const tournaments = useTour((s) => s.list);
   const [records, setRecords] = useState<Record<string, RunRow>>({});
   useEffect(() => {
@@ -75,7 +75,6 @@ function useCards(active: boolean): HubItem<PlayCat>[] {
     void tacticsApi.records().then(setRecords, () => {});
   }, [active]);
 
-  const beaten = OWLS.filter((b) => (ui.bots?.stats?.[b.id]?.w ?? 0) > 0).length;
   const tour = tournaments?.find((t) => !t.broken && t.progress.kind === 'round');
   const flight = ['hard', 'medium', 'easy'].map((v) => finished(records[`race:${v}`])).find(Boolean);
   return [
@@ -92,12 +91,7 @@ function useCards(active: boolean): HubItem<PlayCat>[] {
       id: 'bots',
       icon: Bot,
       name: L('Bots', 'Bots'),
-      text: Lv('Νίκησε τις {n} κουκουβάγιες, από αρχάρια ως πολύ δυνατή', 'Beat the {n} owls, from a beginner to a very strong one', { n: OWLS.length }),
-      progress: (
-        <HubBar done={beaten} total={OWLS.length}>
-          {Lv('{done}/{total} νικημένες', '{done}/{total} beaten', { done: beaten, total: OWLS.length })}
-        </HubBar>
-      ),
+      text: Lv('{n} κουκουβάγιες με δικό τους χαρακτήρα, από αρχάρια ως πολύ δυνατή', '{n} owls with a character of their own, from a beginner to a very strong one', { n: OWLS.length }),
       art: <Rivals />,
     },
     {

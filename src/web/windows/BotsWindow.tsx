@@ -2,8 +2,8 @@
  * "Bots" in the "Play" tab: the owls on a path (from a chick up to the full-strength engine) and other opponents, options
  * (color, clock, hints), and the bot game inline in the tab; post-game analysis, rematch, or next opponent.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Activity, ArrowRight, Check, EyeOff, FlipVertical2, Mic, RotateCcw, Settings as SettingsIcon, SlidersHorizontal, Swords, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Activity, ArrowRight, Check, EyeOff, FlipVertical2, Mic, RotateCcw, Settings as SettingsIcon, SlidersHorizontal, Swords } from 'lucide-react';
 import { Tag } from '../components/ui/Chip.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { Switch } from '../components/ui/Switch.tsx';
@@ -125,70 +125,33 @@ export function BotsWindow({ active, blindfoldPreset = false }: { active: boolea
 // ---------------------------------------------------------------------------
 // opponent selection
 
-/** Height of one stop of the path (px), and where the middle of the face is in it. */
-const STOP = 148;
-const FACE = 46;
-
-/** The owls on a winding path, from the chick to the engine without limits; any of them can be played at any time. */
-function OwlPath({ stats, chosen, onPick, onPlay }: { stats: Record<string, BotRecord>; chosen: string; onPick: (id: string) => void; onPlay: (b: BotSpec) => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [cols, setCols] = useState(4);
-  useLayoutEffect(() => {
-    const el = box.current!;
-    // (no width while the page is hidden: keep what it was)
-    const ro = new ResizeObserver(() => el.clientWidth && setCols(Math.max(2, Math.min(4, Math.floor(el.clientWidth / 140)))));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const next = nextRival(stats);
-  // one row to the right, the next one back to the left
-  const at = (i: number) => {
-    const row = Math.floor(i / cols);
-    return { row, col: row % 2 ? cols - 1 - (i % cols) : i % cols };
-  };
-  const line = (to: number) =>
-    OWLS.slice(0, to + 1)
-      .map((_, i) => {
-        const { row, col } = at(i);
-        const [x, y] = [col * 100 + 50, row * STOP + FACE];
-        if (i === 0 || i % cols) return `${i ? 'L' : 'M'}${x} ${y}`;
-        const out = x + (col ? 47 : -47);
-        return `C${out} ${y - STOP} ${out} ${y} ${x} ${y}`;
-      })
-      .join('');
-  const rows = Math.ceil(OWLS.length / cols);
+/** The owls, from the chick to the engine without limits; any of them can be played at any time. */
+function OwlGrid({ stats, chosen, onPick, onPlay }: { stats: Record<string, BotRecord>; chosen: string; onPick: (id: string) => void; onPlay: (b: BotSpec) => void }) {
   return (
-    <div className="owl-path" ref={box} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: STOP }}>
-      <svg className="owl-road" viewBox={`0 0 ${cols * 100} ${rows * STOP}`} preserveAspectRatio="none" aria-hidden>
-        <path d={line(OWLS.length - 1)} />
-        <path className="is-done" d={line(next ? OWLS.indexOf(next) : OWLS.length - 1)} />
-      </svg>
-      {OWLS.map((b, i) => {
+    <div className="owl-grid">
+      {OWLS.map((b) => {
         const r = stats[b.id];
         const beaten = (r?.w ?? 0) > 0;
-        const { row, col } = at(i);
         return (
           <button
             key={b.id}
             type="button"
-            className={`owl-stop${b.id === chosen ? ' is-sel' : ''}${beaten ? ' is-beaten' : ''}${b === next ? ' is-next' : ''}`}
-            style={{ gridRow: row + 1, gridColumn: col + 1 }}
+            className={`owl-pick${b.id === chosen ? ' is-sel' : ''}${beaten ? ' is-beaten' : ''}`}
             aria-pressed={b.id === chosen}
             title={t2(b.blurb)}
             onClick={() => onPick(b.id)}
             onDoubleClick={() => onPlay(b)}
           >
-            <span className="owl-stop-face">
+            <span className="owl-pick-face">
               <BotAvatar bot={b} mood={beaten ? 'happy' : r ? 'proud' : 'calm'} />
               {beaten && (
-                <span className="owl-stop-won" role="img" aria-label={L('Τον έχεις νικήσει', 'Beaten')}>
+                <span className="owl-pick-won" role="img" aria-label={L('Τον έχεις νικήσει', 'Beaten')}>
                   <Check size={13} strokeWidth={3.2} aria-hidden />
                 </span>
               )}
-              {b === next && <span className="owl-stop-next">{L('Επόμενος', 'Next')}</span>}
             </span>
-            <span className="owl-stop-name">{t2(b.name)}</span>
-            <span className="owl-stop-elo tnum">{eloTag(b)}</span>
+            <span className="owl-pick-name">{t2(b.name)}</span>
+            <span className="owl-pick-elo tnum">{eloTag(b)}</span>
           </button>
         );
       })}
@@ -291,7 +254,6 @@ function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean
           ? maiaBot(Number(maiaElo))
           : (OWLS.find((b) => b.id === botId) ?? OWLS[0]);
   const clock = tc ? { base: Number(tc.split('+')[0]) * 60, inc: Number(tc.split('+')[1]) } : null;
-  const beaten = OWLS.filter((b) => (stats[b.id]?.w ?? 0) > 0).length;
   const noEngine = !engines.length;
 
   const start = (bot = chosen) => {
@@ -320,23 +282,17 @@ function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean
   return (
     <div className="bots-lobby owl-lobby">
       <div className="bots-list">
-        <header className="owl-head">
-          <h1 className="kb-title" data-guide={blindfoldPreset ? undefined : 'bots'}>
-            {blindfoldPreset ? (
-              <>
-                <EyeOff className="ic" aria-hidden style={{ verticalAlign: '-3px', marginRight: 8 }} />
-                {L('Τυφλό Σκάκι', 'Blindfold Chess')}
-              </>
-            ) : (
-              L('Νίκησε τις κουκουβάγιες', 'Beat the owls')
-            )}
-          </h1>
-          <span className="owl-score tnum" title={L('Κουκουβάγιες που νίκησες', 'Owls you have beaten')}>
-            <Trophy className="ic ic-sm" aria-hidden />
-            {beaten}/{OWLS.length}
-          </span>
-        </header>
-        <OwlPath stats={stats} chosen={chosen.id} onPick={setBotId} onPlay={start} />
+        <h1 className="kb-title" data-guide={blindfoldPreset ? undefined : 'bots'}>
+          {blindfoldPreset ? (
+            <>
+              <EyeOff className="ic" aria-hidden style={{ verticalAlign: '-3px', marginRight: 8 }} />
+              {L('Τυφλό Σκάκι', 'Blindfold Chess')}
+            </>
+          ) : (
+            L('Διάλεξε αντίπαλο', 'Choose an opponent')
+          )}
+        </h1>
+        <OwlGrid stats={stats} chosen={chosen.id} onPick={setBotId} onPlay={start} />
         <Maia2Install variant="tx" compact enabled={humanPlay} onToggle={toggleHumanPlay} />
         <h2 className="bots-sub">{L('Κι άλλοι αντίπαλοι', 'More opponents')}</h2>
         <div className="bot-grid">

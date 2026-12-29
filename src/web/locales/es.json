@@ -1762,8 +1762,6 @@
   "no limits": "sin límites",
   "about {n}": "unos {n}",
   "A draw. Good game!": "Tablas. ¡Buena partida!",
-  "Beat the owls": "Vence a los búhos",
-  "Owls you have beaten": "Búhos que has vencido",
   "More opponents": "Más rivales",
   "Fresh out of the egg": "Recién salido del huevo",
   "Which one is the horse?": "¿Cuál es el caballo?",
@@ -2103,8 +2101,6 @@
   "Left out: {n} (Chess960 or another variant, or a broken position).": "Omitidas: {n} (Chess960 u otra variante, o una posición defectuosa).",
   "Invite a friend, a team or anyone by link, with no account": "Invita a un amigo, a un equipo o a quien quieras con un enlace, sin cuenta",
   "Last time {tc}": "Última vez {tc}",
-  "Beat the {n} owls, from a beginner to a very strong one": "Vence a los {n} búhos, del principiante al más fuerte",
-  "{done}/{total} beaten": "{done}/{total} vencidos",
   "For friends, a club or a class: Swiss, round-robin or knockout, with pairings and standings": "Para amigos, club o clase: suizo, liga o eliminatoria, con emparejamientos y clasificación",
   "Night Flight, Wise Owl and Blindfold Chess, with friends, with a class or alone": "Vuelo nocturno, Búho sabio y Ajedrez a ciegas, con amigos, con una clase o a solas",
   "Best flight {time}": "Mejor vuelo {time}",
@@ -2157,5 +2153,7 @@
   "Cold calculation, no mercy": "Cálculo frío, sin piedad",
   "It’s cold up here.": "Hace frío aquí arriba.",
   "Your position froze.": "Tu posición se congeló.",
-  "I melted. That’s rare.": "Me derretí. Eso es raro."
+  "I melted. That’s rare.": "Me derretí. Eso es raro.",
+  "Choose an opponent": "Elige un rival",
+  "{n} owls with a character of their own, from a beginner to a very strong one": "{n} búhos con carácter propio, del principiante al más fuerte"
 }

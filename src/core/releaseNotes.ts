@@ -107,8 +107,8 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
             kind: 'new',
             title: { el: '20 κουκουβάγιες bots & Ανθρώπινο Παίξιμο (Maia-2)', en: '20 owl bots & Human Play (Maia-2)' },
             desc: {
-              el: '20 κουκουβάγιες με δικό τους χαρακτήρα, ρεπερτόριο ανοιγμάτων και μετρημένη δύναμη σε μονοπάτι αντιπάλων. Με το προαιρετικό πακέτο Ανθρώπινου Παιξίματος (Maia-2, λήψη με 1 κλικ) παίζουν κινήσεις που παίζουν άνθρωποι στο αντίστοιχο Elo, ενεργό από προεπιλογή μόλις εγκατασταθεί.',
-              en: '20 owls with their own character, opening repertoire and measured strength along an opponent path. With the optional Human Play pack (Maia-2, 1-click install) they play human moves for their rating, on by default once installed.',
+              el: '20 κουκουβάγιες με δικό τους χαρακτήρα, ρεπερτόριο ανοιγμάτων και μετρημένη δύναμη. Με το προαιρετικό πακέτο Ανθρώπινου Παιξίματος (Maia-2, λήψη με 1 κλικ) παίζουν κινήσεις που παίζουν άνθρωποι στο αντίστοιχο Elo, ενεργό από προεπιλογή μόλις εγκατασταθεί.',
+              en: '20 owls with their own character, opening repertoire and measured strength. With the optional Human Play pack (Maia-2, 1-click install) they play human moves for their rating, on by default once installed.',
             },
           },
           {

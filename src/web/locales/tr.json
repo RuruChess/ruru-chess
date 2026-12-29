@@ -1762,8 +1762,6 @@
   "no limits": "sınırsız",
   "about {n}": "yaklaşık {n}",
   "A draw. Good game!": "Beraberlik. İyi oyundu!",
-  "Beat the owls": "Baykuşları yen",
-  "Owls you have beaten": "Yendiğin baykuşlar",
   "More opponents": "Diğer rakipler",
   "Fresh out of the egg": "Yumurtadan yeni çıktı",
   "Which one is the horse?": "At hangisiydi?",
@@ -2103,8 +2101,6 @@
   "Left out: {n} (Chess960 or another variant, or a broken position).": "Dışarıda kalan: {n} (Chess960 veya başka bir varyant ya da bozuk bir konum).",
   "Invite a friend, a team or anyone by link, with no account": "Bir arkadaşını, bir takımı ya da herkesi bağlantıyla davet et, hesap gerekmez",
   "Last time {tc}": "Son kez {tc}",
-  "Beat the {n} owls, from a beginner to a very strong one": "{n} baykuşu yen, yeni başlayandan çok güçlüye",
-  "{done}/{total} beaten": "{done}/{total} yenildi",
   "For friends, a club or a class: Swiss, round-robin or knockout, with pairings and standings": "Arkadaşlar, kulüp ya da sınıf için: İsviçre, döner ya da eleme, eşleşmeler ve sıralama ile",
   "Night Flight, Wise Owl and Blindfold Chess, with friends, with a class or alone": "Gece uçuşu, Bilge Baykuş ve Körleme Satranç, arkadaşlarla, bir sınıfla ya da tek başına",
   "Best flight {time}": "En iyi uçuş {time}",
@@ -2157,5 +2153,7 @@
   "Cold calculation, no mercy": "Soğuk hesap, merhamet yok",
   "It’s cold up here.": "Burası, yukarısı soğuk.",
   "Your position froze.": "Konumun dondu.",
-  "I melted. That’s rare.": "Eridim. Bu nadir olur."
+  "I melted. That’s rare.": "Eridim. Bu nadir olur.",
+  "Choose an opponent": "Bir rakip seç",
+  "{n} owls with a character of their own, from a beginner to a very strong one": "Kendi karakteri olan {n} baykuş, yeni başlayandan çok güçlüye"
 }
