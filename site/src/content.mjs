@@ -371,7 +371,11 @@ export default {
         ],
         [
           'Why does Windows show a SmartScreen warning?',
-          'Windows warns about any new independent program that does not carry a digital signature yet. Your browser (e.g. Edge) may first say the file “isn’t commonly downloaded”: click the arrow next to “Delete” → “Keep” → “Show more” → “Keep anyway”. If you downloaded it from <b>ruruchess.com</b> or our <b>GitHub</b> page, click “More info” and then “Run anyway”. You can verify the installer with the SHA-256 checksum{vtLink}. Obtaining free open-source signing is on our roadmap.',
+          'Windows warns about any new independent program that does not carry a digital signature yet. Your browser (e.g. Edge) may first say the file “isn’t commonly downloaded”: click the arrow next to “Delete” → “Keep” → “Show more” → “Keep anyway”. If you downloaded it from <b>ruruchess.com</b> or our <b>GitHub</b> page, click “More info” and then “Run anyway”. You can verify the installer with the SHA-256 checksum{vtLink}.',
+        ],
+        [
+          'Windows 11 says “Smart App Control blocked an app”. What can I do?',
+          'Some Windows 11 PCs start only programs that are signed or already well known, and there is no “Run anyway” button there. From version 5.0.0 on, the installer notices this, and the Ruru shortcut opens the app in an Edge window with the same data. If Windows stops the installer itself, download the Portable ZIP instead: the README inside has the one line that opens Ruru without Ruru.exe.',
         ],
         [
           'Is there a Mac or Linux version?',
@@ -777,7 +781,11 @@ export default {
         ],
         [
           'Γιατί βγάζουν προειδοποίηση τα Windows στην εγκατάσταση;',
-          'Τα Windows προειδοποιούν για κάθε νέο ανεξάρτητο πρόγραμμα που δεν έχει ψηφιακή υπογραφή ακόμη. Πρώτα ο browser (π.χ. Edge) μπορεί να γράψει ότι το αρχείο «δεν γίνεται συχνά λήψη»: πάτα το βελάκι δίπλα στη «Διαγραφή» → «Διατήρηση» → «Εμφάνιση περισσοτέρων» → «Διατήρηση οπωσδήποτε». Αν το κατέβασες από το <b>ruruchess.com</b> ή από τη σελίδα μας στο <b>GitHub</b>, πάτα «Περισσότερες πληροφορίες» και μετά «Εκτέλεση οπωσδήποτε». Μπορείς να ελέγξεις το αρχείο με SHA-256{vtLink}. Η δωρεάν open-source υπογραφή είναι στους επόμενους στόχους μας.',
+          'Τα Windows προειδοποιούν για κάθε νέο ανεξάρτητο πρόγραμμα που δεν έχει ψηφιακή υπογραφή ακόμη. Πρώτα ο browser (π.χ. Edge) μπορεί να γράψει ότι το αρχείο «δεν γίνεται συχνά λήψη»: πάτα το βελάκι δίπλα στη «Διαγραφή» → «Διατήρηση» → «Εμφάνιση περισσοτέρων» → «Διατήρηση οπωσδήποτε». Αν το κατέβασες από το <b>ruruchess.com</b> ή από τη σελίδα μας στο <b>GitHub</b>, πάτα «Περισσότερες πληροφορίες» και μετά «Εκτέλεση οπωσδήποτε». Μπορείς να ελέγξεις το αρχείο με SHA-256{vtLink}.',
+        ],
+        [
+          'Τα Windows 11 γράφουν «Ο Έξυπνος έλεγχος εφαρμογών απέκλεισε μια εφαρμογή». Τι κάνω;',
+          'Μερικοί υπολογιστές με Windows 11 ανοίγουν μόνο προγράμματα με υπογραφή ή πολύ γνωστά, και εκεί δεν υπάρχει κουμπί «Εκτέλεση οπωσδήποτε». Από την έκδοση 5.0.0 ο εγκαταστάτης το καταλαβαίνει, και η συντόμευση ανοίγει το Ruru σε παράθυρο του Edge, με τα ίδια δεδομένα. Αν τα Windows σταματήσουν τον ίδιο τον εγκαταστάτη, κατέβασε το Portable ZIP: το «ΔΙΑΒΑΣΕ ΜΕ» μέσα του έχει τη μία γραμμή που ανοίγει το Ruru χωρίς το Ruru.exe.',
         ],
         [
           'Υπάρχει για Mac ή Linux;',
