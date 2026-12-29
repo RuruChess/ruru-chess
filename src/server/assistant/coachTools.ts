@@ -720,6 +720,7 @@ export function createCoachTools(services: AssistantServices): RegisteredTool[] 
           cardId: card.id,
           deckName,
           puzzleCount: picked.length,
+          ...(picked.length < count ? { note: `Only ${picked.length} of the ${count} asked for: no more clear mistakes were found.` } : {}),
           scannedGames: prioritized.length,
           puzzles: picked.map((d, i) => ({
             index: i + 1,

@@ -156,7 +156,7 @@ describe('Wave 3 Grandmaster Coach & Trip Superpowers', () => {
       const res = await tools.get('build_mistake_puzzle_deck')!.execute({ count: 3, openFirstOnBoard: true }, ctx);
       expect(res.ok).toBe(true);
       expect(res.queuedForConfirmation).toBe(true);
-      expect(res.puzzleCount).toBe(1);
+      expect(res).toMatchObject({ puzzleCount: 1, note: expect.stringContaining('Only 1 of the 3 asked for') });
       expect(ctx.confirmations.length).toBe(1);
       expect(ctx.confirmations[0].kind).toBe('create_database');
       const deckPgn = String(ctx.confirmations[0].payload.pgn ?? '');

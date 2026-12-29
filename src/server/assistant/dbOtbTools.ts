@@ -717,6 +717,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           summarySampled: { whiteWins: wWins, draws, blackWins: bWins, sampled: statRows.length },
           // the wins of White are not the wins of the player
           ...(who.length ? { scoreOfPlayer: { player: who.join(', '), ...scoreOf(statRows, isOneOf(who)) } } : {}),
+          ...(rows.length > 1 ? { newestGameId: rows[0].id } : {}),
           games: summarizeRows(rows),
         };
       },
@@ -750,6 +751,9 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
           if (!ids.length) return { ok: false, error: `"${target.name}" has no games.` };
           gameId = args.pick === 'latest' ? newestFirst(h.db, ids)[0] : ids[crypto.randomInt(ids.length)];
         }
+        // "Open the last one", after a list of games: the newest of them. Small models take the last of the list, which is the oldest
+        const newest = Number(/"newestGameId":(\d+)/.exec(ctx.found ?? '')?.[1]);
+        if (newest && (args.pick === 'latest' || ctx.found!.includes(`"gameId":${gameId},`)) && /\blast one\b|(?<!\p{L})την τελευταία\s*$/iu.test(ctx.userMessage ?? '')) gameId = newest;
         if (!Number.isFinite(gameId) || gameId <= 0) return { ok: false, error: 'Give the gameId from search_games, or pick.' };
         const stored = h.db.getGame(gameId);
         if (!stored) return { ok: false, error: `Game #${gameId} not found in ${target.name}.` };

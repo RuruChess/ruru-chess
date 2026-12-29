@@ -248,6 +248,7 @@ export async function runAssistantTurn(
     }
   }
   const lastAnswer = input.history.findLast((h) => h.role === 'assistant')?.text ?? '';
+  const found = input.history.findLast((h) => h.found)?.found;
   const userTranscript = [
     ...input.history.filter((h) => h.role === 'user').map((h) => h.text),
     input.message,
@@ -264,11 +265,11 @@ export async function runAssistantTurn(
     rejectedMoveTokens,
     userTranscript,
     lastAnswer,
+    found,
     askedForSideOrElo: namesColour(lastAnswer) || /elo|эло|рейтинг|rating|等级分/i.test(lastAnswer),
     userMessage: input.message,
   };
 
-  const found = input.history.findLast((h) => h.found)?.found;
   const now = [
     `Today is ${new Date().toLocaleDateString('en-GB', { weekday: 'long' })} ${localIsoDate()}.`,
     ...userOnBoard(services, input.board),

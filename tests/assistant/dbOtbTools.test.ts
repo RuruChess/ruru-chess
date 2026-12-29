@@ -383,8 +383,9 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
   it('search_games knows days, the length of a game and the Elo of the opponent', async () => {
     const search = async (args: object) => {
       const ctx = makeCtx();
-      const r = (await tools.get('search_games')!.execute({ openInDbTab: true, ...args }, ctx)) as { games: Array<{ gameId: number }> };
+      const r = (await tools.get('search_games')!.execute({ openInDbTab: true, ...args }, ctx)) as { newestGameId?: number; games: Array<{ gameId: number }> };
       const shown = ctx.uiActions[0] as { filter: { ids?: number[] } } | undefined;
+      expect(r.newestGameId).toBe(r.games.length > 1 ? r.games[0].gameId : undefined);
       return [r.games.map((g) => g.gameId), shown?.filter.ids];
     };
     // the newest first
@@ -401,10 +402,19 @@ describe('Phase 2 Full-Hands Assistant: DB, Tree, Stats, Prep, OTB, Fast-Path & 
   });
 
   it('open_game_from_db opens the last game without a number, and never guesses one', async () => {
-    const open = (args: object) => tools.get('open_game_from_db')!.execute({ ...args }, makeCtx());
+    const open = (args: object, chat = {}) => tools.get('open_game_from_db')!.execute({ ...args }, makeCtx(chat));
     expect(await open({ pick: 'latest' })).toMatchObject({ ok: true, gameId: 2, date: '2025.05.11' });
     expect(await open({ pick: 'random' })).toMatchObject({ ok: true });
     expect(await open({})).toMatchObject({ ok: false });
+
+    // "the last one" after a list is its newest game, whatever row a small model takes
+    const list = async (args: object) => JSON.stringify({ search_games: await tools.get('search_games')!.execute({ ...args }, makeCtx()) });
+    const found = await list({ player: 'Alpha' });
+    expect(await open({ gameId: 3 }, { found, userMessage: 'open the last one' })).toMatchObject({ gameId: 2 });
+    expect(await open({ pick: 'latest' }, { found: await list({ dateTo: '2025-05-10' }), userMessage: 'open the last one' })).toMatchObject({ gameId: 1 });
+    expect(await open({ gameId: 3 }, { found, userMessage: 'άνοιξε την τελευταία' })).toMatchObject({ gameId: 2 });
+    expect(await open({ gameId: 3 }, { found, userMessage: 'open the third one' })).toMatchObject({ gameId: 3 });
+    expect(await open({ gameId: 3 }, { userMessage: 'open the last one' })).toMatchObject({ gameId: 3 });
   });
 
   it('get_player_stats counts only the opponents and the days that were asked for', async () => {

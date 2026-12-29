@@ -776,7 +776,9 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           level,
           ...(inviteFriends.length ? { inviteFriends } : {}),
         });
-        return { ok: true, minigame: 'night_flight', mode, count, level, invited: inviteFriends };
+        // Only the page knows whether there are puzzles to fly with
+        const note = 'It starts when tactics puzzles are installed. Without them the page shows the button "Get puzzles".';
+        return { ok: true, minigame: 'night_flight', mode, count, level, invited: inviteFriends, note };
       },
     },
     {

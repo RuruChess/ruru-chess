@@ -98,6 +98,8 @@ export interface ToolRunContext {
   userTranscript?: string;
   /** The last answer of the Assistant */
   lastAnswer?: string;
+  /** The last list that the tools found earlier in this chat, as JSON */
+  found?: string;
   /** The last answer of the Assistant asked for the colour or the rating of a repertoire */
   askedForSideOrElo?: boolean;
   /** The user's latest message (missing for programs connected over MCP) */
@@ -106,7 +108,6 @@ export interface ToolRunContext {
   progress?: (text: string) => void;
 }
 
-/** Deterministic piece-square summary from a FEN so LLMs never misread FEN strings or hallucinate phantom pieces. */
 interface MoveBefore {
   fen: string;
   san: string;
@@ -137,6 +138,7 @@ function judgeMove(move: MoveBefore, before: EvalLine, after: EvalLine): Record<
   };
 }
 
+/** Deterministic piece-square summary from a FEN so LLMs never misread FEN strings or hallucinate phantom pieces. */
 function describeBoardPieces(fen: string): { whitePieces: string[]; blackPieces: string[] } {
   const boardPart = fen.split(' ')[0] ?? '';
   const ranks = boardPart.split('/');
