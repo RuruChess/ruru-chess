@@ -3,12 +3,13 @@
  * Tournaments (private, on real boards) and Minigames. Each category mounts the first time it is shown and then stays
  * mounted, so a game in one keeps going while another is open.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Bot, Gamepad2, Trophy, Users } from 'lucide-react';
 import { owl, OWLS } from '../../core/play/owls.ts';
 import { flightTime } from '../../core/race.ts';
 import { BoardCorner, Hub, HubNav, type HubItem } from '../components/Hub.tsx';
 import { L, Lv } from '../i18n.ts';
+import { useOnShow } from '../idle.ts';
 import { BotFace } from '../play/faces.tsx';
 import { finished } from '../race/NightFlight.tsx';
 import { useApp } from '../store.ts';
@@ -69,11 +70,10 @@ function useCards(active: boolean): HubItem<PlayCat>[] {
   const ui = useApp((s) => (s.settings?.ui ?? {}) as { friend?: { tc?: string } });
   const tournaments = useTour((s) => s.list);
   const [records, setRecords] = useState<Record<string, RunRow>>({});
-  useEffect(() => {
-    if (!active) return;
+  useOnShow(active, () => {
     watchTournaments();
     void tacticsApi.records().then(setRecords, () => {});
-  }, [active]);
+  });
 
   const tour = tournaments?.find((t) => !t.broken && t.progress.kind === 'round');
   const flight = ['hard', 'medium', 'easy'].map((v) => finished(records[`race:${v}`])).find(Boolean);

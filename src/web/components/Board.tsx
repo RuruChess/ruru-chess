@@ -10,7 +10,7 @@ import { oneClickFroms, premoveTargets, type Premove } from './quickMove.ts';
 import { clientPointToSquare, type BoardRect } from './boardCoords.ts';
 import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
-import { boardFrameOf, type BoardFrame } from '../themes.ts';
+import { boardFrameOf, type BoardFrame } from '../../core/uiThemes.ts';
 import { EvergreenFrame } from './EvergreenFrame.tsx';
 
 export interface BoardTheme {

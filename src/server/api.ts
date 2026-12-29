@@ -9,6 +9,7 @@ import { normalizeLang } from '../core/lang.ts';
 import { Position, START_FEN } from '../core/chess.ts';
 import { GF_COMMENTS, GF_NAGS, GF_SHAPES, GF_VARIATIONS, decodeGame, encodeGame, replayMainline, tokenToMove } from '../core/codec.ts';
 import type { Game, GameNode } from '../core/game.ts';
+import { EcoBook } from '../core/eco.ts';
 import { normalizeIndexMaxPly } from '../core/indexDepth.ts';
 import { MAX_MERGE, mergeGames } from '../core/merge.ts';
 import { parseGames, writeGame } from '../core/pgn.ts';
@@ -1810,9 +1811,12 @@ export function registerApi(
     }
   });
 
+  let openings = '';
+  const keyedOpenings = () => (openings ||= EcoBook.withKeys(fs.readFileSync(OPENINGS_TSV, 'utf8')));
+  setTimeout(keyedOpenings, 3000).unref();
   r.get('/api/openings.tsv', (req) => {
     req.res.writeHead(200, { 'Content-Type': 'text/tab-separated-values; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
-    req.res.end(fs.readFileSync(OPENINGS_TSV));
+    req.res.end(keyedOpenings());
     return HANDLED;
   });
 

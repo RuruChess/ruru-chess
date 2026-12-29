@@ -2,14 +2,14 @@
  * Application shell: window tabs (databases, database, board, settings). With separate
  * windows (default), the main window holds the Library and each other window holds one tab.
  */
-import { Suspense, lazy, memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Database, LayoutGrid, Settings as SettingsIcon, X, Swords, FilePlus2, GraduationCap, TrendingUp, Users, Radio, Eye, Target, Trophy, Sparkles, Snowflake } from 'lucide-react';
 import { START_FEN } from '../core/chess.ts';
 import { shortcutKey } from './commands.ts';
 import { L, language } from './i18n.ts';
-import { FIXED_TABS, NOTES_TAB, OPEN_KEY, newTabId, reportError, useApp, type Tab } from './store.ts';
+import { FIXED_TABS, newTabId, NOTES_TAB, OPEN_KEY, reportError, type Tab, takeOpenKey, useApp, WAITING_KEY } from './store.ts';
 import { api, onServerEvent } from './api.ts';
-import { isDarkUiTheme, isPatternTheme, snowOf, themeOf } from './themes.ts';
+import { isDarkUiTheme, isPatternTheme, snowOf, themeOf } from '../core/uiThemes.ts';
 import { applyNotationVars, hiddenTabsOf, notationPrefsOf } from './uiPrefs.ts';
 import { SnowOverlay } from './components/SnowOverlay.tsx';
 import { dropController } from './gameModel.ts';
@@ -18,7 +18,7 @@ import { Toasts } from './components/ui.tsx';
 import { Guide, restartGuide } from './components/Guide.tsx';
 import { FeedbackButton } from './components/FeedbackButton.tsx';
 import { HelpButton } from './components/HelpMenu.tsx';
-import { ReleaseNotesWindow, useReleaseNotesAutoOpen, useUnseenReleaseNotes } from './components/ReleaseNotes.tsx';
+import { useReleaseNotesAutoOpen, useUnseenReleaseNotes } from './components/releaseNotesSeen.ts';
 import { ScoresheetHost } from './components/Scoresheet.tsx';
 import { ScreenSnipHost, ScreenSnipTopButton } from './components/ScreenSnip.tsx';
 import { SoundButton } from './components/SoundControl.tsx';
@@ -26,16 +26,9 @@ import { setSoundConfig, soundConfig } from './sounds.ts';
 import { LibraryWindow } from './windows/LibraryWindow.tsx';
 import { DatabaseWindow } from './windows/DatabaseWindow.tsx';
 import { BoardWindow } from './windows/BoardWindow.tsx';
-import { SettingsWindow } from './windows/SettingsWindow.tsx';
-import { TrainerWindow } from './windows/TrainerWindow.tsx';
-import { ImproveWindow } from './windows/ImproveWindow.tsx';
-import { BooksWindow } from './windows/BooksWindow.tsx';
-import { PlayWindow } from './windows/PlayWindow.tsx';
-import { ShareWindow } from './windows/ShareWindow.tsx';
-import { WatchWindow } from './watch/WatchWindow.tsx';
-import { PrepWindow } from './prep/PrepWindow.tsx';
-
-const LazyOtbWindow = lazy(() => import('./otb/OtbWindow.tsx'));
+import { loadEco } from './eco.ts';
+import { useReadyTabs, whenIdle } from './idle.ts';
+import { later } from './later.tsx';
 import { markEventsSeen, unseenEvents, useBigEvents, useBigEventsPoll } from './watch/events.ts';
 import { ChatDock, SocialNotices } from './social/ChatDock.tsx';
 import { AssistantDock } from './assistant/AssistantDock.tsx';
@@ -47,6 +40,26 @@ import { SendFileDialog } from './social/SendFile.tsx';
 import { accountOf, connectSocial } from './social/social.ts';
 import { SOCIAL } from '../core/features.ts';
 import { SafetyDialogs } from './social/Safety.tsx';
+
+declare global {
+  interface Window {
+    /** only in a window that waits for its content: electron/main.cjs gives it the key of the tab */
+    ruruOpen?: (key: string) => Promise<boolean>;
+  }
+}
+
+// Only the databases and the board are in the first file: a window that opens a game does not read the rest.
+// (In the main window the other tabs are read and drawn right after the start, see useReadyTabs.)
+const SettingsWindow = later(() => import('./windows/SettingsWindow.tsx').then((m) => m.SettingsWindow));
+const TrainerWindow = later(() => import('./windows/TrainerWindow.tsx').then((m) => m.TrainerWindow));
+const ImproveWindow = later(() => import('./windows/ImproveWindow.tsx').then((m) => m.ImproveWindow));
+const BooksWindow = later(() => import('./windows/BooksWindow.tsx').then((m) => m.BooksWindow));
+const PlayWindow = later(() => import('./windows/PlayWindow.tsx').then((m) => m.PlayWindow));
+const ShareWindow = later(() => import('./windows/ShareWindow.tsx').then((m) => m.ShareWindow));
+const WatchWindow = later(() => import('./watch/WatchWindow.tsx').then((m) => m.WatchWindow));
+const PrepWindow = later(() => import('./prep/PrepWindow.tsx').then((m) => m.PrepWindow));
+const OtbWindow = later(() => import('./otb/OtbWindow.tsx').then((m) => m.default));
+const ReleaseNotesWindow = later(() => import('./components/ReleaseNotes.tsx').then((m) => m.ReleaseNotesWindow));
 
 /** Title of persistent tabs (and the window) in the app language. */
 function fixedTitle(t: Tab): string {
@@ -139,11 +152,7 @@ const TabPane = memo(function TabPane({ tab, isActive, visited }: { tab: Tab; is
         {tab.kind === 'share' && visited && <ShareWindow active={isActive} />}
         {tab.kind === 'watch' && visited && <WatchWindow active={isActive} />}
         {tab.kind === 'prep' && visited && <PrepWindow active={isActive} />}
-        {tab.kind === 'otb' && visited && (
-          <Suspense fallback={<div className="loading-screen">{L('Φόρτωση τουρνουά OTB…', 'Loading OTB Tournaments…')}</div>}>
-            <LazyOtbWindow active={isActive} />
-          </Suspense>
-        )}
+        {tab.kind === 'otb' && visited && <OtbWindow active={isActive} />}
         {tab.kind === 'notes' && visited && <ReleaseNotesWindow active={isActive} />}
       </ErrorBoundary>
     </section>
@@ -178,12 +187,25 @@ export function App() {
     loadSettings().catch(reportError);
     refreshLibrary().catch(reportError);
     // separate window: its tab comes from the server
-    if (OPEN_KEY) {
-      api
-        .get<{ tab: Tab }>(`/api/window/${OPEN_KEY}`)
-        .then((r) => useApp.setState({ tabs: [r.tab], active: r.tab.id }))
-        .catch(() => useApp.setState({ tabs: [{ id: 'library', kind: 'library', title: 'Βάσεις' }], active: 'library' }));
-    }
+    const tabOf = (key: string) => api.get<{ tab: Tab }>(`/api/window/${key}`).then((r) => r.tab, (): Tab => ({ id: 'library', kind: 'library', title: 'Βάσεις' }));
+    const show = (tab: Tab) => useApp.setState({ tabs: [tab], active: tab.id });
+    if (OPEN_KEY === WAITING_KEY) {
+      // kept ready by the desktop program: it reads what it will need, and answers once its content is there
+      whenIdle(() => {
+        void SettingsWindow.preload().catch(() => {});
+        void loadEco().catch(() => {});
+      });
+      window.ruruOpen = async (key) => {
+        delete window.ruruOpen;
+        takeOpenKey(key);
+        const tab = tabOf(key);
+        // (settings and databases may have changed while it waited)
+        await Promise.all([loadSettings().catch(reportError), refreshLibrary().catch(reportError)]);
+        show(await tab);
+        await new Promise((r) => setTimeout(r));
+        return true;
+      };
+    } else if (OPEN_KEY) void tabOf(OPEN_KEY).then(show);
     const t = setInterval(() => {
       if (useApp.getState().jobs.some((j) => j.status === 'running')) void refreshLibrary();
     }, 5000);
@@ -318,9 +340,10 @@ export function App() {
   // separate window whose last tab closed (if the browser does not close it)
   const hadTabs = useRef(false);
   if (tabs.length) hadTabs.current = true;
-  // Improve is loaded on first open (not at startup)
+  // a tab is drawn when it is first opened, or before that, once the window has started and has nothing else to do
   const visited = useRef(new Set<string>());
   visited.current.add(active);
+  const ready = useReadyTabs(!OPEN_KEY && hasSettings, useMemo(() => FIXED_TABS.filter((id) => !(JSON.parse(hiddenTabsKey) as string[]).includes(id)), [hiddenTabsKey]));
   if (OPEN_KEY && !tabs.length && hadTabs.current) {
     return (
       <div className="loading-screen">
@@ -328,7 +351,7 @@ export function App() {
       </div>
     );
   }
-  if (!hasSettings || !tabs.length) return <div className="loading-screen">Ruru…</div>;
+  if (!hasSettings || !tabs.length) return <div className="loading-screen is-late">Ruru…</div>;
 
   return (
     <div className="app" key={appLang ?? language()}>
@@ -346,6 +369,10 @@ export function App() {
               key={t.id}
               className={`tab${t.id === active ? ' active' : ''}`}
               data-guide={FIXED_TABS.includes(t.id) ? `tab-${t.kind}` : undefined}
+              // on the press, not on the release: the tab is there a tenth of a second earlier
+              onPointerDown={(e) => {
+                if (e.button === 0 && e.pointerType === 'mouse' && !(e.target as Element).closest('.tab-close')) activate(t.id);
+              }}
               onClick={() => activate(t.id)}
               onMouseDown={(e) => {
                 if (e.button === 1) {
@@ -418,7 +445,7 @@ export function App() {
         {hasPatternBg && <div className={`pattern-bg p-${theme}`} aria-hidden="true" />}
         {showSnow && <SnowOverlay />}
         {tabs.map((t) => (
-          <TabPane key={t.id} tab={t} isActive={t.id === active} visited={visited.current.has(t.id)} />
+          <TabPane key={t.id} tab={t} isActive={t.id === active} visited={visited.current.has(t.id) || ready.has(t.id)} />
         ))}
       </main>
       <ErrorBoundary quiet>{SOCIAL && !OPEN_KEY && <ChatDock />}</ErrorBoundary>

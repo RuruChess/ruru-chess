@@ -24,10 +24,19 @@ export class EcoBook {
     const lines = tsv.split(/\r?\n/);
     const tmp: Array<[number, number, number]> = [];
     const pos = new Position();
+    // (a list with keys, see withKeys: only when they are made the way this program makes them)
+    pos.setFen(START_FEN);
+    const [, , , startHi, startLo] = lines[0].split('\t');
+    const keyed = Number(startHi) === pos.hashHi && Number(startLo) === pos.hashLo;
     for (const line of lines.slice(1)) {
       if (!line.trim()) continue;
-      const [eco, name, pgn] = line.split('\t');
+      const [eco, name, pgn, hi, lo] = line.split('\t');
       if (!eco || !pgn) continue;
+      if (keyed && lo) {
+        this.entries.push({ eco, name, pgn });
+        tmp.push([Number(hi), Number(lo), this.entries.length - 1]);
+        continue;
+      }
       pos.setFen(START_FEN);
       let ok = true;
       for (const tok of pgn.split(/\s+/)) {
@@ -60,6 +69,23 @@ export class EcoBook {
       this.keysLo[s] = lo;
       this.vals[s] = v;
     }
+  }
+
+  /**
+   * The same list with the key of each final position beside its moves, and the key of the first position in the
+   * first line. A window that reads it does not play thousands of openings through while it is being opened.
+   */
+  static withKeys(tsv: string): string {
+    const book = new EcoBook(tsv);
+    const pos = new Position();
+    pos.setFen(START_FEN);
+    const out = [`eco\tname\tpgn\t${pos.hashHi}\t${pos.hashLo}`];
+    for (const e of book.entries) {
+      pos.setFen(START_FEN);
+      for (const tok of e.pgn.split(/\s+/)) if (tok && !/^\d+\.+$/.test(tok)) pos.makeMove(pos.parseSan(tok)!);
+      out.push(`${e.eco}\t${e.name}\t${e.pgn}\t${pos.hashHi}\t${pos.hashLo}`);
+    }
+    return out.join('\n') + '\n';
   }
 
   /** Looks up the opening for a position (or null). */

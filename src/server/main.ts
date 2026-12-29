@@ -9,6 +9,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Router } from './http.ts';
+import { dressPage } from './page.ts';
 import { logError } from './errlog.ts';
 import { HttpError, Library } from './library.ts';
 import { AnalysisManager, engineLoad, probeEngine } from './analysis.ts';
@@ -49,6 +50,7 @@ const analysis = new AnalysisManager(() => lib.settings.engines);
 const router = new Router();
 const webDir = path.join(ROOT, 'dist', 'web');
 if (fs.existsSync(path.join(webDir, 'index.html'))) router.staticDir = webDir;
+router.page = (html) => dressPage(html, lib.settings);
 
 lib.onJob = (job) => router.broadcast('job', lib.publicJob(job));
 analysis.onUpdate = (session, u) => router.broadcast('analysis', { session, ...u });

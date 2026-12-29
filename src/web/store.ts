@@ -125,7 +125,14 @@ export interface Toast {
  * Separate window: opened via #open=<key> with a single
  * tab provided by the server. The main window keeps the Library.
  */
-export const OPEN_KEY = /^#open=([\w-]+)/.exec(location.hash)?.[1] ?? null;
+export let OPEN_KEY = /^#open=([\w-]+)/.exec(location.hash)?.[1] ?? null;
+/** The key of a window that the desktop program keeps ready out of sight (electron/main.cjs): it has no tab yet. */
+export const WAITING_KEY = 'ready';
+/** The window that was waiting gets its own key. */
+export function takeOpenKey(key: string): void {
+  OPEN_KEY = key;
+  history.replaceState(null, '', `#open=${key}`);
+}
 /** Small "Save?" prompt window for a 0.3.0 game window closed via its × button. */
 export const CLOSE_KEY = /^#closeprompt=([\w-]+)/.exec(location.hash)?.[1] ?? null;
 

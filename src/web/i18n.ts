@@ -318,7 +318,21 @@ export function Lv(el: string, en: string, vars: Record<string, string | number>
   return L(el, en).replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
 }
 
-const nf = () => new Intl.NumberFormat([intlLocale(lang), 'en']);
+let numbers: { lang: AppLang; format: Intl.NumberFormat } | null = null;
+/** One formatter per language: making one takes longer than writing a hundred numbers with it. */
+const nf = (): Intl.NumberFormat => {
+  if (numbers?.lang !== lang) numbers = { lang, format: new Intl.NumberFormat([intlLocale(lang), 'en']) };
+  return numbers.format;
+};
+
+const dates = new Map<string, Intl.DateTimeFormat>();
+/** A date in this locale. Its formatter is kept (see nf): a list writes hundreds of dates. */
+export function fmtDay(d: Date, locale: string, opts: Intl.DateTimeFormatOptions): string {
+  const key = locale + JSON.stringify(opts);
+  let f = dates.get(key);
+  if (!f) dates.set(key, (f = new Intl.DateTimeFormat(locale, opts)));
+  return f.format(d);
+}
 
 export function fmtNum(n: number): string {
   return nf().format(n);

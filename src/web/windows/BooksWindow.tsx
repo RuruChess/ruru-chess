@@ -285,13 +285,14 @@ export function BooksWindow({ active }: { active: boolean }) {
       depth = Math.max(0, depth - 1);
       if (!depth) setDragging(false);
     };
+    // (another page may have its own place for a file: what it has taken stays with it)
     const over = (e: DragEvent) => {
-      if (!files(e)) return;
+      if (!files(e) || (!dropOn && e.defaultPrevented)) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = dropOn ? 'copy' : 'none';
     };
     const drop = (e: DragEvent) => {
-      if (!files(e)) return;
+      if (!files(e) || (!dropOn && e.defaultPrevented)) return;
       e.preventDefault();
       depth = 0;
       setDragging(false);

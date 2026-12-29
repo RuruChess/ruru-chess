@@ -265,7 +265,29 @@ export async function loadOtbCatalog(opts: { refresh?: boolean; source?: 'auto' 
   }
 }
 
+/** The list that is already here (opened from a file, or the last download, however old), without asking anybody. */
+export function savedOtbCatalog(): OtbCatalogPayload | null {
+  if (sessionLocalCatalog) return sessionLocalCatalog;
+  const envFile = process.env.RURU_OTB_INDEX_FILE?.trim();
+  if (envFile && fs.existsSync(envFile)) return readLocalFilePayload(envFile);
+  const cached = readDiskCache();
+  if (!cached || cached.url !== (process.env.RURU_OTB_INDEX_URL?.trim() || DEFAULT_OTB_REMOTE_URL)) return null;
+  const parsed = parseOtbCatalog(cached.raw);
+  return {
+    tournaments: parsed.tournaments,
+    source: 'cache',
+    sourceLabel: cached.url,
+    fetchedAt: cached.fetchedAt,
+    generatedAt: cached.generatedAt ?? parsed.generatedAt,
+    etag: cached.etag,
+    stale: false,
+    error: null,
+    skippedInvalid: parsed.skippedInvalid,
+  };
+}
+
 export function registerOtb(r: Router): void {
+  r.get('/api/otb/saved', () => ({ catalog: savedOtbCatalog() }));
   r.get('/api/otb/tournaments', async (req) => {
     const refresh = req.query.get('refresh') === '1';
     const source = req.query.get('source') === 'remote' ? 'remote' : 'auto';

@@ -6,7 +6,7 @@
  * - Indicative foreign currency conversion to Euros (≈ €) showing the original amount,
  *   clean chess time-control formatting, "Translate ↗" button, and local Chess-Results .xlsx Scout.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MutableRefObject } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -104,7 +104,7 @@ import {
 } from '../../core/otb.ts';
 import type { AppLang } from '../../core/lang.ts';
 import { api } from '../api.ts';
-import { L, fmtNum, language } from '../i18n.ts';
+import { L, fmtDay, fmtNum, language } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { useAssistantStore } from '../assistant/store.ts';
 import { OtbCountryPicker, continentLabel } from './OtbCountryPicker.tsx';
@@ -258,12 +258,12 @@ function fmtDateRange(start: string | null, end: string | null): string {
     const ym = /^(\d{4})-(\d{2})$/.exec(iso);
     if (ym) {
       const d = new Date(Date.UTC(Number(ym[1]), Number(ym[2]) - 1, 1));
-      return d.toLocaleDateString(L('el-GR', 'en-GB'), { month: 'short', year: 'numeric', timeZone: 'UTC' });
+      return fmtDay(d, L('el-GR', 'en-GB'), { month: 'short', year: 'numeric', timeZone: 'UTC' });
     }
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
     if (!m) return iso;
     const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-    return d.toLocaleDateString(L('el-GR', 'en-GB'), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    return fmtDay(d, L('el-GR', 'en-GB'), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   };
   if (start && (!end || start === end)) return fmtOne(start);
   if (!start && end) return fmtOne(end);
@@ -271,7 +271,7 @@ function fmtDateRange(start: string | null, end: string | null): string {
   const me = /^(\d{4})-(\d{2})-(\d{2})/.exec(end!);
   if (ms && me && ms[1] === me[1] && ms[2] === me[2]) {
     const d = new Date(Date.UTC(Number(ms[1]), Number(ms[2]) - 1, Number(ms[3])));
-    const monthYear = d.toLocaleDateString(L('el-GR', 'en-GB'), { month: 'short', year: 'numeric', timeZone: 'UTC' });
+    const monthYear = fmtDay(d, L('el-GR', 'en-GB'), { month: 'short', year: 'numeric', timeZone: 'UTC' });
     return `${Number(ms[3])}–${Number(me[3])} ${monthYear}`;
   }
   return `${fmtOne(start!)} – ${fmtOne(end!)}`;
@@ -494,7 +494,7 @@ function parseOptionalAge(raw: string): number | null {
   return Number.isFinite(n) && n >= 4 && n <= 120 ? Math.floor(n) : null;
 }
 
-function OtbWindow({ active }: { active: boolean }) {
+function OtbPage({ onShow }: { onShow: MutableRefObject<() => void> }) {
   const toast = useApp((s) => s.toast);
   const lang = language();
   const localJsonInputRef = useRef<HTMLInputElement>(null);
@@ -608,22 +608,29 @@ function OtbWindow({ active }: { active: boolean }) {
     }
   }, [pendingOtb, setPendingOtb, applied, fetchCatalog]);
 
-  // Load only the first time the tab becomes active (zero startup impact) + silent refresh if >6 hours have passed (remote/cache only, with a 5-min cooldown so it never loops)
+  // The list of last time is on the disk: it is drawn before the tab is opened, and nobody is asked for it.
+  // Only the open tab asks for a newer one: the first time, and when 6 hours have passed (at most every 5 minutes).
   const loadedOnce = useRef(false);
   useEffect(() => {
-    if (!active) return;
-    const nowDay = localIsoDate();
-    setToday((prev) => (prev === nowDay ? prev : nowDay));
-    if (!loadedOnce.current) {
+    api
+      .get<{ catalog: OtbCatalogPayload | null }>('/api/otb/saved')
+      .then((r) => {
+        if (!r.catalog || catalogRef.current) return;
+        catalogRef.current = r.catalog;
+        setCatalog(r.catalog);
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    onShow.current = () => {
+      const nowDay = localIsoDate();
+      setToday((prev) => (prev === nowDay ? prev : nowDay));
+      const c = catalogRef.current;
+      const old = !c || (c.source !== 'local' && Date.now() - c.fetchedAt >= 6 * 3600_000);
+      if (old && (!loadedOnce.current || (c && Date.now() - lastAutoFetchAt.current >= 5 * 60_000))) void fetchCatalog();
       loadedOnce.current = true;
-      void fetchCatalog();
-      return;
-    }
-    const c = catalogRef.current;
-    if (c && c.source !== 'local' && Date.now() - c.fetchedAt >= 6 * 3600_000 && Date.now() - lastAutoFetchAt.current >= 5 * 60_000) {
-      void fetchCatalog();
-    }
-  }, [active, fetchCatalog]);
+    };
+  }, [onShow, fetchCatalog]);
 
   const handleLoadLocalJson = async (file: File | undefined) => {
     if (!file) return;
@@ -2469,4 +2476,13 @@ function OtbWindow({ active }: { active: boolean }) {
   );
 }
 
-export default memo(OtbWindow);
+const Page = memo(OtbPage);
+
+/** The page has hundreds of cards: it hears that its tab came forward, but is not drawn again for it. */
+export default function OtbWindow({ active }: { active: boolean }) {
+  const onShow = useRef(() => {});
+  useEffect(() => {
+    if (active) onShow.current();
+  }, [active]);
+  return <Page onShow={onShow} />;
+}

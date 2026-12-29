@@ -24,7 +24,7 @@ import { AboutSection, useAppInfo } from '../components/About.tsx';
 import { MyGamesSetting } from '../components/MyGamesSetting.tsx';
 import { previewSound, soundThemeName, soundThemeNote } from '../components/SoundControl.tsx';
 import { CUSTOM_SLOTS, SOUND_THEMES, playSound, soundConfig, type CustomSlot, type SoundConfig } from '../sounds.ts';
-import { boardFrameOf, snowOf, themeOf } from '../themes.ts';
+import { boardFrameOf, snowOf, themeOf } from '../../core/uiThemes.ts';
 import { HIDEABLE_TABS, UI_ZOOM_OPTIONS, hiddenTabsList, hiddenTabsOf, notationPrefsOf, uiZoomOf, windowPrefsOf, type HideableTabId } from '../uiPrefs.ts';
 
 const HIDEABLE_TAB_LABELS: Record<HideableTabId, [string, string]> = {

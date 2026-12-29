@@ -368,6 +368,17 @@ button:focus-visible,
   font-size: 20px;
 }
 
+/* a window opens empty for a moment; only a slow one says that it is loading */
+.loading-screen.is-late {
+  animation: loading-late 0.2s 0.7s both;
+}
+
+@keyframes loading-late {
+  from {
+    opacity: 0;
+  }
+}
+
 .spinner {
   width: 14px;
   height: 14px;

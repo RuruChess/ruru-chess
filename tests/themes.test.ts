@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boardFrameOf, isDarkUiTheme, isPatternTheme, PATTERN_THEMES, snowOf, themeOf } from '../src/web/themes.ts';
+import { boardFrameOf, isDarkUiTheme, isPatternTheme, PATTERN_THEMES, snowOf, themeOf } from '../src/core/uiThemes.ts';
 
 describe('themes', () => {
   it('identifies dark and pattern themes and falls back safely', () => {

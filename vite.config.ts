@@ -9,6 +9,8 @@ export default defineConfig({
   publicDir: 'public',
   build: {
     outDir: 'dist/web',
+    // one style sheet: the order of its rules must not depend on which tab is read first
+    cssCodeSplit: false,
     emptyOutDir: true,
     chunkSizeWarningLimit: 2000,
   },

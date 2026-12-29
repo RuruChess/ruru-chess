@@ -26,6 +26,7 @@ import {
 import { intlLocale } from '../../core/lang.ts';
 import { api, onServerEvent } from '../api.ts';
 import { L, Lo, fmtDate, fmtNum, language } from '../i18n.ts';
+import { useOnShow } from '../idle.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { Board } from '../components/Board.tsx';
 import { useTypedMoves } from '../components/TypedMoves.tsx';
@@ -134,9 +135,7 @@ export function PrepWindow({ active }: { active: boolean }) {
       .catch(reportError)
       .finally(() => setLoaded(true));
 
-  useEffect(() => {
-    if (active) void load();
-  }, [active]);
+  useOnShow(active, () => void load());
 
   // request from Databases search: new prep for this player
   useEffect(() => {

@@ -16,6 +16,7 @@ import {
   Swords,
 } from 'lucide-react';
 import { L, Lv, fmtNum } from '../i18n.ts';
+import { useOnShow } from '../idle.ts';
 import { useApp, type Tab } from '../store.ts';
 import { useAssistantStore } from '../assistant/store.ts';
 import { BoardCorner, Hub, HubBar, HubNav, type Corner, type HubItem } from '../components/Hub.tsx';
@@ -109,8 +110,7 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
   const [endgameTotal, setEndgameTotal] = useState(36);
   const [strategyTotal, setStrategyTotal] = useState(50);
 
-  useEffect(() => {
-    if (!active) return;
+  useOnShow(active, () => {
     const t = useTactics.getState();
     void t.checkPuzzles().catch(() => {});
     if (!t.ratings) void t.refresh().catch(() => {});
@@ -122,7 +122,7 @@ export function ImproveWindow({ tab, active }: { tab: TacticsTab; active: boolea
       .list()
       .then((r) => setStrategyTotal(r.items.length))
       .catch(() => {});
-  }, [active]);
+  });
 
   const endgameDone = endgameSeen.seen.length;
   const strategyDone = useMemo(() => Object.values(gameProgress).filter((p) => p?.done).length, [gameProgress]);

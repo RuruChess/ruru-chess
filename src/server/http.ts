@@ -67,6 +67,8 @@ export class Router {
   private routes: Route[] = [];
   private clients = new Set<Duplex>();
   staticDir: string | null = null;
+  /** last touch on index.html before it is sent (page.ts) */
+  page: ((html: string) => string) | null = null;
   /** connect / disconnect a window (`win` is sent by the window itself) */
   onClientOpen: ((win: string) => void) | null = null;
   onClientClose: ((win: string) => void) | null = null;
@@ -230,6 +232,11 @@ export class Router {
     const safe = path.normalize(decodeURIComponent(p)).replace(/^([/\\])+/, '');
     let file = path.join(this.staticDir, safe);
     if (!file.startsWith(this.staticDir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(this.staticDir, 'index.html');
+    if (this.page && file === path.join(this.staticDir, 'index.html')) {
+      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+      res.end(this.page(fs.readFileSync(file, 'utf8')));
+      return;
+    }
     const ext = path.extname(file).toLowerCase();
     const hashed = /^assets[\\/]/.test(path.relative(this.staticDir, file));
     const modified = fs.statSync(file).mtime.toUTCString();
