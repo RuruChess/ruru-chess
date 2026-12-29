@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -218,6 +219,20 @@ describe('αθόρυβη ενημέρωση Windows στο κλείσιμο (/VE
     const text = raw.toString('utf8');
     expect(text).toContain('Check: ShouldLaunchAfterInstall');
     expect(text).toContain("CompareText(ParamStr(I), '/NORELAUNCH') = 0");
+  });
+
+  // Από αυτά φτιάχνεται το Ruru.exe. Αν αλλάξει κάτι, γίνεται νέο αρχείο που τα Windows δεν ξέρουν: τότε ανεβαίνει και το
+  // EXE_VERSION στην έκδοση που θα το φέρει, και ύστερα μένει πάλι ίδιο.
+  it('scripts/make-release.mjs: το Ruru.exe μένει το ίδιο αρχείο με της 4.2.0', () => {
+    const lock = JSON.parse(fs.readFileSync(path.resolve('package-lock.json'), 'utf8')) as { packages: Record<string, { version: string }> };
+    const icon = createHash('sha256').update(fs.readFileSync(path.resolve('Ruru.ico'))).digest('hex').slice(0, 16);
+    const exe = /const EXE_VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.resolve('scripts', 'make-release.mjs'), 'utf8'))?.[1];
+    expect({ electron: lock.packages['node_modules/electron']?.version, rcedit: lock.packages['node_modules/rcedit']?.version, icon, exe }).toEqual({
+      electron: '45.4.1',
+      rcedit: '5.0.2',
+      icon: '4fa2b4978a6b7d9a',
+      exe: '4.2.0.0',
+    });
   });
 
   it('electron/main.cjs: δηλώνει stage-update + update-splash και τηρεί silentOnly + windowsHide στο will-quit', () => {

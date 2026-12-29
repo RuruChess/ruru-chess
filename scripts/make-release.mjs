@@ -186,12 +186,15 @@ const appEntryDir = path.join(stage, 'resources', 'app');
 fs.mkdirSync(appEntryDir, { recursive: true });
 fs.writeFileSync(path.join(appEntryDir, 'package.json'), JSON.stringify({ name: 'ruru-chess', version: pkg.version, main: 'bootstrap.cjs' }, null, 2) + '\n');
 fs.writeFileSync(path.join(appEntryDir, 'bootstrap.cjs'), "'use strict';\nrequire('../../electron/main.cjs');\n");
-// embed name and icon in Ruru.exe: Task Manager and taskbar show "Ruru Chess" instead of "Electron"
-const v4 = `${pkg.version.split('-')[0]}.0`;
+// embed name and icon in Ruru.exe: Task Manager and taskbar show "Ruru Chess" instead of "Electron".
+// Windows judges an unsigned file by how many people already have this very file, and starts from zero when one byte
+// changes (Smart App Control in Windows 11 then blocks it). So Ruru.exe must stay the same file from release to release:
+// the number in it is the release that brought this Electron, and rises only together with it (tests/update.test.ts).
+const EXE_VERSION = '4.2.0.0';
 await rcedit(path.join(stage, 'Ruru.exe'), {
   icon: path.join(root, 'Ruru.ico'),
-  'file-version': v4,
-  'product-version': v4,
+  'file-version': EXE_VERSION,
+  'product-version': EXE_VERSION,
   'version-string': { FileDescription: 'Ruru Chess', ProductName: 'Ruru Chess', InternalName: 'Ruru', OriginalFilename: 'Ruru.exe' },
 });
 // only what the server needs on Windows: 7za for .7z / .zip / .gz ...
