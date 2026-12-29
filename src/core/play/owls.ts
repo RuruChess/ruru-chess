@@ -1,5 +1,5 @@
 /**
- * The owls: sixteen opponents, each with its own taste, its own small opening repertoire and a measured rating, from a
+ * The owls: twenty opponents, each with its own taste, its own small opening repertoire and a measured rating, from a
  * chick to the engine without limits. Also Leela, Maia-1 and the bot with the user's own settings.
  *
  * With the "Human play" pack the first ones play the moves of people of their rating (`human`); without it, and above
@@ -27,6 +27,33 @@ export const OWLS: BotSpec[] = [
       hi: ['Ποιο είναι το άλογο;', 'Which one is the horse?'],
       won: ['Κέρδισα; Πώς;', 'I won? How?'],
       lost: ['Ωραίο ήταν! Πάλι;', 'That was fun! Again?'],
+    },
+  },
+  {
+    id: 'mimic',
+    name: ['Mimi', 'Mimi'],
+    blurb: ['Αντιγράφει ό,τι παίζεις', 'Copies whatever you play'],
+    elo: 700,
+    taste: { mirror: 2 },
+    human: { elo: 800, temperature: 2.5 },
+    strength: { skill: 0 },
+    window: 80,
+    blunder: 0.26,
+    pace: { avg: 1000, min: 400, max: 3000, depth: 0.3 },
+    openings: {
+      white: ['e4 e5 Nf3 Nf6 Nc3 Nc6 Bb5 Bb4', 'e4 e5 Nf3 Nc6 Nc3', 'e4 c5 c4', 'd4 d5 Nf3 Nf6 Bf4 Bf5 e3 e6', 'd4 Nf6 Nf3 e6 e3', 'd4 Nf6 Nf3 g6 g3 Bg7 Bg2', 'c4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7'],
+      black: [
+        'e4 e5 Nf3 Nf6 Nc3 Nc6 Bb5 Bb4 O-O O-O d3 d6',
+        // the old trap: whoever copies this one loses the queen
+        'e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6',
+        'e4 e5 Bc4 Bc5 Nc3 Nc6', 'e4 e5 Nc3 Nc6 g3 g6 Bg2 Bg7', 'e4 e5 d3 d6', 'd4 d5 c4 c5', 'd4 d5 Nf3 Nf6 Bf4 Bf5 e3 e6', 'd4 d5 Nc3 Nc6', 'd4 d5 e3 e6',
+        'c4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7', 'c4 c5 Nf3 Nf6', 'Nf3 Nf6 g3 g6 Bg2 Bg7 O-O O-O', 'Nf3 Nf6 c4 c5', 'f4 f5', 'b3 b6 Bb2 Bb7', 'g3 g6 Bg2 Bg7', 'Nc3 Nc6', 'e3 e6', 'd3 d6', 'c3 c6', 'a3 a6', 'h3 h6',
+      ],
+    },
+    says: {
+      hi: ['Ό,τι κάνεις, κάνω!', 'Whatever you do, I do!'],
+      won: ['Από σένα τα έμαθα όλα!', 'I learned it all from you!'],
+      lost: ['Αυτό δεν πρόλαβα να το αντιγράψω.', 'I didn’t get to copy that one.'],
     },
   },
   {
@@ -156,6 +183,27 @@ export const OWLS: BotSpec[] = [
     },
   },
   {
+    id: 'sprinter',
+    name: ['Zip', 'Zip'],
+    blurb: ['Παίζει αμέσως, χωρίς δεύτερη σκέψη', 'Moves at once, no second thoughts'],
+    elo: 1625,
+    taste: { check: 0.4, capture: 0.2 },
+    human: { elo: 2000, temperature: 0.8, guard: 300 },
+    strength: { elo: 1625 },
+    window: 50,
+    blunder: 0,
+    pace: { avg: 350, min: 200, max: 800, depth: 0.1 },
+    openings: {
+      white: ['b3 e5 Bb2 Nc6 e3 Nf6 Bb5 d6 Ne2', 'b3 e5 Bb2 d6 e3 Nf6 c4', 'b3 d5 Bb2 Nf6 e3 e6 f4', 'b3 d5 Bb2 c5 e3 Nc6 Bb5', 'b3 Nf6 Bb2 g6 e4 d6 g3 Bg7 Bg2 O-O Ne2', 'b3 Nf6 Bb2 e6 e3 d5 f4', 'b3 c5 Bb2 Nc6 c4', 'b3 b6 Bb2 Bb7 e3 e6 Nf3', 'b3 c6 Bb2 d5 e3', 'b3 f5 Bb2 Nf6 e3 e6 Nf3'],
+      black: ['e4 b6 d4 Bb7 Nc3 e6 Nf3 Bb4 Bd3 Nf6', 'e4 b6 d4 Bb7 Bd3 e6 Nf3 c5 c3 Nf6', 'e4 b6 Nf3 Bb7 Nc3 e6', 'e4 b6 Bc4 e6', 'e4 b6 Nc3 Bb7', 'd4 e6 c4 b6 e4 Bb7', 'd4 e6 Nf3 b6', 'd4 e6 e4 b6', 'c4 b6 Nc3 Bb7 e4 e6', 'c4 b6 d4 e6 Nc3 Bb4', 'Nf3 b6 g3 Bb7 Bg2 Nf6 O-O e6', 'Nf3 b6 e4 Bb7 Nc3 e6', 'Nf3 b6 d4 Bb7'],
+    },
+    says: {
+      hi: ['Έπαιξες; Έπαιξα!', 'You moved? So did I!'],
+      won: ['Τελείωσε κιόλας;', 'Over already?'],
+      lost: ['Βιάστηκα λιγάκι…', 'I rushed it a little…'],
+    },
+  },
+  {
     id: 'attacker',
     name: ['Ziggy', 'Ziggy'],
     blurb: ['Δίνει πιόνια για επίθεση', 'Gives pawns for an attack'],
@@ -195,6 +243,27 @@ export const OWLS: BotSpec[] = [
       hi: ['Από εδώ δεν περνά κανείς.', 'Nobody gets through here.'],
       won: ['Ο τοίχος άντεξε.', 'The wall held.'],
       lost: ['Έσπασες τον τοίχο μου!', 'You broke my wall!'],
+    },
+  },
+  {
+    id: 'romantic',
+    name: ['Romeo', 'Romeo'],
+    blurb: ['Παίζει τα γκαμπί των παλιών καιρών', 'Plays the gambits of the old days'],
+    elo: 1925,
+    taste: { attack: 0.5, check: 0.4, trade: -0.5 },
+    human: { elo: 2000, temperature: 0.8, guard: 125 },
+    strength: { elo: 1925 },
+    window: 45,
+    blunder: 0,
+    pace: { avg: 2400, min: 700, max: 9000, depth: 1.3 },
+    openings: {
+      white: ['e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O', 'e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Be7 d4', 'e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bb6 a4', 'e4 e5 Nf3 Nc6 Bc4 Nf6 d4 exd4 O-O', 'e4 e5 Nf3 Nf6 Bc4 Nxe4 Nc3 Nxc3 dxc3', 'e4 e5 Nf3 d6 d4 exd4 Bc4', 'e4 c5 b4 cxb4 a3 bxa3 Nxa3', 'e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6 Bd3', 'e4 c6 d4 d5 Nc3 dxe4 Bc4 Nf6 f3 exf3 Nxf3', 'e4 d5 d4 dxe4 Nc3 Nf6 f3 exf3 Nxf3', 'e4 d6 d4 Nf6 Nc3 g6 Bc4', 'e4 g6 d4 Bg7 Nf3 d6 Bc4', 'e4 Nf6 e5 Nd5 d4 d6 Nf3'],
+      black: ['e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 Bc5', 'e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Bc5', 'e4 e5 Nf3 Nc6 Bb5 Nd4 Nxd4 exd4', 'e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5 Nd4', 'e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6', 'e4 e5 f4 d5 exd5 e4', 'e4 e5 Nc3 Nf6 f4 d5', 'e4 e5 d4 exd4 c3 d5', 'e4 e5 Bc4 Nf6 d3 Bc5', 'd4 d5 c4 e5 dxe5 d4 Nf3 Nc6 g3 Bg4', 'd4 d5 Nf3 Nc6 Bf4 Bg4', 'd4 d5 Bf4 Nf6 e3 c5', 'd4 d5 Nc3 Nf6 Bg5 Nbd7', 'c4 e5 Nc3 Nf6 Nf3 e4 Ng5 b5', 'c4 e5 g3 Nf6 Bg2 d5', 'Nf3 d5 d4 Nc6', 'Nf3 d5 g3 Nc6', 'Nf3 d5 c4 d4'],
+    },
+    says: {
+      hi: ['Ένα πιόνι για σένα, με αγάπη.', 'A pawn for you, with love.'],
+      won: ['Το πιόνι ήταν δώρο με παγίδα.', 'The pawn was a gift with a catch.'],
+      lost: ['Τα έδωσα όλα για την επίθεση.', 'I gave it all for the attack.'],
     },
   },
   {
@@ -319,6 +388,25 @@ export const OWLS: BotSpec[] = [
       hi: ['Δείξε μου τι έμαθες.', 'Show me what you have learned.'],
       won: ['Η σοφία θέλει χρόνο.', 'Wisdom takes time.'],
       lost: ['Σήμερα έμαθα εγώ από σένα.', 'Today I learned from you.'],
+    },
+  },
+  {
+    id: 'north',
+    name: ['Boreas', 'Boreas'],
+    blurb: ['Ψυχρός υπολογισμός, κανένα έλεος', 'Cold calculation, no mercy'],
+    elo: 3000,
+    strength: { elo: 3000 },
+    window: 0,
+    blunder: 0,
+    pace: { avg: 3200, min: 800, max: 12000, depth: 1.4 },
+    openings: {
+      white: ['d4 Nf6 c4 e6 g3 d5 Bg2 Be7 Nf3 O-O O-O dxc4 Qc2 a6 a4', 'd4 Nf6 c4 e6 g3 Bb4+ Bd2', 'd4 Nf6 c4 g6 Nf3 Bg7 g3 O-O Bg2 d5', 'd4 Nf6 c4 c5 Nf3 cxd4 Nxd4', 'd4 d5 c4 c6 Nc3 Nf6 e3 e6 Nf3 Nbd7 Qc2', 'd4 d5 c4 e6 Nf3 Nf6 g3 Be7 Bg2 O-O O-O', 'd4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4 c5 O-O a6', 'd4 f5 g3 Nf6 Bg2 g6 Nf3 Bg7 O-O O-O c4', 'd4 d6 e4 Nf6 Nc3 g6 Nf3'],
+      black: ['e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5 Bd3 Nc6 O-O Be7', 'e4 e5 Nf3 Nf6 d4 Nxe4 Bd3 d5 Nxe5 Nd7', 'e4 e5 Nf3 Nf6 Nc3 Nc6 Bb5 Nd4', 'e4 e5 Bc4 Nf6 d3 c6 Nf3 d5', 'e4 e5 Nc3 Nf6 Bc4 Nc6 d3 Na5', 'd4 Nf6 c4 e6 Nf3 d5 Nc3 Be7 Bf4 O-O e3 c5', 'd4 Nf6 c4 e6 g3 d5 Bg2 Be7 Nf3 O-O O-O dxc4', 'd4 Nf6 c4 e6 Nc3 Bb4 Nf3 O-O', 'd4 Nf6 c4 e6 Nc3 Bb4 e3 O-O Bd3 d5', 'd4 Nf6 Nf3 d5 Bf4 c5 e3 Nc6', 'c4 e5 Nc3 Nf6 Nf3 Nc6 g3 Bb4', 'c4 e5 g3 Nf6 Bg2 c6', 'Nf3 Nf6 c4 e6 g3 d5', 'Nf3 Nf6 g3 d5 Bg2 e6'],
+    },
+    says: {
+      hi: ['Κάνει κρύο εδώ πάνω.', 'It’s cold up here.'],
+      won: ['Πάγωσε η θέση σου.', 'Your position froze.'],
+      lost: ['Έλιωσα. Σπάνιο πράγμα.', 'I melted. That’s rare.'],
     },
   },
   {

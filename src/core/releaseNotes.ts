@@ -43,17 +43,17 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     version: '5.0.0',
     date: { el: 'Δεκέμβριος 2026', en: 'December 2026' },
     headline: {
-      el: 'Ruru Chess 5.0: 16 Κουκουβάγιες με Maia-2, Τυφλό Σκάκι με Φωνή, Minigames, Ιδιωτικά Τουρνουά & Νέα Βελτίωση',
-      en: 'Ruru Chess 5.0: 16 Owl Bots with Maia-2, Blindfold Voice Chess, Minigames, Private Tournaments & a New Improve Hub',
+      el: 'Ruru Chess 5.0: 20 Κουκουβάγιες με Maia-2, Τυφλό Σκάκι με Φωνή, Minigames, Ιδιωτικά Τουρνουά & Νέα Βελτίωση',
+      en: 'Ruru Chess 5.0: 20 Owl Bots with Maia-2, Blindfold Voice Chess, Minigames, Private Tournaments & a New Improve Hub',
     },
     subtitle: {
-      el: '16 κουκουβάγιες bots με προαιρετικό πακέτο Ανθρώπινου Παιξίματος (Maia-2), Τυφλό Σκάκι με τοπική φωνή και εκφώνηση, 2 νέα κοινωνικά minigames («Νυχτερινή πτήση» και «Σοφή Κουκουβάγια»), ιδιωτικά τουρνουά, νέο Improve Visual Hub, χτίσιμο ρεπερτορίου με έλεγχο αποκλίσεων, Προβολή Βιβλίου, βάσεις HIARCS (.hce) και Πορτογαλικά Βραζιλίας. Και, μόνο αν τον ανοίξεις από τις Ρυθμίσεις, Βοηθός AI με σύνδεση MCP.',
-      en: '16 owl bots with optional Human Play (Maia-2), Blindfold Chess with local voice moves and speech, 2 new social minigames (Night Flight and Wise Owl), private tournaments, a new Improve Visual Hub, a repertoire builder with a deviation check, Book View, HIARCS databases (.hce), and Brazilian Portuguese. And, only if you turn it on in Settings, an AI Assistant with an MCP connection.',
+      el: '20 κουκουβάγιες bots με προαιρετικό πακέτο Ανθρώπινου Παιξίματος (Maia-2), Τυφλό Σκάκι με τοπική φωνή και εκφώνηση, 2 νέα κοινωνικά minigames («Νυχτερινή πτήση» και «Σοφή Κουκουβάγια»), ιδιωτικά τουρνουά, νέο Improve Visual Hub, χτίσιμο ρεπερτορίου με έλεγχο αποκλίσεων, Προβολή Βιβλίου, βάσεις HIARCS (.hce) και Πορτογαλικά Βραζιλίας. Και, μόνο αν τον ανοίξεις από τις Ρυθμίσεις, Βοηθός AI με σύνδεση MCP.',
+      en: '20 owl bots with optional Human Play (Maia-2), Blindfold Chess with local voice moves and speech, 2 new social minigames (Night Flight and Wise Owl), private tournaments, a new Improve Visual Hub, a repertoire builder with a deviation check, Book View, HIARCS databases (.hce), and Brazilian Portuguese. And, only if you turn it on in Settings, an AI Assistant with an MCP connection.',
     },
     devNote: [
       {
-        el: 'Γεια σε όλους. Αυτή η έκδοση συγκεντρώνει πολλές από τις ιδέες που στείλατε στο Feedback και στο GitHub. Τα ιδιωτικά τουρνουά για φίλους, ομίλους και τάξεις ήρθαν από δικό σας μήνυμα, και δίπλα τους μπήκαν 16 κουκουβάγιες bots με προαιρετικό πακέτο Maia-2, το Τυφλό Σκάκι με τοπική αναγνώριση φωνής, η Νυχτερινή πτήση με φίλους και το κουίζ Σοφή Κουκουβάγια. Οι βάσεις, τα ονόματα και τα αποτελέσματα μένουν στον υπολογιστή σας.',
-        en: 'Hello everyone. This release brings together many of the ideas you sent via Feedback and GitHub. Private tournaments for friends, clubs and classes came from one of your messages, and alongside them are 16 owl bots with an optional Maia-2 pack, Blindfold Chess with local voice moves, Night Flight with friends and the Wise Owl quiz. Your databases, names and results stay on your computer.',
+        el: 'Γεια σε όλους. Αυτή η έκδοση συγκεντρώνει πολλές από τις ιδέες που στείλατε στο Feedback και στο GitHub. Τα ιδιωτικά τουρνουά για φίλους, ομίλους και τάξεις ήρθαν από δικό σας μήνυμα, και δίπλα τους μπήκαν 20 κουκουβάγιες bots με προαιρετικό πακέτο Maia-2, το Τυφλό Σκάκι με τοπική αναγνώριση φωνής, η Νυχτερινή πτήση με φίλους και το κουίζ Σοφή Κουκουβάγια. Οι βάσεις, τα ονόματα και τα αποτελέσματα μένουν στον υπολογιστή σας.',
+        en: 'Hello everyone. This release brings together many of the ideas you sent via Feedback and GitHub. Private tournaments for friends, clubs and classes came from one of your messages, and alongside them are 20 owl bots with an optional Maia-2 pack, Blindfold Chess with local voice moves, Night Flight with friends and the Wise Owl quiz. Your databases, names and results stay on your computer.',
       },
       {
         el: 'Ο Βοηθός AI είναι προαιρετικός: δεν τον βλέπετε πουθενά ώσπου να τον ανοίξετε εσείς από τις Ρυθμίσεις. Για να σας απαντήσει ψάχνει στις βάσεις σας και ρωτά τη μηχανή, εκτελεί αλυσίδες βημάτων με καθαρή πρόοδο, ελέγχει τις κινήσεις στη σκακιέρα και ζητά πάντα επιβεβαίωση πριν από κάθε διαγραφή. Με υπηρεσία AI στο internet στέλνει εκεί όσα χρειάζεται η απάντηση, ενώ με μοντέλο στον υπολογιστή σας δεν φεύγει τίποτα από αυτόν. Αν δεν θέλετε AI, το Ruru δουλεύει όπως πριν.',
@@ -67,10 +67,10 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     highlights: [
       {
         icon: 'share',
-        title: { el: '16 Κουκουβάγιες (Maia-2), Minigames & Τουρνουά', en: '16 Owl Bots (Maia-2), Minigames & Tournaments' },
+        title: { el: '20 Κουκουβάγιες (Maia-2), Minigames & Τουρνουά', en: '20 Owl Bots (Maia-2), Minigames & Tournaments' },
         desc: {
-          el: '16 κουκουβάγιες με ανθρώπινες κινήσεις Maia-2, Νυχτερινή πτήση με φίλους (3 έως 50 ασκήσεις), ζωντανό κουίζ Σοφή Κουκουβάγια, Τυφλό Σκάκι με φωνή και ιδιωτικά τουρνουά.',
-          en: '16 owl bots with Maia-2 human play, Night Flight tactics race with friends (3 to 50 puzzles), Wise Owl live quiz, Blindfold Chess by voice and private tournaments.',
+          el: '20 κουκουβάγιες με ανθρώπινες κινήσεις Maia-2, Νυχτερινή πτήση με φίλους (3 έως 50 ασκήσεις), ζωντανό κουίζ Σοφή Κουκουβάγια, Τυφλό Σκάκι με φωνή και ιδιωτικά τουρνουά.',
+          en: '20 owl bots with Maia-2 human play, Night Flight tactics race with friends (3 to 50 puzzles), Wise Owl live quiz, Blindfold Chess by voice and private tournaments.',
         },
       },
       {
@@ -105,10 +105,10 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
         items: [
           {
             kind: 'new',
-            title: { el: '16 κουκουβάγιες bots & Ανθρώπινο Παίξιμο (Maia-2)', en: '16 owl bots & Human Play (Maia-2)' },
+            title: { el: '20 κουκουβάγιες bots & Ανθρώπινο Παίξιμο (Maia-2)', en: '20 owl bots & Human Play (Maia-2)' },
             desc: {
-              el: '16 κουκουβάγιες με δικό τους χαρακτήρα, ρεπερτόριο ανοιγμάτων και μετρημένη δύναμη σε μονοπάτι αντιπάλων. Με το προαιρετικό πακέτο Ανθρώπινου Παιξίματος (Maia-2, λήψη με 1 κλικ) παίζουν κινήσεις που παίζουν άνθρωποι στο αντίστοιχο Elo, ενεργό από προεπιλογή μόλις εγκατασταθεί.',
-              en: '16 owls with their own character, opening repertoire and measured strength along an opponent path. With the optional Human Play pack (Maia-2, 1-click install) they play human moves for their rating, on by default once installed.',
+              el: '20 κουκουβάγιες με δικό τους χαρακτήρα, ρεπερτόριο ανοιγμάτων και μετρημένη δύναμη σε μονοπάτι αντιπάλων. Με το προαιρετικό πακέτο Ανθρώπινου Παιξίματος (Maia-2, λήψη με 1 κλικ) παίζουν κινήσεις που παίζουν άνθρωποι στο αντίστοιχο Elo, ενεργό από προεπιλογή μόλις εγκατασταθεί.',
+              en: '20 owls with their own character, opening repertoire and measured strength along an opponent path. With the optional Human Play pack (Maia-2, 1-click install) they play human moves for their rating, on by default once installed.',
             },
           },
           {
@@ -306,7 +306,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
             title: { el: 'Πολυβηματικός Βοηθός AI (Ruru Assistant)', en: 'Multi-step AI Assistant (Ruru Assistant)' },
             desc: {
               el: 'Τον ανοίγεις από τις Ρυθμίσεις, αλλιώς δεν φαίνεται πουθενά. Ρωτάς με απλά λόγια και εκτελεί έως 8 διαδοχικά βήματα με ζωντανή πρόοδο: ψάχνει βάσεις, εξηγεί θέσεις με μηχανή, ανοίγει βιβλία στο Book Study, στήνει Κοινή Ανάλυση με προσκλήσεις φίλων και αυτόματο κουίζ Σοφή Κουκουβάγια, ξεκινά Νυχτερινή πτήση, παρτίδα με οποιαδήποτε κουκουβάγια (και Τυφλό Σκάκι) ή ρεπερτόριο, και ζητά επιβεβαίωση για διαγραφές. Δουλεύει με δικό σου κλειδί ή τοπικά (Ollama, LM Studio).',
-              en: 'You turn it on in Settings, otherwise you do not see it anywhere. Ask in plain words and it runs up to 8 chained steps with live progress: searches databases, explains positions with the engine, opens books in Book Study, creates Shared Analysis rooms with friend invites and auto Wise Owl quizzes, starts Night Flight, launches any of the 16 owl bots (including Blindfold) or builds a repertoire, and confirms deletions first. Works with your own key or locally (Ollama, LM Studio).',
+              en: 'You turn it on in Settings, otherwise you do not see it anywhere. Ask in plain words and it runs up to 8 chained steps with live progress: searches databases, explains positions with the engine, opens books in Book Study, creates Shared Analysis rooms with friend invites and auto Wise Owl quizzes, starts Night Flight, launches any of the 20 owl bots (including Blindfold) or builds a repertoire, and confirms deletions first. Works with your own key or locally (Ollama, LM Studio).',
             },
           },
           {

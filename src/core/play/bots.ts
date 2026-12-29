@@ -24,6 +24,8 @@ export interface Taste {
   knight?: number;
   queen?: number;
   castle?: number;
+  /** a piece that lands opposite the same enemy piece: 1.e4 e5, 2.Nf3 Nf6 */
+  mirror?: number;
 }
 
 export interface BotSpec {
@@ -123,6 +125,8 @@ export function liking(taste: Taste, pos: Position, uci: string, san: string): n
   if (piece === KNIGHT) v += taste.knight ?? 0;
   if (piece === QUEEN) v += taste.queen ?? 0;
   if (san.startsWith('O-O')) v += taste.castle ?? 0;
+  const opposite = pos.board[to ^ 0x70];
+  if (opposite && pieceType(opposite) === piece && opposite >> 3 !== pos.turn) v += taste.mirror ?? 0;
   return v;
 }
 

@@ -46,7 +46,7 @@ for (const b of OWLS.filter((x) => x.id !== 'full')) {
   if (mode !== 'engine' && b.human) players.set(`${b.id}+`, { id: `${b.id}+`, spec: b, human: true });
 }
 for (const elo of maiaLevels) players.set(`maia-${elo}`, { id: `maia-${elo}`, spec: maiaBot(Number(elo)) });
-for (let elo = 1320; elo <= 2800; elo += elo === 1320 ? 80 : 100)
+for (let elo = 1320; elo <= 3000; elo += elo === 1320 ? 80 : 100)
   players.set(`sf${elo}`, { id: `sf${elo}`, spec: { ...customBot({ elo }), openings: owl('oracle').openings }, fixed: true });
 
 /** Who plays whom: owls and Stockfish levels around the rating on the card; far below Stockfish's scale, other owls. */

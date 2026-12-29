@@ -2,7 +2,7 @@
  * "Minigames" in the "Play" tab: Ruru's 3 signature owl games:
  * (a) Night Flight (multi-player Owl Tactics Race with friends or solo)
  * (b) Wise Owl (live 4-option / find-the-move chess quiz with a trial board for each player)
- * (c) Blindfold Chess (play the 16 owl bots without pieces or without a board, with speech & voice input)
+ * (c) Blindfold Chess (play the owl bots without pieces or without a board, with speech & voice input)
  * Below them, the answer sheets of the quizzes and races the user hosted.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -18,7 +18,7 @@ import { L, Lv } from '../i18n.ts';
 import { playServer } from '../online/server.ts';
 import { BotAvatar } from '../play/PlayGame.tsx';
 import { BotFace } from '../play/faces.tsx';
-import { owl } from '../../core/play/owls.ts';
+import { OWLS, owl } from '../../core/play/owls.ts';
 import { flightTime, type RaceLevel } from '../../core/race.ts';
 import { LEVELS, NightFlight, finished, nightFlight } from '../race/NightFlight.tsx';
 import { Sky } from '../race/Sky.tsx';
@@ -252,9 +252,10 @@ function Lobby({ onOpen }: { onOpen: (id: GameId) => void }) {
           <span className="game-hero-txt">
             <span className="game-name">{blindfoldChess()}</span>
             <span className="game-about">
-              {L(
-                'Παίξε χωρίς κομμάτια ή χωρίς σκακιέρα ενάντια στις 16 κουκουβάγιες, με εκφώνηση και φωνητικές κινήσεις',
-                'Play without pieces or without a board against the 16 owls, with spoken moves and voice input',
+              {Lv(
+                'Παίξε χωρίς κομμάτια ή χωρίς σκακιέρα ενάντια στις {n} κουκουβάγιες, με εκφώνηση και φωνητικές κινήσεις',
+                'Play without pieces or without a board against the {n} owls, with spoken moves and voice input',
+                { n: OWLS.length },
               )}
             </span>
             <span className="game-hero-tags">

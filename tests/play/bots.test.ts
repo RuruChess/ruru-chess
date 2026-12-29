@@ -123,10 +123,10 @@ describe('bots', () => {
 });
 
 describe('οι κουκουβάγιες', () => {
-  it('δεκαέξι, με δικό της id και όνομα η καθεμία, σε αύξουσα δύναμη, με φράσεις σε δύο γλώσσες', () => {
-    expect(OWLS.length).toBe(16);
-    expect(new Set(OWLS.map((b) => b.id)).size).toBe(16);
-    expect(new Set(OWLS.map((b) => b.name[1])).size).toBe(16);
+  it('είκοσι, με δικό της id και όνομα η καθεμία, σε αύξουσα δύναμη, με φράσεις σε δύο γλώσσες', () => {
+    expect(OWLS.length).toBe(20);
+    expect(new Set(OWLS.map((b) => b.id)).size).toBe(20);
+    expect(new Set(OWLS.map((b) => b.name[1])).size).toBe(20);
     // the ids of the older bots: saved results and tournaments point to them
     for (const id of ['beginner', 'kid', 'cafe', 'student', 'club', 'attacker', 'solid', 'expert', 'master', 'full']) expect(owl(id).id).toBe(id);
     OWLS.forEach((b, i) => {
@@ -158,6 +158,23 @@ describe('οι κουκουβάγιες', () => {
     }
   });
 
+  it('η Mimi αντιγράφει: της αρέσει το κομμάτι που στέκεται απέναντι από το ίδιο του αντιπάλου', () => {
+    const p = Position.fromFen(START_FEN);
+    for (const san of ['e4', 'e5', 'Nf3']) p.makeMove(p.parseSan(san));
+    const likes = (san: string) => liking({ mirror: 1 }, p, p.moveToUci(p.parseSan(san)), san);
+    expect(likes('Nf6')).toBe(1);
+    expect(likes('Nc6')).toBe(0);
+    expect(likes('d5')).toBe(0);
+    // whatever she sees first, she answers with the same
+    for (const san of ['e4', 'd4', 'c4', 'Nf3', 'g3', 'b3', 'Nc3']) {
+      const q = Position.fromFen(START_FEN);
+      const m = q.parseSan(san);
+      const uci = q.moveToUci(m);
+      q.makeMove(m);
+      expect([...new Set(bookMoves(owl('mimic').openings!, q.fen()))]).toEqual([uci.replace(/\d/g, (d) => String(9 - Number(d)))]);
+    }
+  });
+
   it('το ρεπερτόριο βρίσκει τη θέση και με άλλη σειρά κινήσεων', () => {
     const rep = { white: [], black: ['d4 d5 c4 e6'] };
     const at = (sans: string[]) => {
@@ -185,7 +202,7 @@ describe('οι κουκουβάγιες', () => {
   it('επόμενος αντίπαλος: μετά την πιο δυνατή που νίκησες, ύστερα όσες έμειναν πίσω', () => {
     const won = { w: 1, d: 0, l: 0 };
     expect(nextRival({})?.id).toBe('chick');
-    expect(nextRival({ chick: won, beginner: { w: 0, d: 2, l: 5 } })?.id).toBe('beginner');
+    expect(nextRival({ chick: won, mimic: { w: 0, d: 2, l: 5 } })?.id).toBe('mimic');
     expect(nextRival({ cafe: won })?.id).toBe('student');
     expect(nextRival({ full: won })?.id).toBe('chick');
     expect(nextRival(Object.fromEntries(OWLS.map((b) => [b.id, won])))).toBeNull();

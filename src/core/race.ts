@@ -54,6 +54,10 @@ export const RACE_OWLS = [
   'knight',
   'master',
   'oracle',
+  'mimic',
+  'sprinter',
+  'romantic',
+  'north',
 ] as const;
 
 export const isRaceLevel = (v: unknown): v is RaceLevel => v === 'easy' || v === 'medium' || v === 'hard';

@@ -207,14 +207,14 @@ describe('Ruru Assistant multi-step tool chains (4+ sequential steps + confirmat
     expect((await build('A repertoire with black, 1700', [], '')).error).toMatch(/^Which opening/);
   });
 
-  it('supports Night Flight (30 puzzles with friends) and all 16 owl bots with Human Play & Blindfold', async () => {
+  it('supports Night Flight (30 puzzles with friends) and every owl bot with Human Play & Blindfold', async () => {
     const { createToolRegistry } = await import('../src/server/assistant/registry.ts');
     const { resolveBotSelection } = await import('../src/server/assistant/trainingPlayTools.ts');
     const { services } = await makeEnv();
     const registry = createToolRegistry(services);
 
-    // Every one of the 16 owls resolves cleanly by id, English name, and Greek name
-    expect(OWLS.length).toBe(16);
+    // Every one of the owls resolves cleanly by id, English name, and Greek name
+    expect(OWLS.length).toBe(20);
     for (const b of OWLS) {
       expect(resolveBotSelection(b.id).botId).toBe(b.id);
       expect(resolveBotSelection(b.name[1]).botId).toBe(b.id);

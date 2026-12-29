@@ -1,7 +1,7 @@
 /**
  * Phase 3+ Full-Hands Ruru Assistant tools:
  * - Training sessions (Tactics modes/themes, Coordinates, Openings Repertoire Trainer, Endgames, Strategy)
- * - Play vs Bots (any of the 16 owls with Human Play & Blindfold, Leela, Maia, or custom Elo, optionally from the current board FEN)
+ * - Play vs Bots (any of the owls with Human Play & Blindfold, Leela, Maia, or custom Elo, optionally from the current board FEN)
  * - Book Study (list imported library books and open a book directly in Book Study beside the board)
  * - Live Shared Analysis room creation + friend invites + automatic Wise Owl quiz with N auto-selected puzzles
  * - Night Flight tactics race (solo or with friends + invites, N auto-selected puzzles, level selection)
@@ -55,7 +55,7 @@ function pushUi(ctx: ToolRunContext, ...actions: AssistantUiAction[]): void {
   ctx.uiActions.push(...actions);
 }
 
-/** Resolve botId/name/Elo into a clean built-in bot id (`chick`..`full` across all 16 owls, `leela`, `maia-XXXX`, or `custom`). */
+/** Resolve botId/name/Elo into a clean built-in bot id (`chick`..`full` across all owls, `leela`, `maia-XXXX`, or `custom`). */
 export function resolveBotSelection(
   rawBot?: string,
   rawElo?: number,
@@ -341,7 +341,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_bot_game',
         description:
-          `Starts a game against any of the 16 owl bots (${OWLS.map((b) => `${b.id}/${b.name[1]} ${b.id === 'full' ? 'full strength' : b.elo}`).join(', ')}), leela, maia-1100..1900, or custom Elo. Supports Human Play (Maia-2), Blindfold Chess ("empty" squares or "none" no board), and starting from the active board FEN.`,
+          `Starts a game against any of the ${OWLS.length} owl bots (${OWLS.map((b) => `${b.id}/${b.name[1]} ${b.id === 'full' ? 'full strength' : b.elo}`).join(', ')}), leela, maia-1100..1900, or custom Elo. Supports Human Play (Maia-2), Blindfold Chess ("empty" squares or "none" no board), and starting from the active board FEN.`,
         parameters: {
           type: 'object',
           properties: {
