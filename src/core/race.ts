@@ -4,7 +4,9 @@
  * rest, while its solution is shown. Works both solo (against your best flight and a steady owl) and with friends over
  * the relay.
  */
+import { cleanLine, type AnswerSheet } from './answers.ts';
 import { Position } from './chess.ts';
+import { positionAt } from './puzzle.ts';
 
 /** Default puzzles to solve on the way to the moon. */
 export const FLIGHT = 12;
@@ -143,8 +145,8 @@ export const raceTarget = (state: Pick<RaceRoomState, 'target' | 'puzzles'> | nu
 
 export type RaceClientMsg =
   | { t: 'start' }
-  | { t: 'solve'; round: number; idx: number }
-  | { t: 'miss'; round: number; idx: number }
+  /** `id`: the puzzle on the board; `line`: the moves (UCI) played from where the solver has the move, a wrong one last */
+  | { t: 'solve' | 'miss'; round: number; idx: number; id?: string; line?: string[] }
   | { t: 'end' }
   | { t: 'again'; level: RaceLevel; puzzles: RacePuzzle[]; spare: RacePuzzle[] }
   | { t: 'owl'; owl: string }
@@ -154,7 +156,22 @@ export type RaceServerMsg =
   | { t: 'welcome'; pid: string; role: 'host' | 'guest'; token?: string }
   /** without `puzzles` and `spare` when they are the ones already sent */
   | { t: 'state'; state: Omit<RaceRoomState, 'puzzles' | 'spare'> & Partial<Pick<RaceRoomState, 'puzzles' | 'spare'>>; now: number }
+  /** only to the host: what was answered since the last one, or everything so far (`all`) */
+  | { t: 'log'; log: RaceAnswer[]; all?: boolean }
   | { t: 'pong' };
+
+/** What someone did with a puzzle. The relay keeps these for the host until the next round. */
+export interface RaceAnswer {
+  pid: string;
+  id: string;
+  ok: boolean;
+  /** from the start of the flight */
+  ms: number;
+  line: string[];
+}
+
+/** Answers of a round that are kept. */
+export const RACE_LOG_MAX = 2000;
 
 const UCI_RE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 
@@ -263,6 +280,31 @@ export function recordRaceMiss(state: RaceRoomState, pid: string, round: number,
 export function finishRace(state: RaceRoomState, now: number): RaceRoomState | null {
   if (state.phase !== 'fly') return null;
   return { ...state, phase: 'over', endedAt: now };
+}
+
+/** The puzzle as the solver meets it: after the first move of the opponent, if there is one. */
+function solverPart(p: RacePuzzle): { fen: string; solution: string[] } {
+  const pre = (p.fen.split(' ')[1] === 'b' ? 'black' : 'white') === p.color ? 0 : 1;
+  return { fen: positionAt(p.fen, p.moves, pre).fen(), solution: p.moves.slice(pre) };
+}
+
+/** What a solve or a miss that counted says about the puzzle; `null` when the message does not name one. */
+export function raceAnswer(state: RaceRoomState, pid: string, m: { t: 'solve' | 'miss'; id?: unknown; line?: unknown }, now: number): RaceAnswer | null {
+  const p = [...state.puzzles, ...state.spare].find((x) => x.id === m.id);
+  return p ? { pid, id: p.id, ok: m.t === 'solve', ms: Math.max(0, now - state.startedAt), line: cleanLine(solverPart(p).fen, m.line) } : null;
+}
+
+/** The answer sheet of a round: its puzzles in order, then the spare ones that someone met. The first try at a puzzle counts. */
+export function raceSheet(state: RaceRoomState, log: readonly RaceAnswer[]): AnswerSheet {
+  const names = Object.fromEntries(state.players.map((p) => [p.pid, p.name]));
+  const questions = [...state.puzzles, ...state.spare].flatMap((p, i) => {
+    const mine = log.filter((a) => a.id === p.id);
+    if (!mine.length && i >= state.puzzles.length) return [];
+    const { fen, solution } = solverPart(p);
+    const answers = Object.fromEntries([...mine].reverse().map(({ pid, ok, ms, line }) => [pid, { ok, ms, line }]));
+    return [{ fen, text: '', options: [], right: solution.slice(0, 1), solution, answers }];
+  });
+  return { id: `race-${state.id}-${state.round}`, kind: 'race', at: state.startedAt, names, questions };
 }
 
 /** Prepares a fresh round in the same room with new puzzles (and optional new target count) and returns to the lobby. */

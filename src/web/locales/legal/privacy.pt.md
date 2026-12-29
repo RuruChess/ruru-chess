@@ -20,9 +20,11 @@ Evangelos Polymeras, Grécia. Contato e denúncias: ruruchessofficial@gmail.com
 Se você cria ou abre um link desses, nosso servidor (Cloudflare Workers) recebe:
 
 - o nome que você digita (pode ser um apelido),
-- os lances e o relógio da partida, a partida compartilhada com suas variantes, comentários, setas, linhas do motor e perguntas/respostas de quiz, ou os exercícios, respostas e tempos de uma corrida de tática,
+- os lances e o relógio da partida, a partida compartilhada com suas variantes, comentários, setas, linhas do motor e perguntas/respostas de quiz (com os lances que estavam no seu tabuleiro quando você respondeu), ou os exercícios, respostas, lances e tempos de uma corrida de tática,
 - as mensagens de chat de uma partida ou análise compartilhada, com o nome e o horário de cada uma,
 - seu endereço IP e dados do navegador, que a Cloudflare trata para entregar e proteger a conexão.
+
+Em um quiz ou em uma corrida de tática, o anfitrião vê o que cada jogador respondeu. O aplicativo dele guarda os nomes e as respostas no computador dele até que ele os exclua. Para alunos, basta o primeiro nome ou um apelido.
 
 Qualquer pessoa que tenha o link pode abri-lo, então compartilhe-o apenas com as pessoas que você deseja. Uma sala é excluída cerca de um dia após sua última atividade, quando não houver mais ninguém conectado. Cópias podem permanecer nos backups automáticos de recuperação da Cloudflare por até 30 dias. Não vendemos esses dados nem os usamos para nenhuma outra finalidade, e só examinamos o conteúdo em caso de denúncia, obrigação legal ou problema de segurança.
 

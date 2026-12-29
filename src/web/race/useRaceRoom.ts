@@ -5,13 +5,15 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { retryDelay } from '../../core/online.ts';
-import type { RaceClientMsg, RaceRoomState, RaceServerMsg } from '../../core/race.ts';
+import type { RaceAnswer, RaceClientMsg, RaceRoomState, RaceServerMsg } from '../../core/race.ts';
 
 export interface RaceConn {
   status: 'connecting' | 'open' | 'retrying' | 'gone' | 'full';
   pid: string | null;
   role: 'host' | 'guest' | null;
   state: RaceRoomState | null;
+  /** host: what everyone answered in this round */
+  log: RaceAnswer[];
   /** server clock minus local clock (ms) */
   offset: number;
   send: (m: RaceClientMsg) => void;
@@ -36,6 +38,7 @@ export function useRaceRoom(
   const [pid, setPid] = useState<string | null>(null);
   const [role, setRole] = useState<'host' | 'guest' | null>(null);
   const [state, setState] = useState<RaceRoomState | null>(null);
+  const [log, setLog] = useState<RaceAnswer[]>([]);
   const [offset, setOffset] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
   const tokenRef = useRef(token);
@@ -74,6 +77,8 @@ export function useRaceRoom(
         } else if (m.t === 'state') {
           setOffset(m.now - Date.now());
           setState((had) => ({ puzzles: had?.puzzles ?? [], spare: had?.spare ?? [], ...m.state }));
+        } else if (m.t === 'log') {
+          setLog((had) => (m.all ? m.log : [...had, ...m.log]));
         }
       };
       ws.onclose = (ev) => {
@@ -101,5 +106,5 @@ export function useRaceRoom(
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
   };
 
-  return { status, pid, role, state, offset, send };
+  return { status, pid, role, state, log, offset, send };
 }

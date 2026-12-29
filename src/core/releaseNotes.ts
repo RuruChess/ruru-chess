@@ -123,8 +123,8 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
             kind: 'new',
             title: { el: 'Σοφή Κουκουβάγια: ζωντανό κουίζ & ασκήσεις τάξης', en: 'Wise Owl: live quiz & classroom exercises' },
             desc: {
-              el: 'Διαθέσιμο απευθείας από το Παίξε -> Minigames αλλά και μέσα στην Κοινή Ανάλυση για καθηγητές. 4 επιλογές ή ερώτηση εύρεσης κίνησης, ιδιωτική σκακιέρα δοκιμών χωρίς μηχανή για κάθε μαθητή, κρυφή σωστή απάντηση με χρονομέτρηση στον server και αυτόματη επιλογή πακέτου ασκήσεων.',
-              en: 'Available directly from Play -> Minigames as well as inside Shared Analysis for teachers. 4-choice or find-the-move questions, a private trial board without an engine for each student, hidden answers timed on the relay and automatic puzzle batch selection.',
+              el: 'Διαθέσιμο απευθείας από το Παίξε -> Minigames αλλά και μέσα στην Κοινή Ανάλυση για καθηγητές. 4 επιλογές ή ερώτηση εύρεσης κίνησης, μια σκακιέρα δοκιμών χωρίς μηχανή για κάθε μαθητή, κρυφή σωστή απάντηση με χρονομέτρηση στον server και αυτόματη επιλογή πακέτου ασκήσεων. Βλέπεις ζωντανά τι απάντησε ο καθένας, με τη βαριάντα του, και μένει σε φύλλο απαντήσεων (και για τη Νυχτερινή πτήση): βάση, PGN ή πίνακας για το Excel.',
+              en: 'Available directly from Play -> Minigames as well as inside Shared Analysis for teachers. 4-choice or find-the-move questions, a trial board without an engine for each student, hidden answers timed on the relay and automatic puzzle batch selection. You see live what each one answered, with their line, and it stays in an answer sheet (for Night Flight too): a database, a PGN or a table for Excel.',
             },
           },
           {

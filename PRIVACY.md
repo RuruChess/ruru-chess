@@ -18,9 +18,11 @@ Evangelos Polymeras, Greece. Contact and reports: ruruchessofficial@gmail.com
 If you create or open such a link, our server (Cloudflare Workers) receives:
 
 - the name you type (it can be a nickname),
-- the moves and clock of the game, the shared game with its variations, comments, arrows, engine lines and quiz questions/answers, or the puzzles, answers and times of a tactics race,
+- the moves and clock of the game, the shared game with its variations, comments, arrows, engine lines and quiz questions/answers (with the moves you had on your board when you answered), or the puzzles, answers, moves and times of a tactics race,
 - the chat messages of a game or a shared analysis, with the name and time of each,
 - your IP address and browser details, which Cloudflare processes to deliver and protect the connection.
+
+In a quiz or a tactics race, the host sees what each player answered. The host’s app keeps the names and the answers on the host’s computer until the host deletes them there. For pupils, a first name or a nickname is enough.
 
 Anyone who has the link can open it, so share it only with the people you mean to. A room is deleted about one day after its last activity, once nobody is connected. Copies may remain in Cloudflare’s automatic recovery backups for up to 30 days. We do not sell this data or use it for anything else, and we look at content only for a report, a legal obligation or a security problem.
 
@@ -153,9 +155,11 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 Αν φτιάξεις ή ανοίξεις τέτοιο link, ο server μας (Cloudflare Workers) λαμβάνει:
 
 - το όνομα που γράφεις (μπορεί να είναι ψευδώνυμο),
-- τις κινήσεις και το ρολόι της παρτίδας, την παρτίδα της κοινής ανάλυσης με βαριάντες, σχόλια, βέλη, γραμμές μηχανής και ερωτήσεις/απαντήσεις quiz, ή τα puzzles, τις απαντήσεις και τους χρόνους ενός αγώνα τακτικών,
+- τις κινήσεις και το ρολόι της παρτίδας, την παρτίδα της κοινής ανάλυσης με βαριάντες, σχόλια, βέλη, γραμμές μηχανής και ερωτήσεις/απαντήσεις quiz (με τις κινήσεις που είχες στη σκακιέρα σου όταν απάντησες), ή τα puzzles, τις απαντήσεις, τις κινήσεις και τους χρόνους ενός αγώνα τακτικών,
 - τα μηνύματα του chat της παρτίδας ή της κοινής ανάλυσης, με το όνομα και την ώρα του καθενός,
 - τη διεύθυνση IP και στοιχεία του browser σου, που επεξεργάζεται η Cloudflare για να λειτουργεί και να προστατεύεται η σύνδεση.
+
+Σε quiz ή αγώνα τακτικών, ο οικοδεσπότης βλέπει τι απάντησε κάθε παίκτης. Η εφαρμογή του κρατά τα ονόματα και τις απαντήσεις στον δικό του υπολογιστή, ώσπου να τα διαγράψει από εκεί. Για μαθητές αρκεί το μικρό όνομα ή ένα ψευδώνυμο.
 
 Όποιος έχει το link μπορεί να το ανοίξει, γι’ αυτό δώσ’ το μόνο σε όσους θέλεις. Το δωμάτιο σβήνει περίπου μία μέρα μετά την τελευταία δραστηριότητα, όταν δεν είναι κανείς συνδεδεμένος. Αντίγραφα μπορεί να μείνουν στα αυτόματα αντίγραφα ασφαλείας της Cloudflare έως 30 μέρες. Δεν πουλάμε και δεν χρησιμοποιούμε αυτά τα δεδομένα για τίποτε άλλο, και βλέπουμε περιεχόμενο μόνο για αναφορά, νομική υποχρέωση ή πρόβλημα ασφάλειας.
 

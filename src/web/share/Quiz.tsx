@@ -1,13 +1,15 @@
 /**
  * Wise Owl («Σοφή κουκουβάγια»): the question of the host on everyone's screen. Each player has a board of their own to try
- * moves on, which nobody else sees and no engine watches. Rules in `core/quiz.ts`; the relay holds the answers and the clock.
+ * moves on, with no engine. Nobody else sees it; the line that is on it goes to the host with the answer. The host can have
+ * the answers on their screen as they come. Rules in `core/quiz.ts`; the relay holds the answers and the clock.
  */
 import { useEffect, useState } from 'react';
-import { Check, ChevronLeft, Copy, ExternalLink, Eye, Feather, FlipVertical2, Minus, RotateCcw, SkipForward, Trophy, X } from 'lucide-react';
+import { Check, ChevronLeft, Copy, ExternalLink, Eye, Feather, FlipVertical2, ListChecks, Minus, RotateCcw, SkipForward, Trophy, X } from 'lucide-react';
 import { Position, moveFrom, moveTo } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { legalUci } from '../../core/puzzle.ts';
-import { FEATHERS, standings } from '../../core/quiz.ts';
+import { LINE_MAX } from '../../core/answers.ts';
+import { FEATHERS, quizSheetQuestion, standings } from '../../core/quiz.ts';
 import type { Pid } from '../../core/share.ts';
 import { Board } from '../components/Board.tsx';
 import { OwlEmoteBubble, OwlEmoteDock } from '../components/OwlEmotes.tsx';
@@ -15,13 +17,13 @@ import { shortcutKey } from '../commands.ts';
 import { L, Lv } from '../i18n.ts';
 import type { Mood } from '../play/faces.tsx';
 import { playMoveSound, playSound } from '../sounds.ts';
+import { AnswerRows, LETTERS, lineText } from './Answers.tsx';
 import { figSan } from './SharePanel.tsx';
 import { Owl, Stage, StageFloating } from './Stage.tsx';
 import type { LiveQuiz, ShareConn } from './useShare.ts';
 
 export const wiseOwl = () => L('Σοφή κουκουβάγια', 'Wise Owl');
 export const bestMoveQuestion = () => L('Ποια είναι η καλύτερη κίνηση;', 'What is the best move?');
-const LETTERS = 'ABCD';
 
 /** The move an answer stands for, if any: the answers may be moves (SAN) or plain text. */
 function moveOf(q: LiveQuiz, answer: string): { san: string; move: number } | null {
@@ -67,22 +69,25 @@ function useTrial(quiz: LiveQuiz) {
   const [line, setLine] = useState<Array<{ move: number; san: string; uci: string; fen: string }>>([]);
   useEffect(() => setLine([]), [quiz.n, quiz.phase]);
   const fen = line.at(-1)?.fen ?? quiz.fen;
+  const after = (pos: Position, move: number) => {
+    const step = { move, san: pos.san(move), uci: pos.moveToUci(move) };
+    pos.makeMove(move);
+    return { ...step, fen: pos.fen() };
+  };
   const play = (from: number, to: number, promo: number) => {
     const pos = Position.fromFen(fen);
     const move = pos.findMove(from, to, promo);
     if (!move) return;
-    const step = { move, san: pos.san(move), uci: pos.moveToUci(move) };
-    pos.makeMove(move);
+    const step = after(pos, move);
     playMoveSound(step.san);
-    setLine([...line, { ...step, fen: pos.fen() }]);
+    setLine([...line, step]);
   };
-  return { line, fen, play, back: () => setLine(line.slice(0, -1)), reset: () => setLine([]) };
-}
-
-/** "24… Nf5 25. Qh7" */
-function lineText(fen: string, sans: string[]): string {
-  const { fullmove, turn } = Position.fromFen(fen);
-  return sans.map((san, i) => ((i + turn) % 2 === 0 ? `${fullmove + (i + turn) / 2}. ` : i === 0 ? `${fullmove}… ` : '') + figSan(san)).join(' ');
+  /** the moves of someone else */
+  const load = (moves: readonly string[]) => {
+    const pos = Position.fromFen(quiz.fen);
+    setLine(moves.map((uci) => after(pos, legalUci(pos, uci))));
+  };
+  return { line, fen, play, load, back: () => setLine(line.slice(0, -1)), reset: () => setLine([]) };
 }
 
 export function QuizStage({
@@ -91,12 +96,15 @@ export function QuizStage({
   remaining = 0,
   onNext,
   more,
+  onAnswers,
 }: {
   conn: ShareConn;
   link?: string;
   remaining?: number;
   onNext: () => void;
   more: boolean;
+  /** the host's app: opens the answer sheet of the whole quiz */
+  onAnswers?: () => void;
 }) {
   const quiz = conn.quiz;
   /** the question the player put aside for a while */
@@ -112,7 +120,7 @@ export function QuizStage({
       </StageFloating>
     );
   }
-  return <Question conn={conn} quiz={quiz} link={link} remaining={remaining} onNext={onNext} more={more} onAside={() => (quiz.phase === 'over' ? conn.closeQuiz() : setAside(quiz.n))} />;
+  return <Question conn={conn} quiz={quiz} link={link} remaining={remaining} onNext={onNext} more={more} onAnswers={onAnswers} onAside={() => (quiz.phase === 'over' ? conn.closeQuiz() : setAside(quiz.n))} />;
 }
 
 function Question({
@@ -122,6 +130,7 @@ function Question({
   remaining,
   onNext,
   more,
+  onAnswers,
   onAside,
 }: {
   conn: ShareConn;
@@ -130,12 +139,17 @@ function Question({
   remaining: number;
   onNext: () => void;
   more: boolean;
+  onAnswers?: () => void;
   onAside: () => void;
 }) {
   const { isHost, host, pid } = conn;
   const trial = useTrial(quiz);
   const [flipped, setFlipped] = useState(false);
   const [copied, setCopied] = useState(false);
+  /** the host may be showing this screen to everyone: the answers come up only when asked for */
+  const [seeAll, setSeeAll] = useState(false);
+  const [picked, setPicked] = useState<Pid | null>(null);
+  useEffect(() => setPicked(null), [quiz.n, quiz.phase]);
   const { phase, options, mine } = quiz;
   // the time also ends here, without waiting for the relay
   const [late, setLate] = useState(false);
@@ -148,7 +162,7 @@ function Question({
   const open = phase === 'open' && !late;
   const shown = phase === 'shown';
   const canAnswer = open && !isHost && mine === undefined;
-  const send = (a: string) => canAnswer && conn.send({ t: 'answer', n: quiz.n, a });
+  const send = (a: string) => canAnswer && conn.send({ t: 'answer', n: quiz.n, a, line: trial.line.slice(0, LINE_MAX).map((x) => x.uci) });
   const won = pid ? quiz.won?.[pid] : undefined;
 
   useEffect(() => {
@@ -164,6 +178,8 @@ function Question({
   const orientation = flipped === (turn === 'white') ? 'black' : 'white';
   const players = conn.presence.online.filter((p) => p !== host);
   const name = (p: Pid) => conn.presence.names[p] ?? p;
+  const { answers = {}, ...asked } = quizSheetQuestion(quiz) ?? { fen: quiz.fen, text: '', options, right: [] };
+  const everyone = [...new Set([...Object.keys(answers), ...players])].map((p) => ({ pid: p, name: name(p) }));
   const first = trial.line[0];
   const mood: Mood = phase === 'over' ? 'proud' : shown ? (isHost || won ? 'happy' : 'surprised') : 'calm';
 
@@ -214,7 +230,7 @@ function Question({
     return (
       <Stage label={wiseOwl()} className="quiz is-over">
         {top}
-        <Podium conn={conn} quiz={quiz} />
+        <Podium conn={conn} quiz={quiz} onAnswers={isHost ? onAnswers : undefined} />
       </Stage>
     );
   }
@@ -239,7 +255,9 @@ function Question({
               <FlipVertical2 className="ic" aria-hidden />
             </button>
             <span className={`quiz-line${trial.line.length ? '' : ' faint'}`}>
-              {trial.line.length ? lineText(quiz.fen, trial.line.map((x) => x.san)) : L('Δοκίμασε κινήσεις: αυτή τη σκακιέρα τη βλέπεις μόνο εσύ', 'Try moves: only you see this board')}
+              {trial.line.length ? lineText(quiz.fen, trial.line.map((x) => x.san)) : isHost
+                  ? L('Δοκίμασε κινήσεις: αυτή τη σκακιέρα τη βλέπεις μόνο εσύ', 'Try moves: only you see this board')
+                  : L('Δοκίμασε κινήσεις: ο οικοδεσπότης βλέπει τη βαριάντα μαζί με την απάντηση', 'Try moves: the host sees your line with your answer')}
             </span>
           </div>
         </section>
@@ -308,7 +326,18 @@ function Question({
             </p>
           )}
 
-          {shown ? (
+          {isHost && seeAll && everyone.length > 0 ? (
+            <AnswerRows
+              q={{ ...asked, answers }}
+              people={everyone}
+              picked={picked}
+              live={!shown}
+              onPick={(p) => {
+                setPicked(p);
+                trial.load(answers[p].line);
+              }}
+            />
+          ) : shown ? (
             <Standings conn={conn} quiz={quiz} />
           ) : (
             <div className="quiz-players">
@@ -374,6 +403,18 @@ function Question({
                 </button>
               )
             ) : null}
+            {isHost && players.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                aria-pressed={seeAll}
+                title={L('Τι απάντησε ο καθένας, μόνο στη δική σου οθόνη', 'What each one answered, only on your screen')}
+                onClick={() => setSeeAll((x) => !x)}
+              >
+                <ListChecks className="ic" aria-hidden />
+                {L('Απαντήσεις', 'Answers')}
+              </button>
+            )}
             <span className="quiz-spacer" />
             <OwlEmoteDock onSend={(id) => conn.send({ t: 'emote', id })} disabled={conn.status !== 'open'} align="right" />
           </div>
@@ -387,7 +428,7 @@ function Question({
 function Standings({ conn, quiz }: { conn: ShareConn; quiz: LiveQuiz }) {
   const rows = standings(quiz.scores, conn.presence.online.filter((p) => p !== conn.host));
   const said = (p: Pid) => {
-    const a = quiz.who?.[p];
+    const a = quiz.who?.[p]?.a;
     return a === undefined ? '' : quiz.options.length ? LETTERS[Number(a)] : figSan(moveOf(quiz, a)?.san ?? a);
   };
   // the first ones, and always the user
@@ -411,7 +452,7 @@ function Standings({ conn, quiz }: { conn: ShareConn; quiz: LiveQuiz }) {
   );
 }
 
-function Podium({ conn, quiz }: { conn: ShareConn; quiz: LiveQuiz }) {
+function Podium({ conn, quiz, onAnswers }: { conn: ShareConn; quiz: LiveQuiz; onAnswers?: () => void }) {
   const rows = standings(quiz.scores, conn.presence.online.filter((p) => p !== conn.host));
   const name = (p: Pid) => (p === conn.pid ? L('Εσύ', 'You') : (conn.presence.names[p] ?? p));
   useEffect(() => playSound('success'), []);
@@ -455,6 +496,12 @@ function Podium({ conn, quiz }: { conn: ShareConn; quiz: LiveQuiz }) {
             </li>
           ))}
         </ol>
+      )}
+      {onAnswers && (
+        <button type="button" className="btn btn-primary btn-lg" onClick={onAnswers}>
+          <ListChecks className="ic" aria-hidden />
+          {L('Τι απάντησε ο καθένας', 'What each one answered')}
+        </button>
       )}
       <p className="faint small">{Lv('Κάθε σωστή απάντηση δίνει έως {n} φτερά: όσο πιο γρήγορα, τόσο περισσότερα.', 'Every right answer gives up to {n} feathers: the faster, the more.', { n: FEATHERS })}</p>
     </div>

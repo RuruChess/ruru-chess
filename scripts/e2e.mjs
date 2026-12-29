@@ -717,6 +717,38 @@ async function main() {
     }
   });
 
+  await check('Φύλλο απαντήσεων στα Minigames: ποιος απάντησε τι, η βαριάντα του στη σκακιέρα, αρχεία και βάση', async () => {
+    const id = 'quiz-abcdefgh-1760000000000';
+    const mate = { fen: '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', text: '', options: [], right: ['a1a8'] };
+    // what the app of the host sends while the quiz runs (the room itself: relay/test-share.mjs)
+    await ok('POST', `/api/answers/${id}`, {
+      at: 1760000000000,
+      names: { g1: 'Άννα', g2: 'Βασίλης' },
+      questions: { 0: { ...mate, answers: { g1: { ok: true, ms: 4200, line: ['a1a8'] }, g2: { ok: false, ms: 9000, line: ['a1a7', 'g8f8', 'a7a8'] } } } },
+    });
+    await page.reload();
+    await page.getByRole('button', { name: 'Νέα βάση' }).waitFor();
+    await page.locator('.tab .tab-title', { hasText: /^Παίξε$/ }).click();
+    await choose('Minigames');
+    await win().locator('.ans-list li button').click();
+    const sheet = page.getByRole('dialog', { name: /^Σοφή κουκουβάγια/ });
+    await sheet.getByRole('row', { name: /Βασίλης.*0\/1/ }).getByRole('button', { name: 'Λάθος' }).click();
+    const placed = (white) => sheet.locator(`svg.board[aria-label*="${white}"]`).waitFor();
+    await placed('R4k2/5ppp');
+    await page.keyboard.press('ArrowLeft');
+    await placed('5k2/R4ppp');
+    await page.route('**/api/open-folder', (route) => route.fulfill({ json: { ok: true } })); // (no window of Explorer in a test)
+    await sheet.getByRole('button', { name: 'Αρχεία στον φάκελο' }).click();
+    await page.getByText('Αποθηκεύτηκαν δύο αρχεία').first().waitFor();
+    await page.unroute('**/api/open-folder');
+    const dir = path.join(docs, 'Ruru', 'Answers');
+    const csv = fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('.csv'))), 'utf8');
+    assert(/Βασίλης[;,]0[;,]✗ Ra7 Kf8 Ra8\+ \(9\.0 s\)/.test(csv), `λάθος πίνακας: ${csv}`);
+    await sheet.getByRole('button', { name: 'Άνοιγμα ως βάση' }).click();
+    await win().getByText('1 σωστοί από 2').first().waitFor();
+    await tabClose().click();
+  });
+
   await check('Παρτίδα με bot: η κίνηση που γράφω στον Βοηθό παίζεται εκεί, μία κάθε φορά και στη σειρά μου', async () => {
     const say = async (text, answer) => {
       await page.locator('.ra-foot input[type=text]').fill(text);

@@ -73,6 +73,7 @@ import {
 import { PGN_MIME, readCapped } from '../../src/core/pgnFile.ts';
 import { answerQuiz, askQuiz, cleanQuestion, quizView, showQuiz, type Quiz } from '../../src/core/quiz.ts';
 import {
+  RACE_LOG_MAX,
   RACE_MAX_PLAYERS,
   RACE_MAX_PUZZLES,
   RACE_MAX_SPARE,
@@ -84,12 +85,14 @@ import {
   isRaceLevel,
   isRaceOwl,
   joinRace,
+  raceAnswer,
   raceStateView,
   recordRaceMiss,
   recordRaceSolve,
   resetRaceRound,
   settleRace,
   startRace,
+  type RaceAnswer,
   type RaceClientMsg,
   type RaceLevel,
   type RacePuzzle,
@@ -1206,7 +1209,7 @@ export class AnalysisRoom extends DurableObject<Env> {
       case 'answer': {
         if (isHost || !this.quiz || m.n !== this.quiz.n) return;
         const players = this.presence().online.filter((p) => p !== host);
-        const next = answerQuiz(this.quiz, at.pid, m.a, players, Date.now());
+        const next = answerQuiz(this.quiz, at.pid, m.a, players, Date.now(), m.line);
         if (next) await this.setQuiz(next);
         return;
       }
@@ -1309,14 +1312,17 @@ const RACE_MAX_MSG = 250_000;
 export class RaceRoom extends DurableObject<Env> {
   private meta: RaceMeta | null = null;
   private state: RaceRoomState | null = null;
+  /** what everyone answered in this round, for the host */
+  private log: RaceAnswer[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}'));
     void ctx.blockConcurrencyWhile(async () => {
-      const got = await ctx.storage.get<unknown>(['meta', 'state']);
+      const got = await ctx.storage.get<unknown>(['meta', 'state', 'log']);
       this.meta = (got.get('meta') as RaceMeta | undefined) ?? null;
       this.state = (got.get('state') as RaceRoomState | undefined) ?? null;
+      this.log = (got.get('log') as RaceAnswer[] | undefined) ?? [];
     });
   }
 
@@ -1330,7 +1336,7 @@ export class RaceRoom extends DurableObject<Env> {
   }
 
   private async save(): Promise<void> {
-    await this.ctx.storage.put({ meta: this.meta, state: this.state });
+    await this.ctx.storage.put({ meta: this.meta, state: this.state, log: this.log });
     await this.setAlarm();
   }
 
@@ -1419,7 +1425,13 @@ export class RaceRoom extends DurableObject<Env> {
     await this.save();
     this.send(server, { t: 'welcome', pid, role: pid === state.host ? 'host' : 'guest', ...(fresh ? { token: fresh } : {}) });
     this.broadcastState({ to: server });
+    if (pid === state.host) this.send(server, { t: 'log', log: this.log, all: true });
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** To the host, who may have more than one window here. */
+  private toHost(m: RaceServerMsg): void {
+    for (const w of this.open()) if ((w.deserializeAttachment() as RaceAttach | null)?.pid === this.state?.host) this.send(w, m);
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
@@ -1434,9 +1446,19 @@ export class RaceRoom extends DurableObject<Env> {
     const pid = (ws.deserializeAttachment() as RaceAttach | null)?.pid;
     if (!pid) return;
     if (m.t === 'ping') return this.send(ws, { t: 'pong' });
-    const next = this.play(this.current(), pid, m);
+    const cur = this.current();
+    const next = this.play(cur, pid, m);
     if (!next) return;
     this.state = next;
+    if (m.t === 'start' || m.t === 'again') {
+      this.log = [];
+      this.toHost({ t: 'log', log: [], all: true });
+    }
+    const answer = m.t === 'solve' || m.t === 'miss' ? raceAnswer(cur, pid, m, Date.now()) : null;
+    if (answer && this.log.length < RACE_LOG_MAX) {
+      this.log.push(answer);
+      this.toHost({ t: 'log', log: [answer] });
+    }
     await this.save();
     this.broadcastState({ puzzles: m.t === 'start' });
   }

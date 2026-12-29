@@ -4,7 +4,7 @@
  * up the night sky with its solved counter (e.g. "4/12") and live standings.
  * Shared between the Ruru desktop app and the /r/<id> guest browser page.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleStop, Copy, FlipVertical2, LogOut, Moon, Play, RotateCcw, Trophy, Users } from 'lucide-react';
 import {
   FLIGHT,
@@ -15,8 +15,10 @@ import {
   flightTime,
   raceStandings,
   raceTarget,
+  type RaceAnswer,
   type RaceLevel,
   type RacePuzzle,
+  type RaceRoomState,
 } from '../../core/race.ts';
 import { Board } from '../components/Board.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
@@ -59,6 +61,8 @@ interface LocalFlight {
   way: RacePuzzle[];
   spare: RacePuzzle[];
   missed: string[];
+  /** the puzzles that were solved, in order, for a message that has to be sent again */
+  done: Array<{ id: string; line: string[] }>;
   restEnd: number | null;
 }
 
@@ -71,6 +75,7 @@ export function FriendsRace({
   onLoadNewRound,
   onRetry,
   onLeave,
+  hostTools,
 }: {
   server: string;
   id: string;
@@ -81,6 +86,8 @@ export function FriendsRace({
   onLoadNewRound?: (level: RaceLevel, count: number) => Promise<{ puzzles: RacePuzzle[]; spare: RacePuzzle[] }>;
   onRetry?: (ids: string[]) => void;
   onLeave?: () => void;
+  /** desktop host only: keeps and shows what everyone answers */
+  hostTools?: (state: RaceRoomState, log: RaceAnswer[]) => ReactNode;
 }) {
   const bs = useBoardSettings();
   const conn = useRaceRoom(server, id, token, { name, onToken });
@@ -129,15 +136,16 @@ export function FriendsRace({
   }, [copied]);
 
   const board = usePuzzleBoard({
-    solved: () => {
+    solved: (line) => {
       const r = localRef.current;
       const st = stateRef.current;
       if (!r || !r.started || st?.phase !== 'fly') return;
       const idx = r.solved;
-      conn.send({ t: 'solve', round: r.round, idx });
+      const did = { id: r.way[0].id, line };
+      conn.send({ t: 'solve', round: r.round, idx, ...did });
       const nextSolved = idx + 1;
       const nextWay = r.way.slice(1);
-      const next: LocalFlight = { ...r, solved: nextSolved, way: nextWay, restEnd: null };
+      const next: LocalFlight = { ...r, solved: nextSolved, way: nextWay, done: Object.assign([...r.done], { [idx]: did }), restEnd: null };
       putLocal(next);
       if (nextSolved >= r.target || !nextWay.length) {
         board.stop();
@@ -147,12 +155,12 @@ export function FriendsRace({
         board.show(toLinePuzzle(nextWay[0]));
       }
     },
-    missed: () => {
+    missed: (line) => {
       const r = localRef.current;
       const st = stateRef.current;
       if (!r || !r.started || st?.phase !== 'fly') return;
       const missed = r.way[0];
-      conn.send({ t: 'miss', round: r.round, idx: r.solved });
+      conn.send({ t: 'miss', round: r.round, idx: r.solved, id: missed.id, line });
       const other = [...r.spare].sort((a, b) => Math.abs(a.rating - missed.rating) - Math.abs(b.rating - missed.rating))[0] ?? missed;
       const restEnd = Date.now() + REST_MS;
       const next: LocalFlight = {
@@ -205,6 +213,7 @@ export function FriendsRace({
           way,
           spare: [...state.spare],
           missed: [],
+          done: [],
           restEnd: null,
         });
       }
@@ -248,7 +257,7 @@ export function FriendsRace({
   useEffect(() => {
     if (!here || !state || mine <= known) return;
     const t = setInterval(() => {
-      for (let idx = known; idx < mine; idx++) conn.send({ t: 'solve', round: state.round, idx });
+      for (let idx = known; idx < mine; idx++) conn.send({ t: 'solve', round: state.round, idx, ...local?.done[idx] });
     }, 1000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -361,6 +370,7 @@ export function FriendsRace({
                 {color === 'white' ? L('Λευκά', 'White') : L('Μαύρα', 'Black')} · {fmtRating(cur.p.rating)}
               </span>
             )}
+            {isHost && hostTools?.(state, conn.log)}
             {onLeave && (
               <button type="button" className="btn btn-ghost btn-icon btn-sm" style={{ marginLeft: 'auto' }} title={L('Έξοδος από τον αγώνα', 'Leave the race')} aria-label={L('Έξοδος από τον αγώνα', 'Leave the race')} onClick={onLeave}>
                 <LogOut className="ic ic-sm" aria-hidden />
@@ -432,7 +442,8 @@ export function FriendsRace({
                 </div>
               ) : (
                 <p className="muted small" style={{ margin: 0 }}>
-                  {L('Περιμένουμε τον οικοδεσπότη να ξεκινήσει τον αγώνα…', 'Waiting for the host to start the race…')}
+                  {L('Περιμένουμε τον οικοδεσπότη να ξεκινήσει τον αγώνα…', 'Waiting for the host to start the race…')}{' '}
+                  {L('Ο οικοδεσπότης βλέπει τι απαντάς.', 'The host sees what you answer.')}
                 </p>
               )}
             </>

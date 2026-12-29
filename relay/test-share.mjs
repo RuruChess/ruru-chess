@@ -60,7 +60,7 @@ async function quiz() {
 
   // answers: the first one counts, nobody else learns it, the host cannot answer
   h.send({ t: 'answer', n: 1, a: '0' });
-  a.send({ t: 'answer', n: 1, a: '0' });
+  a.send({ t: 'answer', n: 1, a: '0', line: ['h5f7', 'e1e8'] });
   a.send({ t: 'answer', n: 1, a: '1' });
   await b.until('quiz', (m) => m.quiz.answered.length === 1);
   ok(b.get('quiz').quiz.answered.join() === a.pid && a.get('quiz').quiz.mine === '0', 'φαίνεται μόνο ποιος απάντησε', b.get('quiz'));
@@ -72,7 +72,9 @@ async function quiz() {
   b.send({ t: 'answer', n: 1, a: '2' });
   c.send({ t: 'answer', n: 1, a: '2' });
   ok(await h.until('quiz', (m) => m.quiz.phase === 'closed'), 'κλείνει όταν απαντήσουν όλοι', h.get('quiz'));
-  const leaks = [a, b, c, h].flatMap((x) => x.msgs).filter((m) => (m.t === 'quiz' || m.t === 'init') && m.quiz && (m.quiz.right || m.quiz.counts || m.quiz.who || m.quiz.won));
+  const seen = h.get('quiz').quiz;
+  ok(seen.right.join() === '0' && seen.who[a.pid].line.join() === 'h5f7' && seen.who[a.pid].ms > 0 && seen.who[b.pid].a === '2', 'ο οικοδεσπότης έχει τις απαντήσεις και τις βαριάντες μόλις δοθούν', seen);
+  const leaks = [a, a2, b, c].flatMap((x) => x.msgs).filter((m) => (m.t === 'quiz' || m.t === 'init') && m.quiz && (m.quiz.right || m.quiz.counts || m.quiz.who || m.quiz.won));
   ok(!leaks.length && ![a, b, c].some((x) => x.msgs.some((m) => m.t === 'engine' && m.info?.depth === 22)), 'τίποτα δεν διέρρευσε πριν από την απάντηση', leaks);
 
   a.send({ t: 'quiz', to: 'shown' });
@@ -81,7 +83,7 @@ async function quiz() {
   h.send({ t: 'quiz', to: 'shown' });
   const shown = (await b.until('quiz', (m) => m.quiz.phase === 'shown'))?.quiz;
   ok(shown?.right.join() === '0' && shown.counts[2] === 2 && shown.counts[0] === 1 && !shown.who && shown.scores[a.pid] >= 9 && shown.scores[b.pid] === 0, 'απάντηση και φτερά', shown);
-  ok(h.get('quiz').quiz.who?.[b.pid] === '2', 'ο οικοδεσπότης βλέπει ποιος απάντησε τι', h.get('quiz'));
+  ok(h.get('quiz').quiz.who?.[b.pid].a === '2', 'ο οικοδεσπότης βλέπει ποιος απάντησε τι', h.get('quiz'));
 
   // a move to find, with no time limit; the scores go on
   h.send({ t: 'ask', q: { fen: FEN, text: '', options: [], right: ['h5f7'], seconds: 0 } });

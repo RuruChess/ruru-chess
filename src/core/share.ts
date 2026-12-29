@@ -113,7 +113,7 @@ export type ShareClientMsg =
   | { t: 'end' }
   /** host asks everyone a question (quiz.ts) */
   | { t: 'ask'; q: QuizQuestion }
-  | { t: 'answer'; n: number; a: string }
+  | { t: 'answer'; n: number; a: string; line?: string[] }
   /** host shows the right answer or the final standings, or closes the quiz */
   | { t: 'quiz'; to: 'shown' | 'over' | null }
   | { t: 'ping' };

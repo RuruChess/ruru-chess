@@ -22,7 +22,8 @@ export interface OnBoard {
   right?: { san: string; shape: Shape };
 }
 
-export function usePuzzleBoard(on: { solved: () => void; missed: () => void }) {
+/** `solved` and `missed` get the moves (UCI) that were played from where the user has the move, a wrong one last. */
+export function usePuzzleBoard(on: { solved: (line: string[]) => void; missed: (line: string[]) => void }) {
   const { sounds } = useBoardSettings();
   const [cur, setCur] = useState<OnBoard | null>(null);
   const ref = useRef<OnBoard | null>(null);
@@ -65,6 +66,7 @@ export function usePuzzleBoard(on: { solved: () => void; missed: () => void }) {
     }
     const mine = answer.illegal ? null : playUci(c.fen, answer.uci);
     if (!mine) return;
+    const line = [...c.p.moves.slice(c.p.pre ? 1 : 0, c.ply), answer.uci];
     const played: OnBoard = { ...c, fen: mine.fen, last: mine.move, open: false };
     if (answer.result === 'incorrect') {
       if (sounds) playSound('error');
@@ -72,14 +74,14 @@ export function usePuzzleBoard(on: { solved: () => void; missed: () => void }) {
       // back to the position, with the right move
       const right = playUci(c.fen, c.p.moves[c.ply]);
       later(600, () => right && put({ ...c, open: false, right: { san: right.san, shape: { color: 'G', from: moveFrom(right.move), to: moveTo(right.move) } } }));
-      handlers.current.missed();
+      handlers.current.missed(line);
       return;
     }
     sound(answer.san);
     put(played);
     const reply = answer.reply;
     if (!reply) {
-      later(160, () => handlers.current.solved());
+      later(160, () => handlers.current.solved(line));
       return;
     }
     later(170, () => {
@@ -88,7 +90,7 @@ export function usePuzzleBoard(on: { solved: () => void; missed: () => void }) {
       sound(m.san);
       const solved = answer.result === 'solved';
       put({ ...played, fen: m.fen, last: m.move, ply: solved ? c.ply : answer.next, open: !solved });
-      if (solved) later(140, () => handlers.current.solved());
+      if (solved) later(140, () => handlers.current.solved([...line, reply]));
     });
   };
 

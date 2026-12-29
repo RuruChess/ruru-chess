@@ -38,6 +38,7 @@ async function join(id, name, token = '') {
   await new Promise((resolve, reject) => ((ws.onopen = resolve), (ws.onerror = reject)));
   c.send = (m) => ws.send(JSON.stringify(m));
   c.close = () => ws.close(1000);
+  c.log = () => c.msgs.reduce((had, m) => (m.t !== 'log' ? had : m.all ? m.log : [...had, ...m.log]), []);
   c.state = () => c.msgs.findLast((m) => m.t === 'state')?.state;
   c.until = (fn, ms = 10_000) => until(() => c.msgs.findLast((m) => m.t === 'state' && fn(m.state)), ms);
   await until(() => c.msgs.some((m) => m.t === 'welcome') && c.state());
@@ -109,15 +110,20 @@ async function runTests() {
   await sleep(waitMs);
 
   // Bill makes a mistake on puzzle 0 -> rest blocks immediate solve
-  b.send({ t: 'miss', round: 1, idx: 0 });
+  b.send({ t: 'miss', round: 1, idx: 0, id: 'p1', line: ['h5e5'] });
   ok(await h.until((s) => s.players.find((p) => p.pid === b.pid)?.errors === 1), 'το λάθος καταγράφηκε με rest');
   b.send({ t: 'solve', round: 1, idx: 0 });
   await sleep(150);
   ok(h.state().players.find((p) => p.pid === b.pid)?.solved === 0, 'απορρίπτει solve όσο τρέχει το rest');
 
   // Anna and Host solve puzzles
-  a.send({ t: 'solve', round: 1, idx: 0 });
+  a.send({ t: 'solve', round: 1, idx: 0, id: 'p1', line: ['h5f7'] });
   ok(await h.until((s) => s.players.find((p) => p.pid === a.pid)?.solved === 1), 'η λύση της Anna φάνηκε live');
+
+  // the host has what each one answered, the others do not
+  const log = await until(() => (h.log().length === 2 ? h.log() : null));
+  ok(log?.map((x) => `${x.pid} ${x.id} ${x.ok} ${x.line}`).join() === `${b.pid} p1 false h5e5,${a.pid} p1 true h5f7`, 'ο host έχει κάθε απάντηση με τις κινήσεις της', h.log());
+  ok(![a, b].some((x) => x.msgs.some((m) => m.t === 'log')), 'οι απαντήσεις πάνε μόνο στον host');
 
   // Anna reconnects with her token and keeps her progress
   a.close();
@@ -130,6 +136,11 @@ async function runTests() {
   ok(await a2.until((s) => s.players.find((p) => p.pid === h.pid)?.finishedMs !== null), 'ο host έφτασε στο φεγγάρι');
   ok(a2.state().phase === 'fly', 'ο αγώνας συνεχίζεται όσο πετούν οι άλλοι');
 
+  // a second window of the host gets all the answers so far
+  const again = await join(id, 'Host', token);
+  ok(await until(() => again.log().length === 2), 'όλες οι απαντήσεις σε όποιον ξαναμπαίνει ως host', again.log());
+  again.close();
+
   // Host ends the round early
   h.send({ t: 'end' });
   ok(await b.until((s) => s.phase === 'over'), 'τέλος γύρου από τον host');
@@ -137,6 +148,7 @@ async function runTests() {
   // Host starts a new round with fresh puzzles
   h.send({ t: 'again', level: 'hard', puzzles: makePuzzles(12, 'r2'), spare: makePuzzles(3, 's2') });
   const round2 = await a2.until((s) => s.round === 2 && s.phase === 'lobby');
+  ok(!h.log().length, 'νέος γύρος: καινούργιες απαντήσεις', h.log());
   ok(round2 && round2.state.level === 'hard' && round2.state.puzzles.length === 0, 'νέος γύρος στο ίδιο δωμάτιο', round2?.state.round);
 
   await alone;

@@ -39,21 +39,21 @@ describe('Σοφή κουκουβάγια', () => {
     for (const q of bad) expect(cleanQuestion(q), JSON.stringify(q)).toBeNull();
   });
 
-  it('κανείς δεν βλέπει τη σωστή απάντηση ή τι έπαιξαν οι άλλοι πριν τη δείξει ο οικοδεσπότης', () => {
+  it('κανείς εκτός από τον οικοδεσπότη δεν βλέπει τη σωστή απάντηση ή τι έπαιξαν οι άλλοι πριν τη δείξει', () => {
     let z = askQuiz(null, choice, T);
     z = answer(z, 'g1', '1', T + 2000);
     for (const pid of ['h', 'g1', 'g2']) {
       const v = quizView(z, pid, 'h', T + 3000);
       expect(v).toMatchObject({ n: 1, phase: 'open', left: 17_000, answered: ['g1'], options: choice.options });
-      expect(Object.keys(v)).not.toEqual(expect.arrayContaining(['right']));
-      expect([v.right, v.counts, v.won, v.who]).toEqual([undefined, undefined, undefined, undefined]);
+      expect([v.right, v.counts, v.won, v.who]).toEqual(pid === 'h' ? [['0'], undefined, undefined, { g1: { a: '1', ms: 2000 } }] : [undefined, undefined, undefined, undefined]);
+      if (pid !== 'h') expect(Object.keys(v)).not.toContain('right');
       expect(v.mine).toBe(pid === 'g1' ? '1' : undefined);
     }
     z = showQuiz(z);
     expect(quizView(z, 'g2', 'h', T + 9000)).toMatchObject({ phase: 'shown', right: ['0'], counts: { 1: 1 }, left: 0 });
     // what each one answered goes only to the host
     expect(quizView(z, 'g2', 'h', T + 9000).who).toBeUndefined();
-    expect(quizView(z, 'h', 'h', T + 9000).who).toEqual({ g1: '1' });
+    expect(quizView(z, 'h', 'h', T + 9000).who).toEqual({ g1: { a: '1', ms: 2000 } });
   });
 
   it('η πρώτη απάντηση είναι τελική, ο χρόνος κλείνει την ερώτηση και κλείνει νωρίτερα όταν απαντήσουν όλοι', () => {

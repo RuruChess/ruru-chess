@@ -63,7 +63,7 @@ const bad = (code: string): never => {
 };
 
 /** The file, or its .bak when the file is missing or does not read; `parse` returns null for a wrong shape. */
-function readSafe<T>(file: string, parse: (x: unknown) => T | null): Read<T> {
+export function readSafe<T>(file: string, parse: (x: unknown) => T | null): Read<T> {
   const one = (f: string): T | null | undefined => {
     if (!fs.existsSync(f)) return undefined;
     try {
@@ -80,7 +80,7 @@ function readSafe<T>(file: string, parse: (x: unknown) => T | null): Read<T> {
 }
 
 /** Writes through <file>.tmp and a rename. `keepCopy`: the current file reads well, so it becomes the .bak first. */
-function writeSafe(file: string, value: unknown, keepCopy: boolean): void {
+export function writeSafe(file: string, value: unknown, keepCopy: boolean): void {
   const tmp = `${file}.tmp`;
   const fd = fs.openSync(tmp, 'w');
   try {

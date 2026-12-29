@@ -3,7 +3,7 @@
  * variations, comments, arrows), provides the link, and keeps the tree synced. Peer edits go
  * into the game itself, so they are saved to the database normally via Save.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LogOut, Power } from 'lucide-react';
 import type { PvLine } from '../api.ts';
 import type { GameController } from '../gameModel.ts';
@@ -21,7 +21,8 @@ import { hosting, useAssistantStore } from '../assistant/store.ts';
 import { ShareInvite } from '../social/FriendPick.tsx';
 import { SHARE_CHAT } from '../../core/features.ts';
 import { standardUci } from '../../core/puzzle.ts';
-import type { QuizQuestion } from '../../core/quiz.ts';
+import { quizSheetQuestion, type QuizQuestion } from '../../core/quiz.ts';
+import { SheetDialog, useKeepSheet } from '../answers/SheetDialog.tsx';
 import type { Pid, ShareLiveInfo } from '../../core/share.ts';
 import type { OwlEmoteId } from '../../core/emotes.ts';
 import { liveRemaining, type LiveState } from '../watch/useLive.ts';
@@ -496,6 +497,17 @@ function ShareLive({
     });
   };
 
+  // what everyone answers is kept on this computer (Play > Minigames shows it)
+  const [sheetOpen, setSheetOpen] = useState('');
+  const { quiz, isHost, presence } = conn;
+  const sheet = useMemo(() => {
+    const q = isHost && quiz ? quizSheetQuestion(quiz) : null;
+    if (!quiz || !q) return null;
+    const names = Object.fromEntries(Object.keys(q.answers).map((p) => [p, presence.names[p] ?? p]));
+    return { id: `quiz-${room.id}-${quiz.since}`, at: quiz.since, names, questions: { [quiz.n - 1]: q } };
+  }, [quiz, isHost, presence.names, room.id]);
+  useKeepSheet(sheet);
+
   const askNext = () => {
     if (quizQueue.length) {
       const [next, ...rest] = quizQueue;
@@ -513,7 +525,8 @@ function ShareLive({
   return (
     <div className="sa-panel">
       <ShareHead conn={conn} link={shareLink(room)} video={video} onStop={stop} onAskQuiz={() => setAskOpen(true)} />
-      <QuizStage conn={conn} link={shareLink(room)} remaining={quizQueue.length} onNext={askNext} more={quizQueue.length > 0} />
+      <QuizStage conn={conn} link={shareLink(room)} remaining={quizQueue.length} onNext={askNext} more={quizQueue.length > 0} onAnswers={sheet ? () => setSheetOpen(sheet.id) : undefined} />
+      {sheetOpen && <SheetDialog id={sheetOpen} onClose={() => setSheetOpen('')} />}
       {askOpen && (
         <QuizAskDialog
           fen={fen}

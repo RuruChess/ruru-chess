@@ -1,16 +1,20 @@
 /**
  * "Minigames" in the "Play" tab: Ruru's 3 signature owl games:
  * (a) Night Flight (multi-player Owl Tactics Race with friends or solo)
- * (b) Wise Owl (live 4-option / find-the-move chess quiz with private trial board)
+ * (b) Wise Owl (live 4-option / find-the-move chess quiz with a trial board for each player)
  * (c) Blindfold Chess (play the 16 owl bots without pieces or without a board, with speech & voice input)
+ * Below them, the answer sheets of the quizzes and races the user hosted.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Check, EyeOff, Feather, Link2, Radio, RotateCcw, Trophy, Users } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, EyeOff, Feather, Link2, Moon, Radio, RotateCcw, Trophy, Users } from 'lucide-react';
+import type { SheetListItem } from '../../core/answers.ts';
+import { SheetDialog, sheetGame, sheetWhen } from '../answers/SheetDialog.tsx';
+import { api } from '../api.ts';
 import { useCommandScope, type Command } from '../commands.ts';
 import { Crumb } from '../components/ui/Crumb.tsx';
 import { EmptyState } from '../components/ui/EmptyState.tsx';
-import { L } from '../i18n.ts';
+import { L, Lv } from '../i18n.ts';
 import { playServer } from '../online/server.ts';
 import { BotAvatar } from '../play/PlayGame.tsx';
 import { BotFace } from '../play/faces.tsx';
@@ -230,14 +234,14 @@ function Lobby({ onOpen }: { onOpen: (id: GameId) => void }) {
             <span className="game-name">{wiseOwl()}</span>
             <span className="game-about">
               {L(
-                'Ζωντανό σκακιστικό quiz με 4 επιλογές και ιδιωτική σκακιέρα δοκιμών για φίλους ή μάθημα',
-                'Live chess quiz with 4 options and a private trial board for friends or lessons',
+                'Ζωντανό σκακιστικό quiz για φίλους ή για τάξη: 4 επιλογές ή μια κίνηση που πρέπει να βρουν',
+                'Live chess quiz for friends or a class: 4 options, or a move to find',
               )}
             </span>
             <span className="game-hero-tags">
               <span className="owl-score">
                 <Feather className="ic ic-sm" aria-hidden />
-                {L('4 επιλογές · Ιδιωτική σκακιέρα', '4 options · Private trial board')}
+                {L('Βλέπεις τι απάντησε ο καθένας', 'You see what each one answered')}
               </span>
             </span>
           </span>
@@ -262,7 +266,39 @@ function Lobby({ onOpen }: { onOpen: (id: GameId) => void }) {
           </span>
         </button>
       </div>
+      <Sheets />
     </div>
+  );
+}
+
+/** What everyone answered in the quizzes and races the user hosted. */
+function Sheets() {
+  const [list, setList] = useState<SheetListItem[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const load = () => void api.get<{ sheets: SheetListItem[] }>('/api/answers').then((r) => setList(r.sheets), reportError);
+  useEffect(load, []);
+  if (!list.length) return null;
+  return (
+    <section className="ans-list">
+      <h2>{L('Φύλλα απαντήσεων', 'Answer sheets')}</h2>
+      <p>{L('Τι απάντησε ο καθένας στα παιχνίδια που φιλοξένησες. Μένουν μόνο σε αυτόν τον υπολογιστή.', 'What each one answered in the games you hosted. They stay only on this computer.')}</p>
+      <ul>
+        {list.map((s) => (
+          <li key={s.id}>
+            <button type="button" onClick={() => setOpen(s.id)}>
+              {s.kind === 'quiz' ? <Feather className="ic" aria-hidden /> : <Moon className="ic" aria-hidden />}
+              <b>{sheetGame(s.kind)}</b>
+              <span>{sheetWhen(s.at)}</span>
+              <span className="tnum">
+                {Lv('{n} παίκτες', '{n} players', { n: s.players })} · {Lv('{n} ερωτήσεις', '{n} questions', { n: s.questions })}
+              </span>
+              <ChevronRight className="ic" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {open && createPortal(<SheetDialog id={open} onClose={() => setOpen(null)} onDeleted={load} />, document.body)}
+    </section>
   );
 }
 
@@ -296,8 +332,8 @@ function WiseOwlEntry() {
             <h1 className="kb-title">{wiseOwl()}</h1>
             <p className="muted" style={{ margin: '4px 0 0' }}>
               {L(
-                'Φτιάξε γρήγορα ερώτηση με 4 επιλογές ή εύρεση κίνησης από οποιαδήποτε θέση ή από τα Τακτικά. Οι φίλοι μπαίνουν με link χωρίς λογαριασμό και δοκιμάζουν κινήσεις σε ιδιωτική σκακιέρα χωρίς μηχανή.',
-                'Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a private trial board with no engine.',
+                'Φτιάξε γρήγορα ερώτηση με 4 επιλογές ή εύρεση κίνησης από οποιαδήποτε θέση ή από τα Τακτικά. Οι φίλοι μπαίνουν με link χωρίς λογαριασμό και δοκιμάζουν βαριάντες σε δική τους σκακιέρα χωρίς μηχανή. Βλέπεις τι απάντησε ο καθένας, με τη βαριάντα του.',
+                'Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.',
               )}
             </p>
           </div>

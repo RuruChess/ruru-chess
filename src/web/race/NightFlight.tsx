@@ -2,8 +2,9 @@
  * Night Flight: a race of puzzles to the moon, built for playing live with friends (2 to 12 players over the relay)
  * or solo against your best flight and a steady owl. Supports configurable puzzle count (3 to 50, presets 5/10/12/20).
  */
-import { useEffect, useRef, useState } from 'react';
-import { CircleStop, Download, FlipVertical2, Link2, Moon, Play, RotateCcw, Trophy, Users } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { CircleStop, Download, FlipVertical2, Link2, ListChecks, Moon, Play, RotateCcw, Trophy, Users } from 'lucide-react';
 import { owl } from '../../core/play/owls.ts';
 import {
   FLIGHT,
@@ -16,10 +17,14 @@ import {
   flownAt,
   parseRaceLink,
   raceLevelFor,
+  raceSheet,
   steady,
+  type RaceAnswer,
   type RaceLevel,
   type RacePuzzle,
+  type RaceRoomState,
 } from '../../core/race.ts';
+import { SheetDialog, useKeepSheet } from '../answers/SheetDialog.tsx';
 import { shortcutKey, type Command } from '../commands.ts';
 import { Board } from '../components/Board.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
@@ -39,6 +44,23 @@ import { setUiLater, useTactics } from '../tactics/store.ts';
 import { usePuzzleBoard, type OnBoard } from '../tactics/usePuzzleBoard.ts';
 import { FriendsRace } from './FriendsRace.tsx';
 import { RaceCountPicker, Sky, type Flyer } from './Sky.tsx';
+
+/** The host's button for the answers of a race with friends, which are kept on this computer as they come. */
+function RaceAnswers({ state, log }: { state: RaceRoomState; log: RaceAnswer[] }) {
+  const [open, setOpen] = useState(false);
+  const sheet = useMemo(() => (log.length && state.puzzles.length ? raceSheet(state, log) : null), [state, log]);
+  useKeepSheet(sheet);
+  if (!sheet) return null;
+  return (
+    <>
+      <button type="button" className="btn btn-secondary btn-sm race-answers" onClick={() => setOpen(true)}>
+        <ListChecks className="ic ic-sm" aria-hidden />
+        {L('Απαντήσεις', 'Answers')}
+      </button>
+      {open && createPortal(<SheetDialog id={sheet.id} sheet={sheet} onClose={() => setOpen(false)} />, document.body)}
+    </>
+  );
+}
 
 export const nightFlight = () => L('Νυχτερινή πτήση', 'Night Flight');
 export const LEVELS: Record<RaceLevel, () => string> = {
@@ -450,6 +472,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
         name={room.name}
         onLoadNewRound={async (lv, n) => toRaceBatch(await tacticsApi.race(lv, n), n)}
         onRetry={onRetry}
+        hostTools={(state, log) => <RaceAnswers state={state} log={log} />}
         onLeave={() => {
           setRoom(null);
           setMode('friends');
