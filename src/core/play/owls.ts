@@ -294,7 +294,7 @@ export const OWLS: BotSpec[] = [
     blurb: ['Αλλάζει βασίλισσες και κερδίζει στο φινάλε', 'Swaps queens and wins the endgame'],
     elo: 2150,
     taste: { trade: 1 },
-    human: { elo: 2000, temperature: 0.8, guard: 70 },
+    human: { elo: 2000, temperature: 0.8, guard: 80 },
     strength: { elo: 2150 },
     window: 35,
     blunder: 0,
@@ -315,8 +315,10 @@ export const OWLS: BotSpec[] = [
     blurb: ['Της αρέσουν οι μπλεγμένες θέσεις', 'Likes tangled positions'],
     elo: 2300,
     taste: { attack: 0.5, trade: -0.7, check: 0.3 },
-    human: { elo: 2000, temperature: 0.8, guard: 57 },
-    strength: { elo: 2300 },
+    // (among human moves its style is worth more than its neighbours': 2466 measured with a guard of 76)
+    human: { elo: 2000, temperature: 0.8, guard: 95 },
+    // (2197 measured at 2300)
+    strength: { elo: 2375 },
     window: 30,
     blunder: 0,
     pace: { avg: 2200, min: 500, max: 9000, depth: 1.6 },
@@ -336,9 +338,9 @@ export const OWLS: BotSpec[] = [
     blurb: ['Βλέπει κάθε σου λάθος', 'Sees every mistake you make'],
     elo: 2450,
     taste: { capture: 0.3, attack: 0.3 },
-    human: { elo: 2000, temperature: 0.8, guard: 46 },
-    // (its taste costs about 150 points: 2298 measured at 2450)
-    strength: { elo: 2600 },
+    human: { elo: 2000, temperature: 0.8, guard: 59 },
+    // (measured: 2298 at 2450, 2557 at 2525, 2592 at 2600)
+    strength: { elo: 2480 },
     window: 25,
     blunder: 0,
     pace: { avg: 2800, min: 700, max: 11000, depth: 1.7 },
