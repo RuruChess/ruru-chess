@@ -83,6 +83,15 @@ let sevenZipChecked = false;
  * Windows, chmod 755 once if missing. On a read-only install the change is skipped and spawn reports the
  * error later, as before.
  */
+/** Runs a program that unpacks a file. Not a Sync call: the server keeps answering the windows in the meantime. */
+export function runQuiet(command: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(command, args, { stdio: 'ignore', windowsHide: true });
+    p.once('error', reject);
+    p.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${path.basename(command)}: ${code}`))));
+  });
+}
+
 export function sevenZipPath(): string {
   const p = sevenBin.path7za;
   if (!sevenZipChecked && process.platform !== 'win32' && path.isAbsolute(p)) {

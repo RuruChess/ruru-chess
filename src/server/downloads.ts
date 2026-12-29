@@ -17,7 +17,7 @@ import { HttpError, type EngineConfig, type Library } from './library.ts';
 import { addEngine, probeEngine } from './analysis.ts';
 import { NOT_PROGRAM } from './engine.ts';
 import { VERSION } from './about.ts';
-import { listArchive, sevenZipPath } from './db/importer.ts';
+import { listArchive, runQuiet, sevenZipPath } from './db/importer.ts';
 
 export interface RefOption {
   id: string;
@@ -163,10 +163,10 @@ function tarCommand(): string {
 }
 
 /** Extracts an engine archive: .zip via the bundled 7-Zip, .tar.gz / .tgz / .tar via system `tar`. */
-export function extractArchive(archive: string, outDir: string): void {
+export async function extractArchive(archive: string, outDir: string): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
-  if (/\.zip$/i.test(archive)) execFileSync(sevenZipPath(), ['x', '-y', `-o${outDir}`, archive], { stdio: 'ignore', windowsHide: true });
-  else if (/\.(tar\.gz|tgz|tar)$/i.test(archive)) execFileSync(tarCommand(), ['-xf', archive, '-C', outDir], { stdio: 'ignore', windowsHide: true });
+  if (/\.zip$/i.test(archive)) await runQuiet(sevenZipPath(), ['x', '-y', `-o${outDir}`, archive]);
+  else if (/\.(tar\.gz|tgz|tar)$/i.test(archive)) await runQuiet(tarCommand(), ['-xf', archive, '-C', outDir]);
   else throw new Error(`Άγνωστη μορφή αρχείου: ${path.basename(archive)}`);
 }
 
@@ -208,7 +208,7 @@ export async function installEngineFolder(lib: Library, exe: string, target: str
   try {
     fs.rmSync(target, { recursive: true, force: true, maxRetries: 3 });
     // copy the whole binary directory (includes GPL license and any supporting files)
-    fs.cpSync(path.dirname(exe), target, { recursive: true });
+    await fs.promises.cp(path.dirname(exe), target, { recursive: true });
     const dest = path.join(target, path.basename(exe));
     makeExecutable(dest);
     const { engine } = await addEngine(lib, dest, { ...opts, identity });
@@ -414,7 +414,7 @@ export function registerDownloads(r: Router, lib: Library): void {
           st.status = 'installing';
           emit();
           fs.rmSync(tmp, { recursive: true, force: true });
-          extractArchive(archive, tmp);
+          await extractArchive(archive, tmp);
           fs.rmSync(archive, { force: true });
           const exe = findStockfishBinary(tmp, asset.name);
           if (!exe) throw new Error('Δεν βρέθηκε το εκτελέσιμο του Stockfish μέσα στο αρχείο');

@@ -68,7 +68,7 @@ describe('πακέτο σκαναρισμένων βιβλίων', () => {
     let got = 0;
     const zip = await fetchScanPack({ url: `${base}/good.zip`, bytes: zips.good.length, sha256: sha(zips.good) }, dir, (g) => (got = g), never());
     expect(got).toBe(zips.good.length);
-    unpackScanPack(zip, dir);
+    await unpackScanPack(zip, dir);
     expect(fs.readFileSync(path.join(dir, 'ocr', 'ppocr', 'file.txt'), 'utf8')).toBe('ocr/ppocr');
     expect(fs.readFileSync(path.join(dir, 'diagram', 'cdn', 'file.txt'), 'utf8')).toBe('diagram/cdn');
     expect(fs.existsSync(path.join(dir, 'ocr', 'ppocr', 'old.txt'))).toBe(false);
@@ -100,7 +100,7 @@ describe('πακέτο σκαναρισμένων βιβλίων', () => {
     fs.mkdirSync(path.join(dir, 'ocr', 'ppocr'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'ocr', 'ppocr', 'old.txt'), 'old');
     const zip = await fetchScanPack({ url: `${base}/half.zip`, bytes: zips.half.length, sha256: sha(zips.half) }, dir, () => {}, never());
-    expect(() => unpackScanPack(zip, dir)).toThrow(/diagram\/cdn/);
+    await expect(unpackScanPack(zip, dir)).rejects.toThrow(/diagram\/cdn/);
     expect(fs.existsSync(path.join(dir, 'ocr', 'ppocr', 'old.txt'))).toBe(true);
     expect(fs.existsSync(zip)).toBe(false);
   });

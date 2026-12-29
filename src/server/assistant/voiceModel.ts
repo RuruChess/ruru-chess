@@ -3,12 +3,11 @@
  * of MODEL_FILES, on the GitHub release that first had it: a new archive has a new SHA-256, so change both here. The
  * program that runs it (onnxruntime) comes with the Scan Pack (`books/scanpack.ts`).
  */
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ModelDownload } from '../../core/assistant/types.ts';
 import { fetchScanPack, type PackSource } from '../books/scanpack.ts';
-import { sevenZipPath } from '../db/importer.ts';
+import { runQuiet, sevenZipPath } from '../db/importer.ts';
 import type { Router } from '../http.ts';
 import { appLocalDir } from '../rename.ts';
 
@@ -29,7 +28,7 @@ export async function installVoiceModel(src: PackSource, dir: string, dest: stri
   const tmp = `${dest}.new`;
   try {
     fs.rmSync(tmp, { recursive: true, force: true });
-    execFileSync(sevenZipPath(), ['e', '-y', `-o${tmp}`, zip, ...MODEL_FILES, '-r'], { stdio: 'ignore', windowsHide: true });
+    await runQuiet(sevenZipPath(), ['e', '-y', `-o${tmp}`, zip, ...MODEL_FILES, '-r']);
     for (const f of MODEL_FILES) if (!fs.existsSync(path.join(tmp, f))) throw new Error(`Το μοντέλο φωνής δεν έχει το αρχείο ${f}`);
     fs.rmSync(dest, { recursive: true, force: true });
     fs.renameSync(tmp, dest);

@@ -11,13 +11,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import type { Router } from './http.ts';
 import { HttpError, type EngineConfig, type Library } from './library.ts';
 import { validHistory, type AnalysisManager } from './analysis.ts';
 import { UciEngine } from './engine.ts';
 import { download } from './downloads.ts';
-import { sevenZipPath } from './db/importer.ts';
+import { runQuiet, sevenZipPath } from './db/importer.ts';
 
 /** Lc0 for Windows (CPU, oneDNN), pinned by size and sha256 (the GitHub release `digest`). */
 export const LC0 = {
@@ -224,12 +223,12 @@ export function registerLc0(r: Router, lib: Library, analysis: AnalysisManager):
           emit();
           fs.rmSync(p.tmp, { recursive: true, force: true });
           fs.mkdirSync(p.tmp, { recursive: true });
-          execFileSync(sevenZipPath(), ['x', '-y', `-o${p.tmp}`, zip], { stdio: 'ignore', windowsHide: true });
+          await runQuiet(sevenZipPath(), ['x', '-y', `-o${p.tmp}`, zip]);
           fs.rmSync(zip, { force: true });
           const inner = fs.existsSync(path.join(p.tmp, 'lc0.exe')) ? p.tmp : fs.readdirSync(p.tmp, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(p.tmp, d.name)).find((d) => fs.existsSync(path.join(d, 'lc0.exe')));
           if (!inner) throw new Error('Το αρχείο του Lc0 δεν περιέχει lc0.exe');
           fs.rmSync(p.bin, { recursive: true, force: true });
-          fs.cpSync(inner, p.bin, { recursive: true });
+          await fs.promises.cp(inner, p.bin, { recursive: true });
           fs.rmSync(p.tmp, { recursive: true, force: true });
         }
         if (win) done += LC0.bytes;

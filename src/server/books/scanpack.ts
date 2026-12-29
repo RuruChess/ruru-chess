@@ -25,7 +25,7 @@ import { execFileSync } from 'node:child_process';
 import type { Router } from '../http.ts';
 import { HttpError } from '../library.ts';
 import { download } from '../downloads.ts';
-import { sevenZipPath } from '../db/importer.ts';
+import { runQuiet, sevenZipPath } from '../db/importer.ts';
 import { appLocalDir } from '../rename.ts';
 import { findDiagramNet } from './diagramnet.ts';
 import { findPpocr, layoutAddon, PpOcr } from './ppocr.ts';
@@ -167,11 +167,11 @@ export async function fetchScanPack(src: PackSource, dir: string, progress: (got
  * Extract into `dir`: pack folders replace any existing ones (and on Linux / macOS the reader libraries are prepared
  * via `prepareNative`). The archive is always deleted afterward.
  */
-export function unpackScanPack(zip: string, dir: string, platform: NodeJS.Platform = process.platform): void {
+export async function unpackScanPack(zip: string, dir: string, platform: NodeJS.Platform = process.platform): Promise<void> {
   const tmp = path.join(dir, '_scanpack');
   try {
     fs.rmSync(tmp, { recursive: true, force: true });
-    execFileSync(sevenZipPath(), ['x', '-y', `-o${tmp}`, zip], { stdio: 'ignore', windowsHide: true });
+    await runQuiet(sevenZipPath(), ['x', '-y', `-o${tmp}`, zip]);
     for (const p of PARTS) if (!fs.existsSync(path.join(tmp, p))) throw new Error(`Το πακέτο δεν έχει τον φάκελο ${p}`);
     for (const p of PARTS) {
       const dest = path.join(dir, p);
@@ -293,7 +293,7 @@ export function registerScanPack(r: Router, platform: NodeJS.Platform = process.
         }, new AbortController().signal);
         st.status = 'installing';
         emit();
-        unpackScanPack(zip, dir, platform);
+        await unpackScanPack(zip, dir, platform);
         const err = await readerError();
         if (err) {
           for (const p of PARTS) fs.rmSync(path.join(dir, p), { recursive: true, force: true });

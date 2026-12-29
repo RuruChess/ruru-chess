@@ -389,7 +389,7 @@ export class WhisperManager {
           this.downloadState = { status: 'extracting', model, got: 0, total: 0 };
           this.emitStatus();
           fs.rmSync(tmpDir, { recursive: true, force: true });
-          extractArchive(archive, tmpDir);
+          await extractArchive(archive, tmpDir);
           fs.rmSync(archive, { force: true });
 
           const exeName = process.platform === 'win32' ? 'whisper-server.exe' : 'whisper-server';
@@ -399,7 +399,7 @@ export class WhisperManager {
           }
           this.stopServer();
           fs.rmSync(this.binDir, { recursive: true, force: true, maxRetries: 3 });
-          fs.cpSync(path.dirname(extractedExe), this.binDir, { recursive: true });
+          await fs.promises.cp(path.dirname(extractedExe), this.binDir, { recursive: true });
           const installedExe = findFileRecursive(this.binDir, (n) => n.toLowerCase() === exeName.toLowerCase());
           if (installedExe) makeExecutable(installedExe);
           fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 });

@@ -6,10 +6,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import type { Router } from './http.ts';
 import { HttpError } from './library.ts';
-import { sevenZipPath } from './db/importer.ts';
+import { runQuiet, sevenZipPath } from './db/importer.ts';
 import { fetchScanPack, type PackSource } from './books/scanpack.ts';
 import { findMaia2, maia2Dir, type HumanMovePredictor } from './maia2.ts';
 
@@ -29,11 +28,11 @@ export interface Maia2PackStatus {
 const TRY_FEN = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2PP1N2/PP3PPP/RNBQ1RK1 b kq - 0 6';
 
 /** Unpack into `dir`, in place of an earlier copy; the archive is deleted. */
-export function unpackMaia2(zip: string, dir: string): void {
+export async function unpackMaia2(zip: string, dir: string): Promise<void> {
   const tmp = `${dir}_new`;
   try {
     fs.rmSync(tmp, { recursive: true, force: true });
-    execFileSync(sevenZipPath(), ['x', '-y', `-o${tmp}`, zip], { stdio: 'ignore', windowsHide: true });
+    await runQuiet(sevenZipPath(), ['x', '-y', `-o${tmp}`, zip]);
     if (!findMaia2(tmp)) throw new Error('Το πακέτο δεν έχει τα αρχεία της Maia-2');
     fs.rmSync(dir, { recursive: true, force: true });
     fs.renameSync(tmp, dir);
@@ -72,7 +71,7 @@ export function registerMaia2(r: Router, human: HumanMovePredictor, pack: PackSo
         st.status = 'installing';
         emit();
         human.close();
-        unpackMaia2(zip, dir);
+        await unpackMaia2(zip, dir);
         try {
           if (!(await human.maia2(TRY_FEN, 1500, 1500))?.moves.length) throw new Error('καμία κίνηση');
         } catch (e) {
