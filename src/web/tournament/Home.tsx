@@ -255,7 +255,7 @@ export function Home() {
           </span>
           <div>
             <b>{L('2. Μορφή', '2. Format')}</b>
-            <span>{L('Πες πόσο χρόνο έχεις. Ο βοηθός προτείνει μορφή που χωράει.', 'Say how much time you have. The assistant suggests a format that fits.')}</span>
+            <span>{L('Πες πόσο χρόνο έχεις. Ο Ruru προτείνει μορφή που χωράει.', 'Say how much time you have. Ruru suggests a format that fits.')}</span>
           </div>
         </li>
         <li className="kb-step">

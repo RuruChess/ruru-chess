@@ -579,6 +579,15 @@ async function main() {
       await page.getByRole('button', { name: 'Ρυθμίσεις', exact: true }).click();
       await win().getByRole('checkbox', { name: /Ruru Assistant/ }).click();
     };
+    // the import of a book, with a file chosen: does it offer AI?
+    const bookOffersAi = async () => {
+      await page.locator('.tab .tab-title', { hasText: /^Βιβλία$/ }).click();
+      await win().getByRole('tab', { name: /^Βιβλίο σε βάση/ }).click();
+      await win().locator('input[type=file]').setInputFiles({ name: 'book.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+      await win().getByRole('button', { name: 'Δημιουργία βάσης' }).waitFor();
+      return (await win().locator('.books-ai-box').count()) > 0;
+    };
+    assert(!(await bookOffersAi()), 'η εισαγωγή βιβλίου δείχνει AI χωρίς να τον ανοίξω');
     await keys('Control+n');
     await waitFen(FEN.start);
     assert((await dock.count()) + (await onBoard().count()) === 0, 'ο Βοηθός φαίνεται χωρίς να τον ανοίξω');
@@ -587,6 +596,7 @@ async function main() {
     await win().getByText('Πάροχος AI').waitFor();
     await page.locator('.tab', { hasText: 'Νέα παρτίδα' }).last().click();
     await onBoard().waitFor();
+    assert(await bookOffersAi(), 'η εισαγωγή βιβλίου δεν δείχνει AI με τον Βοηθό ανοιχτό');
     await onOff();
     await dock.waitFor({ state: 'detached' });
     await page.locator('.tab', { hasText: 'Νέα παρτίδα' }).last().click();

@@ -165,6 +165,7 @@ export function BooksWindow({ active }: { active: boolean }) {
   const [aiTranslate, setAiTranslate] = useState<AppLang | ''>('');
   const [aiReady, setAiReady] = useState(false);
   const configVersion = useAssistantStore((s) => s.configVersion);
+  const assistantOn = useAssistantStore((s) => s.enabled);
   const [jobs, setJobs] = useState<BookImport[]>([]);
   /** how many PDF bytes have reached the server (null: no upload in progress) */
   const [sent, setSent] = useState<number | null>(null);
@@ -479,48 +480,50 @@ export function BooksWindow({ active }: { active: boolean }) {
                     <input type="checkbox" checked={shapes} onChange={(e) => setShapes(e.target.checked)} />
                     {L('Λίγα βέλη και κύκλοι, μόνο όπου το κείμενο λέει ρητά πλάνο ή αδυναμία', 'A few arrows and circles, only where the text names a plan or a weakness')}
                   </label>
-                  <div className="books-ai-box">
-                    <div className="books-ai-head">
-                      <span className="books-ai-head-left">
-                        <Bot size={15} aria-hidden />
-                        {L('Προαιρετική βελτίωση με AI (0 hallucinations)', 'Optional AI enhancement (0 hallucinations)')}
-                      </span>
-                      {!aiReady && (
-                        <button
-                          type="button"
-                          className="kb-link"
-                          onClick={() => openTab({ id: 'settings', kind: 'settings', title: L('Ρυθμίσεις', 'Settings') })}
+                  {assistantOn && (
+                    <div className="books-ai-box">
+                      <div className="books-ai-head">
+                        <span className="books-ai-head-left">
+                          <Bot size={15} aria-hidden />
+                          {L('Προαιρετική βελτίωση με AI (0 hallucinations)', 'Optional AI enhancement (0 hallucinations)')}
+                        </span>
+                        {!aiReady && (
+                          <button
+                            type="button"
+                            className="kb-link"
+                            onClick={() => openTab({ id: 'settings', kind: 'settings', title: L('Ρυθμίσεις', 'Settings') })}
+                          >
+                            {L('Ρύθμιση API key / Ollama', 'Configure API key / Ollama')}
+                          </button>
+                        )}
+                      </div>
+                      <label className="kb-check">
+                        <input
+                          type="checkbox"
+                          disabled={!aiReady}
+                          checked={aiReady && aiEnhance}
+                          onChange={(e) => setAiEnhance(e.target.checked)}
+                        />
+                        {L('Βελτίωση ασκήσεων & κινήσεων με AI', 'Enhance exercises & moves with AI')}
+                      </label>
+                      <div className="books-ai-row">
+                        <label htmlFor="books-ai-tr">{L('Μετάφραση σε:', 'Translate into:')}</label>
+                        <select
+                          id="books-ai-tr"
+                          disabled={!aiReady}
+                          value={aiReady ? aiTranslate : ''}
+                          onChange={(e) => setAiTranslate(e.target.value as AppLang | '')}
                         >
-                          {L('Ρύθμιση API key / Ollama', 'Configure API key / Ollama')}
-                        </button>
-                      )}
+                          <option value="">{L('Διατήρηση πρωτότυπης γλώσσας', 'Keep original language')}</option>
+                          {APP_LANGS.map((l) => (
+                            <option key={l.code} value={l.code}>
+                              {l.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
-                    <label className="kb-check">
-                      <input
-                        type="checkbox"
-                        disabled={!aiReady}
-                        checked={aiReady && aiEnhance}
-                        onChange={(e) => setAiEnhance(e.target.checked)}
-                      />
-                      {L('Βελτίωση ασκήσεων & κινήσεων με AI', 'Enhance exercises & moves with AI')}
-                    </label>
-                    <div className="books-ai-row">
-                      <label htmlFor="books-ai-tr">{L('Μετάφραση σε:', 'Translate into:')}</label>
-                      <select
-                        id="books-ai-tr"
-                        disabled={!aiReady}
-                        value={aiReady ? aiTranslate : ''}
-                        onChange={(e) => setAiTranslate(e.target.value as AppLang | '')}
-                      >
-                        <option value="">{L('Διατήρηση πρωτότυπης γλώσσας', 'Keep original language')}</option>
-                        {APP_LANGS.map((l) => (
-                          <option key={l.code} value={l.code}>
-                            {l.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+                  )}
                 </div>
                 {uploading ? (
                   <div className="books-foot">
