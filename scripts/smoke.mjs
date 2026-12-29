@@ -226,6 +226,12 @@ async function main() {
   });
 
   await check('Δέντρο ανοιγμάτων & παρτίδες θέσης', async () => {
+    // 1.5 s after the edit above the index is made again, and until it is ready the server has no games for a position
+    for (let i = 0; i < 150; i++) {
+      const e = (await ok('GET', '/api/library')).databases.find((d) => d.id === dbId);
+      if (!e.indexStale && !e.busy) break;
+      await sleep(200);
+    }
     const t = await ok('POST', `/api/db/${dbId}/tree`, {});
     assert(t.indexed, 'χωρίς ευρετήριο θέσεων');
     const e4 = t.moves.find((m) => m.uci === 'e2e4');
