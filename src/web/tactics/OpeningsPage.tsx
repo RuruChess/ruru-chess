@@ -149,7 +149,7 @@ export function OpeningsPage({ active, slot }: { active: boolean; slot?: HTMLEle
     <div className="subpages">
       {slot ? createPortal(tabBar, slot) : tabBar}
 
-      <div className="subpages-body" data-guide="openings">
+      <div className="subpages-body">
         {tab === 'trainer' ? (
           activeSession ? (
             <OpeningTrainer

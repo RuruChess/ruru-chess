@@ -5,7 +5,7 @@
  * appears when its target is visible (active tab, no open dialog). Seen tips are saved in settings
  * (`ui.guide`); clicking "?" in the top bar resets and shows them again.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
@@ -93,8 +93,8 @@ const TOPICS: Topic[] = [
         title: () => L('Βελτίωση', 'Improve'),
         text: () =>
           L(
-            'Τακτικά για να ακονίσεις το μάτι σου (μαζί με τις Συντεταγμένες για τα τετράγωνα), Ανοίγματα για εκπαίδευση ρεπερτορίου, Φινάλε για να τα μάθεις και να τα εξασκήσεις, και Στρατηγικά για τα σχέδια των μεγάλων παικτών. Διάλεξε από εδώ.',
-            'Tactics to sharpen your eye (including Coordinates for the board squares), Openings for repertoire training, Endgames to learn and practise them, and Strategy for the plans of great players. Pick one here.',
+            'Τακτικά για να ακονίσεις το μάτι σου, Ανοίγματα για εκπαίδευση ρεπερτορίου, Φινάλε για να τα μάθεις και να τα εξασκήσεις, Στρατηγικά για τα σχέδια των μεγάλων παικτών, και Συντεταγμένες για να ξέρεις κάθε τετράγωνο. Διάλεξε από εδώ.',
+            'Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.',
           ),
       },
     ],
@@ -104,7 +104,7 @@ const TOPICS: Topic[] = [
     when: g('page-openings'),
     steps: [
       {
-        at: [g('openings'), g('nav-openings')],
+        at: [g('nav-openings')],
         title: () => L('Ανοίγματα', 'Openings'),
         text: () =>
           L(
@@ -289,8 +289,8 @@ const TOPICS: Topic[] = [
         title: () => L('Βιβλία', 'Books'),
         text: () =>
           L(
-            'Δύο τρόποι για τα σκακιστικά σου βιβλία. «Μελέτη με PDF»: το βιβλίο δίπλα στη σκακιέρα, για κάθε PDF (ψηφιακό ή σκαναρισμένο), με τα διαγράμματα σε ένα κλικ και την «Εισαγωγή σελίδων». «Βιβλίο σε βάση»: όλο το βιβλίο (PDF ή EPUB) γίνεται βάση, κάθε παρτίδα με τις βαριάντες και τα σχόλιά της· καλύτερα με ψηφιακά PDF και EPUB χωρίς DRM, πειραματικά με σκαναρισμένα.',
-            'Two ways to use your chess books. “Study a PDF”: the book next to the board, for any PDF (digital or scanned), with one-click diagrams and “Import pages”. “Book to database”: the whole book (PDF or EPUB) becomes a database, every game with its variations and comments; best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.',
+            'Δύο τρόποι για τα σκακιστικά σου βιβλία. «Μελέτη με βιβλίο»: ένα PDF ή EPUB δίπλα στη σκακιέρα, και σκαναρισμένο. Πάτα ένα διάγραμμα και στήνεται η θέση. «Βιβλίο σε βάση»: όλο το βιβλίο γίνεται βάση, κάθε παρτίδα με τις βαριάντες και τα σχόλιά της. Καλύτερα με ψηφιακά PDF και EPUB χωρίς DRM, πειραματικά με σκαναρισμένα.',
+            'Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.',
           ),
       },
     ],
@@ -333,6 +333,29 @@ function shown(sel: string, onTop = false): Element | null {
 
 const WIDTH = 320;
 const GAP = 12;
+/** what the tip leaves free at the edges of the window */
+const EDGE = 8;
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Where a tip of this height goes: below its target, or above it. A target as tall as the window leaves no room: the
+ * tip then lies on its lower part.
+ */
+export function tipSpot(at: Box, height: number, view: { width: number; height: number }): { side: 'below' | 'above' | 'over'; left: number; top: number; arrow: number } {
+  const middle = (at.left + at.right) / 2;
+  const left = Math.max(EDGE, Math.min(view.width - WIDTH - EDGE, middle - WIDTH / 2));
+  const arrow = Math.max(18, Math.min(WIDTH - 18, middle - left));
+  const above = at.top - GAP - height;
+  if (at.bottom + GAP + height + EDGE <= view.height) return { side: 'below', left, top: at.bottom + GAP, arrow };
+  if (above >= EDGE) return { side: 'above', left, top: above, arrow };
+  return { side: 'over', left, top: Math.max(EDGE, view.height - height - 2 * EDGE), arrow };
+}
 
 interface Place {
   key: string;
@@ -340,13 +363,8 @@ interface Place {
   step: number;
   /** target selector: the popover stays anchored to it while visible */
   sel: string;
-  /** highlight box around the target */
-  ring: { left: number; top: number; width: number; height: number };
-  left: number;
-  /** below the target (top) or above it (bottom) */
-  top?: number;
-  bottom?: number;
-  arrow: number;
+  /** the target on the screen */
+  at: Box;
 }
 
 /** Target bounding box on screen; for full-width block headings, only their text bounds. */
@@ -359,18 +377,13 @@ function rectOf(el: Element): DOMRect {
 }
 
 function placeAt(topic: Topic, step: number, sel: string, el: Element): Place {
-  const r = rectOf(el);
-  const below = r.bottom + GAP + 220 < window.innerHeight || r.top < 240;
-  const left = Math.max(8, Math.min(window.innerWidth - WIDTH - 8, r.left + r.width / 2 - WIDTH / 2));
+  const { left, top, right, bottom } = rectOf(el);
   return {
-    key: `${topic.id}:${step}:${sel}:${Math.round(r.left)}:${Math.round(r.top)}:${Math.round(r.width)}:${Math.round(r.height)}`,
+    key: `${topic.id}:${step}:${sel}:${[left, top, right, bottom, window.innerWidth, window.innerHeight].map(Math.round).join(':')}`,
     topic,
     step,
     sel,
-    ring: { left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 },
-    left,
-    ...(below ? { top: r.bottom + GAP } : { bottom: window.innerHeight - r.top + GAP }),
-    arrow: Math.max(18, Math.min(WIDTH - 18, r.left + r.width / 2 - left)),
+    at: { left, top, right, bottom },
   };
 }
 
@@ -384,6 +397,12 @@ export function Guide() {
   const [bump, setBump] = useState(0);
   const current = useRef<Place | null>(null);
   current.current = place;
+  // the height of the tip decides where it goes: measured once it is drawn, before it shows
+  const pop = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    if (pop.current) setHeight(pop.current.offsetHeight);
+  });
 
   const finish = (topic: Topic) => {
     steps.current.delete(topic.id);
@@ -453,15 +472,17 @@ export function Guide() {
   }, [placeKey]);
 
   if (!place) return null;
-  const { topic, step } = place;
+  const { topic, step, at } = place;
+  const spot = tipSpot(at, height, { width: window.innerWidth, height: window.innerHeight });
   const s = topic.steps[step];
   const last = step === topic.steps.length - 1;
   return (
     <>
-      <div className="guide-ring" style={place.ring} aria-hidden />
+      <div className="guide-ring" style={{ left: at.left - 4, top: at.top - 4, width: at.right - at.left + 8, height: Math.min(at.bottom, window.innerHeight - EDGE) - at.top + 8 }} aria-hidden />
       <div
-        className={`guide-pop ${place.top !== undefined ? 'below' : 'above'}`}
-        style={{ left: place.left, top: place.top, bottom: place.bottom, width: WIDTH, ['--arrow' as string]: `${place.arrow}px` }}
+        ref={pop}
+        className={`guide-pop ${spot.side}`}
+        style={{ left: spot.left, top: spot.top, width: WIDTH, ['--arrow' as string]: `${spot.arrow}px` }}
         role="dialog"
         aria-label={s.title()}
       >

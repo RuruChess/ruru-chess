@@ -832,6 +832,30 @@ async function main() {
     await tabClose().click();
   });
 
+  // the pages of cards are as tall as the window: a tip that goes below its target would fall out of it
+  await check('Οδηγός: τα παραθυράκια σε Βελτίωση και Βιβλία μένουν μέσα στην οθόνη', async () => {
+    const { ui } = await ok('GET', '/api/settings');
+    const { width, height } = page.viewportSize();
+    await ok('PUT', '/api/settings', { ui: { ...ui, guide: { seen: ['welcome'] } } });
+    try {
+      await page.setViewportSize({ width: 1280, height: 640 });
+      await page.reload();
+      for (const kind of ['tactics', 'books']) {
+        await page.locator(`[data-guide="tab-${kind}"]`).click();
+        const tip = page.locator('.guide-pop');
+        await tip.waitFor();
+        const box = await tip.boundingBox();
+        assert(box.y >= 0 && box.y + box.height <= 640, `έξω από την οθόνη (${kind}): ${JSON.stringify(box)}`);
+        await tip.getByRole('button', { name: 'Κατάλαβα' }).click();
+        await tip.waitFor({ state: 'detached' });
+      }
+    } finally {
+      await page.setViewportSize({ width, height });
+      await ok('PUT', '/api/settings', { ui: { ...ui, guide: { off: true } } });
+      await page.reload();
+    }
+  });
+
   await check('Φύλλο απαντήσεων στα Minigames: ποιος απάντησε τι, η βαριάντα του στη σκακιέρα, αρχεία και βάση', async () => {
     const id = 'quiz-abcdefgh-1760000000000';
     const mate = { fen: '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', text: '', options: [], right: ['a1a8'] };

@@ -5566,8 +5566,8 @@ button.support:hover:not(:disabled) {
   animation: guide-in 0.18s ease-out;
 }
 
-/* arrow pointing to the target */
-.guide-pop::before {
+/* arrow pointing to the target (none for a tip that lies on it) */
+.guide-pop:not(.over)::before {
   content: '';
   position: absolute;
   left: calc(var(--arrow) - 7px);

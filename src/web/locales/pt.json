@@ -2761,7 +2761,6 @@
   "Tactics by UNED chess school": "Táticas da escola de xadrez da UNED",
   "Tactics by Uwe Auerswald": "Táticas de Uwe Auerswald",
   "Tactics statistics": "Estatísticas de táticas",
-  "Tactics to sharpen your eye (including Coordinates for the board squares), Openings for repertoire training, Endgames to learn and practise them, and Strategy for the plans of great players. Pick one here.": "Táticas para afiar o olho (incluindo Coordenadas, para as casas do tabuleiro), Aberturas para treinar o repertório, Finais para aprendê-los e praticá-los e Estratégia para os planos dos grandes jogadores. Escolha um aqui.",
   "Tactics, Strategy & Endgames": "Táticas, estratégia e finais",
   "Tactics: first, the puzzles": "Táticas: primeiro, os problemas",
   "Take back": "Voltar lance",
@@ -3135,7 +3134,6 @@
   "Two bishops on neighbouring diagonals give mate.": "Dois bispos em diagonais vizinhas dão mate.",
   "Two opposing pieces stand on the same line; one slides along it without capturing the other.": "Duas peças adversárias estão na mesma linha; uma desliza por ela sem capturar a outra.",
   "Two rooks work together to mate the king inside a 2×2 area, usually on the seventh rank.": "Duas torres trabalham juntas para dar mate no rei dentro de uma área de 2×2, em geral na sétima fileira.",
-  "Two ways to use your chess books. “Study a PDF”: the book next to the board, for any PDF (digital or scanned), with one-click diagrams and “Import pages”. “Book to database”: the whole book (PDF or EPUB) becomes a database, every game with its variations and comments; best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Duas formas de usar seus livros de xadrez. “Estudar um PDF”: o livro ao lado do tabuleiro, para qualquer PDF (digital ou escaneado), com diagramas em um clique e “Importar páginas”. “Livro para banco de dados”: o livro inteiro (PDF ou EPUB) vira um banco de dados, cada partida com suas variantes e comentários; funciona melhor com PDFs digitais e EPUBs sem DRM, e é experimental com os escaneados.",
   "Two-pass parallel game review with live evaluation graph, Ruru Coach card, Game Story summary, board quality badges, and practice from your own mistakes.": "Revisão da partida em duas passagens paralelas, com gráfico de avaliação ao vivo, cartão do Treinador Ruru, resumo da História da partida, selos de qualidade no tabuleiro e treino com os seus próprios erros.",
   "Type": "Tipo",
   "Type a move": "Digite um lance",
@@ -4727,5 +4725,7 @@
   "Smaller": "Menor",
   "It also reads photos of handwritten scoresheets: with the Screen Snip, or from the menu “More” of the board.": "Também lê fotos de planilhas escritas à mão: com o recorte de tela ou pelo menu “Mais” do tabuleiro.",
   "Choose a photo of the scoresheet, or press Ctrl+V to paste one": "Escolha uma foto da planilha ou pressione Ctrl+V para colar",
-  "1 move needs a look": "1 lance para conferir"
+  "1 move needs a look": "1 lance para conferir",
+  "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Duas formas de usar seus livros de xadrez. “Estudar um livro”: um PDF ou EPUB ao lado do tabuleiro, inclusive escaneado. Clique em um diagrama e a posição é montada. “Livro para banco de dados”: o livro inteiro vira um banco de dados, cada partida com suas variantes e comentários. Funciona melhor com PDFs digitais e EPUBs sem DRM, e é experimental com os escaneados.",
+  "Tactics to sharpen your eye, Openings for repertoire training, Endgames to learn and practise them, Strategy for the plans of great players, and Coordinates to know every square. Pick one here.": "Táticas para afiar o olho, Aberturas para treinar o repertório, Finais para aprendê-los e praticá-los, Estratégia para os planos dos grandes jogadores e Coordenadas para conhecer cada casa. Escolha um aqui."
 }

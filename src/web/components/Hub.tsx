@@ -41,12 +41,12 @@ export function Hub<T extends string>({
 }) {
   return (
     <div className="tx imp-hub-wrap">
-      <div className="imp-hub" data-guide={guide}>
+      <div className="imp-hub">
         <header className="imp-hub-head">
           <h1 className="kb-title">{title}</h1>
           <p className="muted">{note}</p>
         </header>
-        <div className="imp-hub-grid" style={{ ['--rows' as string]: Math.ceil(items.length / 2) }}>
+        <div className="imp-hub-grid" data-guide={guide} style={{ ['--rows' as string]: Math.ceil(items.length / 2) }}>
           {items.map(({ id, icon: Icon, name, text, progress, art, guide: at }) => (
             <button key={id} type="button" className={`imp-card is-${id}`} data-guide={at} onClick={() => onOpen(id)}>
               <span className="imp-card-txt">
