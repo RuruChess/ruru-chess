@@ -74,7 +74,11 @@ export function readTypedLine(fen: string, before: string | null, text: string):
   }
   if (word === undefined) return line;
   const command = word ? commandsFor(word)[0] : undefined;
-  if (!command) return { wrong: 'command' };
+  if (!command) {
+    // (a "/" also opens the box, so moves may follow it: "/e4 e5")
+    const moves = !written && (word + rest).trim() ? readTypedLine(fen, before, word + rest) : null;
+    return moves && (!('wrong' in moves) || /\d/.test(word)) ? moves : { wrong: 'command' };
+  }
   const said = rest.trim();
   line.command = { id: command.id, text: said, line: null };
   if (command.id === 'variation') {

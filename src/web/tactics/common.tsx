@@ -1,5 +1,5 @@
 /** Shared tactics trainer parts: board settings, screen shortcuts, theme badges, and result badges. */
-import { forwardRef, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CircleCheck, CircleX } from 'lucide-react';
 import { intlLocale } from '../../core/lang.ts';
 import { L, Lv, fmtNum, language } from '../i18n.ts';
@@ -117,15 +117,15 @@ export const MoveInput = forwardRef<
   const [bad, setBad] = useState<string | null>(null);
   const [waiting, setWaiting] = useState<string | null>(null);
   const id = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     setText('');
     setBad(null);
     setWaiting(null);
   }, [resetKey]);
 
-  // a "/" of the board begins a command here
+  // a "/" of the board begins a command here (at once: the next key may come very soon)
   const calls = line?.calls ?? 0;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!calls) return;
     setText('/');
     setBad(null);
@@ -144,7 +144,7 @@ export const MoveInput = forwardRef<
   };
 
   // (of a line only its first move shows on the board)
-  const first = line ? text.trim().split(/\s+/)[0] : text;
+  const first = line ? text.trim().replace(/^\/\s*/, '').split(/\s+/)[0] : text;
   const typed = useMemo(() => (first && ready ? readTypedMove(fen, first) : null), [fen, first, ready]);
   const legal = typed && 'uci' in typed ? typed : null;
   const preview = useRef(onPreview);

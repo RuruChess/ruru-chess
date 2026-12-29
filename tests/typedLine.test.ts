@@ -55,6 +55,7 @@ describe('a line written in the box of the analysis board', () => {
     expect([...'смьзвга'].map((c) => commandsFor(c)[0]?.id).join()).toBe('comment,variation,main,promote,delete,undo,flip');
     expect(commandsFor('').length).toBe(7);
     expect(read('/x')).toEqual({ wrong: 'command' });
+    expect(read('/x e4')).toEqual({ wrong: 'command' });
     expect(read('/')).toEqual({ wrong: 'command' });
   });
 
@@ -65,5 +66,13 @@ describe('a line written in the box of the analysis board', () => {
     expect(read('N')).toEqual({ wrong: 'move' });
     const twoKnights = 'r3k2r/pppq1ppp/2n5/8/8/5N2/PPP2PPP/RN2K2R w KQkq - 0 1';
     expect(read('Nd2', twoKnights)).toEqual({ either: ['Nbd2', 'Nfd2'] });
+  });
+
+  it('the "/" opens the box, so moves may follow it as well', () => {
+    expect(read('/e4 e5')).toEqual(read('e4 e5'));
+    expect(read('/ Nf3! /c a word')).toEqual(read('Nf3! /c a word'));
+    expect(read('/d4')).toEqual(read('d4'));
+    expect(read('/!', after('e4'))).toEqual(read('!', after('e4')));
+    expect(read('/e5')).toEqual({ wrong: 'move' });
   });
 });

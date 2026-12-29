@@ -3,7 +3,7 @@
  * board while it is written and Enter plays it. One choice for every board (`ui.typeMoves`). On the analysis board the
  * box takes whole lines too, and commands after a "/" (typedLine.ts).
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Keyboard, X } from 'lucide-react';
 import { F_CASTLE, Position, castleRookSquare, moveFrom, movePromo, moveTo } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
@@ -95,7 +95,7 @@ export function useTypedMoves(o: {
     wasOff.current = false;
   }, [shown]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (calls) input.current?.focus({ preventScroll: true });
   }, [calls]);
 
