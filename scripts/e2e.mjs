@@ -717,6 +717,37 @@ async function main() {
     }
   });
 
+  await check('Βιβλία: το PDF που διάβαζα μένει στο ράφι και ξανανοίγει στη σελίδα του', async () => {
+    const objects = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count 12/Kids[${Array.from({ length: 12 }, (_, i) => `${3 + i} 0 R`).join(' ')}]>>`];
+    for (let i = 0; i < 12; i++) objects.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 420 595]/Resources<<>>>>');
+    let pdf = '%PDF-1.4\n';
+    const rows = objects.map((o, i) => {
+      const row = `${String(pdf.length).padStart(10, '0')} 00000 n \n`;
+      pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
+      return row;
+    });
+    pdf += `xref\n0 ${rows.length + 1}\n0000000000 65535 f \n${rows.join('')}trailer\n<</Size ${rows.length + 1}/Root 1 0 R>>\nstartxref\n${pdf.length}\n%%EOF`;
+    const file = path.join(docs, 'Chess', 'Σημειώσεις για φινάλε.pdf');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, pdf);
+    const books = () => page.locator('.tab .tab-title', { hasText: /^Βιβλία$/ }).click();
+    const onPage = win().locator('.pdf-panel').getByLabel('Σελίδα', { exact: true });
+
+    await books();
+    await choose('Μελέτη με βιβλίο');
+    await win().getByRole('button', { name: 'Άνοιγμα σκακιέρας με βιβλίο' }).click();
+    await win().locator('input[type=file][accept*=pdf]').first().setInputFiles(file);
+    await onPage.fill('9');
+    await onPage.press('Enter');
+    await win().getByLabel('Σελίδα 9 από 12').waitFor();
+    await books();
+    await win().locator('.imp-back').click();
+    await win().locator('.hub-book', { hasText: 'Σημειώσεις για φινάλε' }).getByRole('button').first().click();
+    await win().getByLabel('Σελίδα 9 από 12').waitFor();
+    // (a board that nobody touched: closes without a question)
+    await tabClose().click();
+  });
+
   await check('Φύλλο απαντήσεων στα Minigames: ποιος απάντησε τι, η βαριάντα του στη σκακιέρα, αρχεία και βάση', async () => {
     const id = 'quiz-abcdefgh-1760000000000';
     const mate = { fen: '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', text: '', options: [], right: ['a1a8'] };
