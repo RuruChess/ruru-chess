@@ -2193,5 +2193,9 @@
   "Commands: comment, variation, delete…": "命令：注释、变着、删除……",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "两种方式使用你的国际象棋书籍。“研读棋书”：把 PDF 或 EPUB 放在棋盘旁，扫描版也可以。点击棋图即可摆好局面。“截图”导入你框选的着法，“导入页面”导入整页，延续到后面几页的对局也可以。“棋书转棋谱库”：整本书变成棋谱库，每局棋都带有变例与评注。最适合文字版 PDF 和无 DRM 的 EPUB，扫描版为实验性支持。",
   "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "PDF 或 EPUB 放在棋盘旁：点击即可摆好局面，着法用“截图”或“导入页面”导入",
+  "{n} changes": "{n} 项更改",
+  "{n} new": "{n} 项新增",
+  "{n} improved": "{n} 项改进",
+  "{n} fixes": "{n} 项修复",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "用键盘输入着法：棋盘下方的输入框（Nf3、exd4、e2e4）。按 / 输入命令"
 }

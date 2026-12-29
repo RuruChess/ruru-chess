@@ -2193,5 +2193,9 @@
   "Commands: comment, variation, delete…": "Buyruqlar: izoh, variant, o‘chirish…",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Shaxmat kitoblaringizdan foydalanishning ikki usuli. \"Kitob o'rganish\": taxta yonida PDF yoki EPUB, skanerlangan kitoblar ham. Diagrammani bosing va pozitsiya teriladi. \"Kesma\" siz belgilagan yurishlarni, \"Sahifalarni import qilish\" esa butun sahifalarni keltiradi, keyingi sahifalarda davom etadigan partiyani ham. \"Kitobdan bazaga\": butun kitob bazaga aylanadi, har bir partiya variantlari va izohlari bilan. Raqamli PDF va DRMsiz EPUB bilan eng yaxshi ishlaydi, skanerlanganlarda tajribaviy.",
   "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "Taxta yonida PDF yoki EPUB: pozitsiyalar bir bosishda, yurishlar \"Kesma\" yoki \"Sahifalarni import qilish\" bilan",
+  "{n} changes": "{n} ta o‘zgarish",
+  "{n} new": "{n} ta yangi",
+  "{n} improved": "{n} ta yaxshilanish",
+  "{n} fixes": "{n} ta tuzatish",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Yurishlarni klaviaturadan yozish: taxta ostidagi maydon (Nf3, exd4, e2e4). Buyruqlar uchun / ni bosing"
 }

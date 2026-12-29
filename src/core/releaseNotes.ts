@@ -5,7 +5,25 @@
 
 export type Localized = { el: string; en: string };
 export type NoteKind = 'new' | 'improved' | 'fix';
-export type NoteCategory = 'share' | 'social' | 'db' | 'prep' | 'training' | 'app';
+export type NoteCategory =
+  | 'share'
+  | 'social'
+  | 'db'
+  | 'prep'
+  | 'training'
+  | 'app'
+  | 'bots'
+  | 'games'
+  | 'voice'
+  | 'cup'
+  | 'play'
+  | 'openings'
+  | 'books'
+  | 'board'
+  | 'speed'
+  | 'lang'
+  | 'fix'
+  | 'ai';
 
 export interface ReleaseHighlight {
   icon: NoteCategory;
@@ -42,370 +60,202 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     version: '5.0.0',
     date: { el: 'Δεκέμβριος 2026', en: 'December 2026' },
-    headline: {
-      el: 'Ruru Chess 5.0: 20 Κουκουβάγιες με Maia-2, Τυφλό Σκάκι με Φωνή, Minigames, Ιδιωτικά Τουρνουά & Νέα Βελτίωση',
-      en: 'Ruru Chess 5.0: 20 Owl Bots with Maia-2, Blindfold Voice Chess, Minigames, Private Tournaments & a New Improve Hub',
-    },
-    subtitle: {
-      el: '20 κουκουβάγιες bots, οι 16 με ανθρώπινο παίξιμο (Maia-2), Τυφλό Σκάκι με τοπική φωνή και εκφώνηση, 2 νέα κοινωνικά minigames («Νυχτερινή πτήση» και «Σοφή Κουκουβάγια»), ιδιωτικά τουρνουά, νέο Improve Visual Hub, χτίσιμο ρεπερτορίου με έλεγχο αποκλίσεων, Προβολή Βιβλίου, βάσεις HIARCS (.hce) και Πορτογαλικά Βραζιλίας. Και, μόνο αν τον ανοίξεις από τις Ρυθμίσεις, Βοηθός AI με σύνδεση MCP.',
-      en: '20 owl bots, 16 of them with human play (Maia-2), Blindfold Chess with local voice moves and speech, 2 new social minigames (Night Flight and Wise Owl), private tournaments, a new Improve Visual Hub, a repertoire builder with a deviation check, Book View, HIARCS databases (.hce), and Brazilian Portuguese. And, only if you turn it on in Settings, an AI Assistant with an MCP connection.',
-    },
+    headline: { el: 'Ruru Chess 5.0: η μεγαλύτερη ενημέρωση ως τώρα', en: 'Ruru Chess 5.0: the biggest update so far' },
+    subtitle: { el: '20 κουκουβάγιες για αντίπαλοι, οι πιο πολλές με ανθρώπινο παιχνίδι, minigames για φίλους και τάξεις, τυφλό σκάκι με φωνή, ιδιωτικά τουρνουά, χτίσιμο ρεπερτορίου, Προβολή Βιβλίου, κινήσεις και εντολές με το πληκτρολόγιο, μαύρο θέμα και σελίδες που ανοίγουν αμέσως.', en: '20 owls to play against, most of them with human moves, minigames for friends and classes, blindfold chess by voice, private tournaments, a repertoire builder, Book View, typed moves and commands, a black theme and pages that open at once.' },
     devNote: [
-      {
-        el: 'Γεια σε όλους. Αυτή η έκδοση συγκεντρώνει πολλές από τις ιδέες που στείλατε στο Feedback και στο GitHub. Τα ιδιωτικά τουρνουά για φίλους, ομίλους και τάξεις ήρθαν από δικό σας μήνυμα, και δίπλα τους μπήκαν 20 κουκουβάγιες bots, που οι περισσότερες παίζουν σαν άνθρωποι, το Τυφλό Σκάκι με τοπική αναγνώριση φωνής, η Νυχτερινή πτήση με φίλους και το κουίζ Σοφή Κουκουβάγια. Οι βάσεις, τα ονόματα και τα αποτελέσματα μένουν στον υπολογιστή σας.',
-        en: 'Hello everyone. This release brings together many of the ideas you sent via Feedback and GitHub. Private tournaments for friends, clubs and classes came from one of your messages, and alongside them are 20 owl bots, most of which play like people, Blindfold Chess with local voice moves, Night Flight with friends and the Wise Owl quiz. Your databases, names and results stay on your computer.',
-      },
-      {
-        el: 'Ο Βοηθός AI είναι προαιρετικός: δεν τον βλέπετε πουθενά ώσπου να τον ανοίξετε εσείς από τις Ρυθμίσεις. Για να σας απαντήσει ψάχνει στις βάσεις σας και ρωτά τη μηχανή, εκτελεί αλυσίδες βημάτων με καθαρή πρόοδο, ελέγχει τις κινήσεις στη σκακιέρα και ζητά πάντα επιβεβαίωση πριν από κάθε διαγραφή. Με υπηρεσία AI στο internet στέλνει εκεί όσα χρειάζεται η απάντηση, ενώ με μοντέλο στον υπολογιστή σας δεν φεύγει τίποτα από αυτόν. Αν δεν θέλετε AI, το Ruru δουλεύει όπως πριν.',
-        en: 'The AI Assistant is optional: you do not see it anywhere until you turn it on in Settings. To answer you it searches your databases and asks the engine, runs multi-step chains with clear progress, checks moves on the board first and always asks for confirmation before any deletion. With an AI service on the internet it sends there what the answer needs, while with a model on your own computer nothing leaves it. If you do not want AI, Ruru works as before.',
-      },
-      {
-        el: 'Ένα μεγάλο ευχαριστώ στους R. L., @DarcioAlberico, @kadron141, @vashisht-k και @Mycroft-47 για τη συμβολή τους σε αυτή την έκδοση, και σε όλους σας για τις αναφορές σφαλμάτων, τις ιδέες και το feedback.',
-        en: 'A big thank you to R. L., @DarcioAlberico, @kadron141, @vashisht-k and @Mycroft-47 for their contributions to this release, and to everyone for the bug reports, the ideas and the feedback.',
-      },
+      { el: 'Γεια σε όλους. Αυτή είναι η μεγαλύτερη ενημέρωση του Ruru ως τώρα, και πολλά από όσα θα δείτε τα ζητήσατε εσείς, στο Feedback και στο GitHub: τα ιδιωτικά τουρνουά, τις ομάδες βάσεων, τις κινήσεις με το πληκτρολόγιο, το μαύρο θέμα. Όσα ήρθαν από δικό σας μήνυμα έχουν το σημάδι «Από τα σχόλιά σας».', en: 'Hello everyone. This is the biggest update of Ruru so far, and you asked for many of the things in it, in Feedback and on GitHub: the private tournaments, the database groups, the typed moves, the black theme. What came from a message of yours has the mark “From your feedback”.' },
+      { el: 'Οι βάσεις, τα ονόματα και τα αποτελέσματα μένουν στον υπολογιστή σας. Ο Βοηθός AI είναι προαιρετικός και δεν τον βλέπετε πουθενά ώσπου να τον ανοίξετε από τις Ρυθμίσεις. Με υπηρεσία AI στο internet στέλνει εκεί όσα χρειάζεται η απάντηση, με μοντέλο στον υπολογιστή σας δεν φεύγει τίποτα. Αν δεν θέλετε AI, το Ruru δουλεύει όπως πριν.', en: 'Your databases, names and results stay on your computer. The AI Assistant is optional, and you do not see it anywhere until you turn it on in Settings. With an AI service on the internet it sends there what the answer needs, with a model on your own computer nothing leaves it. If you do not want AI, Ruru works as before.' },
+      { el: 'Ένα μεγάλο ευχαριστώ στους R. L., @DarcioAlberico, @kadron141, @vashisht-k και @Mycroft-47 για τη συμβολή τους σε αυτή την έκδοση, και σε όλους σας για τις αναφορές σφαλμάτων, τις ιδέες και το feedback.', en: 'A big thank you to R. L., @DarcioAlberico, @kadron141, @vashisht-k and @Mycroft-47 for their contributions to this release, and to everyone for the bug reports, the ideas and the feedback.' },
     ],
     highlights: [
-      {
-        icon: 'share',
-        title: { el: '20 Κουκουβάγιες (Maia-2), Minigames & Τουρνουά', en: '20 Owl Bots (Maia-2), Minigames & Tournaments' },
-        desc: {
-          el: '20 κουκουβάγιες, οι 16 με ανθρώπινες κινήσεις (Maia-2), Νυχτερινή πτήση με φίλους (3 έως 50 ασκήσεις), ζωντανό κουίζ Σοφή Κουκουβάγια, Τυφλό Σκάκι με φωνή και ιδιωτικά τουρνουά.',
-          en: '20 owl bots, 16 with human play (Maia-2), Night Flight tactics race with friends (3 to 50 puzzles), Wise Owl live quiz, Blindfold Chess by voice and private tournaments.',
-        },
-      },
-      {
-        icon: 'training',
-        title: { el: 'Visual Hub, Ρεπερτόριο & Έλεγχος Αποκλίσεων', en: 'Visual Hub, Repertoire & Deviation Check' },
-        desc: {
-          el: 'Νέα οπτική αρχική οθόνη στο Improve, χτίσιμο ρεπερτορίου σε τρία βάθη με παράλληλο Stockfish και εκτιμήσεις για το επίπεδό σου, έλεγχος πρώτης απόκλισης στις παρτίδες σου και Woodpecker από PGN με επανάληψη λαθών.',
-          en: 'New visual Improve Hub, a repertoire builder with three depths, parallel Stockfish and evaluations that fit your level, first-deviation check against your games and Woodpecker from PGN with mistakes-only cycles.',
-        },
-      },
-      {
-        icon: 'db',
-        title: { el: 'Βιβλία, HIARCS (.hce), Ομάδες & Θέση από Εικόνα', en: 'Books, HIARCS (.hce), Groups & Image Setup' },
-        desc: {
-          el: 'Προβολή Βιβλίου δίπλα στη σκακιέρα, βάσεις .hce, ομάδες βάσεων, στήλες με αλλαγή πλάτους, θέση από εικόνα και Πορτογαλικά Βραζιλίας.',
-          en: 'Book View next to the board, .hce databases, Library groups, resizable columns, position setup from an image and Brazilian Portuguese.',
-        },
-      },
-      {
-        icon: 'app',
-        title: { el: 'Προαιρετικός Βοηθός AI & Τοπικό MCP', en: 'Optional AI Assistant & Local MCP' },
-        desc: {
-          el: 'Κρυφός ώσπου να τον ανοίξεις από τις Ρυθμίσεις. Έως 8 διαδοχικά βήματα από μία πρόταση (βιβλία, κοινή ανάλυση, κουίζ, bots, ρεπερτόριο, προπόνηση στα λάθη σου) με δικό σου κλειδί ή τοπικό Ollama/LM Studio, και MCP με έγκριση αλλαγών.',
-          en: 'Hidden until you turn it on in Settings. Up to 8 chained steps from one prompt (books, shared analysis, quizzes, bots, repertoire, training on your mistakes) with your own key or local Ollama/LM Studio, plus approval-gated MCP.',
-        },
-      },
+      { icon: 'bots', title: { el: '20 κουκουβάγιες για αντίπαλοι', en: '20 owls to play against' }, desc: { el: 'Με χαρακτήρα και δύναμη που μετρήθηκε. Οι πιο πολλές παίζουν σαν άνθρωποι.', en: 'With a character and a strength that was measured. Most of them play like people.' } },
+      { icon: 'games', title: { el: 'Minigames για φίλους και τάξεις', en: 'Minigames for friends and classes' }, desc: { el: 'Νυχτερινή πτήση και Σοφή Κουκουβάγια, και βλέπεις τι απάντησε ο καθένας.', en: 'Night Flight and Wise Owl, and you see what everyone answered.' } },
+      { icon: 'voice', title: { el: 'Τυφλό σκάκι με φωνή', en: 'Blindfold chess by voice' }, desc: { el: 'Λες την κίνησή σου και η κουκουβάγια σου λέει τη δική της, χωρίς internet.', en: 'You say your move and the owl tells you its own, without internet.' } },
+      { icon: 'cup', title: { el: 'Ιδιωτικά τουρνουά', en: 'Private tournaments' }, desc: { el: 'Ελβετικό, όλοι με όλους και νοκ άουτ, για φίλους, ομίλους και τάξεις.', en: 'Swiss, round-robin and knockouts, for friends, clubs and classes.' } },
+      { icon: 'openings', title: { el: 'Χτίσιμο ρεπερτορίου', en: 'Repertoire Builder' }, desc: { el: 'Στα μέτρα σου, με έλεγχο για το πού έφυγες από αυτό στις παρτίδες σου.', en: 'Made for you, with a check of where your games left it.' } },
+      { icon: 'books', title: { el: 'Βιβλία που διαβάζονται', en: 'Books you can read' }, desc: { el: 'Προβολή Βιβλίου, ράφι με εξώφυλλα και ασκήσεις με κρυμμένη λύση.', en: 'Book View, a shelf with covers and exercises with a hidden solution.' } },
+      { icon: 'board', title: { el: 'Γράψε κινήσεις και εντολές', en: 'Type moves and commands' }, desc: { el: 'Nf3 και Enter, ή / για σχόλιο και βαριάντα. Και μαύρο θέμα.', en: 'Nf3 and Enter, or / for a comment and a variation. And a black theme.' } },
+      { icon: 'speed', title: { el: 'Όλα ανοίγουν αμέσως', en: 'Everything opens at once' }, desc: { el: 'Καρτέλες, παράθυρα και μεγάλες βάσεις.', en: 'Tabs, windows and big databases.' } },
     ],
     sections: [
       {
-        category: 'share',
-        title: { el: 'Παίξε, Κουκουβάγιες, Minigames & Τουρνουά', en: 'Play, Owl Bots, Minigames & Tournaments' },
+        category: 'bots',
+        title: { el: '20 κουκουβάγιες για αντίπαλοι', en: '20 owls to play against' },
         items: [
-          {
-            kind: 'new',
-            title: { el: '20 κουκουβάγιες bots & Ανθρώπινο Παίξιμο (Maia-2)', en: '20 owl bots & Human Play (Maia-2)' },
-            desc: {
-              el: '20 κουκουβάγιες με δικό τους χαρακτήρα, ρεπερτόριο ανοιγμάτων και μετρημένη δύναμη. Ως το 2450 παίζουν τις κινήσεις, και κάνουν τα λάθη, που κάνουν οι άνθρωποι του επιπέδου τους (Maia-2: κατεβαίνει μόνο του την πρώτη φορά και τρέχει στον υπολογιστή σου). Οι 4 πιο δυνατές παίζουν με Stockfish.',
-              en: '20 owls with their own character, opening repertoire and measured strength. Up to 2450 they play the moves, and make the mistakes, of people of their level (Maia-2: it downloads by itself the first time and runs on your computer). The 4 strongest play with Stockfish.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Νυχτερινή πτήση: αγώνας τακτικών solo ή με φίλους', en: 'Night Flight: tactics race solo or with friends' },
-            desc: {
-              el: 'Αγώνας τακτικών προς το φεγγάρι για 2 έως 8+ φίλους με link ή solo ενάντια στο ρεκόρ σου. Επιλογή αριθμού ασκήσεων (3 έως 50), μετρητής λυμένων πάνω στον ουρανό για κάθε παίκτη και αντοχή σε προσωρινές αποσυνδέσεις.',
-              en: 'A tactics race to the moon for 2 to 8+ friends over a link or solo against your own best flight. Pick any target count (3 to 50 puzzles), see each player’s solved count in the sky and keep going through brief disconnects.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Σοφή Κουκουβάγια: ζωντανό κουίζ & ασκήσεις τάξης', en: 'Wise Owl: live quiz & classroom exercises' },
-            desc: {
-              el: 'Διαθέσιμο απευθείας από το Παίξε -> Minigames αλλά και μέσα στην Κοινή Ανάλυση για καθηγητές. 4 επιλογές ή ερώτηση εύρεσης κίνησης, μια σκακιέρα δοκιμών χωρίς μηχανή για κάθε μαθητή, κρυφή σωστή απάντηση με χρονομέτρηση στον server και αυτόματη επιλογή πακέτου ασκήσεων. Βλέπεις ζωντανά τι απάντησε ο καθένας, με τη βαριάντα του, και μένει σε φύλλο απαντήσεων (και για τη Νυχτερινή πτήση): βάση, PGN ή πίνακας για το Excel.',
-              en: 'Available directly from Play -> Minigames as well as inside Shared Analysis for teachers. 4-choice or find-the-move questions, a trial board without an engine for each student, hidden answers timed on the relay and automatic puzzle batch selection. You see live what each one answered, with their line, and it stays in an answer sheet (for Night Flight too): a database, a PGN or a table for Excel.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Τυφλό Σκάκι & τοπικές φωνητικές κινήσεις', en: 'Blindfold Chess & local spoken moves' },
-            desc: {
-              el: 'Διαθέσιμο ως 3ο minigame και μέσα στα Bots (Άδεια σκακιέρα ή Χωρίς σκακιέρα, με μετρητή ματιών). Πλήρης φωνητικός διάλογος με τοπική αναγνώριση κινήσεων χωρίς internet, εκφώνηση κινήσεων αντιπάλου με αυτόματο mute μικροφώνου από μια αγγλική φωνή που είναι μέσα στην εφαρμογή, push-to-talk, βαθμονόμηση 15 δευτερολέπτων, φωνητικές εντολές repeat/undo, ήσυχη ερώτηση («d3;») όταν δεν είναι σίγουρο για μια κίνηση και εγκατάσταση πακέτων φωνής/Scan Pack με 1 κλικ από το μικρόφωνο.',
-              en: 'Available as the 3rd minigame and inside Bots (Empty board or No board, with a peek counter). Full voice dialogue with offline move recognition, spoken opponent moves with automatic mic mute by an English voice that comes with the app, push-to-talk, 15s voice calibration, repeat/undo commands, a quiet question (“d3?”) when it is not sure about a move, and 1-click speech model/Scan Pack install right from the board mic.',
-            },
-          },
-          {
-            kind: 'new',
-            fromUsers: true,
-            title: { el: 'Ιδιωτικά τουρνουά και τάξεις', en: 'Private tournaments and classes' },
-            desc: {
-              el: 'Βάζεις παίκτες από μια τάξη, από τους φίλους σου, bots ή ονόματα με Elo, λες πόσο χρόνο έχεις και το Ruru προτείνει μορφή: ελβετικό, όλοι με όλους, νοκ άουτ ή διπλό νοκ άουτ. Βγάζει τα ζευγάρια, περνάς τα αποτελέσματα με ένα κλικ, βλέπεις κατάταξη ή πίνακα, δηλώνεις απουσίες και τυπώνεις τις λίστες.',
-              en: 'Add players from a class, your friends, bots or names with a rating, say how much time you have, and Ruru suggests a format: Swiss, round-robin, knockout or double knockout. It makes the pairings, you enter results with one click, see the standings or the bracket, mark absences and print the sheets.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Παρτίδες του τουρνουά, ζωντανά', en: 'Tournament games, live' },
-            desc: {
-              el: 'Οι παρτίδες ανάμεσα σε bots παίζονται μόνες τους και τις βλέπεις ζωντανά. Παίζεις κι εσύ απέναντι σε bot, με κάποιον στην ίδια οθόνη ή online με link. Οι κινήσεις μπαίνουν σε βάση του τουρνουά στη Βιβλιοθήκη.',
-              en: 'Games between bots play by themselves and you watch them live. You can play a bot, someone on the same screen, or online with a link. The moves go into a database of the tournament in your Library.',
-            },
-          },
-          {
-            kind: 'improved',
-            title: { el: 'Νέα καρτέλα «Παίξε» με 4 ενότητες', en: 'New Play tab with 4 sections' },
-            desc: {
-              el: 'Φίλος, Κουκουβάγιες (Bots), Τουρνουά και Minigames (Νυχτερινή πτήση, Σοφή Κουκουβάγια, Τυφλό Σκάκι) με ισότιμα θεματικά banners. Καλείς φίλο, ομάδα ή οποιονδήποτε με link, QR ή κωδικό 8 χαρακτήρων.',
-              en: 'Friend, Bots, Tournaments and Minigames (Night Flight, Wise Owl, Blindfold Chess) with equal thematic banners. Invite a friend, a team or anyone with a link, QR code or 8 character code.',
-            },
-          },
-          {
-            kind: 'fix',
-            title: { el: 'Βαθμονομημένη δύναμη bots, χρόνος Leela & κινητή σκακιέρα', en: 'Calibrated bot strength, Leela time & mobile board' },
-            desc: {
-              el: 'Η δύναμη όλων των bots μετρήθηκε και διορθώθηκε ώστε να ταιριάζει με την κάρτα τους, η Leela έχει τον χρόνο που χρειάζεται στα τουρνουά και η σκακιέρα των παρτίδων με φίλο φαίνεται ολόκληρη στα κινητά.',
-              en: 'Every bot was measured and tuned to match its card rating, Leela gets proper thinking time in tournaments and the friend-game board fits cleanly on phones.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Αυτόματη αποθήκευση & ιδιωτικό chat παρτίδας', en: 'Automatic saving & private match chat' },
-            desc: {
-              el: 'Οι παρτίδες με φίλο και οι κοινές αναλύσεις μπαίνουν μόνες τους στο «Οι παρτίδες μου» ή σε βάση που διαλέγεις (κλείνει από τις Ρυθμίσεις), και οι θεατές μιας παρτίδας δεν βλέπουν το chat των δύο παικτών.',
-              en: 'Games with a friend and shared analyses save automatically to “My games” or a database you pick (can be turned off in Settings), and spectators no longer see the chat between the two players.',
-            },
-          },
+          { kind: 'new', title: { el: '20 κουκουβάγιες, η καθεμία με χαρακτήρα', en: '20 owls, each with a character' }, desc: { el: 'Κάθε μία έχει τα δικά της ανοίγματα, το δικό της ύφος και τη δική της δύναμη. Η Mimi αντιγράφει τις κινήσεις σου, ο Zip απαντά αμέσως, ο Romeo παίζει παλιά γκαμπί και ο Boreas είναι ψυχρός και ακριβής.', en: 'Each one has its own openings, manner and strength. Mimi copies your moves, Zip answers at once, Romeo plays old gambits and Boreas is cold and exact.' } },
+          { kind: 'new', title: { el: 'Παίζουν σαν άνθρωποι (Maia-2)', en: 'They play like people (Maia-2)' }, desc: { el: 'Οι 16 κάνουν τις κινήσεις, και τα λάθη, ανθρώπων με την ίδια βαθμολογία, ως το 2450. Το μοντέλο κατεβαίνει μόνο του την πρώτη φορά και τρέχει στον υπολογιστή σου.', en: '16 of them choose the moves, and make the mistakes, of people with the same rating, up to 2450. The model downloads by itself the first time and runs on your computer.' } },
+          { kind: 'new', title: { el: 'Τέσσερις για τους πολύ δυνατούς', en: 'Four for the very strong' }, desc: { el: 'Οι 4 κορυφαίες παίζουν με το Stockfish.', en: 'The top 4 play with Stockfish.' } },
+          { kind: 'improved', title: { el: 'Η δύναμη της κάρτας είναι αληθινή', en: 'The rating on the card is real' }, desc: { el: 'Οι κουκουβάγιες έπαιξαν μεταξύ τους εκατοντάδες παρτίδες και ρυθμίστηκαν στη δύναμη που γράφει η κάρτα τους. Στις παλιές εκδόσεις ένα bot μπορούσε να παίζει πολύ πιο δυνατά από όσο έγραφε.', en: 'The owls played hundreds of games against each other and were set to the strength on their card. In older versions a bot could play far above the rating it showed.' } },
+          { kind: 'improved', title: { el: 'Σκέφτονται όσο χρειάζεται', en: 'They think as long as they need' }, desc: { el: 'Γρήγορη απάντηση στα εύκολα, περισσότερος χρόνος στα δύσκολα. Και όποια κερδίζει δεν αφήνει τη θέση να επαναληφθεί τρεις φορές.', en: 'A quick answer when it is easy, more time when it is hard. And an owl that is winning does not let the position repeat three times.' } },
+          { kind: 'new', title: { el: 'Καινούργια σχέδια', en: 'New drawings' }, desc: { el: 'Και οι 20 σχεδιάστηκαν για το Ruru, με τα αυτιά και τα μάτια του είδους τους.', en: 'All 20 are drawn for Ruru, with the ears and the eyes of their kind.' } },
+        ],
+      },
+      {
+        category: 'games',
+        title: { el: 'Minigames και τάξη', en: 'Minigames and the classroom' },
+        items: [
+          { kind: 'new', title: { el: 'Νυχτερινή πτήση', en: 'Night Flight' }, desc: { el: 'Αγώνας τακτικής ως το φεγγάρι: μόνος σου με αντίπαλο την καλύτερή σου πτήση ή με φίλους από ένα link.', en: 'A tactics race to the moon: alone against your own best flight, or with friends over a link.' } },
+          { kind: 'new', title: { el: 'Όσο μεγάλη πτήση θέλεις', en: 'A flight as long as you like' }, desc: { el: 'Από 3 ως 50 ασκήσεις, για 2 ως 8 φίλους και ακόμη περισσότερους. Βλέπεις τους άλλους στον ουρανό, και αν κοπεί λίγο το internet συνεχίζεις από εκεί που ήσουν.', en: 'From 3 to 50 puzzles, for 2 to 8 friends and even more. You see the others in the sky, and if the internet drops for a moment you go on from where you were.' } },
+          { kind: 'new', title: { el: 'Σοφή Κουκουβάγια', en: 'Wise Owl' }, desc: { el: 'Ζωντανό κουίζ με απαντήσεις για επιλογή ή «βρες την κίνηση», για φίλους ή για τάξη. Φτιάχνει και μόνο του πέντε ερωτήσεις από τα τακτικά.', en: 'A live quiz with answers to choose from or “find the move”, for friends or a class. It can also make five questions by itself from the tactics.' } },
+          { kind: 'new', title: { el: 'Ασκήσεις για μαθητές', en: 'Exercises for students' }, desc: { el: 'Στην Κοινή ανάλυση ο δάσκαλος δίνει μια θέση και κάθε μαθητής δοκιμάζει στη δική του σκακιέρα, χωρίς μηχανή.', en: 'In Shared Analysis the teacher gives a position and every student tries it on their own board, without an engine.' } },
+          { kind: 'new', title: { el: 'Τι απάντησε ο καθένας', en: 'What everyone answered' }, desc: { el: 'Όποιος κάνει το παιχνίδι βλέπει ζωντανά κάθε απάντηση και κάθε γραμμή. Μετά μένουν σε φύλλο απαντήσεων: βάση, PGN ή πίνακας για Excel.', en: 'The host sees every answer and every line live. Afterwards they stay in an answer sheet: a database, a PGN or a table for Excel.' } },
+        ],
+      },
+      {
+        category: 'voice',
+        title: { el: 'Τυφλό σκάκι και φωνή', en: 'Blindfold chess and voice' },
+        items: [
+          { kind: 'new', title: { el: 'Τυφλό σκάκι', en: 'Blindfold chess' }, desc: { el: 'Παίξε με όποια κουκουβάγια θέλεις, με άδεια σκακιέρα ή χωρίς σκακιέρα. Μπορείς να κρυφοκοιτάξεις, αλλά οι ματιές μετριούνται.', en: 'Play any owl with an empty board or with no board at all. You may peek, but the peeks are counted.' } },
+          { kind: 'new', title: { el: 'Πες την κίνηση', en: 'Say your move' }, desc: { el: '«Knight f3», «takes d4»: το Ruru ακούει στα αγγλικά και παίζει την κίνηση. Όλα γίνονται στον υπολογιστή σου, η φωνή σου δεν φεύγει από εκεί.', en: '“Knight f3”, “takes d4”: Ruru listens in English and plays the move. It all happens on your computer, your voice never leaves it.' } },
+          { kind: 'new', title: { el: 'Παρτίδα με κουβέντα', en: 'A game in conversation' }, desc: { el: 'Η κουκουβάγια λέει την κίνησή της, το μικρόφωνο περιμένει να τελειώσει και μετά είναι η σειρά σου. Λες και «repeat» ή «undo».', en: 'The owl says its move, the microphone waits until it has finished, and then it is your turn. You can also say “repeat” or “undo”.' } },
+          { kind: 'new', title: { el: 'Ρωτά όταν δεν είναι σίγουρο', en: 'It asks when it is not sure' }, desc: { el: 'Εμφανίζεται ένα μικρό «d3;» και λες ναι ή όχι, για να μην παιχτεί λάθος κίνηση.', en: 'A small “d3?” appears and you say yes or no, so that no wrong move is played.' } },
+          { kind: 'new', title: { el: 'Στα μέτρα της φωνής σου', en: 'Set to your voice' }, desc: { el: 'Σε συνηθίζει σε δεκαπέντε δευτερόλεπτα. Αν προτιμάς, κράτα πατημένο το Space όσο μιλάς.', en: 'It gets used to you in fifteen seconds. If you prefer, hold Space while you speak.' } },
+          { kind: 'new', title: { el: 'Αγγλική φωνή μέσα στην εφαρμογή', en: 'An English voice inside the app' }, desc: { el: 'Λέει κάθε κίνηση με μια ανάσα, χωρίς internet.', en: 'It says every move in one breath, without internet.' } },
+          { kind: 'improved', title: { el: 'Εγκατάσταση με ένα κλικ', en: 'Installed with one click' }, desc: { el: 'Ό,τι χρειάζεται η φωνή κατεβαίνει από το κουμπί του μικροφώνου, πάνω στη σκακιέρα.', en: 'What the voice needs downloads from the microphone button, right at the board.' } },
+        ],
+      },
+      {
+        category: 'cup',
+        title: { el: 'Τουρνουά και τάξεις', en: 'Tournaments and classes' },
+        items: [
+          { kind: 'new', fromUsers: true, title: { el: 'Ιδιωτικά τουρνουά', en: 'Private tournaments' }, desc: { el: 'Για φίλους, όμιλο ή τάξη. Λες πόσοι είστε και πόσο χρόνο έχετε, και το Ruru προτείνει μορφή: ελβετικό, όλοι με όλους, νοκ άουτ ή διπλό νοκ άουτ.', en: 'For friends, a club or a class. Say how many you are and how much time you have, and Ruru suggests a format: Swiss, round-robin, knockout or double knockout.' } },
+          { kind: 'new', title: { el: 'Παίκτες από παντού', en: 'Players from anywhere' }, desc: { el: 'Από μια τάξη που έχεις φυλάξει, από τους φίλους σου, κουκουβάγιες, ή σκέτα ονόματα με Elo.', en: 'From a class you have saved, your friends, the owls, or plain names with a rating.' } },
+          { kind: 'new', title: { el: 'Ζευγάρια και αποτελέσματα', en: 'Pairings and results' }, desc: { el: 'Το Ruru βγάζει τα ζευγάρια και περνάς κάθε αποτέλεσμα με ένα κλικ. Απουσίες, ρεπό και όποιος μπαίνει αργότερα υπολογίζονται σωστά.', en: 'Ruru makes the pairings and you enter each result with one click. Absences, byes and late entries are counted properly.' } },
+          { kind: 'new', title: { el: 'Κατάταξη που εξηγείται', en: 'Standings that explain themselves' }, desc: { el: 'Βαθμοί και κριτήρια ισοβαθμίας με τη σειρά που μετρούν, πίνακας για το όλοι με όλους και δέντρο για τα νοκ άουτ.', en: 'Points and tie-breaks in the order they apply, a cross table for a round-robin and a bracket for the knockouts.' } },
+          { kind: 'new', title: { el: 'Εκτύπωση', en: 'Printing' }, desc: { el: 'Ζευγάρια με κουτάκι για το αποτέλεσμα, κατάταξη και αγώνες, σε λευκό χαρτί ή σε PDF.', en: 'Pairings with a box for the result, standings and matches, on white paper or as a PDF.' } },
+          { kind: 'new', title: { el: 'Παρτίδες ζωντανά', en: 'Live games' }, desc: { el: 'Οι παρτίδες ανάμεσα σε bots παίζονται μόνες τους και τις βλέπεις όποτε θέλεις. Τη δική σου την παίζεις με bot, με κάποιον στην ίδια οθόνη ή online με link.', en: 'Games between bots play by themselves and you watch them when you like. You play yours against a bot, with someone on the same screen, or online with a link.' } },
+          { kind: 'new', title: { el: 'Οι παρτίδες μένουν', en: 'The games are kept' }, desc: { el: 'Γράφεις τις κινήσεις όποιας παρτίδας θέλεις, και όλες μαζί γίνονται βάση του τουρνουά στις Βάσεις.', en: 'Enter the moves of any game, and all of them become a database of the tournament in your Library.' } },
+        ],
+      },
+      {
+        category: 'play',
+        title: { el: 'Παίξε με φίλους', en: 'Play with friends' },
+        items: [
+          { kind: 'new', title: { el: 'Όλα τα παιχνίδια σε μία σελίδα', en: 'Every game on one page' }, desc: { el: 'Φίλος, Bots, Τουρνουά και Minigames, με μία κάρτα το καθένα.', en: 'Friend, Bots, Tournaments and Minigames, with one card for each.' } },
+          { kind: 'new', title: { el: 'Κάλεσε όποιον θέλεις', en: 'Invite anyone' }, desc: { el: 'Με link, με QR ή με κωδικό 8 χαρακτήρων. Ο φίλος σου παίζει από τον browser, και από κινητό, χωρίς να εγκαταστήσει τίποτα.', en: 'With a link, a QR code or a code of 8 characters. Your friend plays in the browser, on a phone too, with nothing to install.' } },
+          { kind: 'new', title: { el: 'Πρόκληση σε όλη την ομάδα', en: 'A challenge to the whole team' }, desc: { el: 'Η πρόσκληση πάει σε όλα τα μέλη: ο πρώτος που θα μπει παίζει και οι άλλοι βλέπουν.', en: 'Every member gets the invitation: the first to join plays and the others watch.' } },
+          { kind: 'new', title: { el: 'Οι παρτίδες φυλάσσονται μόνες τους', en: 'Games save themselves' }, desc: { el: 'Οι παρτίδες με φίλο και οι κοινές αναλύσεις μπαίνουν στο «Οι παρτίδες μου» ή σε βάση που διαλέγεις. Κλείνει από τις Ρυθμίσεις.', en: 'Games with a friend and shared analyses go to “My games” or to a database you choose. You can turn it off in Settings.' } },
+          { kind: 'improved', title: { el: 'Το chat μένει ανάμεσα στους δύο', en: 'The chat stays between the two of you' }, desc: { el: 'Όποιος βλέπει την παρτίδα δεν βλέπει το chat των παικτών.', en: 'Someone who watches the game does not see the chat of the players.' } },
+          { kind: 'improved', title: { el: 'Τάξη πίσω από ένα internet', en: 'A class behind one connection' }, desc: { el: 'Μια σχολή ή ένας όμιλος με κοινό internet μπαίνει όλος μαζί και ξανασυνδέεται ομαλά αν κοπεί η γραμμή.', en: 'A school or a club that shares one connection can join all together, and comes back smoothly if the line drops.' } },
+          { kind: 'fix', title: { el: 'Ολόκληρη η σκακιέρα στο κινητό', en: 'The whole board on a phone' }, desc: { el: 'Η σκακιέρα της παρτίδας με φίλο χωρά στην οθόνη, και το παράθυρο του chat κλείνει όταν μπεις στην παρτίδα από εκεί.', en: 'The board of a game with a friend fits the screen, and the chat window closes when you join the game from it.' } },
+        ],
+      },
+      {
+        category: 'openings',
+        title: { el: 'Ανοίγματα και ρεπερτόριο', en: 'Openings and repertoire' },
+        items: [
+          { kind: 'new', title: { el: 'Χτίσιμο ρεπερτορίου', en: 'Repertoire Builder' }, desc: { el: 'Διαλέγεις πλευρά, άνοιγμα ή θέση, το Elo σου και το ύφος σου (στέρεο, επιθετικό ή απλό). Το Ruru κοιτά πρώτα τις δικές σου βάσεις και το Stockfish ελέγχει τις κινήσεις.', en: 'Choose a side, an opening or a position, your rating and your style (solid, aggressive or simple). Ruru looks in your own databases first and Stockfish checks the moves.' } },
+          { kind: 'new', title: { el: 'Τρία βάθη', en: 'Three depths' }, desc: { el: 'Ελαφρύ, Κανονικό ή Βαθύ, που ανοίγει όλο το δέντρο των απαντήσεων. Με ένα κλικ το αποθηκεύεις και το ανοίγεις.', en: 'Light, Normal or Deep, which opens the whole tree of replies. One click saves it and opens it.' } },
+          { kind: 'new', title: { el: 'Γραμμές για τη δική σου πλευρά', en: 'Lines for your side' }, desc: { el: 'Προτιμά βαριάντες καλές για την πλευρά που παίζεις, και τα σύμβολα και τα σχόλια γράφονται από τη δική σου μεριά.', en: 'It prefers lines that are good for the side you play, and the symbols and comments are written from your point of view.' } },
+          { kind: 'new', title: { el: 'Παίκτες για παράδειγμα', en: 'Players to learn from' }, desc: { el: 'Βρίσκει στη βάση αναφοράς ποιοι παίζουν συχνά τη θέση και μπορεί να ακολουθήσει το ύφος τους.', en: 'It finds in your reference database who plays the position often, and can follow their style.' } },
+          { kind: 'new', title: { el: 'Σχόλια που λένε το γιατί', en: 'Comments that say why' }, desc: { el: 'Η απειλή, το σχέδιο ή η κίνηση που τιμωρεί το λάθος, και όχι έτοιμες φράσεις.', en: 'The threat, the plan or the move that punishes a mistake, instead of ready-made phrases.' } },
+          { kind: 'new', title: { el: 'Πού έφυγα από το ρεπερτόριό μου;', en: 'Where did I leave my repertoire?' }, desc: { el: 'Συγκρίνει τις παρτίδες σου με ένα ρεπερτόριο και δείχνει την πρώτη διαφορετική κίνηση, δική σου ή του αντιπάλου. Ένα κλικ ανοίγει τη θέση, ένα ακόμη προσθέτει τη βαριάντα.', en: 'It compares your games with a repertoire and shows the first different move, yours or your opponent’s. One click opens the position, one more adds the variation.' } },
+          { kind: 'improved', title: { el: 'Γρήγορο δέντρο ανοιγμάτων (@kadron141)', en: 'A fast opening tree (@kadron141)' }, desc: { el: 'Και στις μεγάλες βάσεις το δέντρο ανοίγει χωρίς να παγώνει η εφαρμογή.', en: 'In big databases, too, the tree opens without freezing the app.' } },
+          { kind: 'improved', title: { el: 'Πλήκτρα και ταξινόμηση (@kadron141)', en: 'Keys and sorting (@kadron141)' }, desc: { el: 'Με τα βελάκια πηγαίνεις μπρος και πίσω χωρίς να χάνεις τη συνέχεια, και κάθε στήλη ταξινομείται με ένα κλικ.', en: 'The arrow keys go back and forth without losing the rest of the line, and every column sorts with one click.' } },
         ],
       },
       {
         category: 'training',
-        title: { el: 'Βελτίωση, Ρεπερτόριο & Coach', en: 'Improve, Repertoire & Coach' },
+        title: { el: 'Βελτίωση και Ruru Coach', en: 'Improve and Ruru Coach' },
         items: [
-          {
-            kind: 'new',
-            title: { el: 'Νέο Improve Visual Hub με κάρτες προόδου', en: 'New Improve Visual Hub with progress cards' },
-            desc: {
-              el: 'Μία καθαρή αρχική οθόνη με 5 κάρτες για Τακτικά, Ανοίγματα, Φινάλε, Στρατηγική και Συντεταγμένες, ζωντανά badges προόδου και ενιαία πλοήγηση χωρίς διπλές μπάρες.',
-              en: 'One clean Hub screen with 5 cards for Tactics, Openings, Endgames, Strategy and Coordinates, live progress badges and streamlined navigation without stacked bars.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Χτίσιμο ρεπερτορίου σε τρία βάθη', en: 'Repertoire Builder with three depths' },
-            desc: {
-              el: 'Διαλέγεις πλευρά, θέση, Elo, στυλ και βάθος, με το «Βαθύ» να ανοίγει όλο το δέντρο των απαντήσεων. Αποθηκεύεις και ανοίγεις τη βάση με ένα κλικ. Δίνει προτεραιότητα στις τοπικές σου βάσεις, τρέχει παράλληλο Stockfish, βρίσκει ειδικούς της θέσης και γράφει σχόλια βασισμένα σε πραγματικές απειλές και αναιρέσεις.',
-              en: 'Pick a side, position, rating, style and depth, where “Deep” opens the whole tree of replies. Save and open the database with one click. Prioritizes your local databases, runs parallel Stockfish, finds specialists in your games and writes comments grounded in real threats and refutations.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Έλεγχος αποκλίσεων ρεπερτορίου στις παρτίδες σου', en: 'Opening Repertoire Deviation Check' },
-            desc: {
-              el: 'Σύγκρινε μια βάση παρτίδων (π.χ. Οι παρτίδες μου) με το ανοιχτό ρεπερτόριο: δείχνει την ακριβή 1η κίνηση απόκλισης, αναμενόμενη vs παιγμένη κίνηση, φίλτρο Όλες / Δικές μου / Αντιπάλου, άνοιγμα της παρτίδας στη θέση με 1 κλικ και προσθήκη της νέας βαριάντας στο ρεπερτόριο.',
-              en: 'Compare a games database (such as My Games) against your open repertoire: shows the exact first deviation move, expected vs played move, All / Mine / Opponent filter, 1-click open at that position and 1-click merge of the new variation into the repertoire.',
-            },
-          },
-          {
-            kind: 'new',
-            fromUsers: true,
-            title: { el: 'Επιλογή μηχανής στο «Παίξε με μηχανή» & Woodpecker από PGN', en: 'Engine picker in Play vs Engine & Woodpecker from PGN' },
-            desc: {
-              el: 'Στο «Παίξε με μηχανή...» διαλέγεις οποιαδήποτε ρυθμισμένη UCI μηχανή (Stockfish, Lc0, Maia) ή Ανθρώπινο Παίξιμο (Maia-2). Στους Κύκλους Woodpecker μπορείς να εισάγεις δικό σου αρχείο PGN και να επαναλαμβάνεις σε νέο κύκλο μόνο όσες ασκήσεις έκανες λάθος.',
-              en: 'In “Play against engine...” choose any configured UCI engine (Stockfish, Lc0, Maia) or Human Play (Maia-2). In Woodpecker cycles you can import your own PGN file and start a new cycle repeating only the puzzles you missed.',
-            },
-          },
-          {
-            kind: 'improved',
-            title: { el: 'Ruru Coach: λιγότερα και πιο σωστά σχόλια', en: 'Ruru Coach: fewer and more accurate comments' },
-            desc: {
-              el: 'Πιο συγκεκριμένες εξηγήσεις στα λάθη, χωρίς περιττά σχόλια σε απλές ανταλλαγές, και πιο αυστηρά σύμβολα !!, ! και □.',
-              en: 'More specific explanations of mistakes, no needless comments on simple exchanges, and stricter !!, ! and □ symbols.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Φινάλε από τις παρτίδες σου', en: 'Endgames from your own games' },
-            desc: {
-              el: 'Το Ruru βρίσκει φινάλε όπου μπήκες ίσα ή καλύτερα και έχασες το αποτέλεσμα, και τα παίζεις ξανά απέναντι στη μηχανή.',
-              en: 'Ruru finds endgames that you entered equal or better and lost the result, and you play them again against the engine.',
-            },
-          },
+          { kind: 'new', title: { el: 'Νέα πρώτη σελίδα', en: 'A new first page' }, desc: { el: 'Πέντε κάρτες με αληθινή σκακιέρα και την πρόοδό σου: Τακτικά, Ανοίγματα, Φινάλε, Στρατηγική και Συντεταγμένες.', en: 'Five cards with a real board and your progress: Tactics, Openings, Endgames, Strategy and Coordinates.' } },
+          { kind: 'new', fromUsers: true, title: { el: 'Woodpecker με δικές σου ασκήσεις', en: 'Woodpecker with your own puzzles' }, desc: { el: 'Φέρνεις ένα PGN και το λύνεις σε κύκλους. Ο επόμενος κύκλος μπορεί να έχει μόνο όσα έχασες.', en: 'Bring a PGN and solve it in cycles. The next cycle can have only the ones you missed.' } },
+          { kind: 'new', fromUsers: true, title: { el: 'Διάλεξε μηχανή για αντίπαλο', en: 'Choose the engine you play' }, desc: { el: 'Το «Παίξε εναντίον μηχανής...» δουλεύει με όποια μηχανή έχεις (Stockfish, Lc0, Maia) ή με κινήσεις ανθρώπων (Maia-2).', en: '“Play against engine...” works with any engine you have (Stockfish, Lc0, Maia) or with human moves (Maia-2).' } },
+          { kind: 'new', title: { el: 'Φινάλε από τις παρτίδες σου', en: 'Endgames from your own games' }, desc: { el: 'Το Ruru βρίσκει φινάλε όπου μπήκες ίσα ή καλύτερα και το αποτέλεσμα χάθηκε, και τα παίζεις ξανά με τη μηχανή.', en: 'Ruru finds endgames that you entered equal or better and then lost the result, and you play them again against the engine.' } },
+          { kind: 'improved', title: { el: 'Ο Ruru Coach λέει λιγότερα και καλύτερα', en: 'Ruru Coach says less, and better' }, desc: { el: 'Κανένα σχόλιο σε απλές ανταλλαγές, όχι πια «παγιδευμένο κομμάτι» εκεί που δεν είναι, και πιο συγκεκριμένη εξήγηση για κάθε λάθος.', en: 'No comments on simple exchanges, no more “trapped piece” where there is none, and a more specific explanation of every mistake.' } },
+          { kind: 'improved', title: { el: '!!, ! και μοναδική κίνηση', en: '!!, ! and the only move' }, desc: { el: 'Τρία διαφορετικά πράγματα πια, και πιο σπάνια: λαμπρή κίνηση, δυνατή κίνηση και η μόνη που σώζει την παρτίδα.', en: 'Three different things now, and rarer: a brilliant move, a strong move and the only one that saves the game.' } },
+          { kind: 'improved', title: { el: 'Σύντομη περίληψη', en: 'A short summary' }, desc: { el: 'Στο τέλος της ανάλυσης ο Ruru λέει με λίγα λόγια πού κρίθηκε η παρτίδα.', en: 'At the end of the review Ruru says in a few words where the game was decided.' } },
+        ],
+      },
+      {
+        category: 'books',
+        title: { el: 'Βιβλία', en: 'Books' },
+        items: [
+          { kind: 'new', title: { el: 'Προβολή Βιβλίου', en: 'Book View' }, desc: { el: 'Διαβάζεις το βιβλίο σαν βιβλίο: κείμενο, περιεχόμενα, διαγράμματα και κινήσεις που τις πατάς, δίπλα στη σκακιέρα ή σε όλο το πλάτος.', en: 'Read a book as a book: text, contents, diagrams and moves you can click, beside the board or in full width.' } },
+          { kind: 'new', title: { el: 'Ασκήσεις με κρυμμένη λύση', en: 'Exercises with a hidden solution' }, desc: { el: 'Η λύση μένει κλειστή ώσπου να τη ζητήσεις. Το Ruru τη βρίσκει και όταν όλες οι λύσεις είναι στο τέλος του βιβλίου.', en: 'The solution stays closed until you ask for it. Ruru finds it also when all the solutions are at the end of the book.' } },
+          { kind: 'new', title: { el: 'Ράφι με τα βιβλία σου', en: 'A shelf with your books' }, desc: { el: 'Εξώφυλλα, αναζήτηση και «Συνέχισε το διάβασμα» από τη σελίδα όπου έμεινες. Οι τίτλοι φαίνονται καθαροί, χωρίς το site από όπου ήρθε το αρχείο.', en: 'Covers, a search and “Go on reading” at the page where you stopped. Titles show clean, without the site the file came from.' } },
+          { kind: 'improved', title: { el: 'Παρτίδες που δεν κόβονται', en: 'Games that are not cut' }, desc: { el: 'Μια παρτίδα που συνεχίζεται σε άλλες σελίδες, μετά από διάγραμμα ή από κείμενο, μένει μία παρτίδα.', en: 'A game that goes on over other pages, after a diagram or after some text, stays one game.' } },
+          { kind: 'improved', title: { el: 'Σωστοί τίτλοι και ονόματα', en: 'Right titles and names' }, desc: { el: 'Παίκτες, τόπος, χρονιά και κεφάλαια πάνε στη σωστή παρτίδα.', en: 'Players, place, year and chapters go to the right game.' } },
+          { kind: 'improved', title: { el: 'Καλύτερα διαγράμματα', en: 'Better diagrams' }, desc: { el: 'Λιγότερα λάθος κομμάτια και χρώματα, και δύο διαγράμματα δίπλα δίπλα διαβάζονται σαν δύο.', en: 'Fewer wrong pieces and colours, and two diagrams next to each other are read as two.' } },
+          { kind: 'improved', title: { el: 'Σκαναρισμένα βιβλία', en: 'Scanned books' }, desc: { el: 'Σελίδες με στήλες και πλαίσια διαβάζονται με τη σωστή σειρά, και πολλά λάθος γράμματα διορθώνονται με τις νόμιμες κινήσεις της θέσης.', en: 'Pages with columns and boxes are read in the right order, and many wrong letters are corrected with the legal moves of the position.' } },
+          { kind: 'improved', title: { el: '16 διορθώσεις (@DarcioAlberico)', en: '16 fixes (@DarcioAlberico)' }, desc: { el: 'Για ψηφιακά και σκαναρισμένα βιβλία, από την ανάγνωση των κινήσεων ως τα σύμβολα.', en: 'For digital and scanned books, from reading the moves to the symbols.' } },
         ],
       },
       {
         category: 'db',
-        title: { el: 'Βάσεις & Βιβλία', en: 'Databases & Books' },
+        title: { el: 'Βάσεις', en: 'Databases' },
         items: [
-          {
-            kind: 'new',
-            title: { el: 'Βάσεις HIARCS Chess Explorer (.hce), από τον R. L.', en: 'HIARCS Chess Explorer databases (.hce), by R. L.' },
-            desc: {
-              el: 'Ανοίγουν από τη Βιβλιοθήκη όπως οι άλλες μορφές, με σχόλια, βαριάντες, βέλη και σύμβολα. Το αρχικό αρχείο δεν αλλάζει. Το Ruru δεν έχει σχέση με τη HIARCS.',
-              en: 'They open from the Library like the other formats, with comments, variations, arrows and symbols. The original file does not change. Ruru is not affiliated with HIARCS.',
-            },
-          },
-          {
-            kind: 'new',
-            fromUsers: true,
-            title: { el: 'Ομάδες βάσεων, στήλες με αλλαγή πλάτους & Προηγούμενη/Επόμενη παρτίδα', en: 'Database groups, resizable columns & Prev/Next game' },
-            desc: {
-              el: 'Οργάνωσε τις βάσεις της Βιβλιοθήκης σε ομάδες (Με Λευκά, Με Μαύρα ή δικές σου κατηγορίες) με φίλτρο στην κορυφή, άλλαξε το πλάτος των στηλών στη λίστα παρτίδων με σύρσιμο (αποθηκεύεται), και μετακινήσου σε προηγούμενη/επόμενη παρτίδα ακόμα και όταν την ανοίγεις σε ξεχωριστό παράθυρο.',
-              en: 'Organize Library databases into groups (With White, With Black or your own categories) with a top-bar filter, drag column borders in the game list to resize and save widths, and step to the previous or next game even when opened in a separate window.',
-            },
-          },
-          {
-            kind: 'improved',
-            title: { el: 'Πιο ήρεμη Βιβλιοθήκη', en: 'A calmer Library' },
-            desc: {
-              el: 'Όλες οι κάρτες των βάσεων έχουν το ίδιο ύψος, και το κουμπί συγχρονισμού στο «Οι παρτίδες μου» πατιέται πάντα, χωρίς αντίστροφη μέτρηση. Στο τέλος μιας εισαγωγής βλέπεις πόσες παρτίδες έμειναν έξω και γιατί, και η εφαρμογή δεν κολλά όσο αντιγράφεις ή εξάγεις μεγάλες λίστες.',
-              en: 'All database cards have the same height, and the sync button of “My games” can always be pressed, with no countdown. At the end of an import you see how many games were left out and why, and the app no longer freezes while you copy or export long lists.',
-            },
-          },
-          {
-            kind: 'new',
-            fromUsers: true,
-            title: { el: 'Θέση από εικόνα', en: 'A position from an image' },
-            desc: {
-              el: 'Στο «Στήσε θέση» διαλέγεις μια εικόνα με σκακιέρα (PNG, JPEG ή WebP) και το Ruru στήνει τα κομμάτια. Χρειάζεται το δωρεάν πακέτο σκαναρισμένων βιβλίων.',
-              en: 'In “Set up position” you choose a picture of a board (PNG, JPEG or WebP) and Ruru places the pieces. It needs the free scanned-book reader pack.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Προβολή Βιβλίου δίπλα στη σκακιέρα', en: 'Book View next to the board' },
-            desc: {
-              el: 'Διαβάζεις το βιβλίο σαν βιβλίο: κείμενο, περιεχόμενα και κινήσεις που πατιούνται, και ασκήσεις με κρυφή λύση. Με τον Βοηθό AI μεταφράζεις και τα σχόλια, χωρίς να αλλάξει καμία κίνηση.',
-              en: 'Read the book as a book: text, contents and moves you can click, and exercises with a hidden solution. With the AI Assistant you can also translate the comments, without changing a single move.',
-            },
-          },
-          {
-            kind: 'improved',
-            title: { el: 'Πιο σωστή ανάγνωση βιβλίων (και 16 διορθώσεις από @DarcioAlberico)', en: 'More accurate book reading (with 16 fixes by @DarcioAlberico)' },
-            desc: {
-              el: 'Λύσεις που βρίσκουν την άσκησή τους, καλύτεροι τίτλοι κεφαλαίων, σκαναρισμένες σελίδες με στήλες και πλαίσια, και παρτίδες που δεν κόβονται στη μέση. Προαιρετικά, το AI συμπληρώνει κινήσεις που δεν διαβάστηκαν, ελέγχοντάς τες στη σκακιέρα χωρίς να μπερδεύει αριθμημένες προτάσεις με κινήσεις.',
-              en: 'Solutions that find their exercise, better chapter titles, scanned pages with columns and boxes, and games that are not cut in the middle. Optionally AI fills in moves that could not be read, verifying each one on the board without confusing numbered prose for moves.',
-            },
-          },
-          {
-            kind: 'improved',
-            title: { el: 'Δέντρο ανοιγμάτων: πιο γρήγορο, με πλήκτρα και ταξινόμηση (@kadron141)', en: 'Opening tree: faster, with keys and sorting (@kadron141)' },
-            desc: {
-              el: 'Σε μεγάλες βάσεις το δέντρο ανοίγει χωρίς να κολλά η εφαρμογή, διαλέγεις κινήσεις με τα βελάκια και ταξινομείς τις στήλες με ένα κλικ.',
-              en: 'In big databases the tree opens without freezing the app, you choose moves with the arrow keys and sort the columns with one click.',
-            },
-          },
+          { kind: 'new', title: { el: 'Βάσεις του HIARCS Chess Explorer (.hce), από R. L.', en: 'HIARCS Chess Explorer databases (.hce), by R. L.' }, desc: { el: 'Ανοίγουν όπως οι άλλες, με σχόλια, βαριάντες, βέλη και σύμβολα. Το αρχικό αρχείο δεν αλλάζει. Το Ruru δεν έχει σχέση με την HIARCS.', en: 'They open like the others, with comments, variations, arrows and symbols. The original file does not change. Ruru is not affiliated with HIARCS.' } },
+          { kind: 'new', fromUsers: true, title: { el: 'Ομάδες βάσεων', en: 'Database groups' }, desc: { el: 'Βάζεις τις βάσεις σε ομάδες (Με τα λευκά, Με τα μαύρα ή δικές σου) και τις φιλτράρεις με ένα κλικ.', en: 'Put your databases in groups (With White, With Black or your own) and filter them with one click.' } },
+          { kind: 'new', fromUsers: true, title: { el: 'Στήλες όσο φαρδιές θέλεις', en: 'Columns as wide as you like' }, desc: { el: 'Σέρνεις την άκρη μιας στήλης στη λίστα παρτίδων και το πλάτος μένει.', en: 'Drag the edge of a column in the list of games and the width stays.' } },
+          { kind: 'new', fromUsers: true, title: { el: 'Επόμενη και προηγούμενη παρτίδα', en: 'Next and previous game' }, desc: { el: 'Με Ctrl+↓ και Ctrl+↑ ή με τα κουμπιά, και όταν η παρτίδα είναι σε δικό της παράθυρο.', en: 'With Ctrl+↓ and Ctrl+↑ or the buttons, also when the game is in a window of its own.' } },
+          { kind: 'new', fromUsers: true, title: { el: 'Θέση από εικόνα', en: 'A position from a picture' }, desc: { el: 'Στο «Στήσε θέση» διαλέγεις εικόνα μιας σκακιέρας (PNG, JPEG ή WebP) και το Ruru βάζει τα κομμάτια. Θέλει το δωρεάν πακέτο ανάγνωσης σκαναρισμένων βιβλίων.', en: 'In “Set up position” you choose a picture of a board (PNG, JPEG or WebP) and Ruru places the pieces. It needs the free reader pack for scanned books.' } },
+          { kind: 'improved', title: { el: 'Πιο ήσυχη σελίδα', en: 'A calmer page' }, desc: { el: 'Κάρτες με ίδιο ύψος, και κουμπί συγχρονισμού στο «Οι παρτίδες μου» που πατιέται πάντα, χωρίς αντίστροφη μέτρηση.', en: 'Cards of one height, and a sync button on “My games” that you can always press, with no countdown.' } },
+          { kind: 'improved', title: { el: 'Εισαγωγή που λέει την αλήθεια', en: 'An import that tells the truth' }, desc: { el: 'Στο τέλος βλέπεις πόσες παρτίδες έμειναν έξω και γιατί.', en: 'At the end you see how many games were left out, and why.' } },
+          { kind: 'improved', title: { el: 'Μεγάλες λίστες', en: 'Long lists' }, desc: { el: 'Η αντιγραφή και η εξαγωγή χιλιάδων παρτίδων δεν παγώνουν πια την εφαρμογή.', en: 'Copying and exporting thousands of games no longer freezes the app.' } },
+          { kind: 'fix', title: { el: 'Παλιά αρχεία PGN', en: 'Old PGN files' }, desc: { el: 'Ευρωπαϊκά και ρωσικά ονόματα σε παλιές κωδικοποιήσεις δείχνουν τα σωστά γράμματα, και ανοίγουν και αρχεία χωρίς στοιχεία παρτίδας.', en: 'European and Russian names in old encodings show the right letters, and files without tags open too.' } },
+          { kind: 'fix', title: { el: 'Μέγεθος και όνομα βάσης', en: 'Size and name of a database' }, desc: { el: 'Το μέγεθος μετρά και τις καινούργιες παρτίδες, και το όνομα μπορεί να έχει άνω και κάτω τελεία.', en: 'The size counts the new games too, and a name may have a colon.' } },
         ],
       },
       {
-        category: 'app',
-        title: { el: 'Βοηθός AI & προγράμματα AI', en: 'AI Assistant & AI programs' },
+        category: 'board',
+        title: { el: 'Σκακιέρα', en: 'The board' },
         items: [
-          {
-            kind: 'new',
-            title: { el: 'Πολυβηματικός Βοηθός AI (Ruru Assistant)', en: 'Multi-step AI Assistant (Ruru Assistant)' },
-            desc: {
-              el: 'Τον ανοίγεις από τις Ρυθμίσεις, αλλιώς δεν φαίνεται πουθενά. Ρωτάς με απλά λόγια και εκτελεί έως 8 διαδοχικά βήματα με ζωντανή πρόοδο: ψάχνει βάσεις, εξηγεί θέσεις με μηχανή, ανοίγει βιβλία στο Book Study, στήνει Κοινή Ανάλυση με προσκλήσεις φίλων και αυτόματο κουίζ Σοφή Κουκουβάγια, ξεκινά Νυχτερινή πτήση, παρτίδα με οποιαδήποτε κουκουβάγια (και Τυφλό Σκάκι) ή ρεπερτόριο, και ζητά επιβεβαίωση για διαγραφές. Δουλεύει με δικό σου κλειδί ή τοπικά (Ollama, LM Studio).',
-              en: 'You turn it on in Settings, otherwise you do not see it anywhere. Ask in plain words and it runs up to 8 chained steps with live progress: searches databases, explains positions with the engine, opens books in Book Study, creates Shared Analysis rooms with friend invites and auto Wise Owl quizzes, starts Night Flight, launches any of the 20 owl bots (including Blindfold) or builds a repertoire, and confirms deletions first. Works with your own key or locally (Ollama, LM Studio).',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Από τη φωτογραφία ενός παρτιδόφυλλου σε παρτίδα', en: 'From the photo of a scoresheet to a game' },
-            desc: {
-              el: 'Με το απόκομμα οθόνης, ή με μια φωτογραφία από το μενού «Περισσότερα» της σκακιέρας, το AI που έχεις ρυθμίσει αντιγράφει τις χειρόγραφες κινήσεις και το Ruru βρίσκει τη νόμιμη κίνηση για κάθε κουτάκι, με ελληνικά, αγγλικά, γερμανικά, ισπανικά, ρωσικά και πολλά άλλα γράμματα κομματιών. Όσες κινήσεις δεν είναι σίγουρες φαίνονται σημαδεμένες δίπλα στη φωτογραφία και τις διορθώνεις με ένα κλικ.',
-              en: 'With the Screen Snip, or with a photo from the menu “More” of the board, the AI that you have set up copies the handwritten moves and Ruru finds the legal move for each box, with English, German, Spanish, Russian, Greek and many other piece letters. Moves that are not certain are marked next to the photo, and you put them right with one click.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Ο Βοηθός ως προπονητής', en: 'The Assistant as your coach' },
-            desc: {
-              el: 'Βρίσκει πού χάθηκε η τελευταία σου παρτίδα, ελέγχει την ανοιχτή παρτίδα φάση προς φάση, συγκρίνει έως 5 κινήσεις με Stockfish, Leela και Maia, δείχνει πού έφυγες από το ρεπερτόριό σου, βρίσκει τα αδύναμα σημεία ενός αντιπάλου στις βάσεις σου και φτιάχνει ασκήσεις από τα δικά σου λάθη. Αν του πεις «δοκίμασέ με», ρωτά χωρίς να πει τη λύση.',
-              en: 'It finds where your last game was lost, checks the open game phase by phase, compares up to 5 moves with Stockfish, Leela and Maia, shows where you left your repertoire, finds the weak spots of an opponent in your databases and makes exercises from your own mistakes. Tell it “test me” and it asks questions without giving away the answer.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Ο Βοηθός στη σκακιέρα και σε όλη την εφαρμογή', en: 'The Assistant on the board and around the app' },
-            desc: {
-              el: 'Με μία φράση παίζει κινήσεις, βάζει βελάκια, σχόλια και σύμβολα, αλλάζει διάταξη, χρώματα και ρυθμίσεις, ανοίγει ένα PDF του υπολογιστή σου στη σελίδα ή στη λέξη που ζητάς, φτιάχνει ιδιωτικό τουρνουά ή link για παρτίδα, και βρίσκει τουρνουά OTB με χώρα, ημερομηνίες και κόστος. Πριν δείξει δικές του ιδέες με βελάκια, ρωτά πρώτα το Stockfish.',
-              en: 'In one sentence it plays moves, draws arrows, adds comments and symbols, changes the layout, colours and settings, opens a PDF on your computer at the page or the word you ask for, makes a private tournament or a game link, and finds OTB tournaments by country, dates and cost. Before it shows ideas of its own with arrows, it asks Stockfish.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Φωνή στον υπολογιστή σου με Whisper (για το AI chat)', en: 'Offline voice with Whisper (for AI chat)' },
-            desc: {
-              el: 'Μιλάς στον Βοηθό AI αντί να γράφεις, με προαιρετική τοπική μεταγραφή Whisper (ξεχωριστή από το μοντέλο φωνητικών κινήσεων της σκακιέρας).',
-              en: 'Speak to the AI Assistant instead of typing, with optional local Whisper transcription (separate from the board spoken-moves model).',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Σύνδεση με προγράμματα AI (MCP), ιδέα του R. L.', en: 'Connection for AI programs (MCP), an idea by R. L.' },
-            desc: {
-              el: 'Ένα πρόγραμμα AI που υποστηρίζει MCP μπορεί να διαβάζει τις βάσεις σου, τη θέση στη σκακιέρα και τις απαντήσεις των μηχανών σου. Κλειστό από την αρχή, μόνο από αυτόν τον υπολογιστή και με δικό του κλειδί. Για κάθε αλλαγή ή δράση στην εφαρμογή (βάση, ρεπερτόριο, βιβλίο, δωμάτιο ή παρτίδα) το Ruru ζητά πρώτα την άδειά σου.',
-              en: 'An AI program that supports MCP can read your databases, the position on the board and the answers of your engines. Off by default, only from this computer and with a key of its own. For every change or app action (database, repertoire, book, room or game) Ruru asks for your permission first.',
-            },
-          },
+          { kind: 'new', fromUsers: true, title: { el: 'Γράψε την κίνηση', en: 'Type your move' }, desc: { el: 'Γράφεις Nf3, exd4 ή e2e4 και πατάς Enter. Ένα βέλος δείχνει την κίνηση όσο γράφεις. Δουλεύει σε όλες τις σκακιέρες, και αν σκέφτεται ο αντίπαλος η κίνησή σου περιμένει. Ανοίγει από το μενού «Προβολή».', en: 'Write Nf3, exd4 or e2e4 and press Enter. An arrow shows the move while you write. It works on every board, and while your opponent thinks, your move waits. Turn it on in the View menu.' } },
+          { kind: 'new', title: { el: 'Εντολές με /', en: 'Commands with /' }, desc: { el: 'Στη σκακιέρα ανάλυσης πάτα / και διάλεξε: /c σχόλιο, /v βαριάντα στη θέση της κίνησης, /m πίσω στην κύρια γραμμή, /d διαγραφή. Γράφεις και ολόκληρη γραμμή: Nf3! d5 /c στέρεο.', en: 'On the analysis board press / and choose: /c a comment, /v a variation in place of the move, /m back to the main line, /d delete. You can write a whole line too: Nf3! d5 /c solid.' } },
+          { kind: 'new', fromUsers: true, title: { el: 'Μαύρο θέμα', en: 'Black theme' }, desc: { el: 'Απόλυτο μαύρο για οθόνες AMOLED, με γκρι στη θέση του μπλε. Και στο Σκούρο θέμα τα κουμπιά και η τρέχουσα κίνηση διαβάζονται καλύτερα.', en: 'Pure black for AMOLED screens, with grey in the place of blue. In the Dark theme, too, the buttons and the current move are easier to read.' } },
+          { kind: 'improved', title: { el: 'Ομαλά κομμάτια', en: 'Smooth pieces' }, desc: { el: 'Το κομμάτι ακολουθεί το ποντίκι χωρίς κολλήματα.', en: 'The piece follows the mouse without stutter.' } },
+          { kind: 'improved', title: { el: 'Δεξιά στήλη όσο φαρδιά θέλεις', en: 'The right side as wide as you like' }, desc: { el: 'Σέρνεις το χώρισμα και η σημειογραφία, η μηχανή ή το βιβλίο παίρνουν όσο χώρο χρειάζονται.', en: 'Drag the divider, and the notation, the engine or the book takes the room it needs.' } },
+          { kind: 'improved', title: { el: 'Επικόλληση χωρίς προετοιμασία', en: 'Paste it as it is' }, desc: { el: 'Το Ctrl+V πάνω στη σκακιέρα ανοίγει παρτίδα ή θέση, και με σύμβολα κομματιών (♘f3), ισοπαλία γραμμένη ½ ή αόρατα σημάδια από σελίδες.', en: 'Ctrl+V on the board opens a game or a position, also with piece symbols (♘f3), a draw written as ½ or invisible signs from web pages.' } },
+          { kind: 'improved', title: { el: 'Συντομεύσεις σε κάθε πληκτρολόγιο', en: 'Shortcuts on every keyboard' }, desc: { el: 'Δουλεύουν και με ελληνικό, ρωσικό ή ουκρανικό πληκτρολόγιο.', en: 'They work with a Greek, Russian or Ukrainian keyboard too.' } },
+          { kind: 'fix', title: { el: 'Μηχανή', en: 'Engine' }, desc: { el: 'Τέλος το ψεύτικο «η μηχανή έκλεισε» όταν αλλάζεις γρήγορα θέση.', en: 'No more false “engine closed” when you change positions quickly.' } },
         ],
       },
       {
-        category: 'app',
-        title: { el: 'Εφαρμογή & Διορθώσεις', en: 'App & Fixes' },
+        category: 'speed',
+        title: { el: 'Πιο γρήγορο παντού', en: 'Faster everywhere' },
         items: [
-          {
-            kind: 'new',
-            title: { el: 'Κινήσεις με το πληκτρολόγιο', en: 'Type moves with the keyboard' },
-            fromUsers: true,
-            desc: {
-              el: 'Γράφεις Nf3, exd4 ή e2e4, ένα βελάκι δείχνει την κίνηση στη σκακιέρα και με Enter παίζεται. Ανοίγει από το μενού «Προβολή», από το κουμπί με το πληκτρολόγιο στα bots, στον φίλο και στα ανοίγματα, ή από τις Ρυθμίσεις, και ισχύει για κάθε σκακιέρα. Αν γράψεις όσο σκέφτεται ο αντίπαλος, η κίνηση περιμένει τη σειρά σου.',
-              en: 'Write Nf3, exd4 or e2e4: an arrow shows the move on the board and Enter plays it. Turn it on in the View menu, with the keyboard button in games with bots and friends and in the openings, or in Settings, and it works on every board. A move written while your opponent is thinking waits for your turn.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Μαύρο θέμα για οθόνες AMOLED', en: 'Black theme for AMOLED screens' },
-            fromUsers: true,
-            desc: {
-              el: 'Καθαρό μαύρο (#000000) με γκρι στη θέση του γαλάζιου: το διαλέγεις στις Ρυθμίσεις. Και στο σκούρο θέμα, τα κουμπιά και η τωρινή κίνηση διαβάζονται πιο εύκολα.',
-              en: 'Pure black (#000000) with grey in the place of blue: choose it in Settings. In the Dark theme, too, the buttons and the current move are easier to read.',
-            },
-          },
-          {
-            kind: 'new',
-            title: { el: 'Πορτογαλικά Βραζιλίας (@DarcioAlberico) & πλήρεις μεταφράσεις', en: 'Brazilian Portuguese (@DarcioAlberico) & complete translations' },
-            desc: {
-              el: 'Η ενδέκατη γλώσσα του Ruru, μαζί με μαθήματα, ονόματα ανοιγμάτων και σχόλια Coach. Αποκαταστάθηκαν ελλείποντες τόνοι σε 6 γλώσσες και ολοκληρώθηκαν όλες οι μεταφράσεις του Οδηγού στις 11 γλώσσες.',
-              en: 'The eleventh language of Ruru, including lessons, opening names and Coach comments. Missing accents were restored in 6 languages and all remaining Guide texts were translated across all 11 languages.',
-            },
-          },
-          {
-            kind: 'improved',
-            title: { el: 'Πιο ομαλή σκακιέρα και πιο εύκολο πέρασμα στις παρτίδες', en: 'A smoother board and easier browsing of games' },
-            desc: {
-              el: 'Το κομμάτι ακολουθεί το ποντίκι χωρίς κολλήματα, η δεξιά στήλη μεγαλώνει όσο θέλεις, και με Ctrl+↓ και Ctrl+↑ πας στην επόμενη και στην προηγούμενη παρτίδα.',
-              en: 'The piece follows the mouse without stutter, the right column can be as wide as you like, and Ctrl+↓ and Ctrl+↑ go to the next and the previous game.',
-            },
-          },
-          {
-            kind: 'fix',
-            title: { el: 'Επικόλληση, πληκτρολόγιο και παλιά αρχεία', en: 'Pasting, keyboard and old files' },
-            desc: {
-              el: 'Το Ctrl+V στη σκακιέρα ανοίγει παρτίδα ή θέση, και οι κινήσεις με σύμβολα κομματιών (♘f3) διαβάζονται σωστά. Οι συντομεύσεις δουλεύουν και με ελληνικό, ρωσικό ή ουκρανικό πληκτρολόγιο. Παλιά αρχεία PGN με ευρωπαϊκά ή ρωσικά ονόματα δείχνουν τα σωστά γράμματα, αρχεία χωρίς ετικέτες ανοίγουν κι αυτά, και ένα λάθος σε μια σελίδα δεν αδειάζει πια όλο το παράθυρο.',
-              en: 'Ctrl+V on the board opens a game or a position, and moves with piece symbols (♘f3) are read correctly. Shortcuts also work with a Greek, Russian or Ukrainian keyboard. Old PGN files with European or Russian names show the right letters, files without tags open too, and an error on one page no longer empties the whole window.',
-            },
-          },
-          {
-            kind: 'fix',
-            fromUsers: true,
-            title: { el: 'Σύνδεσμοι Chess.com UUID (#125, @Mycroft-47), PGN Unicode & μηνύματα σφάλματος', en: 'Chess.com UUID links (#125, @Mycroft-47), PGN Unicode & localized errors' },
-            desc: {
-              el: 'Αναγνωρίζονται σωστά οι νέοι σύνδεσμοι παρτίδων Chess.com με UUID (@Mycroft-47), καθαρίζονται αόρατοι/ειδικοί Unicode χαρακτήρες από επικόλληση PGN του Lichess, μεταφράστηκαν όλα τα εναπομείναντα μηνύματα σφάλματος του πυρήνα, οι κάρτες Βιβλιοθήκης δεν τεντώνουν πια (@vashisht-k) και το Feedback διευκρινίζει ότι το email είναι προαιρετικό.',
-              en: 'New Chess.com UUID game links are deduplicated properly (@Mycroft-47), invisible/special Unicode characters pasted from Lichess PGNs are sanitized cleanly, remaining core/server error messages are localized, Library cards no longer stretch (@vashisht-k) and Feedback clarifies that email is optional.',
-            },
-          },
+          { kind: 'improved', title: { el: 'Οι καρτέλες ανοίγουν αμέσως', en: 'Tabs open at once' }, desc: { el: 'Οι σελίδες πάνω πάνω ετοιμάζονται πριν τις πατήσεις. Στον ίδιο υπολογιστή η Βελτίωση ανοίγει σε 0,03 δευτερόλεπτα αντί για 0,33.', en: 'The pages at the top get ready before you press them. On the same computer Improve opens in 0.03 seconds instead of 0.33.' } },
+          { kind: 'improved', title: { el: 'Και τα παράθυρα', en: 'Windows too' }, desc: { el: 'Στην εφαρμογή για υπολογιστή, μια παρτίδα, μια βάση ή οι Ρυθμίσεις ανοίγουν σε δικό τους παράθυρο σε 0,1 με 0,2 δευτερόλεπτα αντί για μισό.', en: 'In the desktop app a game, a database or Settings opens in its own window in 0.1 to 0.2 seconds instead of half a second.' } },
+          { kind: 'improved', title: { el: 'Πιο γρήγορη εκκίνηση', en: 'A quicker start' }, desc: { el: 'Το Ruru ξεκινά περίπου μισό δευτερόλεπτο νωρίτερα.', en: 'Ruru starts about half a second sooner.' } },
+          { kind: 'improved', title: { el: 'Χωρίς άσπρη λάμψη', en: 'No white flash' }, desc: { el: 'Με σκούρο θέμα κάθε παράθυρο είναι σκούρο από την πρώτη στιγμή.', en: 'With a dark theme every window is dark from the first moment.' } },
+          { kind: 'fix', title: { el: 'Δεν παγώνει όσο εγκαθιστά', en: 'No freeze while it installs' }, desc: { el: 'Μια μηχανή ή ένα πακέτο αποσυμπιέζεται δίπλα στη δουλειά σου. Πριν, στην πρώτη εκκίνηση, όλα σταματούσαν για δύο δευτερόλεπτα.', en: 'An engine or a pack is unpacked beside your work. Before, at the first start, everything stopped for two seconds.' } },
+        ],
+      },
+      {
+        category: 'lang',
+        title: { el: 'Γλώσσες', en: 'Languages' },
+        items: [
+          { kind: 'new', title: { el: 'Πορτογαλικά Βραζιλίας (@DarcioAlberico)', en: 'Brazilian Portuguese (@DarcioAlberico)' }, desc: { el: 'Η ενδέκατη γλώσσα του Ruru: μενού, μαθήματα, ονόματα ανοιγμάτων, θέματα ασκήσεων και τα σχόλια του Coach.', en: 'The eleventh language of Ruru: menus, lessons, opening names, puzzle themes and the comments of the Coach.' } },
+          { kind: 'improved', title: { el: 'Ο Οδηγός σε 11 γλώσσες', en: 'The Guide in 11 languages' }, desc: { el: 'Μεταφράστηκαν όλα τα κείμενα του Οδηγού.', en: 'All texts of the Guide are translated.' } },
+          { kind: 'improved', title: { el: 'Μηνύματα στη γλώσσα σου', en: 'Messages in your language' }, desc: { el: 'Και τα μηνύματα λάθους βγαίνουν στη γλώσσα του παραθύρου.', en: 'Error messages, too, show in the language of the window.' } },
+          { kind: 'fix', title: { el: 'Τόνοι και γράμματα', en: 'Accents and letters' }, desc: { el: 'Μπήκαν στη θέση τους όσα έλειπαν σε έξι γλώσσες.', en: 'The missing ones are back in six languages.' } },
+        ],
+      },
+      {
+        category: 'fix',
+        title: { el: 'Άλλες διορθώσεις', en: 'Other fixes' },
+        items: [
+          { kind: 'fix', fromUsers: true, title: { el: 'Παρτίδες του Chess.com (#125, @Mycroft-47)', en: 'Chess.com games (#125, @Mycroft-47)' }, desc: { el: 'Όσες έχουν τον νέο τύπο link δεν χάνονται πια στην «Προετοιμασία» και δεν μπαίνουν δύο φορές.', en: 'Those with the new kind of link are no longer lost in “Prepare” and no longer come in twice.' } },
+          { kind: 'fix', title: { el: 'Ένα λάθος δεν αδειάζει το παράθυρο', en: 'One error does not empty the window' }, desc: { el: 'Αν μια σελίδα χαλάσει, οι άλλες δουλεύουν κανονικά.', en: 'If one page breaks, the others keep working.' } },
+          { kind: 'fix', title: { el: 'Τέλος στο ατελείωτο «Φόρτωση»', en: 'No endless “Loading”' }, desc: { el: 'Όταν έχει σβηστεί μια βάση ή μια προετοιμασία, το βλέπεις γραμμένο.', en: 'When a database or a preparation has been removed, the page says so.' } },
+          { kind: 'fix', title: { el: 'Ο Οδηγός μένει στην οθόνη', en: 'The Guide stays on the screen' }, desc: { el: 'Τα παραθυράκια του δεν βγαίνουν πια κάτω από την άκρη.', en: 'Its tips no longer go below the edge.' } },
+          { kind: 'fix', title: { el: 'Κάρτες στις Βάσεις (@vashisht-k)', en: 'Cards in the Library (@vashisht-k)' }, desc: { el: 'Δεν τεντώνονται πια όταν είναι λίγες.', en: 'They no longer stretch when there are only a few.' } },
+          { kind: 'improved', title: { el: 'Feedback', en: 'Feedback' }, desc: { el: 'Γράφει καθαρά ότι το email είναι προαιρετικό, μόνο για απάντηση.', en: 'It says clearly that the email is optional, only for a reply.' } },
+        ],
+      },
+      {
+        category: 'ai',
+        title: { el: 'Ruru Assistant, μόνο αν τον ανοίξεις', en: 'Ruru Assistant, only if you turn it on' },
+        items: [
+          { kind: 'new', title: { el: 'Κρυφός ώσπου να τον θελήσεις', en: 'Hidden until you want it' }, desc: { el: 'Δεν τον βλέπεις πουθενά πριν τον ανοίξεις από τις Ρυθμίσεις. Δουλεύει με δικό σου κλειδί ή με μοντέλο στον υπολογιστή σου (Ollama, LM Studio), και τότε δεν φεύγει τίποτα από αυτόν.', en: 'You do not see it anywhere before you turn it on in Settings. It works with your own key, or with a model on your computer (Ollama, LM Studio), and then nothing leaves it.' } },
+          { kind: 'new', title: { el: 'Ζήτα το με απλά λόγια', en: 'Ask in plain words' }, desc: { el: 'Ψάχνει στις βάσεις σου, εξηγεί θέσεις με τη μηχανή, ανοίγει βιβλία, φτιάχνει κοινές αναλύσεις, κουίζ, τουρνουά και ρεπερτόρια, ως 8 βήματα από μία πρόταση. Πριν σβήσει κάτι, ρωτά.', en: 'It searches your databases, explains positions with the engine, opens books and makes shared analyses, quizzes, tournaments and repertoires, up to 8 steps from one sentence. Before it deletes anything, it asks.' } },
+          { kind: 'new', title: { el: 'Προπονητής για τις παρτίδες σου', en: 'A coach for your games' }, desc: { el: 'Βρίσκει πού χάθηκε η τελευταία παρτίδα σου και πού έφυγες από το ρεπερτόριό σου, συγκρίνει ως 5 κινήσεις με Stockfish, Leela και Maia, και φτιάχνει ασκήσεις από τα λάθη σου.', en: 'It finds where your last game was lost and where you left your repertoire, compares up to 5 moves with Stockfish, Leela and Maia, and makes exercises from your own mistakes.' } },
+          { kind: 'new', title: { el: 'Πάνω στη σκακιέρα', en: 'On the board' }, desc: { el: 'Παίζει κινήσεις, βάζει βέλη, σχόλια και σύμβολα, αλλάζει χρώματα και ρυθμίσεις. Πριν δείξει δικές του ιδέες, ρωτά το Stockfish.', en: 'It plays moves, adds arrows, comments and symbols, and changes colours and settings. Before it shows ideas of its own, it asks Stockfish.' } },
+          { kind: 'new', title: { el: 'Από φωτογραφία παρτιδόφυλλου σε παρτίδα', en: 'From the photo of a scoresheet to a game' }, desc: { el: 'Με το «Απόκομμα οθόνης» ή με φωτογραφία, το AI που έχεις ορίσει αντιγράφει τις κινήσεις και το Ruru βρίσκει τη νόμιμη κίνηση για κάθε κουτάκι. Οι αβέβαιες σημειώνονται δίπλα στη φωτογραφία και τις διορθώνεις με ένα κλικ.', en: 'With the Screen Snip or with a photo, the AI you have set up copies the moves and Ruru finds the legal move for every box. Uncertain ones are marked next to the photo, and you put them right with one click.' } },
+          { kind: 'new', title: { el: 'Για τα βιβλία', en: 'For your books' }, desc: { el: 'Μεταφράζει τα σχόλια χωρίς να αλλάξει κίνηση και συμπληρώνει όσες δεν διαβάστηκαν, ελέγχοντας κάθε μία στη σκακιέρα.', en: 'It translates the comments without changing a move, and fills in the moves that could not be read, checking each one on the board.' } },
+          { kind: 'new', title: { el: 'Μίλα του', en: 'Speak to it' }, desc: { el: 'Το Whisper γράφει όσα λες, στον δικό σου υπολογιστή.', en: 'Whisper writes down what you say, on your own computer.' } },
+          { kind: 'new', title: { el: 'Σύνδεση για προγράμματα AI (MCP), ιδέα από R. L.', en: 'Connection for AI programs (MCP), an idea by R. L.' }, desc: { el: 'Ένα πρόγραμμα AI που υποστηρίζει MCP διαβάζει τις βάσεις σου, τη θέση στη σκακιέρα και τις μηχανές σου. Είναι κλειστή, μόνο για αυτόν τον υπολογιστή, με δικό της κλειδί, και για κάθε αλλαγή το Ruru ζητά την άδειά σου.', en: 'An AI program that supports MCP can read your databases, the position on the board and your engines. It is off by default, only for this computer, with a key of its own, and for every change Ruru asks for your permission.' } },
         ],
       },
     ],

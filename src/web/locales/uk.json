@@ -2193,5 +2193,9 @@
   "Commands: comment, variation, delete…": "Команди: коментар, варіант, видалення…",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Два способи працювати із шаховими книгами. «Вивчати книгу»: PDF або EPUB поруч із шахівницею, також скан. Натисніть на діаграму, і позицію буде розставлено. «Фрагмент» переносить ходи, які ви обведете, а «Імпорт сторінок» цілі сторінки, також партію, що триває на наступних. «Книга в базу даних»: уся книга стає базою даних, кожна партія з варіантами та коментарями. Найкраще з цифровими PDF і EPUB без DRM, експериментально зі сканами.",
   "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "PDF або EPUB поруч із шахівницею: позиції одним натисканням, ходи через «Фрагмент» або «Імпорт сторінок»",
+  "{n} changes": "Змін: {n}",
+  "{n} new": "нових: {n}",
+  "{n} improved": "покращень: {n}",
+  "{n} fixes": "виправлень: {n}",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Введення ходів з клавіатури: поле під дошкою (Nf3, exd4, e2e4). Для команд натисніть /"
 }

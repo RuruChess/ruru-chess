@@ -2193,5 +2193,9 @@
   "Commands: comment, variation, delete…": "Komutlar: yorum, varyant, silme…",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Satranç kitaplarınızı kullanmanın iki yolu. \"Kitap çalış\": tahtanın yanında bir PDF veya EPUB, taranmış kitaplar da olur. Bir diyagrama tıklayın, konum kurulur. \"Kesit\" çerçevelediğiniz hamleleri, \"Sayfa aktar\" ise tüm sayfaları getirir, sonraki sayfalarda süren bir oyunu da. \"Kitaptan veritabanına\": tüm kitap, her oyun varyantları ve yorumlarıyla bir veritabanına dönüşür. En iyi sonucu dijital PDF'ler ve DRM'siz EPUB'lar verir, taranmışlarda deneyseldir.",
   "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "Tahtanın yanında PDF veya EPUB: konumlar tek tıkla, hamleler \"Kesit\" veya \"Sayfa aktar\" ile",
+  "{n} changes": "{n} değişiklik",
+  "{n} new": "{n} yeni",
+  "{n} improved": "{n} iyileştirme",
+  "{n} fixes": "{n} düzeltme",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Hamleleri klavyeyle yaz: tahtanın altında bir kutu (Nf3, exd4, e2e4). Komutlar için / tuşuna bas"
 }

@@ -2193,5 +2193,9 @@
   "Commands: comment, variation, delete…": "Comandos: comentario, variante, borrar…",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Dos formas de usar tus libros de ajedrez. «Estudiar un libro»: un PDF o EPUB junto al tablero, también escaneado. Haz clic en un diagrama y se coloca la posición. «Recorte» trae las jugadas que enmarques, e «Importar páginas» páginas enteras, también una partida que sigue en las siguientes. «Libro a base de datos»: todo el libro se convierte en una base de datos, cada partida con sus variantes y comentarios. Ideal con PDF digitales y EPUB sin DRM, experimental con escaneados.",
   "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "PDF o EPUB junto al tablero: posiciones con un clic, jugadas con «Recorte» o «Importar páginas»",
+  "{n} changes": "{n} cambios",
+  "{n} new": "{n} nuevos",
+  "{n} improved": "{n} mejoras",
+  "{n} fixes": "{n} correcciones",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Escribir jugadas con el teclado: una casilla debajo del tablero (Nf3, exd4, e2e4). Para comandos pulsa /"
 }

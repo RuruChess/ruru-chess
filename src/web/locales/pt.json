@@ -4736,5 +4736,9 @@
   "Commands: comment, variation, delete…": "Comandos: comentário, variante, excluir…",
   "Two ways to use your chess books. “Study a book”: a PDF or EPUB beside the board, scanned books too. Click a diagram and the position is set up. “Snip” brings the moves you frame, and “Import pages” whole pages, also a game that goes on over the next pages. “Book to database”: the whole book becomes a database, every game with its variations and comments. Best with digital PDFs and DRM-free EPUBs, experimental with scanned ones.": "Duas formas de usar seus livros de xadrez. “Estudar um livro”: um PDF ou EPUB ao lado do tabuleiro, inclusive escaneado. Clique em um diagrama e a posição é montada. “Recorte” traz os lances que você marcar, e “Importar páginas” páginas inteiras, inclusive uma partida que continua nas páginas seguintes. “Livro para banco de dados”: o livro inteiro vira um banco de dados, cada partida com suas variantes e comentários. Funciona melhor com PDFs digitais e EPUBs sem DRM, e é experimental com os escaneados.",
   "PDF or EPUB beside the board: positions with a click, moves with “Snip” or “Import pages”": "PDF ou EPUB ao lado do tabuleiro: posições com um clique, lances com “Recorte” ou “Importar páginas”",
+  "{n} changes": "{n} mudanças",
+  "{n} new": "{n} novidades",
+  "{n} improved": "{n} melhorias",
+  "{n} fixes": "{n} correções",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Digitar lances com o teclado: uma caixa abaixo do tabuleiro (Nf3, exd4, e2e4). Para comandos, pressione /"
 }

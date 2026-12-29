@@ -3,23 +3,43 @@
  * and changes of each release in Greek & English, auto-opening once after an update.
  */
 import { Fragment, useEffect, useState } from 'react';
-import { CirclePlay, Database, GraduationCap, Monitor, Radio, Sparkles, Star, Target, Users, type LucideIcon } from 'lucide-react';
+import {
+  Bird,
+  BookOpen,
+  CirclePlay,
+  Database,
+  GitBranch,
+  GraduationCap,
+  Keyboard,
+  Languages,
+  Mic,
+  Monitor,
+  Radio,
+  Rocket,
+  Sparkles,
+  Star,
+  Target,
+  Trophy,
+  Users,
+  Wrench,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
 import {
   RELEASE_NOTES,
   findReleaseNote,
   latestReleaseVersion,
   notesSince,
-  shouldAutoShowReleaseNotes,
   type Localized,
   type NoteCategory,
   type NoteKind,
   type ReleaseNote,
 } from '../../core/releaseNotes.ts';
-import { L } from '../i18n.ts';
-import { OPEN_KEY, useApp } from '../store.ts';
+import { L, Lv } from '../i18n.ts';
+import { useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { openLink, useAppInfo } from './About.tsx';
-import type { GuideState } from './Guide.tsx';
+import { upgradedFrom } from './releaseNotesSeen.ts';
 import './releaseNotes.css';
 
 const t = (x: Localized) => (L(x.el, x.en));
@@ -31,6 +51,18 @@ const CATEGORY_ICON: Record<NoteCategory, LucideIcon> = {
   prep: Target,
   training: GraduationCap,
   app: Monitor,
+  bots: Bird,
+  games: Rocket,
+  voice: Mic,
+  cup: Trophy,
+  play: Users,
+  openings: GitBranch,
+  books: BookOpen,
+  board: Keyboard,
+  speed: Zap,
+  lang: Languages,
+  fix: Wrench,
+  ai: Sparkles,
 };
 
 const KIND_LABEL: Record<NoteKind, Localized> = {
@@ -38,9 +70,6 @@ const KIND_LABEL: Record<NoteKind, Localized> = {
   improved: { el: 'Βελτίωση', en: 'Improved' },
   fix: { el: 'Διόρθωση', en: 'Fix' },
 };
-
-/** Tab auto-opened after an update: the previous version the user had seen (null: unknown). */
-let upgradedFrom: string | null | undefined;
 
 export function ReleaseNotesWindow({ active }: { active: boolean }) {
   const info = useAppInfo();
@@ -56,7 +85,8 @@ export function ReleaseNotesWindow({ active }: { active: boolean }) {
 
   const note = findReleaseNote(selected);
   // after an update, show intermediate unseen versions below the current one (from 3.1: also 3.2.0)
-  const older = upgradedFrom !== undefined && note.version === findReleaseNote(info?.version).version ? notesSince(note.version, upgradedFrom) : [];
+  const from = upgradedFrom();
+  const older = from !== undefined && note.version === findReleaseNote(info?.version).version ? notesSince(note.version, from) : [];
 
   return (
     <div className="kb-wrap">
@@ -120,11 +150,44 @@ export function ReleaseNotesWindow({ active }: { active: boolean }) {
   );
 }
 
+/** How many changes a release has, and a button to each of its sections. */
+function Contents({ note }: { note: ReleaseNote }) {
+  const items = note.sections.flatMap((s) => s.items);
+  const of = (kind: NoteKind) => items.filter((i) => i.kind === kind).length;
+  const counts = [
+    [of('new'), Lv('{n} νέα', '{n} new', { n: of('new') })],
+    [of('improved'), Lv('{n} βελτιώσεις', '{n} improved', { n: of('improved') })],
+    [of('fix'), Lv('{n} διορθώσεις', '{n} fixes', { n: of('fix') })],
+  ] as const;
+  return (
+    <nav className="rn-toc" aria-label={L('Περιεχόμενα', 'Contents')}>
+      <p>
+        <b>{Lv('{n} αλλαγές', '{n} changes', { n: items.length })}</b>
+        {counts.map(([n, text]) => n > 0 && <span key={text}>{text}</span>)}
+      </p>
+      {note.sections.map((sec, i) => {
+        const Icon = CATEGORY_ICON[sec.category];
+        return (
+          <button key={i} type="button" className="rn-toc-b" onClick={() => document.getElementById(sectionId(note, i))?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+            <Icon size={15} aria-hidden />
+            {t(sec.title)}
+            <span className="tnum">{sec.items.length}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+const sectionId = (note: ReleaseNote, i: number) => `rn-${note.version}-${i}`;
+
 /** Developer note, highlights, and sections of a release. */
 function NoteBody({ note }: { note: ReleaseNote }) {
   const info = useAppInfo();
   return (
     <>
+      <Contents note={note} />
+
       {note.devNote && note.devNote.length > 0 && (
         <section className="kb-card rn-dev">
           <h2 className="rn-dev-h">{L('Λίγα λόγια από μένα', 'A few words from me')}</h2>
@@ -171,7 +234,7 @@ function NoteBody({ note }: { note: ReleaseNote }) {
         {note.sections.map((sec, sIdx) => {
           const Icon = CATEGORY_ICON[sec.category];
           return (
-            <section key={`${sec.category}-${sIdx}`} className="kb-card rn-sec-card">
+            <section key={`${sec.category}-${sIdx}`} id={sectionId(note, sIdx)} className="kb-card rn-sec-card">
               <h2 className="rn-sec-h">
                 <Icon size={17} className="rn-sec-ic" aria-hidden />
                 {t(sec.title)}
@@ -196,45 +259,4 @@ function NoteBody({ note }: { note: ReleaseNote }) {
       </div>
     </>
   );
-}
-
-/**
- * Whether there is an unread new release (for the badge dot on the "Releases / Patch Notes" tab).
- */
-export function useUnseenReleaseNotes(): boolean {
-  const settings = useApp((s) => s.settings);
-  const info = useAppInfo();
-  if (!settings || !info?.version || OPEN_KEY) return false;
-  const ui = (settings.ui ?? {}) as Record<string, unknown>;
-  if (ui.releaseNotesOff === true) return false;
-  const seen = typeof ui.releaseNotesSeen === 'string' ? ui.releaseNotesSeen : undefined;
-  const current = info.version.split('-')[0] || latestReleaseVersion();
-  return Boolean(current && seen !== current);
-}
-
-/**
- * Checks once on main window startup whether the user updated to a new version
- * and auto-opens the Patch Notes tab once.
- */
-export function useReleaseNotesAutoOpen(onOpen: () => void): void {
-  const settings = useApp((s) => s.settings);
-  const info = useAppInfo();
-  useEffect(() => {
-    if (!settings || !info?.version) return;
-    const ui = (settings.ui ?? {}) as Record<string, unknown>;
-    const seen = typeof ui.releaseNotesSeen === 'string' ? ui.releaseNotesSeen : undefined;
-    const off = ui.releaseNotesOff === true;
-    const guide = ui.guide as GuideState | undefined;
-    const guideWelcomeDone = Boolean(guide?.off || guide?.seen?.includes('welcome'));
-    const current = info.version.split('-')[0] || latestReleaseVersion();
-
-    if (shouldAutoShowReleaseNotes({ appVersion: info.version, seenVersion: seen, isPopup: Boolean(OPEN_KEY), off, guideWelcomeDone })) {
-      upgradedFrom = seen ?? null;
-      setUiLater({ releaseNotesSeen: current });
-      onOpen();
-    } else if (!seen && !OPEN_KEY && !off && !guideWelcomeDone) {
-      setUiLater({ releaseNotesSeen: current });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Boolean(settings), info?.version]);
 }
