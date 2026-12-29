@@ -1746,7 +1746,6 @@
   "Connect other AI programs (MCP)": "Подключить другие программы с ИИ (MCP)",
   "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "Программа с ИИ на этом компьютере (например, Claude или Cursor) может искать в твоих базах, спрашивать движки и видеть открытую доску, пока Ruru открыт. Она только читает: о любом изменении она спросит тебя здесь. То, что она читает, может быть отправлено компании, которая её делает.",
   "Copy settings": "Копировать настройки",
-  "Paste them into the MCP settings of the program (JSON).": "Вставь их в настройки MCP этой программы (JSON).",
   "Copy address": "Копировать адрес",
   "Copy key": "Копировать ключ",
   "New key": "Новый ключ",
@@ -2140,5 +2139,7 @@
   "The host sees what you answer.": "Хост видит, что ты отвечаешь.",
   "Live chess quiz for friends or a class: 4 options, or a move to find": "Живая шахматная викторина для друзей или класса: 4 варианта ответа или ход, который надо найти",
   "You see what each one answered": "Ты видишь, что ответил каждый",
-  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Создай вопрос с 4 вариантами или «найди ход» из любой позиции или из тактики. Друзья входят по ссылке без аккаунта и пробуют варианты на своей доске без движка. Ты видишь, что ответил каждый, вместе с его вариантом."
+  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Создай вопрос с 4 вариантами или «найди ход» из любой позиции или из тактики. Друзья входят по ссылке без аккаунта и пробуют варианты на своей доске без движка. Ты видишь, что ответил каждый, вместе с его вариантом.",
+  "Paste them into the MCP file of the program, next to what it already has, and open it again:": "Вставь их в файл MCP этой программы, рядом с тем, что в нём уже есть, и открой её снова:",
+  "Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.": "Потом напиши там, что тебе нужно, например: «Найди в Ruru партии, которые я проиграл в защите Каро-Канн»."
 }

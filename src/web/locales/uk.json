@@ -1746,7 +1746,6 @@
   "Connect other AI programs (MCP)": "Підключити інші програми зі ШІ (MCP)",
   "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "Програма зі ШІ на цьому комп’ютері (наприклад, Claude або Cursor) може шукати у твоїх базах, питати рушії та бачити відкриту дошку, поки Ruru відкритий. Вона лише читає: про будь-яку зміну вона запитає тебе тут. Те, що вона читає, може бути надіслане компанії, яка її робить.",
   "Copy settings": "Копіювати налаштування",
-  "Paste them into the MCP settings of the program (JSON).": "Встав їх у налаштування MCP цієї програми (JSON).",
   "Copy address": "Копіювати адресу",
   "Copy key": "Копіювати ключ",
   "New key": "Новий ключ",
@@ -2140,5 +2139,7 @@
   "The host sees what you answer.": "Хост бачить, що ти відповідаєш.",
   "Live chess quiz for friends or a class: 4 options, or a move to find": "Жива шахова вікторина для друзів або класу: 4 варіанти відповіді або хід, який треба знайти",
   "You see what each one answered": "Ти бачиш, що відповів кожен",
-  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Створи запитання з 4 варіантами або «знайди хід» з будь-якої позиції чи з тактики. Друзі заходять за посиланням без акаунта й пробують варіанти на власній дошці без рушія. Ти бачиш, що відповів кожен, разом із його варіантом."
+  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Створи запитання з 4 варіантами або «знайди хід» з будь-якої позиції чи з тактики. Друзі заходять за посиланням без акаунта й пробують варіанти на власній дошці без рушія. Ти бачиш, що відповів кожен, разом із його варіантом.",
+  "Paste them into the MCP file of the program, next to what it already has, and open it again:": "Встав їх у файл MCP цієї програми, поруч із тим, що там уже є, і відкрий її знову:",
+  "Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.": "Потім напиши там, що тобі потрібно, наприклад: «Знайди в Ruru партії, які я програв у захисті Каро-Канн»."
 }

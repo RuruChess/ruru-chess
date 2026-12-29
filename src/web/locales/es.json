@@ -1746,7 +1746,6 @@
   "Connect other AI programs (MCP)": "Conectar otros programas de IA (MCP)",
   "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "Un programa de IA en este ordenador (como Claude o Cursor) puede buscar en tus bases de datos, preguntar a los motores y ver el tablero abierto mientras Ruru esté abierto. Solo lee: para cualquier cambio te pregunta aquí. Lo que lee puede enviarse a la empresa que lo hace.",
   "Copy settings": "Copiar ajustes",
-  "Paste them into the MCP settings of the program (JSON).": "Pégalos en los ajustes MCP del programa (JSON).",
   "Copy address": "Copiar dirección",
   "Copy key": "Copiar clave",
   "New key": "Clave nueva",
@@ -2140,5 +2139,7 @@
   "The host sees what you answer.": "El anfitrión ve lo que respondes.",
   "Live chess quiz for friends or a class: 4 options, or a move to find": "Quiz de ajedrez en vivo para amigos o una clase: 4 opciones o una jugada que encontrar",
   "You see what each one answered": "Ves qué respondió cada uno",
-  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Crea una pregunta de 4 opciones o de encontrar la jugada desde cualquier posición o desde Táctica. Los amigos entran con un enlace y sin cuenta, y prueban variantes en su propio tablero sin motor. Ves qué respondió cada uno, con su variante."
+  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Crea una pregunta de 4 opciones o de encontrar la jugada desde cualquier posición o desde Táctica. Los amigos entran con un enlace y sin cuenta, y prueban variantes en su propio tablero sin motor. Ves qué respondió cada uno, con su variante.",
+  "Paste them into the MCP file of the program, next to what it already has, and open it again:": "Pégalos en el archivo MCP del programa, junto a lo que ya tenga, y vuelve a abrirlo:",
+  "Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.": "Después escribe allí lo que quieras, por ejemplo: «Busca en Ruru las partidas que perdí con la Caro-Kann»."
 }

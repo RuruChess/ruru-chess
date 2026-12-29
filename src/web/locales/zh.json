@@ -1746,7 +1746,6 @@
   "Connect other AI programs (MCP)": "连接其他 AI 程序 (MCP)",
   "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "这台电脑上的 AI 程序（例如 Claude 或 Cursor）可以在 Ruru 打开时搜索你的棋谱库、询问引擎并查看打开的棋盘。它只能读取：任何更改都会先在这里询问你。它读取的内容可能会发送给其开发公司。",
   "Copy settings": "复制设置",
-  "Paste them into the MCP settings of the program (JSON).": "将其粘贴到该程序的 MCP 设置中 (JSON)。",
   "Copy address": "复制地址",
   "Copy key": "复制密钥",
   "New key": "新密钥",
@@ -2140,5 +2139,7 @@
   "The host sees what you answer.": "主持人能看到你的答案。",
   "Live chess quiz for friends or a class: 4 options, or a move to find": "适合好友或班级的实时国际象棋问答：4 个选项，或找出一步棋",
   "You see what each one answered": "你能看到每个人的答案",
-  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "从任意局面或战术题创建四选一或找着法的题目。好友通过链接加入，无需账号，并在自己的棋盘上不借助引擎试走变化。你能看到每个人的答案及其变化。"
+  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "从任意局面或战术题创建四选一或找着法的题目。好友通过链接加入，无需账号，并在自己的棋盘上不借助引擎试走变化。你能看到每个人的答案及其变化。",
+  "Paste them into the MCP file of the program, next to what it already has, and open it again:": "把它们粘贴到该程序的 MCP 文件中（保留已有内容），然后重新打开该程序：",
+  "Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.": "然后在那里写下你想做的事，例如：“在 Ruru 中找出我用卡罗-卡恩防御输掉的对局”。"
 }

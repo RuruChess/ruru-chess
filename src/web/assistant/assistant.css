@@ -469,6 +469,11 @@ body:has(.ra-dock-root) .share-col .sa-chat > form.sa-row {
   align-items: center;
   gap: 8px;
 }
+.ras-mcp-where {
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
 
 .ras-input {
   width: 100%;

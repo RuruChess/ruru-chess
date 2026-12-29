@@ -78,6 +78,13 @@ export function McpHost() {
   );
 }
 
+/** Where each program keeps its MCP servers (its own menus, so in English). */
+const WHERE = [
+  ['Claude', 'Settings → Developer → Edit Config (claude_desktop_config.json)'],
+  ['Antigravity', 'Plugins → Installed → MCP Servers → Copy Config File Path (~/.gemini/config/mcp_config.json)'],
+  ['Cursor', '~/.cursor/mcp.json'],
+];
+
 export function McpSettings() {
   const toast = useApp((s) => s.toast);
   const [info, setInfo] = useState<McpInfo | null>(null);
@@ -104,14 +111,32 @@ export function McpSettings() {
       {info.enabled && (
         <>
           {command && (
-            <div className="ras-row">
-              <button onClick={() => void copy(JSON.stringify({ mcpServers: { 'ruru-chess': command } }, null, 2))}>
-                <Copy size={14} aria-hidden /> {L('Αντιγραφή ρυθμίσεων', 'Copy settings')}
-              </button>
-              <span className="muted small">
-                {L('Επικόλλησέ τες στις ρυθμίσεις MCP του προγράμματος (JSON).', 'Paste them into the MCP settings of the program (JSON).')}
-              </span>
-            </div>
+            <>
+              <div className="ras-row">
+                <button onClick={() => void copy(JSON.stringify({ mcpServers: { 'ruru-chess': command } }, null, 2))}>
+                  <Copy size={14} aria-hidden /> {L('Αντιγραφή ρυθμίσεων', 'Copy settings')}
+                </button>
+                <span className="muted small">
+                  {L(
+                    'Επικόλλησέ τες στο αρχείο MCP του προγράμματος, δίπλα σε όσα έχει ήδη, και άνοιξέ το ξανά:',
+                    'Paste them into the MCP file of the program, next to what it already has, and open it again:',
+                  )}
+                </span>
+              </div>
+              <ul className="ras-mcp-where muted small">
+                {WHERE.map(([program, place]) => (
+                  <li key={program}>
+                    <strong>{program}</strong>: {place}
+                  </li>
+                ))}
+              </ul>
+              <p className="muted small" style={{ margin: 0 }}>
+                {L(
+                  'Μετά γράψε εκεί τι θέλεις, για παράδειγμα: «Βρες στο Ruru τις παρτίδες που έχασα με Καρό-Καν».',
+                  'Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.',
+                )}
+              </p>
+            </>
           )}
           <div className="ras-row">
             <button onClick={() => void copy(info.url)}>

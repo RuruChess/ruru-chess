@@ -1746,7 +1746,6 @@
   "Connect other AI programs (MCP)": "Andere KI-Programme verbinden (MCP)",
   "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "Ein KI-Programm auf diesem Computer (zum Beispiel Claude oder Cursor) kann deine Datenbanken durchsuchen, die Engines befragen und das offene Brett sehen, solange Ruru geöffnet ist. Es liest nur: Für jede Änderung fragt es dich hier. Was es liest, kann an die Firma gesendet werden, die es herstellt.",
   "Copy settings": "Einstellungen kopieren",
-  "Paste them into the MCP settings of the program (JSON).": "Füge sie in die MCP-Einstellungen des Programms ein (JSON).",
   "Copy address": "Adresse kopieren",
   "Copy key": "Schlüssel kopieren",
   "New key": "Neuer Schlüssel",
@@ -2140,5 +2139,7 @@
   "The host sees what you answer.": "Der Gastgeber sieht, was du antwortest.",
   "Live chess quiz for friends or a class: 4 options, or a move to find": "Live-Schachquiz für Freunde oder eine Klasse: 4 Antworten oder ein Zug, den man finden muss",
   "You see what each one answered": "Du siehst, was jeder geantwortet hat",
-  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Erstelle eine Frage mit 4 Antworten oder „Finde den Zug“ aus jeder Stellung oder aus der Taktik. Freunde kommen per Link ohne Konto dazu und probieren Varianten auf einem eigenen Brett ohne Engine aus. Du siehst, was jeder geantwortet hat, mit seiner Variante."
+  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Erstelle eine Frage mit 4 Antworten oder „Finde den Zug“ aus jeder Stellung oder aus der Taktik. Freunde kommen per Link ohne Konto dazu und probieren Varianten auf einem eigenen Brett ohne Engine aus. Du siehst, was jeder geantwortet hat, mit seiner Variante.",
+  "Paste them into the MCP file of the program, next to what it already has, and open it again:": "Füge sie in die MCP-Datei des Programms ein, neben dem, was schon darin steht, und öffne es neu:",
+  "Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.": "Schreib dort dann, was du möchtest, zum Beispiel: „Finde in Ruru die Partien, die ich mit Caro-Kann verloren habe“."
 }

@@ -1746,7 +1746,6 @@
   "Connect other AI programs (MCP)": "Boshqa AI dasturlarini ulash (MCP)",
   "An AI program on this computer (such as Claude or Cursor) can search your databases, ask the engines and see the open board while Ruru is open. It only reads: for any change it asks you here. What it reads may be sent to the company that makes it.": "Bu kompyuterdagi AI dasturi (masalan, Claude yoki Cursor) Ruru ochiq turganida bazalaringizdan qidirishi, dvijoklardan so'rashi va ochiq taxtani ko'rishi mumkin. U faqat o'qiydi: har bir o'zgarish uchun sizdan shu yerda so'raydi. U o'qigan narsalar uni yaratgan kompaniyaga yuborilishi mumkin.",
   "Copy settings": "Sozlamalarni nusxalash",
-  "Paste them into the MCP settings of the program (JSON).": "Ularni dasturning MCP sozlamalariga joylashtiring (JSON).",
   "Copy address": "Manzilni nusxalash",
   "Copy key": "Kalitni nusxalash",
   "New key": "Yangi kalit",
@@ -2140,5 +2139,7 @@
   "The host sees what you answer.": "Mezbon nima javob berganingizni ko'radi.",
   "Live chess quiz for friends or a class: 4 options, or a move to find": "Do'stlar yoki sinf uchun jonli shaxmat viktorinasi: 4 variant yoki topiladigan yurish",
   "You see what each one answered": "Har kim nima javob berganini ko'rasiz",
-  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Istalgan pozitsiyadan yoki Taktikadan 4 variantli yoki yurishni topish savolini tuzing. Do'stlar havola orqali, hisobsiz kiradi va variantlarni o'z taxtasida dvigatelsiz sinaydi. Har kim nima javob berganini varianti bilan ko'rasiz."
+  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Istalgan pozitsiyadan yoki Taktikadan 4 variantli yoki yurishni topish savolini tuzing. Do'stlar havola orqali, hisobsiz kiradi va variantlarni o'z taxtasida dvigatelsiz sinaydi. Har kim nima javob berganini varianti bilan ko'rasiz.",
+  "Paste them into the MCP file of the program, next to what it already has, and open it again:": "Ularni dasturning MCP fayliga, undagi mavjud yozuvlar yoniga joylang va dasturni qayta oching:",
+  "Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.": "Keyin u yerda nima xohlashingizni yozing, masalan: “Ruru'da Karo-Kann bilan yutqazgan partiyalarimni top”."
 }
