@@ -306,7 +306,20 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     await leave();
   });
 
-  await check('Φωνή σε παρτίδα με τη μηχανή: δεν παίζει για τη μηχανή', async () => {
+  await check('Φωνή σε παρτίδα με τη μηχανή: δεν παίζει για τη μηχανή, και λέει τις κινήσεις της', async () => {
+    const { ui } = await ok('GET', '/api/settings');
+    await ok('PUT', '/api/settings', { ui: { ...ui, voiceSpeakOpponent: true } });
+    await page.reload();
+    await win().waitFor();
+    // only the phrases of the voice are started with a place and a length
+    await page.evaluate(() => {
+      const { start } = AudioBufferSourceNode.prototype;
+      window.phrases = [];
+      AudioBufferSourceNode.prototype.start = function (...when) {
+        if (when.length === 3) window.phrases.push(when[2]);
+        return start.apply(this, when);
+      };
+    });
     await newBoard();
     await win().locator('.bw-tb:has(.lucide-ellipsis)').click();
     await page.locator('.context-menu button', { hasText: 'Παίξε με μηχανή' }).click();
@@ -318,9 +331,16 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     await line('Δεν παίζεις εσύ τώρα');
     await waitFen(E4);
     await waitFen(E4E5);
+    // "it is not your move now", "e5"
+    await page.waitForFunction(() => window.phrases.length === 2);
+    const seconds = await page.evaluate(() => window.phrases);
+    assert(seconds[0] > 1 && seconds[1] > 0.4 && seconds[1] < 1, `οι φράσεις κράτησαν ${seconds.join(' και ')} δευτερόλεπτα`);
     await heard([move('g1f3', 'Nf3')]);
     await waitFen(FEN.nf3);
     await leave();
+    await ok('PUT', '/api/settings', { ui });
+    await page.reload();
+    await win().waitFor();
   });
 
   await check('Φωνή στην εξάσκηση στα λάθη: ίδια με το ποντίκι, τα βελάκια δεν κάνουν τίποτα', async () => {

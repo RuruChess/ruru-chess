@@ -1,5 +1,5 @@
 /**
- * Which of the recorded phrases (public/voice/moves.json, scripts/make-voice.py) say a chess move or ask about one, plus the
+ * Which of the recorded phrases (src/data/voice/moves.json, scripts/make-voice.py) say a chess move or ask about one, plus the
  * 8 calibration moves (one per file a to h from the starting position).
  */
 import { START_FEN } from '../chess.ts';
@@ -8,32 +8,26 @@ import { START_FEN } from '../chess.ts';
 export type VoicePrompt = 'no-moves' | 'not-now' | 'back' | 'back-again' | 'cancelled' | 'again';
 
 /**
- * The phrases that say a move, one after the other: "Nxf3+" is "knight takes f3" and "check". `has`: does this phrase exist?
- * A move that was not recorded as a whole is put together: "Nbd7" from "knight b to" and "d7", "Qh4e1" from single words.
+ * The phrases that say a move: "Nbxd7+" is "knight b takes d7" and "check". `has`: does this phrase exist? A move is one
+ * phrase, said in one breath. Only what hardly ever happens (three knights, two queens on one file) is put together.
  */
 export function moveClips(san: string, has: (clip: string) => boolean): string[] {
   const raw = san.trim().replace(/[!?]+$/, '');
-  const core = raw.replace(/[+#]+$/, '');
+  const move = raw.replace(/[+#]+$/, '').replace(/^0-0(-0)?$/, (castles) => castles.replaceAll('0', 'O'));
   const check = raw.endsWith('#') ? ['#'] : raw.endsWith('+') ? ['+'] : [];
-  if (/^[O0]-[O0](-[O0])?$/.test(core)) return [core.replaceAll('0', 'O'), ...check];
-  const m = /^([KQRBN]?)([a-h]?[1-8]?)(x?)([a-h][1-8])(?:=([QRBN]))?$/.exec(core);
+  if (has(move)) return [move, ...check];
+  const m = /^([QRBN])([a-h]?[1-8]?)(x?)([a-h][1-8])$/.exec(move);
   if (!m) return [];
-  const [, piece, from, takes, to, promoted] = m;
+  const [, piece, from, takes, to] = m;
   const first = `${piece}${from}${takes || '-'}`;
-  const move = has(piece + from + takes + to)
-    ? [piece + from + takes + to]
-    : has(first)
-      ? [first, to]
-      : [...(piece ? [`${piece}-`] : []), ...(from ? [from] : []), ...(takes ? ['x'] : from ? ['-'] : []), to];
-  return [...move, ...(promoted ? [`=${promoted}`] : []), ...check];
+  return [...(has(first) ? [first] : [`${piece}-`, from, takes || '-']), to, ...check];
 }
 
-/** "Did you mean bishop b4, or bishop d4? Say one, or two." (1 to 3 moves) */
+/** Asks about 1 to 3 moves: "d3. Yes, or no?" or "One, bishop b4. Two, bishop d4. Which one?" */
 export function askClips(sans: readonly string[], has: (clip: string) => boolean): string[] {
   const moves = sans.slice(0, 3).map((san) => moveClips(san, has)).filter((clips) => clips.length > 0);
-  if (!moves.length) return [];
-  const named = moves.flatMap((clips, i) => (i > 0 && i === moves.length - 1 ? ['or', ...clips] : clips));
-  return ['mean', ...named, ['yes-no', 'one-two', 'one-two-three'][moves.length - 1]];
+  if (moves.length < 2) return moves.flatMap((clips) => [...clips, 'yes-no']);
+  return [...moves.flatMap((clips, i) => [['one', 'two', 'three'][i], ...clips]), 'which'];
 }
 
 export interface CalibrationStep {

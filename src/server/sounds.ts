@@ -1,6 +1,7 @@
 /**
  * "Custom sounds": the user picks an audio file for move, capture, check, and checkmate (Settings -> Sound).
  * Files are stored in <app folder>\sounds (<kind>.bin + <kind>.type with their MIME type).
+ * And the voice that says the moves (src/web/speech.ts), from src/data: in public/ every package would hold it twice.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,7 +20,17 @@ function kindOf(k: string): string {
   return k;
 }
 
+const VOICE: Record<string, string> = { 'moves.json': 'application/json', 'moves.ogg': 'audio/ogg' };
+
 export function registerSounds(r: Router): void {
+  r.get('/api/voice/:file', (req) => {
+    const { file } = req.params;
+    if (!Object.hasOwn(VOICE, file)) throw new HttpError(404, 'Δεν υπάρχει ήχος');
+    req.res.writeHead(200, { 'Content-Type': VOICE[file], 'Cache-Control': 'no-cache' });
+    req.res.end(fs.readFileSync(new URL(`../data/voice/${file}`, import.meta.url)));
+    return HANDLED;
+  });
+
   r.post(
     '/api/sounds/custom/:kind',
     async (req) => {

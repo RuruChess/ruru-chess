@@ -381,6 +381,16 @@ async function main() {
     return path.dirname(files[0]);
   });
 
+  await check('Φωνή των κινήσεων: το αρχείο έχει όλες τις φράσεις', async () => {
+    const { clips } = await ok('GET', '/api/voice/moves.json');
+    const sound = await fetch(`${base}/api/voice/moves.ogg`);
+    const size = (await sound.arrayBuffer()).byteLength;
+    const end = Math.max(...Object.values(clips).map(([at, bytes]) => at + bytes));
+    assert(sound.headers.get('content-type') === 'audio/ogg' && size === end, `${size} bytes, οι φράσεις φτάνουν ως ${end}`);
+    assert((await api('GET', '/api/voice/README.md')).status === 404, 'δίνει και άλλα αρχεία');
+    return `${Object.keys(clips).length} φράσεις`;
+  });
+
   await check('Μηχανή (κίνηση σε 100 ms)', async () => {
     const e = await ok('GET', '/api/engines');
     if (!e.engines.length) return 'παραλείφθηκε: δεν υπάρχει μηχανή στον προσωρινό φάκελο';

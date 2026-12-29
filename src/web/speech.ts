@@ -1,6 +1,6 @@
 /**
  * The voice of the app: it says the moves of the opponent and asks about the moves the user speaks, always in English. It has
- * its own recorded phrases (public/voice, made with scripts/make-voice.py) and needs none of the system, whose only voice on
+ * its own recorded phrases (src/data/voice, made with scripts/make-voice.py) and needs none of the system, whose only voice on
  * a Greek Windows is Greek. The microphone of the spoken moves is muted while it speaks.
  */
 import { askClips, moveClips, type VoicePrompt } from '../core/assistant/speechMove.ts';
@@ -10,14 +10,18 @@ import { audioContext } from './sounds.ts';
 type Say = (has: (clip: string) => boolean) => string[];
 
 interface Voice {
-  /** all the phrases, one MP3 after the other */
+  /** all the phrases, one Ogg file after the other */
   data: ArrayBuffer;
   /** the first byte and the length of each */
   clips: Record<string, [number, number]>;
 }
 
-/** Between two phrases (seconds); none after "knight takes" and "knight b to". */
-const PAUSE = 0.1;
+/** The silence after a phrase (seconds). */
+function pause(clip: string, next = ''): number {
+  if (/[-x]$/.test(clip)) return 0; // "queen 4 to" and "e1"
+  if (/^[+#]$/.test(next)) return 0.04; // "check" is the end of the move
+  return /^(two|three|which|yes-no)$/.test(next) ? 0.25 : 0.1;
+}
 
 let voice: Promise<Voice | null> | null = null;
 /** counts what was said, so that something still loading knows that it is late */
@@ -30,8 +34,8 @@ let observer: ((speaking: boolean) => void) | null = null;
 
 function load(): Promise<Voice | null> {
   voice ??= Promise.all([
-    fetch('/voice/moves.json').then((r) => r.json() as Promise<Pick<Voice, 'clips'>>),
-    fetch('/voice/moves.mp3').then((r) => r.arrayBuffer()),
+    fetch('/api/voice/moves.json').then((r) => r.json() as Promise<Pick<Voice, 'clips'>>),
+    fetch('/api/voice/moves.ogg').then((r) => r.arrayBuffer()),
   ])
     .then(([{ clips }, data]) => ({ clips, data }))
     .catch(() => {
@@ -41,7 +45,7 @@ function load(): Promise<Voice | null> {
   return voice;
 }
 
-/** One phrase, without the silence that MP3 adds at its ends. */
+/** One phrase, without the silence at its ends. */
 async function decode(a: AudioContext, { data, clips }: Voice, clip: string) {
   const [at, bytes] = clips[clip];
   const buffer = await a.decodeAudioData(data.slice(at, at + bytes));
@@ -50,7 +54,7 @@ async function decode(a: AudioContext, { data, clips }: Voice, clip: string) {
   let to = x.length;
   while (from < to && Math.abs(x[from]) < 0.002) from++;
   while (to > from && Math.abs(x[to - 1]) < 0.002) to--;
-  return { buffer, from: from / buffer.sampleRate, length: (to - from) / buffer.sampleRate, pause: /[-x]$/.test(clip) ? 0 : PAUSE };
+  return { buffer, from: from / buffer.sampleRate, length: (to - from) / buffer.sampleRate };
 }
 
 function setSpeaking(on: boolean): void {
@@ -74,16 +78,17 @@ async function start(say: Say): Promise<void> {
     const a = audioContext();
     const v = a && (await load());
     if (a && v) {
-      const phrases = await Promise.all(say((clip) => clip in v.clips).map((clip) => decode(a, v, clip)));
+      const names = say((clip) => clip in v.clips);
+      const phrases = await Promise.all(names.map((clip) => decode(a, v, clip)));
       if (mine !== turn) return;
-      for (const { buffer, from, length, pause } of phrases) {
+      phrases.forEach(({ buffer, from, length }, i) => {
         const s = a.createBufferSource();
         s.buffer = buffer;
         s.connect(a.destination);
         s.start(a.currentTime + seconds, from, length);
         playing.push(s);
-        seconds += length + pause;
-      }
+        seconds += length + pause(names[i], names[i + 1]);
+      });
     }
   } catch {
     // no sound: the game goes on without it

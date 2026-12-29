@@ -5,7 +5,7 @@ import { PhraseListener } from '../../src/core/assistant/phraseListener.ts';
 import { CALIBRATION_STEPS, askClips, moveClips } from '../../src/core/assistant/speechMove.ts';
 import { Position } from '../../src/core/chess.ts';
 
-const recorded = JSON.parse(fs.readFileSync('public/voice/moves.json', 'utf8')) as { clips: Record<string, [number, number]> };
+const recorded = JSON.parse(fs.readFileSync('src/data/voice/moves.json', 'utf8')) as { clips: Record<string, [number, number]> };
 const has = (clip: string) => clip in recorded.clips;
 
 describe('the phrases of a move', () => {
@@ -14,20 +14,22 @@ describe('the phrases of a move', () => {
     expect(moveClips('e4', has)).toEqual(['e4']);
     expect(moveClips('Bxc6+', has)).toEqual(['Bxc6', '+']);
     expect(moveClips('exd5!?', has)).toEqual(['exd5']);
-    expect(moveClips('Rae1', has)).toEqual(['Ra-', 'e1']);
-    expect(moveClips('N1xd2', has)).toEqual(['N1x', 'd2']);
+    expect(moveClips('Rae1', has)).toEqual(['Rae1']);
+    expect(moveClips('Nbd7+', has)).toEqual(['Nbd7', '+']);
+    expect(moveClips('N1xd2', has)).toEqual(['N1xd2']);
+    expect(moveClips('Q4e1', has)).toEqual(['Q4-', 'e1']);
     expect(moveClips('Qa4xc6', has)).toEqual(['Q-', 'a4', 'x', 'c6']);
     expect(moveClips('Qh4e1#', has)).toEqual(['Q-', 'h4', '-', 'e1', '#']);
     expect(moveClips('O-O', has)).toEqual(['O-O']);
     expect(moveClips('0-0-0+', has)).toEqual(['O-O-O', '+']);
-    expect(moveClips('exd8=Q#', has)).toEqual(['exd8', '=Q', '#']);
+    expect(moveClips('exd8=Q#', has)).toEqual(['exd8=Q', '#']);
     expect(moveClips('what', has)).toEqual([]);
   });
 
   it('asks about 1 to 3 moves', () => {
-    expect(askClips(['d3'], has)).toEqual(['mean', 'd3', 'yes-no']);
-    expect(askClips(['Bb4', 'Bd4'], has)).toEqual(['mean', 'Bb4', 'or', 'Bd4', 'one-two']);
-    expect(askClips(['b4', 'd4', 'g4+'], has)).toEqual(['mean', 'b4', 'd4', 'or', 'g4', '+', 'one-two-three']);
+    expect(askClips(['d3'], has)).toEqual(['d3', 'yes-no']);
+    expect(askClips(['Bb4', 'Bd4'], has)).toEqual(['one', 'Bb4', 'two', 'Bd4', 'which']);
+    expect(askClips(['b4', 'd4', 'g4+'], has)).toEqual(['one', 'b4', 'two', 'd4', 'three', 'g4', '+', 'which']);
     expect(askClips([], has)).toEqual([]);
   });
 
@@ -42,7 +44,7 @@ describe('the phrases of a move', () => {
       pos.makeMove(pos.parseUci(uci));
     }
     for (const prompt of ['no-moves', 'not-now', 'back', 'back-again', 'cancelled', 'again']) expect(has(prompt), prompt).toBe(true);
-    const size = fs.statSync('public/voice/moves.mp3').size;
+    const size = fs.statSync('src/data/voice/moves.ogg').size;
     expect(Object.values(recorded.clips).reduce((end, [at, bytes]) => (at === end && bytes > 0 ? end + bytes : -1), 0)).toBe(size);
   });
 
@@ -212,15 +214,23 @@ describe('the voice', () => {
   });
 
   it('says a move and keeps the microphone muted until the end', async () => {
-    speech.speakMove('Nbd7+');
+    speech.speakMove('Q4e1+');
     expect(muted).toEqual([true]);
     await vi.advanceTimersByTimeAsync(1);
-    // no pause after "knight b to", a short one before "check"
-    expect(started.map((s) => [s.clip, s.at])).toEqual([['Nb-', 0], ['d7', 1], ['+', 2.1]]);
+    // no pause after "queen 4 to", a short one before "check"
+    expect(started.map((s) => [s.clip, s.at])).toEqual([['Q4-', 0], ['e1', 1], ['+', 2.04]]);
     await vi.advanceTimersByTimeAsync(3000);
     expect(muted).toEqual([true]);
     await vi.advanceTimersByTimeAsync(300);
     expect(muted).toEqual([true, false]);
+  });
+
+  it('waits a little longer before the next choice of a question', async () => {
+    speech.speakAskOptions(['Bb4+', 'Bd4']);
+    await vi.advanceTimersByTimeAsync(1);
+    const order = ['one', 'Bb4', '+', 'two', 'Bd4', 'which'];
+    expect(started.map((s) => s.clip)).toEqual(order);
+    expect(started.map((s) => Number(s.at.toFixed(2)))).toEqual([0, 1.1, 2.14, 3.39, 4.49, 5.74]);
   });
 
   it('queues the answer of the opponent after the move of the user, and drops it when something new is said', async () => {
