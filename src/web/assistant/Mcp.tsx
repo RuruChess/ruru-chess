@@ -82,7 +82,6 @@ export function McpHost() {
 const WHERE = [
   ['Claude', 'Settings → Developer → Edit Config (claude_desktop_config.json)'],
   ['Antigravity', 'Plugins → Installed → MCP Servers → Copy Config File Path (~/.gemini/config/mcp_config.json)'],
-  ['Cursor', '~/.cursor/mcp.json'],
 ];
 
 export function McpSettings() {
