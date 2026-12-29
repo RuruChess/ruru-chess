@@ -466,6 +466,35 @@ describe('Agent loop: anti-hallucination retry, confirmation cards & JSON repert
     expect(reply.confirmations?.[0]?.status).toBe('pending');
   });
 
+  it('verify_with_stockfish judges the move that led to a position of the open game', async () => {
+    const pgn = '1. f3 e5 2. g4 Nc6 *';
+    const [afterF3, afterE5, afterG4, afterNc6] = parseGames(pgn)[0].game.mainline().map((n) => n.fen);
+    const lines: Record<string, unknown> = {
+      [START_FEN]: { cp: 30, mate: null, san: ['e4'] },
+      [afterF3]: { cp: -40, mate: null, san: ['e5'] },
+      [afterE5]: { cp: -45, mate: null, san: ['Nc3'] },
+      [afterG4]: { cp: null, mate: -1, san: ['Qh4#'] },
+      [afterNc6]: { cp: -60, mate: null, san: ['Nc3'] },
+    };
+    const services = {
+      lib: { settings: { engines: [{ id: 'sf', name: 'Stockfish', path: 'sf' }], defaultEngine: 'sf' }, list: () => [] },
+      analysis: { evaluate: async (_id: string, fen: string) => ({ lines: [{ uci: [], cp: 0, mate: null, san: ['Ke2'], ...(lines[fen] as object) }] }) },
+      explorer: {},
+      human: {},
+      previews: new Map(),
+    } as unknown as AssistantServices;
+    const tool = createToolRegistry(services).get('verify_with_stockfish')!;
+    const last = async (fen: string, args = {}) => (await tool.execute({ fen, ...args }, { lang: 'en', seenFens: new Set(), confirmations: [], badges: [], board: { fen, pgn } } as ToolRunContext)).lastMove;
+    expect(await last(afterG4)).toEqual({ played: '2. g4', verdict: 'blunder', bestWas: 'Nc3', evalWhiteCpWithBest: -45, mateWhiteWithBest: null });
+    expect(await last(afterE5)).toEqual({ played: '1... e5', verdict: 'the best move' });
+    expect(await last(afterF3)).toMatchObject({ played: '1. f3', verdict: 'a good move', bestWas: 'e4' });
+    expect(await last(afterNc6)).toMatchObject({ played: '2... Nc6', verdict: 'blunder', bestWas: 'Qh4#' });
+    // the start, a position of another game, and a question about one move
+    expect(await last(START_FEN)).toBeUndefined();
+    expect(await last('4k3/8/8/8/8/8/4P3/4K3 w - - 0 1')).toBeUndefined();
+    expect(await last(afterG4, { searchmoves: ['Qh4'] })).toBeUndefined();
+  });
+
   it('annotates a repertoire chapter via strict JSON without altering moves', async () => {
     const dir = makeTempDir();
     const store = new AssistantConfigStore(dir);

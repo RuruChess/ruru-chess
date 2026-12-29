@@ -157,6 +157,25 @@ describe('Phase 1 Full-Hands Assistant: board & navigation tools', () => {
     expect((await draw.execute({ clearFirst: true }, makeCtx({ userMessage: 'σβήσε τα βελάκια' }))).ok).toBe(true);
   });
 
+  it('board_draw_shapes finds the squares of a move, and draws no arrow that its piece cannot go', async () => {
+    const draw = tools.get('board_draw_shapes')!;
+    const drawn = async (arrow: object, userMessage: string) => {
+      const ctx = makeCtx({ userMessage, badges: [{ name: 'verify_with_stockfish', labelEl: 'Stockfish', labelEn: 'Stockfish', ok: true }] });
+      const r = await draw.execute({ arrows: [arrow] }, ctx);
+      const action = ctx.uiActions[0];
+      return r.ok && action?.kind === 'draw_shapes' ? action.shapes.map((x) => [x.from, x.to].map((sq) => 'abcdefgh'[sq & 7] + ((sq >> 4) + 1)).join('')) : r.error;
+    };
+    const idea = 'show me the better move with an arrow';
+    expect(await drawn({ move: 'Nf3' }, idea)).toEqual(['g1f3']);
+    expect(await drawn({ from: 'e2', to: 'e4' }, idea)).toEqual(['e2e4']);
+    expect(await drawn({ from: 'c1', to: 'g5' }, idea)).toEqual(['c1g5']); // a plan: the pawn moves first
+    expect(await drawn({ from: 'e4', to: 'e5' }, idea)).toEqual(['e4e5']); // the next step of a plan
+    expect(await drawn({ from: 'c1', to: 'c5' }, idea)).toContain('the piece on c1 does not move to c5');
+    expect(await drawn({ move: 'Nf6' }, idea)).toContain('No valid arrows');
+    // the user wants exactly this
+    expect(await drawn({ from: 'c1', to: 'c5' }, 'draw an arrow from c1 to c5')).toEqual(['c1c5']);
+  });
+
   it('change_app_settings knows the real board themes and sends dark/light to the app theme', async () => {
     const set = tools.get('change_app_settings')!;
     // the web component cannot be loaded without a browser: its theme names are read from the source

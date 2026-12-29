@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { Position, START_FEN } from '../../core/chess.ts';
 import { mainlineText, parseGames } from '../../core/pgn.ts';
+import { moveNag, winningChances } from '../../core/review.ts';
 import type {
   AssistantToolBadge,
   AssistantUiAction,
@@ -19,7 +20,7 @@ import { createCoachTools } from './coachTools.ts';
 import { createDbAndOtbTools, noDb, resolveDb } from './dbOtbTools.ts';
 import { createTrainingPlayTools } from './trainingPlayTools.ts';
 import { createWatchTools } from './watchTools.ts';
-import { inferRepertoireSideFromPrompt, namesColour } from '../../core/assistant/verify.ts';
+import { inferRepertoireSideFromPrompt, namesColour, numberedMove } from '../../core/assistant/verify.ts';
 import type { TournamentStore } from '../tournaments.ts';
 import { langDisplayName } from '../../core/assistant/bookAi.ts';
 import { APP_LANGS, isAppLang, type AppLang } from '../../core/lang.ts';
@@ -106,6 +107,36 @@ export interface ToolRunContext {
 }
 
 /** Deterministic piece-square summary from a FEN so LLMs never misread FEN strings or hallucinate phantom pieces. */
+interface MoveBefore {
+  fen: string;
+  san: string;
+  played: string;
+  ply: number;
+}
+
+/** The move of the open game that led to a position, with the position before it. */
+function moveBefore(pgn: string | undefined, fen: string): MoveBefore | null {
+  const game = pgn ? parseGames(pgn)[0]?.game : undefined;
+  const line = game ? [game.root, ...game.mainline()] : [];
+  const ply = line.findIndex((n) => n.fen === fen);
+  return ply > 0 ? { fen: line[ply - 1].fen, san: line[ply].san, played: numberedMove(fen, line[ply].san), ply } : null;
+}
+
+type EvalLine = { cp: number | null; mate: number | null; san: string[] };
+
+/** What the full analysis of a game would say about one move. */
+function judgeMove(move: MoveBefore, before: EvalLine, after: EvalLine): Record<string, unknown> {
+  const mover = move.fen.split(' ')[1] === 'b' ? -1 : 1;
+  const lost = (worth: (l: EvalLine) => number) => mover * (worth(before) - worth(after));
+  const nag = moveNag(lost((l) => winningChances(l.cp, l.mate)), lost((l) => Math.max(-1000, Math.min(1000, evalToCp(l.cp, l.mate)))), move.ply);
+  const isBest = before.san[0] === move.san;
+  return {
+    played: move.played,
+    verdict: isBest ? 'the best move' : nag === 4 ? 'blunder' : nag === 2 ? 'mistake' : nag === 6 ? 'inaccuracy' : 'a good move',
+    ...(isBest ? {} : { bestWas: before.san[0], evalWhiteCpWithBest: before.cp, mateWhiteWithBest: before.mate }),
+  };
+}
+
 function describeBoardPieces(fen: string): { whitePieces: string[]; blackPieces: string[] } {
   const boardPart = fen.split(' ')[0] ?? '';
   const ranks = boardPart.split('/');
@@ -540,7 +571,8 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
       labelEn: 'Stockfish',
       schema: {
         name: 'verify_with_stockfish',
-        description: 'Verifies top moves and exact tactical evaluations (centipawns/mate + PV) using local Stockfish MultiPV.',
+        description:
+          'Verifies top moves and exact tactical evaluations (centipawns/mate + PV) using local Stockfish MultiPV. For a position of the open game it also judges the move that led to it (`lastMove`): "what was wrong with that move?".',
         parameters: {
           type: 'object',
           properties: {
@@ -579,10 +611,13 @@ export function createToolRegistry(services: AssistantServices): Map<string, Reg
           uciMoves ? Math.min(multipv, uciMoves.length) : multipv,
         );
         const over = pos.isCheckmate() ? 'checkmate' : pos.isStalemate() ? 'stalemate' : null;
+        const last = over || uciMoves || !u.lines.length ? null : moveBefore(ctx.board?.pgn, pos.fen());
+        const [before] = last ? (await analysis.evaluate(sf.id, last.fen, { depth: 13, movetime: 350 }, { UCI_ShowWDL: true }, false, 1)).lines : [];
         return {
           fen: pos.fen(),
           sideToMove: pos.turn === 0 ? 'white' : 'black',
           ...(over ? { gameOver: over } : {}),
+          ...(last && before ? { lastMove: judgeMove(last, before, u.lines[0]) } : {}),
           ...describeBoardPieces(pos.fen()),
           lines: u.lines.map((l) => ({
             move: l.san[0] ?? '',

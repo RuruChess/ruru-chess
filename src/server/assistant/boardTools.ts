@@ -4,7 +4,7 @@
  * against `Position` / `parseGames` / `textToNag` before emitting any `AssistantUiAction`.
  */
 import crypto from 'node:crypto';
-import { Position, START_FEN } from '../../core/chess.ts';
+import { BISHOP, KING, KNIGHT, PAWN, Position, QUEEN, ROOK, START_FEN, WHITE, moveFrom, moveTo } from '../../core/chess.ts';
 import { textToNag } from '../../core/nag.ts';
 import { parseGames } from '../../core/pgn.ts';
 import { parseVideoUrl } from '../../core/share.ts';
@@ -110,6 +110,32 @@ function parseSquare0x88(raw: string): number {
   const f = s.charCodeAt(0) - 97;
   const r = s.charCodeAt(1) - 49;
   return (r << 4) | f;
+}
+
+/** Could the piece on `from` ever go to `to` in one move? Other pieces are not in the way: an arrow may show a plan. */
+function canReach(pos: Position, from: number, to: number): boolean {
+  const piece = pos.board[from];
+  const files = Math.abs((to & 7) - (from & 7));
+  const up = (to >> 4) - (from >> 4);
+  const ranks = Math.abs(up);
+  const straight = files === 0 || ranks === 0;
+  const diagonal = files === ranks;
+  switch (piece & 7) {
+    case PAWN:
+      return (piece >> 3 === WHITE ? up > 0 : up < 0) && (files === 0 || (files === 1 && ranks === 1));
+    case KNIGHT:
+      return files * ranks === 2;
+    case BISHOP:
+      return diagonal;
+    case ROOK:
+      return straight;
+    case QUEEN:
+      return straight || diagonal;
+    case KING:
+      return ranks <= 1 && files <= 2;
+    default:
+      return true; // from an empty square: a step of a longer way
+  }
 }
 
 const PIECE_WORD_TO_LETTER: Record<string, string> = {
@@ -579,11 +605,12 @@ export function createBoardTools(): RegisteredTool[] {
               items: {
                 type: 'object',
                 properties: {
-                  from: { type: 'string', description: 'Origin square (a1-h8)' },
+                  move: { type: 'string', description: 'A legal move on the board now, like "Bxh3": its squares are found on their own' },
+                  from: { type: 'string', description: 'Origin square (a1-h8), for an arrow that is not such a move' },
                   to: { type: 'string', description: 'Target square (a1-h8)' },
                   color: { type: 'string', enum: ['green', 'red', 'yellow', 'blue'], description: 'Arrow color (default green)' },
                 },
-                required: ['from', 'to'],
+                required: [],
               },
               description: 'Arrows to draw on the board',
             },
@@ -610,15 +637,22 @@ export function createBoardTools(): RegisteredTool[] {
       execute: async (args, ctx) => {
         const shapes: Array<{ color: AssistantShapeColor; from: number; to: number }> = [];
         const invalid: string[] = [];
+        const pos = Position.fromFen(currentFenOf(ctx));
+        const ownIdea = Boolean(ctx.userMessage && picksOwnMoves(ctx.userMessage));
         if (Array.isArray(args.arrows)) {
           for (const a of args.arrows.slice(0, 20)) {
             if (!a || typeof a !== 'object') continue;
             const rec = a as Record<string, unknown>;
-            const from = parseSquare0x88(String(rec.from ?? ''));
-            const to = parseSquare0x88(String(rec.to ?? ''));
+            const named = typeof rec.move === 'string' && rec.move.trim();
+            const mv = named ? pos.parseSan(named) || pos.parseUci(named) : 0;
+            const from = mv ? moveFrom(mv) : parseSquare0x88(String(rec.from ?? ''));
+            const to = mv ? moveTo(mv) : parseSquare0x88(String(rec.to ?? ''));
             if (from < 0 || to < 0) {
-              invalid.push(`${rec.from}->${rec.to}`);
+              invalid.push(named ? `${named} is not a legal move here` : `${rec.from}->${rec.to}`);
               continue;
+            }
+            if (!mv && ownIdea && !canReach(pos, from, to)) {
+              return { ok: false, error: `Nothing was drawn: the piece on ${rec.from} does not move to ${rec.to}. For a move give its name, like {"move": "Bxh3"}.` };
             }
             shapes.push({ color: parseShapeColor(rec.color), from, to });
           }
@@ -640,7 +674,7 @@ export function createBoardTools(): RegisteredTool[] {
           return { ok: false, error: 'No valid arrows or squares provided.', invalid };
         }
         // Arrows the user did not spell out are the assistant's own ideas: an engine has to look at the position first
-        if (ctx.userMessage && picksOwnMoves(ctx.userMessage) && shapes.some((s) => s.from !== s.to) && !ctx.badges.some((b) => ENGINE_CHECKS.has(b.name))) {
+        if (ownIdea && shapes.some((s) => s.from !== s.to) && !ctx.badges.some((b) => ENGINE_CHECKS.has(b.name))) {
           return {
             ok: false,
             needsEngineCheck: true,
