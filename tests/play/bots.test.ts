@@ -1,7 +1,7 @@
 /** Playing against bots: move selection by taste, draws, results, repetition, thinking time, and the owls themselves. */
 import { describe, expect, it } from 'vitest';
 import { Position, START_FEN } from '../../src/core/chess.ts';
-import { acceptsDraw, addOutcome, avoidRepetition, isLimited, liking, limitNodes, lineScore, outcomeFor, pickBotMove, pickHuman, repetitions, styledMove, thinkMs, thinkStyle, weighted, type Taste } from '../../src/core/play/bots.ts';
+import { acceptsDraw, addOutcome, allowsRepetition, avoidRepetition, isLimited, liking, limitNodes, lineScore, outcomeFor, pickBotMove, pickHuman, repetitions, styledMove, thinkMs, thinkStyle, weighted, type Taste } from '../../src/core/play/bots.ts';
 import { bookMoves } from '../../src/core/play/openings.ts';
 import { LEELA_BOT, OWLS, customBot, nextRival, owl } from '../../src/core/play/owls.ts';
 import { clockMovetime, threatFen } from '../../src/web/play/session.ts';
@@ -232,6 +232,22 @@ describe('αποφυγή επανάληψης', () => {
     expect(avoidRepetition([{ uci: 'a1a2', score: -80, seen: 2 }, { uci: 'a1a3', score: -85, seen: 0 }], 12)).toBeNull();
     expect(avoidRepetition([{ uci: 'h5f7', score: 9990, seen: 0 }], 12)).toBeNull();
     expect(avoidRepetition([], 12)).toBeNull();
+  });
+
+  it('όποια κερδίζει δεν αφήνει ούτε τον βασιλιά που φεύγει από τα σαχ να κάνει την τρίτη επανάληψη', () => {
+    const game =
+      'e4 e5 Nc3 Nf6 Nf3 Bb4 a3 Bxc3 Qe2 Bd4 Nxd4 exd4 e5 Nd5 c4 Ne7 c5 O-O Qd3 Nbc6 Qe4 Ng6 d3 Re8 h4 Rxe5 Qxe5 Ngxe5 Bf4 d6 cxd6 Qxd6 f3 Bf5 Be2 Re8 O-O-O Qc5+ Kd2 Qa5+ Kc2 Qc5+ Kd2 Qa5+ Kc1';
+    const p = Position.fromFen(START_FEN);
+    const fens = [p.fen()];
+    for (const san of game.split(' ')) {
+      p.makeMove(p.parseSan(san));
+      fens.push(p.fen());
+    }
+    // the position after ...Qc5+ has been there only once: it is the one after Kd2 that would come for the third time
+    const draws = allowsRepetition(p.fen(), fens);
+    expect(draws('a5c5')).toBe(true);
+    expect(['e5d3', 'c6b4', 'a5a4'].filter(draws)).toEqual([]);
+    expect(allowsRepetition(START_FEN, [START_FEN])('e2e4')).toBe(false);
   });
 });
 

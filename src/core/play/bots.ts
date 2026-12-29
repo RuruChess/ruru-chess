@@ -309,16 +309,46 @@ export function repetitionKey(fen: string): string {
   return fen.split(' ').slice(0, 4).join(' ');
 }
 
+function countPositions(fens: string[]): Map<string, number> {
+  const n = new Map<string, number>();
+  for (const f of fens) n.set(repetitionKey(f), (n.get(repetitionKey(f)) ?? 0) + 1);
+  return n;
+}
+
 /** For a move (UCI) from `fen`: how many times the game (`fens`) has been in the position it leads to; -1: illegal. */
 export function timesSeen(fen: string, fens: string[]): (uci: string) => number {
-  const before = new Map<string, number>();
-  for (const f of fens) before.set(repetitionKey(f), (before.get(repetitionKey(f)) ?? 0) + 1);
+  const before = countPositions(fens);
   return (uci) => {
     const p = Position.fromFen(fen);
     const m = p.parseUci(uci);
     if (!m) return -1;
     p.makeMove(m);
     return before.get(repetitionKey(p.fen())) ?? 0;
+  };
+}
+
+/**
+ * For a move (UCI) from `fen`: can the game (`fens`) end in a draw by threefold repetition, with this move or with the
+ * reply to it? The side that gives check after check seldom repeats the position itself: the king that goes back does.
+ */
+export function allowsRepetition(fen: string, fens: string[]): (uci: string) => boolean {
+  const before = countPositions(fens);
+  const third = (p: Position) => (before.get(repetitionKey(p.fen())) ?? 0) > 1;
+  const possible = [...before.values()].some((n) => n > 1);
+  return (uci) => {
+    const p = Position.fromFen(fen);
+    const m = possible ? p.parseUci(uci) : 0;
+    if (!m) return false;
+    p.makeMove(m);
+    return (
+      third(p) ||
+      p.legalMoves().some((reply) => {
+        p.makeMove(reply);
+        const drawn = third(p);
+        p.unmakeMove();
+        return drawn;
+      })
+    );
   };
 }
 

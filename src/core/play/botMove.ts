@@ -3,7 +3,7 @@
  * `scripts/calibrate-bots.ts`, which measures the ratings.
  */
 import { Position } from '../chess.ts';
-import { cpOfResult, isLimited, keepAlive, limitNodes, lineScore, pickBotMove, pickHuman, sampleHuman, timesSeen, type BotLine, type BotSpec, type HumanChoice, type Rng } from './bots.ts';
+import { allowsRepetition, cpOfResult, isLimited, keepAlive, limitNodes, lineScore, pickBotMove, pickHuman, sampleHuman, type BotLine, type BotSpec, type HumanChoice, type Rng } from './bots.ts';
 import { bookMoves } from './openings.ts';
 
 /** A question to the server (in the calibration, to the engines directly). */
@@ -73,7 +73,7 @@ export async function botMove(bot: BotSpec, c: BotMoveInput, ask: Ask, rng: Rng 
   if (bot.human && c.human) {
     try {
       const r = await ask<{ moves: HumanChoice[]; winProb: number }>('/api/maia2/moves', { fen: c.fen, elo: bot.human.elo });
-      const seen = timesSeen(c.fen, c.fens);
+      const repeats = allowsRepetition(c.fen, c.fens);
       const { guard } = bot.human;
       const lines = guard && r.moves.length ? (await engine(c.fen, history)).lines : [];
       // winning is winning: mate or ten pawns ahead are the same
@@ -91,7 +91,7 @@ export async function botMove(bot: BotSpec, c: BotMoveInput, ask: Ask, rng: Rng 
       for (let pool = r.moves; pool.length; ) {
         const uci = pickHuman(pool, bot, c.fen, rng)!;
         // the side that is better does not go round in circles
-        if (!(r.winProb > 0.5 && seen(uci) > 1) && !(await loses(uci))) return { uci, score: cpOfResult(r.winProb), source: 'human' };
+        if (!(r.winProb > 0.5 && repeats(uci)) && !(await loses(uci))) return { uci, score: cpOfResult(r.winProb), source: 'human' };
         pool = pool.filter((m) => m.uci !== uci);
       }
       // the first moves of a game, which the network does not know: the engine, but no accidents
