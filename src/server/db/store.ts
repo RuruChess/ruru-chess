@@ -511,6 +511,13 @@ export class GameDatabase {
     this.speedCache = null;
   }
 
+  /** Size in bytes, with what is still in the journal (.kbdb-wal) and not in the file yet. */
+  bytes(): number {
+    const { page_count: pages } = this.prep('PRAGMA page_count').get() as { page_count: number };
+    const { page_size: size } = this.prep('PRAGMA page_size').get() as { page_size: number };
+    return pages * size;
+  }
+
   /** Game count (cached: count(*) is expensive on multi-million-game databases). */
   count(): number {
     if (this.growing) return this.growing.count + Math.max(0, this.maxId() - this.growing.maxId);

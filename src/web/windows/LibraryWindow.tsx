@@ -610,7 +610,9 @@ export function LibraryWindow() {
                   </div>
                   <div className="db-meta">
                     <span className="db-count">
-                      {job && job.kind === 'import' ? L('εισαγωγή…', 'importing…') : job && job.kind === 'convert' ? L('μετατροπή…', 'converting…') : `${fmtNum(db.games)} ${db.games === 1 ? L('παρτίδα', 'game') : L('παρτίδες', 'games')}`} · {fmtBytes(db.size)}
+                      {job && job.kind === 'import' ? L('εισαγωγή…', 'importing…') : job && job.kind === 'convert' ? L('μετατροπή…', 'converting…') : `${fmtNum(db.games)} ${db.games === 1 ? L('παρτίδα', 'game') : L('παρτίδες', 'games')}`}
+                      {/* (an empty database is 104 KB already: the size of a small one says nothing) */}
+                      {db.size >= 1024 * 1024 ? ` · ${fmtBytes(db.size)}` : ''}
                       {db.indexStale && !job ? ` · ${L('ευρετήριο σε αναμονή', 'index pending')}` : ''}
                     </span>
                     {badges.map((b) => (

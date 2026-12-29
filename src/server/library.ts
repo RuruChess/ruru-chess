@@ -347,16 +347,19 @@ export class Library {
           // games already inserted (the database can also be opened during import)
           const db = this.read(e.id).db;
           games = db.count();
+          size = db.bytes();
           format = db.format;
         } else if (!job || (job.kind !== 'import' && job.kind !== 'convert')) {
           const h = this.open.get(e.id);
           if (h) {
             games = h.db.count();
+            size = h.db.bytes();
             indexStale = h.db.getMeta('indexStale') === '1';
             format = h.db.format;
           } else {
             const db = new GameDatabase(e.file);
             games = db.count();
+            size = db.bytes();
             indexStale = db.getMeta('indexStale') === '1';
             format = db.format;
             db.close();
@@ -378,7 +381,10 @@ export class Library {
       file = path.resolve(file);
     }
     new GameDatabase(file, { create: true }).close();
-    const e: DbEntry = { id: idFor(file), name: dbName(file), file, kind: 'user', created: Date.now() };
+    // the list keeps what a file name cannot hold ("Ruy Lopez: …"), and the number that the file got if the name was taken
+    const number = dbName(file).slice(safeFileName(name).length);
+    const shown = name.replace(/\s+/g, ' ').trim().slice(0, 120);
+    const e: DbEntry = { id: idFor(file), name: chosen || !shown ? dbName(file) : shown + number, file, kind: 'user', created: Date.now() };
     this.entries.push(e);
     this.save();
     return e;
