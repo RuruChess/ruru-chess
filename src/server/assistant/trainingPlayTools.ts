@@ -788,7 +788,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'list_private_tournaments',
         description:
-          'Lists the user\'s local private tournaments (Swiss, Round-Robin, Knockout, Double Knockout) and saved classes/rosters. Optionally opens the Play -> Tournaments screen.',
+          'Lists the user\'s local private tournaments (Swiss, Round-Robin, Knockout, Double Knockout) and saved classes/rosters. The user starts the next round, enters results and reads pairings and standings on the Play -> Tournaments screen: open it with openTab for "next round", "enter results" or "who is leading".',
         parameters: {
           type: 'object',
           properties: {
