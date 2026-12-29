@@ -164,6 +164,8 @@ export const INSTALL_NOW_FALLBACK_ARGS = ['/SILENT', '/CLOSEAPPLICATIONS', '/SUP
 /** 100% silent install when user closes the app (no splash, no relaunch). */
 export const INSTALL_ON_CLOSE_ARGS = ['/VERYSILENT', '/CLOSEAPPLICATIONS', '/SUPPRESSMSGBOXES', '/NORESTART', '/NORELAUNCH'];
 
+const BLOCKED = 'Τα Windows δεν άφησαν τη νέα έκδοση να εγκατασταθεί (Έξυπνος έλεγχος εφαρμογών ή antivirus). Το Ruru που έχεις δουλεύει κανονικά. Δοκίμασε ξανά σε λίγες μέρες.';
+
 const SPLASH_LABELS: Record<AppLang, UpdateSplashMeta['labels']> = {
   en: {
     title: 'Updating Ruru Chess',
@@ -301,10 +303,12 @@ export function registerAbout(
 ): { syncStagedUpdate: () => void } {
   const downloads = path.join(appLocalDir(), '_downloads');
   const setupFile = (version: string) => path.join(downloads, `Ruru-Chess-Setup-${version}.exe`);
+  /** left by whoever tried to start the installer and could not (here, electron/main.cjs, electron/updater-splash.ps1) */
+  const blockedFile = (version: string) => `${setupFile(version)}.blocked`;
   // installers no longer needed (for the just-installed or older version); newer ones are kept, and partial downloads resume
   try {
     for (const f of fs.readdirSync(downloads)) {
-      const m = /^Ruru-Chess-Setup(?:-(\d+\.\d+\.\d+))?\.exe(?:\.part)?$/.exec(f);
+      const m = /^Ruru-Chess-Setup(?:-(\d+\.\d+\.\d+))?\.exe(?:\.part|\.blocked)?$/.exec(f);
       if (m && (!m[1] || !newer(m[1], VERSION))) fs.rmSync(path.join(downloads, f), { force: true });
     }
   } catch {
@@ -316,7 +320,13 @@ export function registerAbout(
   const emit = () => r.broadcast('update', state);
 
   const applyStage = (st: UpdateState) => {
-    if (autoUpdateEnabled()) {
+    if (fs.existsSync(blockedFile(st.version))) {
+      // not again at every close, where Windows would show its message each time: only when the user asks
+      stageInstaller(null);
+      st.stagedOnClose = false;
+      st.status = 'error';
+      st.error = BLOCKED;
+    } else if (autoUpdateEnabled()) {
       st.stagedOnClose = stageInstaller(setupFile(st.version), INSTALL_ON_CLOSE_ARGS);
     } else {
       stageInstaller(null);
@@ -332,10 +342,15 @@ export function registerAbout(
     } else {
       st.status = 'starting';
       st.stagedOnClose = false;
+      fs.rmSync(blockedFile(st.version), { force: true });
       if (hasHostCap('update-splash')) {
         runInstaller(setupFile(st.version), INSTALL_NOW_ARGS, updateSplashLabels(getLang(), st.version));
       } else {
-        runInstaller(setupFile(st.version), INSTALL_NOW_FALLBACK_ARGS);
+        runInstaller(setupFile(st.version), INSTALL_NOW_FALLBACK_ARGS, undefined, () => {
+          st.status = 'error';
+          st.error = BLOCKED;
+          emit();
+        });
       }
     }
     emit();

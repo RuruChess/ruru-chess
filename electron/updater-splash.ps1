@@ -392,6 +392,12 @@ try {
                 $state.instProc = [System.Diagnostics.Process]::Start($psiShell)
               }
             } catch {
+              # nothing was installed. If Windows did not let the file start (1223: the user said no to it), Ruru says so
+              # (src/server/about.ts). It opens again as it was.
+              if ($_.Exception.GetBaseException().NativeErrorCode -ne 1223) {
+                try { [System.IO.File]::WriteAllText($installer + '.blocked', '') } catch { }
+              }
+              if ($relaunchExe) { try { Start-Process -FilePath $relaunchExe } catch { } }
               & $enterError $lblError
             }
           }

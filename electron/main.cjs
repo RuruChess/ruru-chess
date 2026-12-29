@@ -1072,6 +1072,15 @@ function isValidSetupFile(file) {
   return typeof file === 'string' && /^Ruru-Chess-Setup-\d+\.\d+\.\d+\.exe$/.test(path.basename(file)) && fs.existsSync(file);
 }
 
+/** Windows did not let the installer start: the app says so next time and does not try again at every close (src/server/about.ts). */
+function markBlocked(file) {
+  try {
+    fs.writeFileSync(`${file}.blocked`, '');
+  } catch {
+    // the folder cannot be written: it tries again at the next close
+  }
+}
+
 /**
  * Arms (or disarms when `!file`) a verified installer to run silently on app quit, without closing windows.
  */
@@ -1625,15 +1634,33 @@ app.on('will-quit', (event) => {
   event.preventDefault();
 
   const fallbackDirect = (args) => {
-    const child = spawn(upd.file, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    const failed = () => {
+      if (upd.silentOnly) {
+        app.quit();
+        return;
+      }
+      void shell.openPath(upd.file).then((error) => {
+        if (error) {
+          markBlocked(upd.file);
+          app.relaunch();
+        }
+        app.quit();
+      });
+    };
+    let child;
+    try {
+      child = spawn(upd.file, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    } catch {
+      // Windows does not let the file start (Smart App Control, an antivirus): spawn throws at once
+      markBlocked(upd.file);
+      failed();
+      return;
+    }
     child.once('spawn', () => {
       child.unref();
       app.quit();
     });
-    child.once('error', () => {
-      if (upd.silentOnly) app.quit();
-      else void shell.openPath(upd.file).finally(() => app.quit());
-    });
+    child.once('error', failed);
   };
 
   if (!upd.silentOnly && silent && process.platform === 'win32' && upd.meta && fs.existsSync(SPLASH_SCRIPT)) {

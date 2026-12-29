@@ -332,16 +332,22 @@ export function openExternal(url: string): void {
 
 /**
  * Launches a new release installer (already verified with SHA-256). Under Electron, Electron starts it and then
- * quits the app so its files can be replaced. Without Electron, it starts from here and closes what it owns.
+ * quits the app so its files can be replaced. Without Electron, it starts from here and closes what it owns;
+ * `blocked` runs if it does not start.
  */
-export function runInstaller(file: string, args: string[], meta?: UpdateSplashMeta): void {
+export function runInstaller(file: string, args: string[], meta?: UpdateSplashMeta, blocked: () => void = () => {}): void {
   const msg: HostMessage = { type: 'run-update', url: file, args, ...(meta ? { meta } : {}) };
   if (process.env.RURU_ELECTRON === '1' && process.connected && typeof process.send === 'function') {
     process.send(msg);
     return;
   }
   if (windowDelegate?.(msg)) return;
-  spawn(file, args, { detached: true, stdio: 'ignore' }).unref();
+  // Windows may refuse the file (Smart App Control, an antivirus): then spawn throws at once
+  try {
+    spawn(file, args, { detached: true, stdio: 'ignore' }).once('error', blocked).unref();
+  } catch {
+    blocked();
+  }
 }
 
 /**

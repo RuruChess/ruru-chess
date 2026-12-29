@@ -125,6 +125,17 @@ begin
       ExpandConstant('{app}'), ExpandConstant('{app}\Ruru.ico'), 0, SW_SHOWMINNOACTIVE);
 end;
 
+// The app's own update window (electron/updater-splash.ps1) passes /NORELAUNCH too, since it opens Ruru.exe itself. It
+// keeps its settings in this file while it is open.
+function UpdateWindowIsOpen: Boolean;
+var
+  Found: TFindRec;
+begin
+  Result := FindFirst(AddBackslash(GetEnv('TEMP')) + 'ruru-updater-*.json', Found);
+  if Result then
+    FindClose(Found);
+end;
+
 function ShouldLaunchAfterInstall(ThroughNode: Boolean): Boolean;
 var
   I: Integer;
@@ -133,7 +144,7 @@ begin
   for I := 1 to ParamCount do
     if CompareText(ParamStr(I), '/NORELAUNCH') = 0 then
     begin
-      Result := False;
+      Result := ThroughNode and Blocked and UpdateWindowIsOpen;
       Exit;
     end;
 end;

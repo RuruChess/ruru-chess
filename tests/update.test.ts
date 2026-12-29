@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APP_LANGS } from '../src/core/lang.ts';
@@ -140,6 +141,21 @@ describe('αθόρυβη ενημέρωση Windows στο κλείσιμο (/VE
     } finally {
       off();
     }
+  });
+
+  it('runInstaller χωρίς Electron: αν το αρχείο δεν ξεκινήσει (Smart App Control), το μαθαίνει όποιος το ζήτησε', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-update-'));
+    const file = path.join(dir, 'Ruru-Chess-Setup-9.9.9.exe');
+    fs.writeFileSync(file, 'not a program');
+    try {
+      await new Promise<void>((resolve) => runInstaller(file, INSTALL_NOW_FALLBACK_ARGS, undefined, resolve));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('το σημάδι «δεν ξεκίνησε» έχει το ίδιο όνομα σε όσους το γράφουν και σε όποιον το διαβάζει', () => {
+    for (const f of ['electron/main.cjs', 'electron/updater-splash.ps1', 'src/server/about.ts']) expect(fs.readFileSync(path.resolve(f), 'utf8')).toContain('.blocked');
   });
 
   it('electron/updater-splash.ps1: υπάρχει, είναι pure ASCII + LF, έγκυρο PowerShell syntax και στο make-release.mjs', () => {
