@@ -655,7 +655,8 @@ export async function listGeminiModels(apiKey: string): Promise<{ ok: boolean; m
         if (!methods.includes('generateContent')) return false;
         const short = name.replace(/^models\//, '');
         if (!/^gemini-/i.test(short)) return false;
-        if (/embedding|aqa|imagen|veo|tts/i.test(short)) return false;
+        // for pictures, sound or robots: no chat with tools
+        if (/embedding|aqa|image|banana|veo|tts|transcribe|robotics|computer-use|customtools/i.test(short)) return false;
         return true;
       })
       .map((m) => String(m.name).replace(/^models\//, ''))

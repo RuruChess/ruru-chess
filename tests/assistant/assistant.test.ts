@@ -639,6 +639,8 @@ describe('Agent loop: anti-hallucination retry, confirmation cards & JSON repert
               { name: 'models/gemini-3.5-pro', supportedGenerationMethods: ['generateContent', 'countTokens'] },
               { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
               { name: 'models/gemini-embedding-001', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3-pro-image', supportedGenerationMethods: ['generateContent'] },
+              { name: 'models/gemini-3.5-transcribe', supportedGenerationMethods: ['generateContent'] },
             ],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -650,10 +652,8 @@ describe('Agent loop: anti-hallucination retry, confirmation cards & JSON repert
     expect(res.ok).toBe(true);
     expect(seenUrl).not.toContain('AIzaListModelsSecret99');
     expect(seenKeyHeader).toBe('AIzaListModelsSecret99');
-    expect(res.models).toContain('gemini-3.5-flash-lite');
-    expect(res.models).toContain('gemini-3.5-pro');
-    expect(res.models).not.toContain('text-embedding-004');
-    expect(res.models).not.toContain('gemini-embedding-001');
+    // only the ones that can hold a conversation
+    expect(res.models).toEqual(['gemini-3.5-pro', 'gemini-3.5-flash-lite']);
   });
 
   it('auto-emits up to 3 endgame drill cards from analyze_my_endgames and deduplicates open_endgame_drill', async () => {
