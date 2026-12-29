@@ -220,6 +220,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
           { kind: 'improved', title: { el: 'Πιο γρήγορη εκκίνηση', en: 'A quicker start' }, desc: { el: 'Το Ruru ξεκινά περίπου μισό δευτερόλεπτο νωρίτερα.', en: 'Ruru starts about half a second sooner.' } },
           { kind: 'improved', title: { el: 'Χωρίς άσπρη λάμψη', en: 'No white flash' }, desc: { el: 'Με σκούρο θέμα κάθε παράθυρο είναι σκούρο από την πρώτη στιγμή.', en: 'With a dark theme every window is dark from the first moment.' } },
           { kind: 'fix', title: { el: 'Δεν παγώνει όσο εγκαθιστά', en: 'No freeze while it installs' }, desc: { el: 'Μια μηχανή ή ένα πακέτο αποσυμπιέζεται δίπλα στη δουλειά σου. Πριν, στην πρώτη εκκίνηση, όλα σταματούσαν για δύο δευτερόλεπτα.', en: 'An engine or a pack is unpacked beside your work. Before, at the first start, everything stopped for two seconds.' } },
+          { kind: 'fix', title: { el: 'Κλείνω και ανοίγω αμέσως', en: 'Close it and open it at once' }, desc: { el: 'Το πρόγραμμα ανοίγει και όταν το παλιό παράθυρο δεν έχει κλείσει ακόμα τελείως. Πριν, αυτό το κλικ χανόταν.', en: 'The program opens even while the old window is still closing. Until now that click was lost.' } },
         ],
       },
       {
