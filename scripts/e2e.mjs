@@ -9,6 +9,7 @@
 // At the end, stops the server and deletes the temporary directory.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -632,6 +633,58 @@ async function main() {
     await dock.waitFor({ state: 'detached' });
     await page.locator('.tab', { hasText: 'Νέα παρτίδα' }).last().click();
     await onBoard().waitFor({ state: 'detached' });
+    await page.locator('.tab.active .tab-close').click();
+  });
+
+  await check('Παρτιδόφυλλο από φωτογραφία: μόνο με AI, αμφίβολη κίνηση, διόρθωση, άνοιγμα της παρτίδας', async () => {
+    const rows = [[1, 'e4', 'e5'], [2, 'Nf3', 'Nc6'], [3, 'Bb5', 'qx'], [4, 'Ba4', 'Nf6']];
+    let pictures = 0;
+    const ai = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        if (req.url === '/api/chat') pictures = JSON.parse(body).messages.at(-1).images.length;
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ message: { role: 'assistant', content: JSON.stringify({ headers: { White: 'Anna', Black: 'Boris' }, moves: rows }) }, models: [] }));
+      });
+    });
+    await new Promise((ok) => ai.listen(0, '127.0.0.1', ok));
+    const setAi = (on) => page.evaluate((b) => fetch('/api/assistant/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }), { enabled: on, provider: 'ollama', model: 'pretend', baseUrl: `http://127.0.0.1:${ai.address().port}` });
+    const more = () => win().getByTitle('Περισσότερα', { exact: true }).click();
+    const item = page.getByText('Παρτίδα από φωτογραφία παρτιδόφυλλου…');
+    try {
+      await keys('Control+n');
+      await waitFen(FEN.start);
+      await more();
+      await page.getByText('Αντιγραφή PGN').waitFor();
+      assert((await item.count()) === 0, 'το παρτιδόφυλλο φαίνεται χωρίς AI');
+      await page.keyboard.press('Escape');
+      await setAi(true);
+      await page.locator('.ra-launcher').waitFor();
+      await more();
+      await item.click();
+      const sheet = page.getByRole('dialog', { name: 'Παρτιδόφυλλο' });
+      const photo = await page.locator('.tab.active').screenshot();
+      await sheet.locator('input[type=file]').setInputFiles({ name: 'sheet.png', mimeType: 'image/png', buffer: photo });
+      await sheet.getByRole('button', { name: 'Διάβασε τις κινήσεις' }).click();
+      // the box "qx" is no move: marked, and chosen to be looked at
+      await sheet.getByText('στο χαρτί: qx').waitFor();
+      assert(pictures === 1, `στο AI πήγαν ${pictures} εικόνες`);
+      await sheet.getByLabel('Πληκτρολόγηση κίνησης').fill('a6');
+      await page.keyboard.press('Enter');
+      await sheet.getByText('Όλες οι κινήσεις ταιριάζουν').waitFor();
+      await sheet.getByRole('button', { name: 'Άνοιξε την παρτίδα' }).click();
+      await page.locator('.tab.active', { hasText: 'Anna' }).waitFor();
+      await keys('End');
+      await waitFen(FEN.nf6);
+    } finally {
+      await setAi(false);
+      ai.close();
+    }
+    await tabClose().click();
+    const ask = win().getByRole('dialog', { name: 'Παρτίδα' }).getByRole('button', { name: 'Όχι' });
+    await Promise.race([ask.click(), page.locator('.tab', { hasText: 'Anna' }).waitFor({ state: 'detached' })]);
+    await page.locator('.tab', { hasText: 'Anna' }).waitFor({ state: 'detached' });
     await page.locator('.tab.active .tab-close').click();
   });
 

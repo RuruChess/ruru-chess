@@ -22,6 +22,7 @@ import { getBookReaderToc, translateDatabaseComments } from './bookAi.ts';
 import { annotateRepertoireWithAi, buildVerifiedBrief, runAssistantTurn } from './agent.ts';
 import { AssistantConfigStore } from './config.ts';
 import { registerMcp } from './mcp.ts';
+import { readScoresheet } from './scoresheet.ts';
 import { MoveEars, wavSamples } from './moveEars.ts';
 import {
   listGeminiModels,
@@ -485,6 +486,18 @@ export function registerAssistant(
     } catch (err) {
       throw new HttpError(404, (err as Error).message);
     }
+  });
+
+  // The photo of a scoresheet: what is written in each box (core/scoresheet.ts makes the game out of it)
+  r.post('/api/assistant/scoresheet', async (req) => {
+    const pictures = ((req.body ?? {}) as { pictures?: unknown }).pictures;
+    const images = (Array.isArray(pictures) ? pictures : []).slice(0, 4).flatMap((p) => {
+      const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(p));
+      return m ? [{ mimeType: m[1], dataBase64: m[2] }] : [];
+    });
+    if (!images.length) throw new HttpError(400, 'Δεν στάλθηκε φωτογραφία.');
+    if (!configStore.isReady()) throw new HttpError(400, 'Ο Ruru Assistant δεν έχει ρυθμιστεί στις Ρυθμίσεις.');
+    return readScoresheet(configStore, images);
   });
 
   // 11. Translate comments & chapter titles in an existing database/book (Tree-Integrity Guarded)

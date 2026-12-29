@@ -3,9 +3,10 @@
  * (browser, YouTube, Kindle, Chessable, PDF, etc.) and sends it to the existing endpoints:
  * - Diagram -> POST /api/book/page-diagrams (?single=1 with full-detection fallback)
  * - Moves -> POST /api/book/snip-import (supports 1 to 8 sequential snips)
+ * - Scoresheet written by hand -> Scoresheet.tsx (only with the AI of the user)
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Crop, FileInput, Pencil, Plus, ScanSearch, Trash2 } from 'lucide-react';
+import { Crop, FileInput, Pencil, Plus, ScanSearch, ScanText, Trash2 } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
 import { api, onServerEvent } from '../api.ts';
 import { findDiagrams, type DetectedDiagram } from '../books/findDiagrams.ts';
@@ -13,6 +14,7 @@ import { L, language } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { Board } from './Board.tsx';
 import { setupProblem } from './GameDialogs.tsx';
+import { openScoresheet, useCanReadSheets } from './Scoresheet.tsx';
 import { Dialog } from './ui.tsx';
 
 const MAX_SNIPS = 8;
@@ -258,6 +260,7 @@ export function ScreenSnipHost() {
   const settings = useApp((s) => s.settings);
   const openTab = useApp((s) => s.openTab);
   const toast = useApp((s) => s.toast);
+  const canReadSheets = useCanReadSheets();
 
   const [snips, setSnips] = useState<CapturedSnip[]>([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -545,6 +548,21 @@ export function ScreenSnipHost() {
             <FileInput size={16} />
             {movesBusy ? progressLabel(movesBusy) : L('Κινήσεις -> Σκακιέρα', 'Moves -> Board')}
           </button>
+          {canReadSheets && (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              title={L('Κινήσεις γραμμένες με το χέρι', 'Moves written by hand')}
+              onClick={() => {
+                openScoresheet(snips.map((s) => `data:image/png;base64,${s.png}`));
+                closeDialog();
+              }}
+            >
+              <ScanText size={16} />
+              {L('Παρτιδόφυλλο -> Παρτίδα', 'Scoresheet -> Game')}
+            </button>
+          )}
           {movesBusy && (
             <button type="button" onClick={cancelMoves}>
               {L('Ακύρωση', 'Cancel')}

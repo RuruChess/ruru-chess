@@ -297,6 +297,12 @@ export function AssistantSettings() {
           '100% optional (opt-in). Ruru Chess works fully offline without AI. If you connect your own API key (such as free Gemini tier) or local Ollama, the key stays only on the local server and is never returned to the browser.',
         )}
       </p>
+      <p className="muted small" style={{ margin: 0 }}>
+        {L(
+          'Διαβάζει και φωτογραφίες από χειρόγραφα παρτιδόφυλλα: με το απόκομμα οθόνης ή από το μενού «Περισσότερα» της σκακιέρας.',
+          'It also reads photos of handwritten scoresheets: with the Screen Snip, or from the menu “More” of the board.',
+        )}
+      </p>
 
       <Field label={L('Πάροχος AI', 'AI Provider')}>
         <select

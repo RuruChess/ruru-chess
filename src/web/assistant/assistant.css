@@ -15,6 +15,11 @@
   pointer-events: auto;
 }
 
+/* (a dialog has its buttons in the same corner) */
+body:has(.modal-backdrop) .ra-launcher {
+  visibility: hidden;
+}
+
 .ra-launcher {
   display: inline-flex;
   align-items: center;

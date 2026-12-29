@@ -16,6 +16,7 @@ import { soundConfig } from '../sounds.ts';
 import { VideoEmbed } from '../components/VideoEmbed.tsx';
 import { PdfPanel } from '../books/PdfPanel.tsx';
 import { BookNotationView } from '../books/BookNotationView.tsx';
+import { openScoresheet, useCanReadSheets } from '../components/Scoresheet.tsx';
 import { ScreenSnipBoardButton, useRegisterBoardSnip } from '../components/ScreenSnip.tsx';
 import { withEvent } from '../books/studyDb.ts';
 import { useSocial } from '../social/social.ts';
@@ -1561,6 +1562,7 @@ export function BoardWindow({
     setMenu({ x, y, items });
   };
 
+  const canReadSheets = useCanReadSheets();
   const moreMenu = (e: React.MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu({
@@ -1583,6 +1585,7 @@ export function BoardWindow({
         { label: L('Αντιγραφή PGN', 'Copy PGN'), onClick: () => void copyText(ctrl.pgn(), 'PGN') },
         { label: L('Αντιγραφή FEN', 'Copy FEN'), onClick: () => void copyText(fen, 'FEN') },
         { label: L('Επικόλληση PGN / FEN', 'Paste PGN / FEN'), onClick: () => void paste() },
+        ...(canReadSheets ? [{ label: L('Παρτίδα από φωτογραφία παρτιδόφυλλου…', 'Game from a photo of a scoresheet…'), onClick: () => openScoresheet() }] : []),
         { heading: true, label: L('Εξαγωγή', 'Export') },
         { label: L('Εξαγωγή διαγράμματος (SVG)', 'Export diagram (SVG)'), onClick: () => void exportDiagram() },
         { label: L('Εκτύπωση παρτίδας…', 'Print game…'), onClick: () => void diagramSvg().then((svg) => printGame(ctrl.game, style, svg)) },

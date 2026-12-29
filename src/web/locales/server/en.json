@@ -497,5 +497,9 @@
   "Έφτασες το όριο της ημέρας στον πάροχο AI. Διάλεξε άλλο μοντέλο στις Ρυθμίσεις ή δοκίμασε αύριο. (HTTP 429)": "You reached today's limit of the AI service. Choose another model in Settings, or try again tomorrow. (HTTP 429)",
   "Ο πάροχος AI έχει πρόβλημα αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο. (HTTP {0})": "The AI service has a problem right now. Try again in a little while. (HTTP {0})",
   "Το πρόγραμμα AI σε αυτόν τον υπολογιστή δεν απαντά. Άνοιξέ το και δοκίμασε ξανά.": "The AI program on this computer does not answer. Open it and try again.",
-  "Δεν υπάρχει σύνδεση με τον πάροχο AI. Έλεγξε το internet και δοκίμασε ξανά.": "No connection to the AI service. Check your internet and try again."
+  "Δεν υπάρχει σύνδεση με τον πάροχο AI. Έλεγξε το internet και δοκίμασε ξανά.": "No connection to the AI service. Check your internet and try again.",
+  "Το μοντέλο που διάλεξες στις Ρυθμίσεις δεν διαβάζει εικόνες. Διάλεξε άλλο.": "The model that you chose in Settings does not read pictures. Choose another one.",
+  "Δεν διαβάστηκαν κινήσεις. Χρειάζεται μια καθαρή φωτογραφία, με όλο το παρτιδόφυλλο μέσα.": "No moves could be read. It takes a clear photo with the whole scoresheet in it.",
+  "Δεν στάλθηκε φωτογραφία.": "No photo was sent.",
+  "Ο Ruru Assistant δεν έχει ρυθμιστεί στις Ρυθμίσεις.": "Set up the Ruru Assistant in Settings first."
 }

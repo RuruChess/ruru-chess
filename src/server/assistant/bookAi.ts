@@ -97,7 +97,7 @@ function sleepMs(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-async function callJsonBatch(
+export async function callJsonBatch(
   configStore: AssistantConfigStore,
   systemPrompt: string,
   userPayload: string,

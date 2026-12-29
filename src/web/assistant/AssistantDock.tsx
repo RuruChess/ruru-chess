@@ -75,9 +75,9 @@ function renderTextWithMoveChips(
 export function AssistantDock() {
   const enabled = useAssistantStore((s) => s.enabled);
   useEffect(() => {
-    const read = ({ config }: { config: AssistantPublicConfig }) => useAssistantStore.setState({ enabled: config.enabled });
+    const read = ({ config, ready }: { config: AssistantPublicConfig; ready: boolean }) => useAssistantStore.setState({ enabled: config.enabled, ready });
     const off = onServerEvent('assistantConfig', read);
-    api.get<{ config: AssistantPublicConfig }>('/api/assistant/config').then(read, reportError);
+    api.get<{ config: AssistantPublicConfig; ready: boolean }>('/api/assistant/config').then(read, reportError);
     return off;
   }, []);
   return enabled ? <Dock /> : null;

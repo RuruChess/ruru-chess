@@ -309,6 +309,13 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
               en: 'You turn it on in Settings, otherwise you do not see it anywhere. Ask in plain words and it runs up to 8 chained steps with live progress: searches databases, explains positions with the engine, opens books in Book Study, creates Shared Analysis rooms with friend invites and auto Wise Owl quizzes, starts Night Flight, launches any of the 20 owl bots (including Blindfold) or builds a repertoire, and confirms deletions first. Works with your own key or locally (Ollama, LM Studio).',
             },
           },
+          {
+            kind: 'new',
+            title: { el: 'Από τη φωτογραφία ενός παρτιδόφυλλου σε παρτίδα', en: 'From the photo of a scoresheet to a game' },
+            desc: {
+              el: 'Με το απόκομμα οθόνης, ή με μια φωτογραφία από το μενού «Περισσότερα» της σκακιέρας, το AI που έχεις ρυθμίσει αντιγράφει τις χειρόγραφες κινήσεις και το Ruru βρίσκει τη νόμιμη κίνηση για κάθε κουτάκι, με ελληνικά, αγγλικά, γερμανικά, ισπανικά, ρωσικά και πολλά άλλα γράμματα κομματιών. Όσες κινήσεις δεν είναι σίγουρες φαίνονται σημαδεμένες δίπλα στη φωτογραφία και τις διορθώνεις με ένα κλικ.',
+              en: 'With the Screen Snip, or with a photo from the menu “More” of the board, the AI that you have set up copies the handwritten moves and Ruru finds the legal move for each box, with English, German, Spanish, Russian, Greek and many other piece letters. Moves that are not certain are marked next to the photo, and you put them right with one click.',
+            },
           },
           {
             kind: 'new',

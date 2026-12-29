@@ -19,6 +19,7 @@ import { Guide, restartGuide } from './components/Guide.tsx';
 import { FeedbackButton } from './components/FeedbackButton.tsx';
 import { HelpButton } from './components/HelpMenu.tsx';
 import { ReleaseNotesWindow, useReleaseNotesAutoOpen, useUnseenReleaseNotes } from './components/ReleaseNotes.tsx';
+import { ScoresheetHost } from './components/Scoresheet.tsx';
 import { ScreenSnipHost, ScreenSnipTopButton } from './components/ScreenSnip.tsx';
 import { SoundButton } from './components/SoundControl.tsx';
 import { setSoundConfig, soundConfig } from './sounds.ts';
@@ -433,6 +434,7 @@ export function App() {
         {SOCIAL && <SendFileDialog />}
         {SOCIAL && !OPEN_KEY && <SafetyDialogs />}
         <ScreenSnipHost />
+        <ScoresheetHost />
       </ErrorBoundary>
       <Toasts />
       <Guide />

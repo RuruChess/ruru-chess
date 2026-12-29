@@ -96,7 +96,8 @@ With a service on the internet (Google Gemini, OpenAI, Anthropic, OpenRouter or 
 - the position or game on the board, with its players, result and comments,
 - what the assistant looks up to answer you: for example games, names of players and statistics from your databases, or the names and sizes of your tournaments and classes,
 - when it looks for a book: the names of your books, and of up to 25 PDF or EPUB files on your computer (from the Desktop, Downloads, Documents and the folders you opened databases from) whose name or folder shows that they are about chess. The names of your other files are not sent, and neither are the files themselves,
-- if you choose the AI option for a book or a repertoire: its text, moves and comments, and pictures of its diagrams.
+- if you choose the AI option for a book or a repertoire: its text, moves and comments, and pictures of its diagrams,
+- if you ask it to read a scoresheet: the photo of the scoresheet, with the names on it.
 
 The service applies its own privacy policy and the terms of your account there, and may process the data outside the EU. With an AI program on your own computer, nothing leaves it. The chat is not saved and is gone when you close the window.
 
@@ -233,7 +234,8 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 - τη θέση ή την παρτίδα στη σκακιέρα, με τους παίκτες, το αποτέλεσμα και τα σχόλιά της,
 - όσα ψάχνει ο βοηθός για να σου απαντήσει: για παράδειγμα παρτίδες, ονόματα παικτών και στατιστικά από τις βάσεις σου, ή τα ονόματα και το μέγεθος των τουρνουά και των τάξεών σου,
 - όταν ψάχνει βιβλίο: τα ονόματα των βιβλίων σου και έως 25 αρχείων PDF ή EPUB του υπολογιστή σου (από την Επιφάνεια εργασίας, τις Λήψεις, τα Έγγραφα και τους φακέλους απ’ όπου άνοιξες βάσεις) που το όνομα ή ο φάκελός τους δείχνει ότι είναι για σκάκι. Τα ονόματα των άλλων αρχείων σου δεν στέλνονται, ούτε τα ίδια τα αρχεία,
-- αν διαλέξεις την επιλογή AI σε βιβλίο ή ρεπερτόριο: το κείμενο, τις κινήσεις και τα σχόλιά του, και εικόνες από τα διαγράμματά του.
+- αν διαλέξεις την επιλογή AI σε βιβλίο ή ρεπερτόριο: το κείμενο, τις κινήσεις και τα σχόλιά του, και εικόνες από τα διαγράμματά του,
+- αν του ζητήσεις να διαβάσει ένα παρτιδόφυλλο: τη φωτογραφία του, με τα ονόματα που γράφει.
 
 Η υπηρεσία εφαρμόζει τη δική της πολιτική απορρήτου και τους όρους του λογαριασμού σου εκεί, και μπορεί να επεξεργάζεται τα δεδομένα εκτός ΕΕ. Με πρόγραμμα AI στον υπολογιστή σου δεν φεύγει τίποτα. Η συζήτηση δεν αποθηκεύεται και χάνεται όταν κλείσεις το παράθυρο.
 
