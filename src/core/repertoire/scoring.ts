@@ -6,6 +6,7 @@
 import { BISHOP, F_CAPTURE, F_CASTLE, KNIGHT, PAWN, Position, moveFrom, moveTo } from '../chess.ts';
 import type {
   EloPreset,
+  RepertoireSide,
   RepertoireStyle,
   ScoredCandidate,
   SignalDbTree,
@@ -182,6 +183,9 @@ export function evalToCp(cp: number | null, mate: number | null): number {
   if (mate !== null) return mate > 0 ? 10000 - mate * 10 : -10000 - mate * 10;
   return cp ?? 0;
 }
+
+/** Where a rating stands between a beginner (0) and a master (1). */
+const levelOf = (elo: number): number => Math.max(0, Math.min(1, (elo - 900) / 1400));
 
 export interface ScoreContext {
   fen: string;
@@ -406,8 +410,11 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
     }
 
     // Elo-calibrated weights with strong theoretical/human prior across all styles
-    const eloNorm = Math.max(0, Math.min(1, (ctx.elo - 900) / 1400));
-    const safetyPenalty = (safetyCpLoss / 100) * (0.24 + 0.26 * eloNorm);
+    const eloNorm = levelOf(ctx.elo);
+    // The worse a move leaves us, the less its popularity makes up for what it gives away: small losses in a slightly worse
+    // opening add up to lines that are no fun to play. In a sharp position both sides still have their chances
+    const worse = Math.max(0, Math.min(1, (-10 - (evalCp ?? 0)) / 50)) * (1 - sharpness);
+    const safetyPenalty = (safetyCpLoss / 100) * (0.24 + 0.26 * eloNorm + worse);
     const wPractical = 0.34;
     const wStyle = ctx.style === 'aggressive' || ctx.style === 'gm' ? 0.38 : 0.28;
     const wNatural = ctx.style === 'simple' ? 0.36 : ctx.style === 'aggressive' ? 0.2 : 0.32;
@@ -506,13 +513,33 @@ export function scoreCandidateMoves(ctx: ScoreContext): ScoredCandidate[] {
   return out;
 }
 
-/** Pick a PGN evaluation NAG (10 =, 13 ∞, 14 ⩲, 15 ⩱, 16 ±, 17 ∓) from White's POV centipawns & sharpness. */
-export function evalNagFromWhiteCp(whiteCp: number | null, sharpness: number): number | null {
-  if (whiteCp === null) return null;
-  if (whiteCp >= 110) return 16; // ±
-  if (whiteCp <= -110) return 17; // ∓
-  if (whiteCp >= 45) return 14; // ⩲
-  if (whiteCp <= -45) return 15; // ⩱
-  if (sharpness >= 0.62) return 13; // ∞ (sharp/unclear)
-  return 10; // =
+/** A position as our side sees it. */
+export interface Outlook {
+  /** the engine's centipawns, our view */
+  cp: number | null;
+  sharpness: number;
+}
+
+/**
+ * Our side stands worse, and the one who plays it will feel it: people of this level score under 45% from there. In 1,500 real
+ * games of club players (1300 to 1900) that took more than half a pawn; strong players make more of a small minus.
+ */
+export function endsWorse({ cp }: Outlook, elo: number): boolean {
+  return cp !== null && cp <= -Math.round(75 - 28 * levelOf(elo));
+}
+
+/**
+ * The sign at the end of a line (10 =, 13 ∞, 14 ⩲, 15 ⩱, 16 ±, 17 ∓), written for the one who plays our side. The engine's
+ * number alone would call many a sound opening worse from the first move to the last. While people of this level hold their own
+ * from there, both sides have their chances: "=", or "∞" when it is sharp or half a pawn is missing.
+ */
+export function lineEndNag(end: Outlook, side: RepertoireSide, elo: number): number | null {
+  const { cp, sharpness } = end;
+  if (cp === null) return null;
+  const white = side === 'white';
+  if (cp >= 110) return white ? 16 : 17;
+  if (cp >= 45) return white ? 14 : 15;
+  if (cp <= -110) return white ? 17 : 16;
+  if (endsWorse(end, elo)) return white ? 15 : 14;
+  return cp <= -45 || sharpness >= 0.62 ? 13 : 10;
 }

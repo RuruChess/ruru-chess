@@ -7,6 +7,8 @@
  *   are evaluated accurately rather than blindly dropped for being #4-#5 by 10cp.
  * - Mistake punishments run 2-4 ply quiescence until tactically settled; low-Elo opponent blunders are demoted
  *   to punishment sidelines so the sound main move remains the chapter mainline.
+ * - The lines are for the one who plays our side: a line does not end while our side is worse, and the sign at its end comes
+ *   from a longer search and is meant for people of this level.
  */
 import { BLACK, F_CAPTURE, Position, START_FEN, WHITE, moveFrom, moveTo } from '../chess.ts';
 import { Game, type GameNode, type Shape } from '../game.ts';
@@ -14,7 +16,15 @@ import { normalizeSearchText } from '../otb.ts';
 import { writeGame } from '../pgn.ts';
 import { verifyAnnotationAtNode } from './audit.ts';
 import { isPositionUnsettled } from './facts.ts';
-import { combineOpponentDistribution, evalNagFromWhiteCp, evalToCp, scoreCandidateMoves, type OpponentReply } from './scoring.ts';
+import {
+  combineOpponentDistribution,
+  endsWorse,
+  evalToCp,
+  lineEndNag,
+  scoreCandidateMoves,
+  type OpponentReply,
+  type Outlook,
+} from './scoring.ts';
 import { specialistMoveBonus } from './specialists.ts';
 import {
   presetForElo,
@@ -194,8 +204,10 @@ interface TreeNode {
   replyMeta?: OpponentReply;
   oppMistake?: 'dubious' | 'mistake';
   children: TreeNode[];
-  evalWhiteCp?: number | null;
-  sharpness?: number;
+  /** where a line ends: how our side stands there */
+  end?: Outlook;
+  /** a line that ends here because the same position goes on elsewhere in the chapter */
+  transposes?: boolean;
 }
 
 const PIECE_VAL = [0, 1, 3, 3, 5, 9, 100];
@@ -245,6 +257,8 @@ function styleLabel(style: RepertoireStyle, lang: 'el' | 'en'): string {
 function annotateOurMoveClean(
   node: TreeNode,
   side: RepertoireSide,
+  elo: number,
+  lang: 'el' | 'en',
   isLeaf: boolean,
   parentWasMistake: boolean,
   ply: number,
@@ -254,6 +268,7 @@ function annotateOurMoveClean(
   const nags: number[] = [];
   const shapes: Shape[] = [];
   let emittedOnlyMove = false;
+  let comment = '';
 
   if (c) {
     // Strict □ ($7): only when Stockfish gap >= 120cp, non-obvious capture, low human prior (<35%), AND outside cooldown
@@ -274,14 +289,15 @@ function annotateOurMoveClean(
     }
 
     // Clean leaf evaluation NAG (=, ⩲, ⩱, ±, ∓, ∞)
-    if (isLeaf) {
-      const whiteCp = c.evalCp !== null ? (side === 'white' ? c.evalCp : -c.evalCp) : node.evalWhiteCp ?? null;
-      const evalNag = evalNagFromWhiteCp(whiteCp, c.sharpness);
+    if (node.transposes) {
+      comment = lang === 'el' ? 'Μεταπίπτει σε άλλη γραμμή του κεφαλαίου.' : 'Transposes to another line of this chapter.';
+    } else if (isLeaf) {
+      const evalNag = lineEndNag(node.end ?? { cp: c.evalCp, sharpness: c.sharpness }, side, elo);
       if (evalNag) nags.push(evalNag);
     }
   }
 
-  return { nags, shapes, comment: '', emittedOnlyMove };
+  return { nags, shapes, comment, emittedOnlyMove };
 }
 
 /**
@@ -375,6 +391,7 @@ function populateGameTree(
   parent: GameNode,
   tree: TreeNode,
   side: RepertoireSide,
+  elo: number,
   lang: 'el' | 'en',
   lastOnlyMovePly: number,
   mistakeOriginFen: string | undefined,
@@ -403,6 +420,8 @@ function populateGameTree(
       const ann = annotateOurMoveClean(
         child,
         side,
+        elo,
+        lang,
         isLeaf,
         tree.oppMistake === 'mistake',
         node.ply,
@@ -417,7 +436,7 @@ function populateGameTree(
       applyVerifiedAnnotation(node, parent.fen, child.uci, tree.uci, oppNags, [], '', stats);
     }
 
-    populateGameTree(game, node, child, side, lang, nextOnlyMovePly, nextMistakeOrigin, stats);
+    populateGameTree(game, node, child, side, elo, lang, nextOnlyMovePly, nextMistakeOrigin, stats);
   }
 }
 
@@ -716,8 +735,6 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       isOurs: true,
       chosen: chosenForBranch,
       children: [],
-      evalWhiteCp: best.evalCp !== null ? (req.side === 'white' ? best.evalCp : -best.evalCp) : null,
-      sharpness: best.sharpness,
     };
     node.children.push(child);
     return child;
@@ -1218,16 +1235,29 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     }
   };
 
+  /** Look at the end of a line, once and with a longer search: does our side stand worse there? */
+  const isWorseAt = async (our: TreeNode): Promise<boolean> => {
+    if (!our.end) {
+      const c = our.chosen;
+      const top = (await req.signals.stockfish?.(our.fen, 1, req.signal, undefined, true).catch(() => null))?.lines[0];
+      throwIfAborted(req.signal);
+      our.end = { cp: top ? -evalToCp(top.cp, top.mate) : (c?.evalCp ?? null), sharpness: c?.sharpness ?? 0.4 };
+    }
+    return endsWorse(our.end, req.elo);
+  };
+
   /**
    * Expand a single spine down to `targetMaxPly`, with:
    * - 2-4 ply punishment quiescence on opponent mistakes (never abrupt mid-tactic break),
-   * - quiescence extension (+4 plies max) when a normal line ends mid-tactic,
-   * - automatic demotion of low-Elo top-frequency opponent blunders to punishment sidelines so the sound move stays mainline.
+   * - quiescence extension (+6 plies max) when a normal line ends mid-tactic, or while our side is worse,
+   * - automatic demotion of low-Elo top-frequency opponent blunders to punishment sidelines so the sound move stays mainline,
+   * - an end where another move order reaches a position that goes on elsewhere in the chapter (`known`: positions after our moves).
    */
   const expandSpine = async (
     startOppNode: TreeNode,
     parentOurStart: TreeNode | undefined,
     targetMaxPly: number,
+    known: Map<string, TreeNode>,
     budgetState: { used: number; limit: number },
     collectSidelines: SidelineSeed[] | null,
     lineLabel: string,
@@ -1240,11 +1270,11 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     let preview = lineLabel;
     const hardQuiescePly = targetMaxPly + 6;
     let emergencyQuiesce = 0;
+    let goesOn = false;
 
-    while (curOpp && (budgetState.used < budgetState.limit || emergencyQuiesce < 2)) {
-      if (budgetState.used >= budgetState.limit) {
-        const prevUnsettled = Boolean(lastOur && isPositionUnsettled(lastOur.fen, lastOur.uci));
-        if (!prevUnsettled) break;
+    while (curOpp) {
+      if (budgetState.used >= budgetState.limit && !nextPrecomputed) {
+        if (!goesOn || emergencyQuiesce >= 3) break;
         emergencyQuiesce++;
       }
       throwIfAborted(req.signal);
@@ -1270,18 +1300,26 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
         break;
       }
 
-      // Check whether to stop or extend (including quiescence if position is mid-tactic or leaves a hanging capture!)
-      const reachedTarget = ourChild.plyFromRoot >= targetMaxPly;
-      const unsettledNow = ourChild.plyFromRoot < hardQuiescePly && isPositionUnsettled(ourChild.fen, ourChild.uci);
-      if (reachedTarget && !unsettledNow) break;
-      if (budgetState.used >= budgetState.limit && (!unsettledNow || emergencyQuiesce >= 2)) break;
+      const position = fen4(ourChild.fen);
+      if (known.get(position)?.children.length) {
+        ourChild.transposes = true;
+        break;
+      }
+      known.set(position, ourChild);
 
-      const wantBranches = collectSidelines !== null && !reachedTarget ? preset.maxRepliesPerNode : 1;
+      // Check whether to stop or extend: never mid-tactic or with a hanging capture, and not while our side is worse
+      const mayEnd = ourChild.plyFromRoot >= targetMaxPly || budgetState.used >= budgetState.limit;
+      if (mayEnd) {
+        goesOn = ourChild.plyFromRoot < hardQuiescePly && (isPositionUnsettled(ourChild.fen, ourChild.uci) || (await isWorseAt(ourChild)));
+        if (!goesOn) break;
+      }
+
+      const wantBranches = collectSidelines !== null && !mayEnd ? preset.maxRepliesPerNode : 1;
       const replies = await getOpponentReplies(ourChild, false, wantBranches);
       if (!replies.length) break;
 
       // Demote low-Elo top-frequency opponent blunders to punishment sidelines so the sound move remains mainline!
-      if (collectSidelines && !reachedTarget && replies.length > 1) {
+      if (collectSidelines && !mayEnd && replies.length > 1) {
         const blunderNodes: TreeNode[] = [];
         let mainOpp: TreeNode | null = null;
         let mainOur: TreeNode | null = null;
@@ -1353,6 +1391,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
   // Expand each dynamically planned chapter (in parallel across chapters when backed by a parallel Stockfish pool)
   const expandChapterPlan = async (plan: ChapterPlan): Promise<void> => {
     throwIfAborted(req.signal);
+    const known = new Map<string, TreeNode>();
 
     if (plan.kind === 'sidelines' && plan.oppNodes.length > 1) {
       // Split the Sidelines chapter budget across its grouped minor moves proportionally to prob^0.55
@@ -1369,6 +1408,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
           oppNode,
           plan.branchParentOur,
           plan.targetMaxPly,
+          known,
           branchBudget,
           branchSidelines,
           oppNode.san ?? plan.pathLabel,
@@ -1382,7 +1422,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
             const sideOpp = attachReply(topSeed.parentOur, topSeed.reply);
             if (sideOpp) {
               const sideTarget = Math.min(plan.targetMaxPly, topSeed.parentOur.plyFromRoot + Math.max(4, preset.minSidelinePlies - 2));
-              await expandSpine(sideOpp, topSeed.parentOur, sideTarget, branchBudget, null, topSeed.preview);
+              await expandSpine(sideOpp, topSeed.parentOur, sideTarget, known, branchBudget, null, topSeed.preview);
             }
           }
         }
@@ -1401,6 +1441,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       repNode,
       plan.branchParentOur,
       plan.targetMaxPly,
+      known,
       budgetState,
       queue,
       plan.pathLabel,
@@ -1430,7 +1471,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
 
       const nextCollect: SidelineSeed[] | null =
         depth < maxNestDepth && remaining >= minNeededForSideline * 2 ? [] : null;
-      await expandSpine(sideOpp, seed.parentOur, sideTargetPly, budgetState, nextCollect, seed.preview);
+      await expandSpine(sideOpp, seed.parentOur, sideTargetPly, known, budgetState, nextCollect, seed.preview);
       if (nextCollect?.length) {
         const capPerSub = isTournament ? 3 : 1;
         nextCollect.sort((a, b) => b.priority - a.priority);
@@ -1463,6 +1504,10 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
     for (const oppNode of plan.oppNodes) pruneUnansweredOpponentLeaves(oppNode, true);
     plan.oppNodes = plan.oppNodes.filter((n) => n.children.length > 0);
   }
+
+  // The sign at the end of every line comes from a longer search, not from the one that chose the move
+  const lineEnds = (node: TreeNode): TreeNode[] => (node.children.length ? node.children.flatMap(lineEnds) : node.isOurs && !node.transposes ? [node] : []);
+  await Promise.all(plans.flatMap((p) => p.oppNodes.flatMap(lineEnds)).map(isWorseAt));
 
   const validPlans = plans.filter((p) => p.oppNodes.length > 0);
   const isBlunderPlan = (p: ChapterPlan) => p.oppNodes.every((n) => n.oppMistake === 'mistake');
@@ -1559,7 +1604,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       if (m) {
         cursor = game.addMove(cursor, m, p);
         if (chapterParent.chosen) {
-          const ann = annotateOurMoveClean(chapterParent, req.side, false, false, cursor.ply, lastOnlyMovePly);
+          const ann = annotateOurMoveClean(chapterParent, req.side, req.elo, lang, false, false, cursor.ply, lastOnlyMovePly);
           if (ann.emittedOnlyMove) lastOnlyMovePly = cursor.ply;
           applyVerifiedAnnotation(cursor, parentFen, chapterParent.uci, undefined, ann.nags, ann.shapes, ann.comment, chStats);
         }
@@ -1578,7 +1623,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
       cursor = game.addMove(cursor, m, p);
       chStats.positions++;
       if (step.isOurs) {
-        const ann = annotateOurMoveClean(step.node, req.side, false, false, cursor.ply, lastOnlyMovePly);
+        const ann = annotateOurMoveClean(step.node, req.side, req.elo, lang, false, false, cursor.ply, lastOnlyMovePly);
         if (ann.emittedOnlyMove) lastOnlyMovePly = cursor.ply;
         applyVerifiedAnnotation(cursor, parentFen, step.node.uci, lastUci, ann.nags, ann.shapes, ann.comment, chStats);
       } else {
@@ -1602,7 +1647,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
         children: plan.oppNodes,
       };
       chStats.maxFullMove = Math.max(chStats.maxFullMove, Math.ceil(cursor.ply / 2));
-      populateGameTree(game, cursor, wrapper, req.side, lang, lastOnlyMovePly, prefixMistakeOrigin, chStats);
+      populateGameTree(game, cursor, wrapper, req.side, req.elo, lang, lastOnlyMovePly, prefixMistakeOrigin, chStats);
     } else {
       const repNode = plan.oppNodes[0];
       let repMistakeOrigin = prefixMistakeOrigin;
@@ -1621,7 +1666,7 @@ export async function buildRepertoire(req: RepertoireBuildRequest): Promise<Repe
         }
       }
       chStats.maxFullMove = Math.max(chStats.maxFullMove, Math.ceil(cursor.ply / 2));
-      populateGameTree(game, cursor, repNode, req.side, lang, lastOnlyMovePly, repMistakeOrigin, chStats);
+      populateGameTree(game, cursor, repNode, req.side, req.elo, lang, lastOnlyMovePly, repMistakeOrigin, chStats);
     }
 
     totalAuditStripped += chStats.auditStripped;

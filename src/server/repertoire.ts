@@ -545,19 +545,19 @@ export function createServerSignals(
       : undefined,
 
     stockfish: sfCfg
-      ? async (fen, multipv, signal, searchmoves) => {
+      ? async (fen, multipv, signal, searchmoves, longer) => {
           if (signal?.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
           const cleanMoves = searchmoves?.length ? [...new Set(searchmoves)].sort() : undefined;
           const effMultiPv = cleanMoves ? Math.max(1, Math.min(multipv, cleanMoves.length)) : multipv;
-          const key = `${fen.split(/\s+/).slice(0, 4).join(' ')}|${effMultiPv}|${cleanMoves ? cleanMoves.join(',') : ''}`;
+          const key = `${fen.split(/\s+/).slice(0, 4).join(' ')}|${effMultiPv}|${cleanMoves ? cleanMoves.join(',') : ''}${longer ? '|longer' : ''}`;
           const cached = sfCache.get(key);
           if (cached) return cached;
           const pos = Position.fromFen(fen);
           const whiteToMove = pos.turn === 0;
           // Depth + movetime cap: targeted searchmoves checks finish in ~40-100ms; full positions cap at 260ms
           const limits = {
-            depth: sfDepth,
-            movetime: cleanMoves ? 190 : 260,
+            depth: longer ? 18 : sfDepth,
+            movetime: longer ? 400 : cleanMoves ? 190 : 260,
             ...(cleanMoves ? { searchmoves: cleanMoves } : {}),
           };
           let u: AnalysisUpdate;

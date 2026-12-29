@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Position, START_FEN } from '../../src/core/chess.ts';
 import { coachLeelaNote, coachMove } from '../../src/core/coach.ts';
 import { encodeGame } from '../../src/core/codec.ts';
+import type { GameNode } from '../../src/core/game.ts';
 import { parseGames } from '../../src/core/pgn.ts';
 import { buildAnnotationPromptNodes } from '../../src/core/assistant/verify.ts';
 import {
@@ -23,6 +24,7 @@ import {
   extractPvPlan,
   formatMovePath,
   isPositionUnsettled,
+  lineEndNag,
   looseAndAttacked,
   openingHeuristicScore,
   parseOpeningMoves,
@@ -31,6 +33,7 @@ import {
   searchOpeningsTsv,
   specialistMoveBonus,
   type RepertoireSignals,
+  type SignalStockfish,
   type SpecialistGameInput,
 } from '../../src/core/repertoire/index.ts';
 import { GameDatabase } from '../../src/server/db/store.ts';
@@ -634,6 +637,133 @@ describe('Coach 2.0 (Leela intuition/sharpness + Maia practical traps)', () => {
       leela: { sharpnessBefore: 0.3, sharpness: 0.72 },
     });
     expect(sharp?.key).toBe('sharpens');
+  });
+});
+
+describe('Lines for the one who plays our side', () => {
+  const [EVEN, UNCLEAR, WHITE_SLIGHTLY, BLACK_SLIGHTLY, WHITE_CLEARLY, BLACK_CLEARLY] = [10, 13, 14, 15, 16, 17];
+  const sign = (side: 'white' | 'black', cp: number | null, sharpness = 0.4, elo = 1600) => lineEndNag({ cp, sharpness }, side, elo);
+
+  it('calls the end of a line worse for us only when people of this level score clearly under half from there', () => {
+    // a repertoire for Black: half a pawn for White is about 45% among club players
+    expect(sign('black', -20)).toBe(EVEN);
+    expect(sign('black', -20, 0.7)).toBe(UNCLEAR);
+    expect(sign('black', -48)).toBe(UNCLEAR);
+    expect(sign('black', -70)).toBe(WHITE_SLIGHTLY);
+    expect(sign('black', -160)).toBe(WHITE_CLEARLY);
+    // strong players make more of half a pawn, beginners less
+    expect(sign('black', -50, 0.4, 2300)).toBe(WHITE_SLIGHTLY);
+    expect(sign('black', -70, 0.4, 1000)).toBe(UNCLEAR);
+    // the same from White's side, and what is good for us stays as the engine says it
+    expect(sign('white', -48)).toBe(UNCLEAR);
+    expect(sign('white', -70)).toBe(BLACK_SLIGHTLY);
+    expect(sign('white', 60)).toBe(WHITE_SLIGHTLY);
+    expect(sign('black', 60)).toBe(BLACK_SLIGHTLY);
+    expect(sign('black', 200)).toBe(BLACK_CLEARLY);
+    expect(sign('black', null)).toBeNull();
+  });
+
+  it('gives up a popular move that costs something when we stand a little worse, not when we stand well', () => {
+    const fen = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7 4. O-O').fen;
+    const choose = (soundCp: number, popularCp: number) =>
+      scoreCandidateMoves({
+        fen,
+        elo: 1600,
+        style: 'solid',
+        preset: presetForElo(1600),
+        explorer: null,
+        human: { source: 'maia2', moves: [{ uci: 'a7a6', san: 'a6', p: 0.65 }, { uci: 'g7g6', san: 'g6', p: 0.15 }] },
+        leela: null,
+        dbTree: null,
+        stockfish: { lines: [['g7g6', 'g6', soundCp], ['a7a6', 'a6', popularCp]].map(([uci, san, cp]) => ({ uci, san, cp, mate: null, pvSan: [san], pvUci: [uci] }) as SignalStockfish['lines'][number]) },
+      })[0].san;
+    expect(choose(50, 30)).toBe('a6');
+    expect(choose(-35, -55)).toBe('g6');
+  });
+
+  it('does not end a line while our side is worse, and asks the longer search for every sign', async () => {
+    const root = parseOpeningMoves('1. e4 e5 2. Nf3 Nc6 3. Bb5 Nge7');
+    const best = (p: Position) => p.legalMoves().sort((a, b) => openingHeuristicScore(p, b) - openingHeuristicScore(p, a));
+    const build = async (evenFromMove: number) => {
+      let longer = 0;
+      const res = await buildRepertoire({
+        openingName: 'Cozio',
+        rootMovesSan: root.movesSan,
+        side: 'black',
+        elo: 1600,
+        style: 'solid',
+        maxPositions: 40,
+        maxExtraFullMoves: 4,
+        signals: {
+          human: async (fen) => {
+            const p = Position.fromFen(fen);
+            return { source: 'maia2', moves: best(p).slice(0, 1).map((m) => ({ uci: p.moveToUci(m), san: p.san(m), p: 1 })) };
+          },
+          stockfish: async (fen, multipv, _signal, only, long) => {
+            if (long) longer++;
+            const p = Position.fromFen(fen);
+            const cp = (p.turn === 0 ? 1 : -1) * (p.fullmove >= evenFromMove ? 48 : 70);
+            const moves = only ? only.map((u) => p.parseUci(u)) : best(p).slice(0, multipv);
+            return { lines: moves.map((m, i) => ({ uci: p.moveToUci(m), san: p.san(m), cp: cp - i * 15, mate: null, pvSan: [p.san(m)], pvUci: [p.moveToUci(m)] })) };
+          },
+        },
+      });
+      const { game } = parseGames(res.combinedPgn)[0];
+      return { end: game.mainline().at(-1)!, longer };
+    };
+    const soon = await build(1);
+    const later = await build(12);
+    expect(soon.longer).toBeGreaterThan(0);
+    expect(soon.end.nags).toContain(UNCLEAR);
+    // our side is worse up to move 11, so the line goes on until both sides have their chances
+    expect(later.end.ply).toBeGreaterThan(soon.end.ply);
+    expect(later.end.nags).toContain(UNCLEAR);
+    // it does not go on for ever: a position that stays worse gets its true sign
+    const never = await build(99);
+    expect(never.end.nags).toContain(WHITE_SLIGHTLY);
+    expect(never.end.ply - soon.end.ply).toBeLessThanOrEqual(8);
+  });
+
+  it('ends a line where another move order reaches a position that goes on elsewhere, and says so', async () => {
+    const order = [['Nc3', 'Nf3', 'Bg5', 'e3', 'Rc1', 'Bd3', 'O-O', 'Qc2', 'a3'], ['d5', 'Be7', 'O-O', 'b6', 'Bb7', 'Nbd7', 'c5', 'Rc8']];
+    const moves = (p: Position) => order[p.turn].flatMap((san) => p.parseSan(san) || []).map((m) => ({ uci: p.moveToUci(m), san: p.san(m) }));
+    const res = await buildRepertoire({
+      openingName: 'Queen pawn',
+      rootMovesSan: parseOpeningMoves('1. d4 Nf6 2. c4 e6').movesSan,
+      side: 'black',
+      elo: 1600,
+      style: 'solid',
+      maxPositions: 40,
+      maxExtraFullMoves: 9,
+      lang: 'en',
+      signals: {
+        human: async (fen) => {
+          const p = Position.fromFen(fen);
+          const list = moves(p);
+          // two chapters after move 3; later White plays the pawn or the rook, and the other one next
+          const choice = ({ Nc3: 'a3', e3: 'Rc1' } as Record<string, string>)[list[0]?.san];
+          const other = list.find((m) => m.san === choice);
+          return { source: 'maia2', moves: other ? [{ ...list[0], p: 0.6 }, { ...other, p: 0.4 }] : [{ ...list[0], p: 1 }] };
+        },
+        stockfish: async (fen, multipv, _signal, only) => {
+          const p = Position.fromFen(fen);
+          const list = only ? only.map((uci) => ({ uci, san: p.san(p.parseUci(uci)) })) : moves(p).slice(0, multipv);
+          return { lines: list.map((m, i) => ({ ...m, cp: 5 - i * 20, mate: null, pvSan: [m.san], pvUci: [m.uci] })) };
+        },
+      },
+    });
+    const nodes: GameNode[] = [];
+    const walk = (n: GameNode) => n.children.forEach((c) => (nodes.push(c), walk(c)));
+    walk(parseGames(res.combinedPgn)[0].game.root);
+    const both = nodes.filter((n) => n.ply === 16 && n.san === 'Nbd7');
+    expect(both).toHaveLength(2);
+    const [goesOn, ends] = both[0].children.length ? both : [both[1], both[0]];
+    expect(goesOn.children.length).toBeGreaterThan(0);
+    expect(goesOn.comment).toBe('');
+    expect(ends.children).toHaveLength(0);
+    expect(ends.fen.split(' ').slice(0, 4)).toEqual(goesOn.fen.split(' ').slice(0, 4));
+    expect(ends.comment).toMatch(/another line of this chapter/);
+    expect(ends.nags).toEqual([]);
   });
 });
 

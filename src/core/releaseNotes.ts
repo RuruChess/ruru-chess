@@ -77,8 +77,8 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
         icon: 'training',
         title: { el: 'Visual Hub, Ρεπερτόριο & Έλεγχος Αποκλίσεων', en: 'Visual Hub, Repertoire & Deviation Check' },
         desc: {
-          el: 'Νέα οπτική αρχική οθόνη στο Improve, χτίσιμο ρεπερτορίου σε τρία βάθη με παράλληλο Stockfish, έλεγχος πρώτης απόκλισης στις παρτίδες σου και Woodpecker από PGN με επανάληψη λαθών.',
-          en: 'New visual Improve Hub, a repertoire builder with three depths and parallel Stockfish, first-deviation check against your games and Woodpecker from PGN with mistakes-only cycles.',
+          el: 'Νέα οπτική αρχική οθόνη στο Improve, χτίσιμο ρεπερτορίου σε τρία βάθη με παράλληλο Stockfish και εκτιμήσεις για το επίπεδό σου, έλεγχος πρώτης απόκλισης στις παρτίδες σου και Woodpecker από PGN με επανάληψη λαθών.',
+          en: 'New visual Improve Hub, a repertoire builder with three depths, parallel Stockfish and evaluations that fit your level, first-deviation check against your games and Woodpecker from PGN with mistakes-only cycles.',
         },
       },
       {

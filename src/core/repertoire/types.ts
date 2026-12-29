@@ -310,7 +310,8 @@ export interface RepertoireSignals {
   explorer?: (fen: string, elo: number, signal?: AbortSignal) => Promise<SignalExplorer | null>;
   human?: (fen: string, playerElo: number, opponentElo: number, signal?: AbortSignal) => Promise<SignalHuman | null>;
   leela?: (fen: string, signal?: AbortSignal) => Promise<SignalLeela | null>;
-  stockfish?: (fen: string, multipv: number, signal?: AbortSignal, searchmoves?: string[]) => Promise<SignalStockfish | null>;
+  /** `longer`: a search to rely on, for the ends of the lines */
+  stockfish?: (fen: string, multipv: number, signal?: AbortSignal, searchmoves?: string[], longer?: boolean) => Promise<SignalStockfish | null>;
   refTree?: (fen: string, specialistNames: string[], signal?: AbortSignal) => Promise<SignalDbTree | null>;
 }
 
