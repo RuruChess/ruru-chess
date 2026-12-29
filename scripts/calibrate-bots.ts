@@ -49,10 +49,13 @@ for (const elo of maiaLevels) players.set(`maia-${elo}`, { id: `maia-${elo}`, sp
 for (let elo = 1320; elo <= 3000; elo += elo === 1320 ? 80 : 100)
   players.set(`sf${elo}`, { id: `sf${elo}`, spec: { ...customBot({ elo }), openings: owl('oracle').openings }, fixed: true });
 
+/** Stockfish's levels, and with `--bots` the owls that are not measured now: the rating on their card counts as right. */
+const known = (p: Player) => p.fixed || (only.length > 0 && !only.includes(p.id.replace('+', '')));
+
 /** Who plays whom: owls and Stockfish levels around the rating on the card; far below Stockfish's scale, other owls. */
 function pairs(): Array<[Player, Player]> {
   const out = new Map<string, [Player, Player]>();
-  const wanted = [...players.values()].filter((p) => !p.fixed && (!only.length || only.includes(p.id.replace('+', ''))));
+  const wanted = [...players.values()].filter((p) => !known(p));
   for (const p of wanted) {
     const near = (x: Player) => Math.abs(x.spec.elo - p.spec.elo);
     const rivals = [...players.values()].filter((x) => x !== p && near(x) <= 260 && (x.fixed || p.spec.elo < 1400));
@@ -159,7 +162,7 @@ function fit(games: Played[]): Map<string, { elo: number; err: number; n: number
   for (let round = 0; round < 200; round++)
     for (const p of players.values()) {
       const me = out.get(p.id)!;
-      if (p.fixed || !me.n) continue;
+      if (known(p) || !me.n) continue;
       let slope = (p.spec.elo - me.elo) / 400 ** 2;
       let bend = 1 / 400 ** 2;
       for (const g of games) {
@@ -179,7 +182,7 @@ function report(): void {
   const games = all.filter((g) => [g.a, g.b].every((id, i) => players.has(id) && version(players.get(id)!) === g.v[i]));
   const elo = fit(games);
   console.log(`${games.length} games\nplayer       card measured error games score | per 100 moves: takes checks pawns knights network | per game: castles early-queen moves`);
-  for (const p of [...players.values()].filter((x) => !x.fixed && elo.get(x.id)!.n).sort((a, b) => a.spec.elo - b.spec.elo)) {
+  for (const p of [...players.values()].filter((x) => !known(x) && elo.get(x.id)!.n).sort((a, b) => a.spec.elo - b.spec.elo)) {
     const e = elo.get(p.id)!;
     const h = { ...HABITS };
     for (const g of games) for (const i of [0, 1]) if ([g.a, g.b][i] === p.id) for (const k of Object.keys(h) as Array<keyof Habits>) h[k] += g.habits[i][k];

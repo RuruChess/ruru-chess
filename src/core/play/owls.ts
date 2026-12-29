@@ -38,14 +38,14 @@ export const OWLS: BotSpec[] = [
     human: { elo: 800, temperature: 2.5 },
     strength: { skill: 0 },
     window: 80,
-    blunder: 0.26,
+    blunder: 0.235,
     pace: { avg: 1000, min: 400, max: 3000, depth: 0.3 },
     openings: {
       white: ['e4 e5 Nf3 Nf6 Nc3 Nc6 Bb5 Bb4', 'e4 e5 Nf3 Nc6 Nc3', 'e4 c5 c4', 'd4 d5 Nf3 Nf6 Bf4 Bf5 e3 e6', 'd4 Nf6 Nf3 e6 e3', 'd4 Nf6 Nf3 g6 g3 Bg7 Bg2', 'c4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7'],
       black: [
         'e4 e5 Nf3 Nf6 Nc3 Nc6 Bb5 Bb4 O-O O-O d3 d6',
-        // the old trap: whoever copies this one loses the queen
-        'e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6',
+        // the old trap for those who copy: 4... Nf6 loses the queen, and now and then she plays it
+        'e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6', 'e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Qe7 Qxe4 d6',
         'e4 e5 Bc4 Bc5 Nc3 Nc6', 'e4 e5 Nc3 Nc6 g3 g6 Bg2 Bg7', 'e4 e5 d3 d6', 'd4 d5 c4 c5', 'd4 d5 Nf3 Nf6 Bf4 Bf5 e3 e6', 'd4 d5 Nc3 Nc6', 'd4 d5 e3 e6',
         'c4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7', 'c4 c5 Nf3 Nf6', 'Nf3 Nf6 g3 g6 Bg2 Bg7 O-O O-O', 'Nf3 Nf6 c4 c5', 'f4 f5', 'b3 b6 Bb2 Bb7', 'g3 g6 Bg2 Bg7', 'Nc3 Nc6', 'e3 e6', 'd3 d6', 'c3 c6', 'a3 a6', 'h3 h6',
       ],
@@ -252,7 +252,8 @@ export const OWLS: BotSpec[] = [
     elo: 1925,
     taste: { attack: 0.5, check: 0.4, trade: -0.5 },
     human: { elo: 2000, temperature: 0.8, guard: 125 },
-    strength: { elo: 1925 },
+    // (its taste costs a little: 1870 measured at 1925, 1979 at 1975)
+    strength: { elo: 1950 },
     window: 45,
     blunder: 0,
     pace: { avg: 2400, min: 700, max: 9000, depth: 1.3 },
