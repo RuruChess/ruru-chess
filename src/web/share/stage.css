@@ -151,7 +151,7 @@ body > .stage-float {
 }
 
 .quiz-clock.is-low {
-  color: var(--danger);
+  color: var(--danger-text);
   animation: quiz-pulse 0.8s ease-in-out infinite;
 }
 
@@ -359,7 +359,7 @@ body > .stage-float {
 }
 
 .quiz-moves > li.is-right {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .quiz-bar {
@@ -395,11 +395,11 @@ body > .stage-float {
 }
 
 .quiz-say.is-ok {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .quiz-say.is-bad {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* ---- waiting participants ---- */
@@ -444,7 +444,7 @@ body > .stage-float {
   width: 14px;
   height: 14px;
   flex: none;
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 /* ---- standings table ---- */
@@ -485,7 +485,7 @@ body > .stage-float {
 }
 
 .quiz-won {
-  color: var(--ok);
+  color: var(--ok-text);
   font-size: 13px;
   font-weight: var(--fw-semibold);
 }
@@ -715,7 +715,7 @@ body > .stage-float {
 .quiz-ask-check.on {
   border-color: var(--ok);
   background: var(--ok-soft);
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .quiz-ask-chips {
@@ -792,7 +792,7 @@ body > .stage-float {
 .quiz-ask-err {
   margin: 0;
   font-size: 13px;
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 @media (max-width: 900px) {

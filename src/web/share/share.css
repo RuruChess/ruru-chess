@@ -558,7 +558,7 @@
 }
 .sa-leave-opt.danger .sa-leave-ic,
 .sa-leave-opt.danger b {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .sa-leave-ic {
   flex: none;

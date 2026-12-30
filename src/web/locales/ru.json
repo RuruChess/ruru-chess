@@ -2199,5 +2199,6 @@
   "{n} fixes": "исправлений: {n}",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Ввод ходов с клавиатуры: поле под доской (Nf3, exd4, e2e4). Для команд нажмите /",
   "Play this position against the engine": "Сыграть эту позицию против движка",
-  "The engine returned no move.": "Движок не вернул ход."
+  "The engine returned no move.": "Движок не вернул ход.",
+  "Close without keeping your changes?": "Закрыть без сохранения изменений?"
 }

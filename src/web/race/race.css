@@ -308,7 +308,7 @@
   overflow: hidden;
   border-radius: var(--r-md);
   background: var(--warn-soft);
-  color: var(--warn);
+  color: var(--warn-text);
   font-weight: var(--fw-semibold);
 }
 .flight-rest > i {

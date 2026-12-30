@@ -1,19 +1,30 @@
 /** Small shared UI elements: dialog, context menu, messages. */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { useApp } from '../store.ts';
 import { L } from '../i18n.ts';
 
-export function Dialog({ title, onClose, children, footer, width }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: number }) {
+/** The dialogs that are open, the top one last. Esc belongs to that one: the search under the position setup stays. */
+const openDialogs: symbol[] = [];
+
+/** `dirty`: something was written in it. Then a click outside does not close it, and Esc asks first. */
+export function Dialog({ title, onClose, children, footer, width, dirty = false }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: number; dirty?: boolean }) {
+  const [me] = useState(() => Symbol());
+  useEffect(() => {
+    openDialogs.push(me);
+    return () => void openDialogs.splice(openDialogs.indexOf(me), 1);
+  }, [me]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape' || openDialogs.at(-1) !== me) return;
+      e.stopImmediatePropagation();
+      if (!dirty || window.confirm(L('Να κλείσει χωρίς να κρατηθούν οι αλλαγές;', 'Close without keeping your changes?'))) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [me, onClose, dirty]);
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !dirty && onClose()}>
       <div className="modal" style={width ? { width } : undefined} role="dialog" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
@@ -274,6 +285,36 @@ export function Field({ label, children, wide }: { label: string; children: Reac
       <span>{label}</span>
       {children}
     </label>
+  );
+}
+
+type NumberInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onChange' | 'onBlur'> & { value: number; min: number; max?: number; onChange: (n: number) => void };
+
+/**
+ * A whole number within limits. While it is typed the field keeps what was typed (an empty field, or the "4" of "45"
+ * when the least is 5); the value follows as soon as it is within the limits, and on leaving it is brought within them.
+ */
+export function NumberInput({ value, min, max = Infinity, onChange, ...rest }: NumberInputProps) {
+  const [text, setText] = useState<string | null>(null);
+  const read = (t: string) => (t.trim() === '' ? NaN : Math.round(Number(t)));
+  return (
+    <input
+      {...rest}
+      type="number"
+      min={min}
+      max={Number.isFinite(max) ? max : undefined}
+      value={text ?? value}
+      onChange={(e) => {
+        const n = read(e.target.value);
+        setText(e.target.value);
+        if (n >= min && n <= max && n !== value) onChange(n);
+      }}
+      onBlur={() => {
+        const n = text === null ? NaN : Math.min(max, Math.max(min, read(text)));
+        if (Number.isFinite(n) && n !== value) onChange(n);
+        setText(null);
+      }}
+    />
   );
 }
 

@@ -23,7 +23,7 @@
   color: var(--text-3);
 }
 .tx .ol-warn {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: var(--fw-semibold);
 }
 .tx .ol-offer {
@@ -168,7 +168,7 @@
   color: var(--text-2);
 }
 .sa-status.is-error {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 .sa-follow {

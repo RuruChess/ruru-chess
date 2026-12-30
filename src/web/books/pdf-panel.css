@@ -654,7 +654,7 @@
 }
 
 .pdf-head-mark.pick {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .pdf-head-names {

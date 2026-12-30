@@ -242,7 +242,7 @@ button.on {
 
 button.attention {
   border-color: var(--warn);
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 input,
@@ -277,7 +277,7 @@ button:focus-visible,
 }
 
 .icon-btn.danger:hover {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .small-btn {
@@ -326,7 +326,7 @@ button:focus-visible,
 }
 
 .error-text {
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 12px;
   margin-right: auto;
 }
@@ -630,7 +630,7 @@ button:focus-visible,
 
 .warn-chip {
   background: rgba(178, 106, 0, 0.12);
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 /* database still importing: the list remains visible, with this bar on top */
@@ -702,7 +702,7 @@ button:focus-visible,
 
 .db-card.clipboard .db-icon {
   background: rgba(46, 125, 50, 0.13);
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 /* Three rows of one height each: badges, a source, the accounts or a running import never make a card taller than the rest */
@@ -1060,12 +1060,12 @@ button:focus-visible,
 }
 
 .gl-cell.res1 {
-  color: var(--ok);
+  color: var(--ok-text);
   font-weight: 600;
 }
 
 .gl-cell.res3 {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
@@ -1497,7 +1497,7 @@ button:focus-visible,
 }
 
 .ok-text {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 /* "Reference": games reaching the position below the tree */
@@ -1811,7 +1811,7 @@ button:focus-visible,
 .voice-cal-dot.is-done {
   border-color: var(--ok);
   background: color-mix(in srgb, var(--ok) 15%, transparent);
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .voice-cal-done {
@@ -1820,12 +1820,12 @@ button:focus-visible,
   gap: 8px;
   padding: 18px 10px;
   text-align: center;
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .voice-cal-err {
   margin: 0;
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .icon-btn.voice-mic.asleep {
@@ -3217,7 +3217,7 @@ button:focus-visible,
 
 .eval-big.neg,
 .line-eval.neg {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* best move next to the score: fixed width so the header does not wrap on every new move */
@@ -3247,7 +3247,7 @@ button:focus-visible,
 
 .threat-note {
   font-size: 12px;
-  color: var(--warn);
+  color: var(--warn-text);
   margin-top: 4px;
 }
 
@@ -3769,6 +3769,11 @@ h3.sub {
   padding: 2px 6px;
 }
 
+/* the path of an engine has no spaces: without this the table is wider than its card */
+.data-table td .tiny {
+  overflow-wrap: anywhere;
+}
+
 .data-table input[type='number'] {
   width: 80px;
 }
@@ -3796,7 +3801,7 @@ h3.sub {
 }
 
 .context-menu button.danger {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .context-menu .sep {
@@ -4454,12 +4459,12 @@ h3.sub {
 
 .trainer-msg.ok {
   background: color-mix(in srgb, var(--ok) 14%, var(--panel));
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .trainer-msg.bad {
   background: color-mix(in srgb, var(--danger) 12%, var(--panel));
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .trainer-comment-card {
@@ -4505,12 +4510,12 @@ h3.sub {
 }
 
 .trainer-line .mine.ok {
-  color: var(--ok);
+  color: var(--ok-text);
   font-weight: 600;
 }
 
 .trainer-line .mine.bad {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
@@ -4527,7 +4532,7 @@ h3.sub {
 }
 
 .trainer-actions button.danger {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* ------------------------------------------------------------- autocomplete & name editor */
@@ -4720,7 +4725,7 @@ h3.sub {
 .name-merge-warn > svg {
   flex: none;
   margin-top: 1px;
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .name-editor-hint {
@@ -5067,7 +5072,7 @@ button.support:hover:not(:disabled) {
 
 .lib-group-del:hover {
   background: var(--bg-2);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .lib-group-picker {
@@ -5751,7 +5756,7 @@ button.support:hover:not(:disabled) {
   gap: 8px;
 }
 .mygames-bad {
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 12px;
 }
 .mygames-status {

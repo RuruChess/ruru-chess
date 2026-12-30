@@ -396,7 +396,7 @@
 }
 .tx .play-status.is-error {
   background: var(--danger-soft);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .tx .play-turn {
   font-weight: var(--fw-semibold);
@@ -454,7 +454,7 @@
   gap: 8px;
 }
 .tx .btn-danger {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .tx .play-sec {
   display: inline-flex;
@@ -582,10 +582,10 @@
   font-weight: var(--fw-semibold);
 }
 .tx .eg-goal.is-win {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 .tx .eg-goal.is-draw {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 .tx .eg-goal.big {
   font-size: 18px;
@@ -610,7 +610,7 @@
   font-size: 12px;
 }
 .tx .eg-ok {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 .tx .eg-head {
   display: grid;

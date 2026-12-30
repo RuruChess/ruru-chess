@@ -4,6 +4,7 @@ import { BLACK_BIT, F_NULL, Position, START_FEN, BISHOP, KING, KNIGHT, PAWN, QUE
 import type { GameNode } from '../../core/game.ts';
 import { EVAL_NAGS, MOVE_NAGS, NAG_NAMES, OTHER_NAGS, nagGroup, nagSymbol } from '../../core/nag.ts';
 import { MEDALS, medalsToText, textToMedals } from '../../core/medals.ts';
+import { formatPgnDate, parsePgnDate } from '../../core/pgnDate.ts';
 import { api, pickFiles, type DbInfo, type Settings } from '../api.ts';
 import { asPng, findDiagrams } from '../books/findDiagrams.ts';
 import { ScanPack, type PackInfo } from '../books/ScanPack.tsx';
@@ -15,7 +16,7 @@ import type { GameController } from '../gameModel.ts';
 import { Board, pieceUrl } from './Board.tsx';
 import { AutocompleteInput, todayPgnDate, type DictName } from './AutocompleteInput.tsx';
 export { todayPgnDate };
-import { Dialog, Field, WinDialog } from './ui.tsx';
+import { Dialog, Field, NumberInput, WinDialog } from './ui.tsx';
 
 // ---------------------------------------------------------------------------
 // Symbol palette
@@ -69,6 +70,7 @@ export function CommentDialog({ ctrl, node, before, onClose }: { ctrl: GameContr
     <Dialog
       title={node.isRoot ? L('Σχόλιο παρτίδας', 'Game comment') : before ? L(`Σχόλιο πριν από το ${node.san}`, `Comment before ${node.san}`) : L(`Σχόλιο μετά το ${node.san}`, `Comment after ${node.san}`)}
       onClose={onClose}
+      dirty={text !== initial}
       footer={
         <>
           {initial.trim().length > 0 && (
@@ -148,6 +150,7 @@ export function HeaderDialog({ ctrl, dbId, onClose, onOk }: { ctrl: GameControll
     <Dialog
       title={L('Στοιχεία παρτίδας', 'Game data')}
       onClose={onClose}
+      dirty={Object.keys(h).some((k) => (h[k] ?? '') !== (ctrl.game.headers[k] ?? ''))}
       width={620}
       footer={
         <>
@@ -157,6 +160,9 @@ export function HeaderDialog({ ctrl, dbId, onClose, onOk }: { ctrl: GameControll
             onClick={() => {
               const clean: Record<string, string> = {};
               for (const [k, v] of Object.entries(h)) if (v !== undefined && v !== '') clean[k] = v;
+              // "26/12/2026" as other programs read it: 2026.12.26
+              const date = parsePgnDate(clean.Date);
+              if (date) clean.Date = formatPgnDate(date);
               ctrl.setHeaders(clean);
               (onOk ?? onClose)();
             }}
@@ -221,7 +227,7 @@ export function HeaderDialog({ ctrl, dbId, onClose, onOk }: { ctrl: GameControll
         <button
           disabled={!newKey}
           onClick={() => {
-            set(newKey, '');
+            set(newKey, h[newKey] ?? '');
             setNewKey('');
           }}
         >
@@ -279,6 +285,7 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
   const [moveNo, setMoveNo] = useState(init.move);
   const [brush, setBrush] = useState<number>(PAWN);
   const [fenText, setFenText] = useState('');
+  const [fenError, setFenError] = useState('');
   const [flipped, setFlipped] = useState(false);
   const [picture, setPicture] = useState<'' | 'pack' | 'reading' | 'none' | 'done'>('');
   const pictureInput = useRef<HTMLInputElement>(null);
@@ -303,9 +310,14 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
     return `${s} ${turn ? 'b' : 'w'} ${castling || '-'} ${ep || '-'} 0 ${moveNo}`;
   }, [board, turn, castling, ep, moveNo]);
 
-  useEffect(() => setFenText(fen), [fen]);
+  const [first] = useState(fen);
+  useEffect(() => {
+    setFenText(fen);
+    setFenError('');
+  }, [fen]);
 
-  const validation = useMemo(() => setupProblem(fen), [fen]);
+  const problem = useMemo(() => setupProblem(fen), [fen]);
+  const validation = fenError || problem;
 
   const apply = (sq: number, button: number) => {
     const b = board.slice();
@@ -347,6 +359,7 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
     <Dialog
       title={L('Θέση', 'Set up position')}
       onClose={onClose}
+      dirty={fen !== first}
       width={860}
       footer={
         <>
@@ -394,7 +407,13 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
           </div>
           <div className="muted tiny">{L('Αριστερό κλικ: τοποθέτηση · δεξί κλικ: αφαίρεση', 'Left click: place · right click: remove')}</div>
           <Field label={L('Παίζουν', 'To move')}>
-            <select value={turn} onChange={(e) => setTurn(Number(e.target.value))}>
+            <select
+              value={turn}
+              onChange={(e) => {
+                setTurn(Number(e.target.value));
+                setEp('-');
+              }}
+            >
               <option value={0}>{L('Λευκά', 'White')}</option>
               <option value={1}>{L('Μαύρα', 'Black')}</option>
             </select>
@@ -424,12 +443,16 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
             </select>
           </Field>
           <Field label={L('Αριθμός κίνησης', 'Move number')}>
-            <input type="number" min={1} value={moveNo} onChange={(e) => setMoveNo(Math.max(1, Number(e.target.value) || 1))} />
+            <NumberInput min={1} value={moveNo} onChange={setMoveNo} />
           </Field>
           <Field label="FEN" wide>
             <input
               value={fenText}
-              onChange={(e) => setFenText(e.target.value)}
+              onChange={(e) => {
+                setFenText(e.target.value);
+                setFenError('');
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
               onBlur={() => {
                 try {
                   const p = parse(Position.fromFen(fenText).fen());
@@ -438,8 +461,8 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
                   setCastling(p.castling === '-' ? '' : p.castling);
                   setEp(p.ep);
                   setMoveNo(p.move);
-                } catch {
-                  setFenText(fen);
+                } catch (e) {
+                  setFenError(Ls((e as Error).message));
                 }
               }}
             />
@@ -480,6 +503,8 @@ export function SetupDialog({ initialFen, onClose, onDone }: { initialFen: strin
               }
               setBoard(b);
               setTurn(turn ^ 1);
+              setCastling('KQkq'.split('').filter((k) => castling.includes(k === k.toUpperCase() ? k.toLowerCase() : k.toUpperCase())).join(''));
+              setEp(ep === '-' ? '-' : ep[0] + (9 - Number(ep[1])));
             }}>{L('Αντιστροφή χρωμάτων', 'Swap colours')}</button>
             <button className={flipped ? 'on' : ''} aria-pressed={flipped} onClick={() => setFlipped((f) => !f)}>
               {L('Γύρισμα σκακιέρας', 'Flip board')}

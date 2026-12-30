@@ -2199,5 +2199,6 @@
   "{n} fixes": "{n} ta tuzatish",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Yurishlarni klaviaturadan yozish: taxta ostidagi maydon (Nf3, exd4, e2e4). Buyruqlar uchun / ni bosing",
   "Play this position against the engine": "Bu pozitsiyani dvigatelga qarshi o'ynash",
-  "The engine returned no move.": "Dvigatel yurish qaytarmadi."
+  "The engine returned no move.": "Dvigatel yurish qaytarmadi.",
+  "Close without keeping your changes?": "O'zgarishlar saqlanmasdan yopilsinmi?"
 }

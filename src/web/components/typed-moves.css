@@ -14,7 +14,7 @@
   border-color: var(--danger);
 }
 .tx-type .tx-type-err {
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: 13px;
 }
 /* the commands after a "/", above the box */

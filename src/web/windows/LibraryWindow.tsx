@@ -388,6 +388,19 @@ export function LibraryWindow() {
   // "Resume study": only if the game's database still exists
   const studyDb = study ? library.find((d) => d.id === study.dbId) : undefined;
   const previewDb = library.find((d) => d.id === (previewId ?? studyDb?.id)) ?? null;
+  // when the preview is not there yet it opens a moment after the click: at once, it came under the mouse
+  // and took the second press of a double click, so the databases of the lower rows did not open
+  const previewTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(previewTimer.current), []);
+  const previewCard = (id: string) => {
+    clearTimeout(previewTimer.current);
+    const show = () => {
+      setPreviewId(id);
+      if (previewMode !== 'open') setPrefs({ preview: 'open' });
+    };
+    if (previewMode === 'open' && previewDb) show();
+    else previewTimer.current = setTimeout(show, 350);
+  };
 
   return (
     <div className="library-window">
@@ -576,12 +589,14 @@ export function LibraryWindow() {
               <div
                 key={db.id}
                 className={`db-card ${db.kind}${job ? ' busy' : ''}${previewDb?.id === db.id && previewMode !== 'closed' ? ' selected' : ''}`}
-                onClick={() => {
-                  setPreviewId(db.id);
-                  if (previewMode !== 'open') setPrefs({ preview: 'open' });
-                }}
+                onClick={() => previewCard(db.id)}
                 // and while importing: the list shows games already imported
-                onDoubleClick={() => job?.kind !== 'convert' && openDb(db)}
+                onDoubleClick={() => {
+                  if (job?.kind === 'convert') return;
+                  clearTimeout(previewTimer.current);
+                  setPreviewId(db.id);
+                  openDb(db);
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   dbMenu(db, e.clientX, e.clientY);

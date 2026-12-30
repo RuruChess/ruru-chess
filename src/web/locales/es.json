@@ -2199,5 +2199,6 @@
   "{n} fixes": "{n} correcciones",
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Escribir jugadas con el teclado: una casilla debajo del tablero (Nf3, exd4, e2e4). Para comandos pulsa /",
   "Play this position against the engine": "Jugar esta posición contra el motor",
-  "The engine returned no move.": "El motor no devolvió ninguna jugada."
+  "The engine returned no move.": "El motor no devolvió ninguna jugada.",
+  "Close without keeping your changes?": "¿Cerrar sin conservar los cambios?"
 }

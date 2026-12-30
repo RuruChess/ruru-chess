@@ -306,7 +306,7 @@
 
 .rn-tag.is-improved {
   background: color-mix(in srgb, var(--ok) 16%, transparent);
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .rn-tag.is-fix {

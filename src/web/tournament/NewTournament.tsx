@@ -12,6 +12,7 @@ import { cleanName, nameKey } from '../../core/tournament/names.ts';
 import type { Format, TournamentBot } from '../../core/tournament/types.ts';
 import { api, ApiError } from '../api.ts';
 import { Segmented } from '../components/ui/Segmented.tsx';
+import { NumberInput } from '../components/ui.tsx';
 import { L, Lv } from '../i18n.ts';
 import { LEELA_BOT, OWLS } from '../../core/play/owls.ts';
 import { useLc0 } from '../play/lc0.ts';
@@ -47,11 +48,6 @@ const FORMATS: Format[] = ['swiss', 'rr', 'ko', 'dko'];
 const ratingOk = (r: string) => r.trim() === '' || (/^\d{1,4}$/.test(r.trim()) && Number(r) <= 4000);
 const roundsText = (n: number) => (n === 1 ? L('γύρος', 'round') : L('γύροι', 'rounds'));
 /** a whole number from an input, kept between lo and hi */
-const intIn = (v: string, lo: number, hi: number, dflt: number) => {
-  const n = Math.round(Number(v));
-  return Number.isFinite(n) && v.trim() !== '' ? Math.min(hi, Math.max(lo, n)) : dflt;
-};
-
 function Pick({ names, players, onToggle, onAll, onNone }: { names: string[]; players: Entry[]; onToggle: (n: string, on: boolean) => void; onAll: () => void; onNone: () => void }) {
   const keys = new Set(players.map((p) => nameKey(p.name)));
   return (
@@ -590,9 +586,9 @@ function FormatStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
             </div>
             {custom && (
               <div className="tour-num">
-                <input className="kb-input" type="number" min={1} max={600} aria-label={L('Λεπτά', 'Minutes')} value={s.clock.minutes} onChange={(e) => set({ clock: { ...s.clock, minutes: intIn(e.target.value, 1, 600, s.clock.minutes) } })} />
+                <NumberInput className="kb-input" min={1} max={600} aria-label={L('Λεπτά', 'Minutes')} value={s.clock.minutes} onChange={(n) => set({ clock: { ...s.clock, minutes: n } })} />
                 <span>+</span>
-                <input className="kb-input" type="number" min={0} max={600} aria-label={L('Δευτερόλεπτα ανά κίνηση', 'Seconds per move')} value={s.clock.increment} onChange={(e) => set({ clock: { ...s.clock, increment: intIn(e.target.value, 0, 600, s.clock.increment) } })} />
+                <NumberInput className="kb-input" min={0} max={600} aria-label={L('Δευτερόλεπτα ανά κίνηση', 'Seconds per move')} value={s.clock.increment} onChange={(n) => set({ clock: { ...s.clock, increment: n } })} />
               </div>
             )}
           </div>
@@ -611,12 +607,12 @@ function FormatStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
               />
               {s.many && (
                 <span className="tour-num">
-                  <input className="kb-input" type="number" min={2} max={50} aria-label={L('Συναντήσεις', 'Sessions')} value={s.sessions} onChange={(e) => set({ sessions: intIn(e.target.value, 2, 50, s.sessions) })} />
+                  <NumberInput className="kb-input" min={2} max={50} aria-label={L('Συναντήσεις', 'Sessions')} value={s.sessions} onChange={(n) => set({ sessions: n })} />
                   <span>×</span>
                 </span>
               )}
               <span className="tour-num">
-                <input className="kb-input" type="number" min={10} max={1440} aria-label={L('Λεπτά', 'Minutes')} value={s.session} onChange={(e) => set({ session: intIn(e.target.value, 10, 1440, s.session) })} />
+                <NumberInput className="kb-input" min={10} max={1440} aria-label={L('Λεπτά', 'Minutes')} value={s.session} onChange={(n) => set({ session: n })} />
                 <span>{L('λεπτά', 'minutes')}</span>
               </span>
             </div>
@@ -624,7 +620,7 @@ function FormatStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
           <div className="kb-field">
             {L('Αλλαγή γύρου', 'Between rounds')}
             <span className="tour-num">
-              <input className="kb-input" type="number" min={0} max={60} aria-label={L('Αλλαγή γύρου', 'Between rounds')} value={s.changeover} onChange={(e) => set({ changeover: intIn(e.target.value, 0, 60, s.changeover) })} />
+              <NumberInput className="kb-input" min={0} max={60} aria-label={L('Αλλαγή γύρου', 'Between rounds')} value={s.changeover} onChange={(n) => set({ changeover: n })} />
               <span>{L('λεπτά', 'minutes')}</span>
             </span>
           </div>
@@ -783,11 +779,11 @@ function FormatStep({ s, set }: { s: Form; set: (p: Partial<Form>) => void }) {
                 <span className="tour-armt">
                   <i className="tour-sw" aria-hidden />
                   {L('Λευκά', 'White')}
-                  <input className="kb-input" type="number" min={1} max={60} aria-label={L('Λεπτά των Λευκών', 'White minutes')} value={s.arm.white} onChange={(ev) => set({ arm: { ...s.arm, white: intIn(ev.target.value, 1, 60, s.arm.white) } })} />
+                  <NumberInput className="kb-input" min={1} max={60} aria-label={L('Λεπτά των Λευκών', 'White minutes')} value={s.arm.white} onChange={(n) => set({ arm: { ...s.arm, white: n } })} />
                   {L('λεπτά', 'minutes')}
                   <i className="tour-sw b" aria-hidden />
                   {L('Μαύρα', 'Black')}
-                  <input className="kb-input" type="number" min={1} max={60} aria-label={L('Λεπτά των Μαύρων', 'Black minutes')} value={s.arm.black} onChange={(ev) => set({ arm: { ...s.arm, black: intIn(ev.target.value, 1, 60, s.arm.black) } })} />
+                  <NumberInput className="kb-input" min={1} max={60} aria-label={L('Λεπτά των Μαύρων', 'Black minutes')} value={s.arm.black} onChange={(n) => set({ arm: { ...s.arm, black: n } })} />
                   {L('λεπτά', 'minutes')}
                 </span>
                 <span className="tour-muted small">{L('Η ισοπαλία περνά τα Μαύρα. Τα χρώματα βγαίνουν με κλήρωση.', 'A draw sends Black through. The colours are drawn by lot.')}</span>

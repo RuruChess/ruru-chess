@@ -34,7 +34,7 @@
 }
 .watch-page .watch-err,
 .tx .watch-err {
-  color: var(--danger);
+  color: var(--danger-text);
   margin: 6px 0;
 }
 .live-badge {
@@ -455,7 +455,7 @@
   background: #222;
 }
 .live-title {
-  color: var(--warn);
+  color: var(--warn-text);
   font-size: 12px;
 }
 .live-name {

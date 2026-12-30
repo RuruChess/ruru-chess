@@ -403,7 +403,7 @@
 .otb-fav-filter.active {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .otb-star {

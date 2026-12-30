@@ -5,12 +5,13 @@ import { Position, START_FEN } from '../../../core/chess.ts';
 import { parseGames } from '../../../core/pgn.ts';
 import type { GameNode } from '../../../core/game.ts';
 import type { TiebreakKey, Tiebreaks } from '../../../core/tiebreak.ts';
-import { api, type GameRow } from '../../api.ts';
+import { api, type GameRow, type SearchCriteria } from '../../api.ts';
 import { shortcutKey } from '../../commands.ts';
 import { L, Lo, fmtDate, fmtNum, resultText } from '../../i18n.ts';
 import { reportError, useApp } from '../../store.ts';
 import { Board } from '../../components/Board.tsx';
 import { useDrawnShapes } from '../../components/drawnShapes.ts';
+import { NumberInput } from '../../components/ui.tsx';
 import { TreePanel, ScoreBar } from '../../components/TreePanel.tsx';
 import { EnginePanel } from '../../components/EnginePanel.tsx';
 import { displaySan, type NotationStyle } from '../../components/Notation.tsx';
@@ -76,7 +77,7 @@ export function PlayersPane({
 }: {
   dbId: string;
   refreshToken?: number;
-  onFilter: (f: { player?: string; white?: string; black?: string }) => void;
+  onFilter: (f: SearchCriteria) => void;
   onRename?: (name: string, onDone: (nextName: string) => void) => void;
 }) {
   const [prefix, setPrefix] = useState('');
@@ -85,17 +86,32 @@ export function PlayersPane({
   const [dossier, setDossier] = useState<Dossier | null>(null);
   const eco = useEcoBook();
 
+  // (a late answer for the previous text or player never covers the newer one)
   useEffect(() => {
+    let live = true;
     const t = setTimeout(() => {
-      api.get<PlayerRow[]>(`/api/db/${dbId}/players?prefix=${encodeURIComponent(prefix)}&limit=300`).then(setRows).catch(reportError);
+      api
+        .get<PlayerRow[]>(`/api/db/${dbId}/players?prefix=${encodeURIComponent(prefix)}&limit=300`)
+        .then((r) => live && setRows(r))
+        .catch(reportError);
     }, 150);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [dbId, prefix, refreshToken]);
 
   useEffect(() => {
     if (!sel) return;
+    let live = true;
     setDossier(null);
-    api.get<Dossier>(`/api/db/${dbId}/player?name=${encodeURIComponent(sel)}`).then(setDossier).catch(reportError);
+    api
+      .get<Dossier>(`/api/db/${dbId}/player?name=${encodeURIComponent(sel)}`)
+      .then((d) => live && setDossier(d))
+      .catch(reportError);
+    return () => {
+      live = false;
+    };
   }, [dbId, sel, refreshToken]);
 
   const ecoName = (code: string) => (eco ? eco.entries.find((e) => e.eco === code)?.name.split(':')[0] ?? '' : '');
@@ -113,7 +129,7 @@ export function PlayersPane({
         </div>
         <div className="simple-list">
           {rows.map((r) => (
-            <div key={r.id} className={`sl-row${sel === r.name ? ' sel' : ''}`} onClick={() => setSel(r.name)} onDoubleClick={() => onFilter({ player: r.name })}>
+            <div key={r.id} className={`sl-row${sel === r.name ? ' sel' : ''}`} onClick={() => setSel(r.name)} onDoubleClick={() => onFilter({ player: r.name, exact: true })}>
               <span className="sl-main">{r.name}</span>
               <span className="sl-aux">{fmtNum(r.games)}</span>
               <span className="sl-aux">{r.maxElo || ''}</span>
@@ -132,9 +148,9 @@ export function PlayersPane({
               {fmtNum(dossier.games)} {L('παρτίδες', 'games')} · {dossier.first}–{dossier.last}
             </div>
             <div className="row gap wrap actions">
-              <button onClick={() => onFilter({ player: dossier.name })}>{L('Όλες οι παρτίδες', 'All games')}</button>
-              <button onClick={() => onFilter({ white: dossier.name })}>{L('Με τα λευκά', 'With White')}</button>
-              <button onClick={() => onFilter({ black: dossier.name })}>{L('Με τα μαύρα', 'With Black')}</button>
+              <button onClick={() => onFilter({ player: dossier.name, exact: true })}>{L('Όλες οι παρτίδες', 'All games')}</button>
+              <button onClick={() => onFilter({ white: dossier.name, exact: true })}>{L('Με τα λευκά', 'With White')}</button>
+              <button onClick={() => onFilter({ black: dossier.name, exact: true })}>{L('Με τα μαύρα', 'With Black')}</button>
               {onRename && (
                 <button onClick={() => onRename(dossier.name, (next) => setSel(next))}>
                   {L('Μετονομασία…', 'Rename…')}
@@ -181,7 +197,7 @@ export function PlayersPane({
             <table className="data-table compact">
               <tbody>
                 {dossier.opponents.map((o) => (
-                  <tr key={o.name} onDoubleClick={() => onFilter({ white: dossier.name, black: o.name })}>
+                  <tr key={o.name} onDoubleClick={() => onFilter({ white: dossier.name, black: o.name, ignoreColors: true, exact: true })}>
                     <td>{o.name}</td>
                     <td className="num">{o.games}</td>
                     <td className="num">
@@ -256,10 +272,12 @@ export function TournamentsPane({
   const pendingSel = useRef<{ kind: 'events' | 'sites'; name: string; year: number } | null>(null);
 
   useEffect(() => {
+    let live = true;
     const t = setTimeout(() => {
       api
         .get<TournamentRow[]>(`/api/db/${dbId}/tournaments?prefix=${encodeURIComponent(prefix)}&limit=500`)
         .then((nextRows) => {
+          if (!live) return;
           setRows(nextRows);
           const p = pendingSel.current;
           if (p) {
@@ -278,13 +296,23 @@ export function TournamentsPane({
         })
         .catch(reportError);
     }, 150);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [dbId, prefix, refreshToken]);
 
   useEffect(() => {
     if (!sel) return;
+    let live = true;
     setTable(null);
-    api.get<Crosstable>(`/api/db/${dbId}/crosstable?event=${sel.eventId}&site=${sel.siteId}&year=${sel.year}`).then(setTable).catch(reportError);
+    api
+      .get<Crosstable>(`/api/db/${dbId}/crosstable?event=${sel.eventId}&site=${sel.siteId}&year=${sel.year}`)
+      .then((t) => live && setTable(t))
+      .catch(reportError);
+    return () => {
+      live = false;
+    };
   }, [dbId, sel, refreshToken]);
 
   return (
@@ -910,7 +938,7 @@ export function RepertoirePane({
             </label>
             <label className="field">
               <span>{L('Ελάχιστο βάθος (ημικινήσεις)', 'Minimum depth (plies)')}</span>
-              <input type="number" min={1} max={60} value={minPly} onChange={(e) => setMinPly(Number(e.target.value) || 1)} />
+              <NumberInput min={1} max={60} value={minPly} onChange={setMinPly} />
             </label>
             <button className="primary" disabled={!ref || busy} onClick={() => void runReport()}>
               {busy ? L('Αναζήτηση…', 'Searching…') : L('Δημιουργία αναφοράς', 'Create report')}

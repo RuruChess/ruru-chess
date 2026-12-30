@@ -13,7 +13,7 @@ import { APP_LANGS, intlLocale, type AppLang } from '../../core/lang.ts';
 import { L, Ls, language, loadLanguage } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
 import { BOARD_THEMES, Board } from '../components/Board.tsx';
-import { Field } from '../components/ui.tsx';
+import { Field, NumberInput } from '../components/ui.tsx';
 import { StockfishInstall } from '../components/StockfishInstall.tsx';
 import { Lc0Install } from '../components/Lc0Install.tsx';
 import { Maia2Install } from '../components/Maia2Install.tsx';
@@ -607,10 +607,10 @@ export function SettingsWindow() {
                       <div className="muted tiny">{e.path}</div>
                     </td>
                     <td>
-                      <input type="number" min={1} max={64} value={Number(e.options.Threads ?? 1)} onChange={(ev) => void updateEngine(e, { options: { ...e.options, Threads: Number(ev.target.value) } })} />
+                      <NumberInput min={1} max={64} value={Number(e.options.Threads ?? 1)} onChange={(n) => void updateEngine(e, { options: { ...e.options, Threads: n } })} />
                     </td>
                     <td>
-                      <input type="number" min={16} max={16384} step={16} value={Number(e.options.Hash ?? 64)} onChange={(ev) => void updateEngine(e, { options: { ...e.options, Hash: Number(ev.target.value) } })} />
+                      <NumberInput min={16} max={16384} step={16} value={Number(e.options.Hash ?? 64)} onChange={(n) => void updateEngine(e, { options: { ...e.options, Hash: n } })} />
                     </td>
                     <td>
                       {live.defaultEngine === e.id ? (

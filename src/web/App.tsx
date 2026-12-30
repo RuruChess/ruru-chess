@@ -340,6 +340,11 @@ export function App() {
   // separate window whose last tab closed (if the browser does not close it)
   const hadTabs = useRef(false);
   if (tabs.length) hadTabs.current = true;
+  // in a narrow window the bar scrolls: the open tab stays in sight
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current?.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active, name, tabs.length, hasSettings]);
   // a tab is drawn when it is first opened, or before that, once the window has started and has nothing else to do
   const visited = useRef(new Set<string>());
   visited.current.add(active);
@@ -363,7 +368,7 @@ export function App() {
         >
           <img src="/icon.png?v=3.0.0" alt="" />
         </div>
-        <div className="tabs">
+        <div className="tabs" ref={strip} onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
           {(OPEN_KEY ? tabs : tabs.filter((t) => t.id === 'library' || !hiddenTabs.has(t.id) || t.id === active)).map((t) => (
             <div
               key={t.id}

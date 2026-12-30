@@ -5,7 +5,7 @@ import { INDEX_DEPTH_PRESETS, INDEX_MAX_PLY_WHOLE, autoMaxPly, estimateIndexByte
 import { api, pickFiles, type DbInfo, type JobInfo } from '../api.ts';
 import { L, fmtBytes, fmtDate, fmtNum } from '../i18n.ts';
 import { reportError, useApp } from '../store.ts';
-import { Dialog, Field, Progress } from './ui.tsx';
+import { Dialog, Field, NumberInput, Progress } from './ui.tsx';
 import { openLink } from './About.tsx';
 import { setUiLater } from '../tactics/store.ts';
 
@@ -189,10 +189,10 @@ export function BookDialog({ db, onClose }: { db: DbInfo; onClose: () => void })
         {L('Βάρος κίνησης: 2·νίκες + ισοπαλίες της πλευράς που παίζει.', 'Move weight: 2·wins + draws of the side to move.')}
       </p>
       <Field label={L('Βάθος (ημικινήσεις)', 'Depth (plies)')}>
-        <input type="number" min={1} max={60} value={maxPly} onChange={(e) => setMaxPly(Math.max(1, Math.min(60, Number(e.target.value) || 30)))} />
+        <NumberInput min={1} max={60} value={maxPly} onChange={setMaxPly} />
       </Field>
       <Field label={L('Ελάχιστες παρτίδες ανά κίνηση', 'Minimum games per move')}>
-        <input type="number" min={1} value={minGames} onChange={(e) => setMinGames(Math.max(1, Number(e.target.value) || 1))} />
+        <NumberInput min={1} value={minGames} onChange={setMinGames} />
       </Field>
       {res && (
         <p>

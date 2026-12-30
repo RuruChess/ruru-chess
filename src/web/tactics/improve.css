@@ -717,9 +717,9 @@
   font-size: 18px;
   color: var(--text);
 }
-.tk-today-b .f { color: var(--warn); }
-.tk-today-b .c { color: var(--ok); }
-.tk-today-b .x { color: var(--danger); }
+.tk-today-b .f { color: var(--warn-text); }
+.tk-today-b .c { color: var(--ok-text); }
+.tk-today-b .x { color: var(--danger-text); }
 @media (max-width: 1100px) {
   .tk-start-grid {
     grid-template-columns: minmax(0, 1fr);
