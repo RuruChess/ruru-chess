@@ -76,7 +76,9 @@ export async function download(url: string, file: string, signal: AbortSignal, p
   let timer = setTimeout(() => stall.abort(), 60_000);
   const both = AbortSignal.any([signal, stall.signal]);
   try {
-    const res = await netFetch(url, { headers: { 'User-Agent': UA, ...(have ? { Range: `bytes=${have}-` } : {}) }, signal: both });
+    let res = await netFetch(url, { headers: { 'User-Agent': UA, ...(have ? { Range: `bytes=${have}-` } : {}) }, signal: both });
+    // (416: the .part is already whole, its rename failed the last time: from the start)
+    if (have && res.status === 416) res = await netFetch(url, { headers: { 'User-Agent': UA }, signal: both });
     if (res.status === 200) have = 0;
     else if (res.status !== 206) throw new Error(`Ο διακομιστής απάντησε ${res.status}`);
     if (!res.body) throw new Error('Κενή απάντηση');

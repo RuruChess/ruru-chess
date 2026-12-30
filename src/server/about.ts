@@ -84,12 +84,15 @@ interface ReleaseAsset {
   browser_download_url?: string;
 }
 
-/** Standalone package per OS (matching names in scripts/make-release*.mjs), or null if absent. */
-function portableName(platform: string, arch: string): string | null {
+/** Installed from the .deb (the folder of scripts/make-release-linux.mjs). */
+const DEB = APP_ROOT === '/opt/ruru-chess';
+
+/** Package per OS (matching names in scripts/make-release*.mjs), or null if absent. */
+function portableName(platform: string, arch: string, deb: boolean): string | null {
   if (platform === 'win32') return 'Ruru-Chess-Portable.zip';
   if (arch !== 'arm64' && arch !== 'x64') return null;
   if (platform === 'darwin') return `Ruru-Chess-macOS-${arch}.dmg`;
-  if (platform === 'linux') return `Ruru-Chess-Linux-${arch}.AppImage`;
+  if (platform === 'linux') return `Ruru-Chess-Linux-${arch}.${deb ? 'deb' : 'AppImage'}`;
   return null;
 }
 
@@ -104,12 +107,13 @@ export function releaseFiles(
   version: string | null,
   platform: string = process.platform,
   arch: string = process.arch,
+  deb = DEB,
 ): { setup: PackSource | null; portable: string | null } {
   const list = (Array.isArray(assets) ? assets : []) as ReleaseAsset[];
   const find = (name: string) => list.find((a) => a.name === name && typeof a.browser_download_url === 'string' && a.browser_download_url.startsWith(prefix));
   const s = platform === 'win32' && /^\d+\.\d+\.\d+$/.test(version ?? '') ? find(SETUP_NAME) : undefined;
   const sha = /^sha256:([a-f0-9]{64})$/i.exec(s?.digest ?? '')?.[1];
-  const portable = portableName(platform, arch);
+  const portable = portableName(platform, arch, deb);
   return {
     setup: s && sha && s.size ? { url: s.browser_download_url!, bytes: s.size, sha256: sha.toLowerCase() } : null,
     portable: portable ? (find(portable)?.browser_download_url ?? null) : null,

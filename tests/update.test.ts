@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -13,6 +15,7 @@ import {
   releaseFiles,
   updateSplashLabels,
 } from '../src/server/about.ts';
+import { download } from '../src/server/downloads.ts';
 import { HOST_CAPS, hasHostCap, runInstaller, setWindowDelegate, stageInstaller, type HostMessage } from '../src/server/window.ts';
 
 const REL = 'https://github.com/RuruChess/ruru-chess/releases/download/';
@@ -85,6 +88,12 @@ describe('ενημέρωση ανά πλατφόρμα: το σωστό πακέ
     expect(f.portable).toBe(url(name));
     // the one-click installer is Windows-only
     expect(f.setup === null).toBe(platform !== 'win32');
+  });
+
+  it.each(['x64', 'arm64'])('Linux-%s από το .deb: το νέο .deb, όχι το AppImage', (arch) => {
+    const deb = `Ruru-Chess-Linux-${arch}.deb`;
+    expect(releaseFiles([...ALL, asset(deb)], REL, '9.9.9', 'linux', arch, true).portable).toBe(url(deb));
+    expect(releaseFiles([...ALL, asset(deb)], REL, '9.9.9', 'linux', arch, false).portable).toBe(url(`Ruru-Chess-Linux-${arch}.AppImage`));
   });
 
   it('macOS / Linux χωρίς το δικό τους πακέτο στην έκδοση: κανένα αρχείο (μένει η σελίδα της έκδοσης)', () => {
@@ -244,5 +253,45 @@ describe('αθόρυβη ενημέρωση Windows στο κλείσιμο (/VE
     expect(mainJs).toContain("'/NORELAUNCH'");
     expect(mainJs).toContain('if (upd.silentOnly && !silent) return;');
     expect(mainJs).toContain('windowsHide: true');
+  });
+});
+
+describe('λήψη που είχε μείνει στη μέση', () => {
+  const FILE = Buffer.from('Ruru '.repeat(5000));
+  /** answers Range like GitHub: 416 when nothing is left after the asked byte */
+  const serve = async (run: (base: string, asked: Array<string | undefined>) => Promise<void>) => {
+    const asked: Array<string | undefined> = [];
+    const server = http.createServer((req, res) => {
+      const range = req.headers.range;
+      asked.push(range);
+      const from = Number(/^bytes=(\d+)-$/.exec(range ?? '')?.[1] ?? 0);
+      if (range && from >= FILE.length) return void res.writeHead(416).end();
+      res.writeHead(range ? 206 : 200, { 'content-length': FILE.length - from, 'content-type': 'application/octet-stream' }).end(FILE.subarray(from));
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    try {
+      await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}/f`, asked);
+    } finally {
+      server.close();
+    }
+  };
+  it.each([
+    ['ολόκληρο .part που δεν μετονομάστηκε: ξαναρχίζει από την αρχή', FILE.length, [`bytes=${FILE.length}-`, undefined]],
+    ['μισό .part: συνεχίζει από εκεί', 1234, ['bytes=1234-']],
+    ['χωρίς .part: από την αρχή', 0, [undefined]],
+  ])('%s', async (_, have, want) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-dl-'));
+    try {
+      const file = path.join(dir, 'pack.zip');
+      if (have) fs.writeFileSync(`${file}.part`, FILE.subarray(0, have));
+      await serve(async (base, asked) => {
+        await download(base, file, new AbortController().signal, () => {});
+        expect(asked).toEqual(want);
+      });
+      expect(fs.readFileSync(file).equals(FILE)).toBe(true);
+      expect(fs.existsSync(`${file}.part`)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
