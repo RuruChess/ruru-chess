@@ -27,7 +27,7 @@ const cdn = path.join(from, 'diagram', 'cdn');
 const out = path.join(root, 'release', 'scan-pack');
 const stage = path.join(out, 'stage');
 const tools = path.join(root, '.tools');
-const sevenZip = path.join(root, 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe');
+const sevenZip = path.join(root, 'vendor', '7zip', 'win-x64', '7za.exe');
 const ortNode = path.join(ppocr, 'node_modules', 'onnxruntime-node');
 const ORT = JSON.parse(fs.readFileSync(path.join(ortNode, 'package.json'), 'utf8')).version;
 

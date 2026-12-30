@@ -7,6 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { sevenZipPath } from '../src/server/db/importer.ts';
 
 const ORT = '1.31.1';
 const model = process.argv[2];
@@ -59,10 +60,9 @@ fs.writeFileSync(
   ].join('\r\n'),
 );
 
-const seven = path.join(root, 'node_modules', '7zip-bin', { win32: 'win', darwin: 'mac' }[process.platform] ?? 'linux', process.arch, process.platform === 'win32' ? '7za.exe' : '7za');
 const zip = path.join(out, 'Ruru-Chess-Human-Play-Pack.zip');
 fs.rmSync(zip, { force: true });
-execFileSync(seven, ['a', '-tzip', '-mx=9', zip, '*'], { cwd: stage, stdio: 'ignore', windowsHide: true });
+execFileSync(sevenZipPath(), ['a', '-tzip', '-mx=9', zip, '*'], { cwd: stage, stdio: 'ignore', windowsHide: true });
 fs.rmSync(stage, { recursive: true, force: true });
 fs.rmSync(npm, { recursive: true, force: true });
 const data = fs.readFileSync(zip);

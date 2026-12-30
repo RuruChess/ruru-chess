@@ -1,6 +1,6 @@
 name: Linux package test
 
-# Builds .AppImage and .deb (--draft), fully tests the .AppImage (Node 24, API, 7za, Stockfish, PDF/EPUB,
+# Builds .AppImage and .deb (--draft), fully tests the .AppImage (Node 24, API, 7-Zip, Stockfish, PDF/EPUB,
 # Tactics, Board) and installs the real .deb via apt-get on Ubuntu. Manual trigger or ci/linux-* branches only.
 on:
   workflow_dispatch:
@@ -101,7 +101,7 @@ jobs:
           test -x /usr/bin/ruru-chess
           test -x /opt/ruru-chess/ruru-chess
           test -x /opt/ruru-chess/resources/app/node/bin/node
-          test -x "/opt/ruru-chess/resources/app/node_modules/7zip-bin/linux/$ARCH/7za"
+          test -x "/opt/ruru-chess/resources/app/vendor/7zip/linux-$ARCH/7zzs"
           test "$(stat -c '%u:%a' /opt/ruru-chess/chrome-sandbox)" = "0:4755"
           /opt/ruru-chess/resources/app/node/bin/node --version
           mkdir -p "$RUNNER_TEMP/home-deb"

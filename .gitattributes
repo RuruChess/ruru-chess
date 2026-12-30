@@ -18,3 +18,4 @@
 *.7z binary
 *.exe binary
 *.dll binary
+vendor/7zip/*/7z* binary

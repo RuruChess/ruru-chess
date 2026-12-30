@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import sevenBin from '7zip-bin';
+import { fileURLToPath } from 'node:url';
 import { GameDatabase } from './store.ts';
 import { autoMaxPly } from '../../core/indexDepth.ts';
 import { IndexBuilder, createGameInfo, growGameInfo, type GameInfo } from './posindex.ts';
@@ -77,13 +77,6 @@ function finishInWorker(
 }
 const BATCH_BYTES = 4 * 1024 * 1024;
 
-let sevenZipChecked = false;
-
-/**
- * The 7za binary from 7zip-bin. In the npm package, Linux / macOS 7za binaries ship without execute permission (0644): outside
- * Windows, chmod 755 once if missing. On a read-only install the change is skipped and spawn reports the
- * error later, as before.
- */
 /** Runs a program that unpacks a file. Not a Sync call: the server keeps answering the windows in the meantime. */
 export function runQuiet(command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -93,9 +86,16 @@ export function runQuiet(command: string, args: string[]): Promise<void> {
   });
 }
 
+const SEVEN_ZIP = { win32: 'win-x64/7za.exe', darwin: `mac-${process.arch}/7zz` }[process.platform as string] ?? `linux-${process.arch}/7zzs`;
+let sevenZipChecked = false;
+
+/**
+ * The 7-Zip that comes with Ruru (vendor/7zip). Outside Windows it needs execute permission: chmod 755 once if it is
+ * missing. On a read-only install the change is skipped and spawn reports the error later.
+ */
 export function sevenZipPath(): string {
-  const p = sevenBin.path7za;
-  if (!sevenZipChecked && process.platform !== 'win32' && path.isAbsolute(p)) {
+  const p = fileURLToPath(new URL(`../../../vendor/7zip/${SEVEN_ZIP}`, import.meta.url));
+  if (!sevenZipChecked && process.platform !== 'win32') {
     sevenZipChecked = true;
     try {
       fs.accessSync(p, fs.constants.X_OK);
@@ -542,6 +542,32 @@ export async function importPgnFile(file: string, db: GameDatabase, base: string
   });
 }
 
+/** The archives Ruru opens: how they begin, how they are called, and what 7-Zip calls them. */
+const ARCHIVES = [
+  { bytes: '504b', ext: '.zip', kind: 'zip' },
+  { bytes: '377abcaf271c', ext: '.7z', kind: '7z' },
+  { bytes: '1f8b', ext: '.gz', kind: 'gzip' },
+  { bytes: '425a68', ext: '.bz2', kind: 'bzip2' },
+  { bytes: 'fd377a585a00', ext: '.xz', kind: 'xz' },
+];
+
+/**
+ * What kind of archive a file is, by its first bytes, else by its name. 7-Zip knows dozens of formats: it is told which
+ * one to open, so that a file from a stranger cannot choose a rare one.
+ */
+function kindOf(file: string): string {
+  const head = Buffer.alloc(6);
+  const fd = fs.openSync(file, 'r');
+  try {
+    fs.readSync(fd, head, 0, head.length, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const start = head.toString('hex');
+  const ext = path.extname(file).toLowerCase();
+  return `-t${(ARCHIVES.find((a) => start.startsWith(a.bytes)) ?? ARCHIVES.find((a) => a.ext === ext) ?? ARCHIVES[0]).kind}`;
+}
+
 /**
  * A file inside an archive, as an argument of 7-Zip. The names are written by whoever made the archive: given bare,
  * a name like "-o…" or "@…" would be read as an order to 7-Zip.
@@ -552,7 +578,7 @@ const member = (name: string) => `-i!${name}`;
 export async function listArchive(file: string): Promise<Array<{ name: string; size: number }>> {
   const out = await new Promise<string>((res, rej) => {
     // (UTF-8: in the code page of the console a name in another alphabet is lost, and with it the file)
-    const p = spawn(sevenZipPath(), ['l', '-slt', '-ba', '-sccUTF-8', file], { windowsHide: true });
+    const p = spawn(sevenZipPath(), ['l', '-slt', '-ba', '-sccUTF-8', kindOf(file), file], { windowsHide: true });
     let s = '';
     p.stdout.setEncoding('utf8').on('data', (d) => (s += d));
     p.on('error', rej);
@@ -590,7 +616,7 @@ export async function importArchive(file: string, db: GameDatabase, base: string
     let done = 0;
     let seq = 0;
     for (const m of chosen) {
-      const p = spawn(sevenZipPath(), ['e', '-so', '-bd', member(m.name), file], { windowsHide: true });
+      const p = spawn(sevenZipPath(), ['e', '-so', '-bd', kindOf(file), member(m.name), file], { windowsHide: true });
       const errChunks: Buffer[] = [];
       p.stderr.on('data', (d: Buffer) => errChunks.push(d));
       const exit = new Promise<number>((res) => p.on('close', (c) => res(c ?? 0)));
@@ -636,7 +662,7 @@ async function importScidArchive(file: string, si: string, all: Array<{ name: st
     for (const kind of ['si', 'sn', 'sg']) {
       const name = all.find((m) => m.name.toLowerCase() === `${stem}.${kind}${ver}`)?.name;
       if (!name) continue; // importScid says which one is missing
-      const p = spawn(sevenZipPath(), ['e', '-so', '-bd', member(name), file], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      const p = spawn(sevenZipPath(), ['e', '-so', '-bd', kindOf(file), member(name), file], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
       const code = new Promise<number | null>((res, rej) => p.once('error', rej).once('close', res));
       await Promise.all([code, pipeline(p.stdout, fs.createWriteStream(path.join(dir, `base.${kind}${ver}`)))]);
       if (opts.signal?.aborted) throw new Error('Ακυρώθηκε');

@@ -1,5 +1,5 @@
 // Linux distribution: release/ruru-linux/Ruru-Chess-Linux-<arch>.AppImage and Ruru-Chess-Linux-<arch>.deb
-// (Electron + bundled Node 24 + 7za + hicolor icons + .desktop). Like make-release.mjs / make-release-mac.mjs:
+// (Electron + bundled Node 24 + 7-Zip + hicolor icons + .desktop). Like make-release.mjs / make-release-mac.mjs:
 // app only, no databases, settings, dev notes, or git history; unversioned filename; without pre-filled
 // PRIVACY.md / TERMS.md only with --draft (into release/ruru-linux-draft).
 // Runs on Linux only (tar, dpkg-deb, appimagetool 1.9.1 with SHA-256 verification).
@@ -153,9 +153,9 @@ fs.writeFileSync(path.join(app, 'THIRD-PARTY-LICENSES.txt'), thirdPartyNotices(r
 fs.copyFileSync(path.join(electronDist, 'LICENSE'), path.join(app, 'LICENSE.electron.txt'));
 fs.copyFileSync(path.join(electronDist, 'LICENSES.chromium.html'), path.join(app, 'LICENSES.chromium.html'));
 
-// Only what the server needs on Linux: arch-specific 7za (executable), ts-fsrs, pdfjs-dist
-for (const f of ['index.js', 'index.d.ts', 'package.json', 'LICENSE.txt', `linux/${arch}/7za`]) copy(`node_modules/7zip-bin/${f}`);
-const sevenZa = path.join(app, 'node_modules', '7zip-bin', 'linux', arch, '7za');
+// Only what the server needs on Linux: arch-specific 7-Zip (executable), ts-fsrs, pdfjs-dist
+copy(`vendor/7zip/linux-${arch}`);
+const sevenZa = path.join(app, 'vendor', '7zip', `linux-${arch}`, '7zzs');
 fs.chmodSync(sevenZa, 0o755);
 for (const f of ['package.json', 'LICENSE', 'dist/index.mjs', 'dist/index.cjs', 'dist/index.d.ts']) copy(`node_modules/ts-fsrs/${f}`);
 for (const f of ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs', 'legacy/image_decoders/pdf.image_decoders.mjs', 'cmaps', 'standard_fonts', 'wasm'])

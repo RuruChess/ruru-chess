@@ -83,7 +83,7 @@ jobs:
           R="$APP/Contents/Resources/app"
           test -x "$APP/Contents/MacOS/Ruru Chess"
           test -x "$R/node/bin/node"
-          test -x "$R/node_modules/7zip-bin/mac/$ARCH/7za"
+          test -x "$R/vendor/7zip/mac-$ARCH/7zz"
           test -x "$R/src/server/books/macos-ocr"
           lipo -archs "$APP/Contents/MacOS/Ruru Chess"
           lipo -archs "$R/src/server/books/macos-ocr"
@@ -97,7 +97,7 @@ jobs:
           HOME="$RUNNER_TEMP/home" "$APP/Contents/MacOS/Ruru Chess" > "$CI_OUT/app.log" 2>&1 &
           echo "APP_PID=$!" >> "$GITHUB_ENV"
 
-      - name: Check the running app (bundled Node, API, 7za, screenshot)
+      - name: Check the running app (bundled Node, API, 7-Zip, screenshot)
         run: node scripts/mac-package-check.mjs "$APP" "$CI_OUT"
 
       - name: Desktop screenshot

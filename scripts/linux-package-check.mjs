@@ -1,7 +1,7 @@
 // Full check of packaged Ruru Chess (.AppImage or .deb) running on real Linux:
 // 1. Server runs from inside the package using the bundled Node 24
 // 2. Core APIs (/api/library, /api/otb/tournaments, /api/update, /api/fs/*, /api/book/scanpack)
-// 3. Bundled 7za + real .zip PGN import into SQLite database + game read
+// 3. Bundled 7-Zip + real .zip PGN import into SQLite database + game read
 // 4. Real Linux Stockfish download + live UCI analysis (multi-PV)
 // 5. Books with trimmed node_modules: PDF (pdfjs-dist) + EPUB→PDF (Electron IPC printHtmlToPdf)
 // 6. Tactics & lessons (ts-fsrs + SQLite tactics DB)
@@ -167,12 +167,12 @@ if (upd.status === 200) {
   console.warn(`! /api/update: ${upd.status} (π.χ. όριο αιτημάτων του GitHub): ο έλεγχος του πακέτου ενημέρωσης παραλείπεται`);
 }
 
-// 3. Bundled 7za + real .zip PGN import into SQLite database + game read
+// 3. Bundled 7-Zip + real .zip PGN import into SQLite database + game read
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-linux-check-'));
 let dbId = '';
 let stockfishOk = false;
 try {
-  const sevenZa = path.join(appRoot, 'node_modules', '7zip-bin', 'linux', arch, '7za');
+  const sevenZa = path.join(appRoot, 'vendor', '7zip', `linux-${arch}`, '7zzs');
   const pgn = [
     '[Event "Ruru Linux Test"]',
     '[Site "Ubuntu"]',
@@ -189,7 +189,7 @@ try {
   fs.writeFileSync(pgnPath, pgn);
   execFileSync('zip', ['-q', '-j', zipPath, pgnPath]);
   execFileSync(sevenZa, ['x', '-y', `-o${path.join(work, 'out')}`, zipPath], { stdio: 'ignore' });
-  check(fs.readFileSync(path.join(work, 'out', 'game.pgn'), 'utf8') === pgn, `το 7za του πακέτου αποσυμπιέζει zip (linux/${arch}/7za)`);
+  check(fs.readFileSync(path.join(work, 'out', 'game.pgn'), 'utf8') === pgn, `το 7-Zip του πακέτου αποσυμπιέζει zip (linux-${arch}/7zzs)`);
 
   const created = await post('/api/library/new', { name: 'Linux Test DB' });
   dbId = created.body?.entry?.id ?? '';

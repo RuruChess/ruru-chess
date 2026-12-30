@@ -135,9 +135,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 == Move sounds "Piano" and "Retro" (GNU AGPL v3 or later) ==
 Enigmahack, from https://github.com/lichess-org/lila. License text: licenses/AGPL-3.0.txt
 
-== 7-Zip, 7za.exe (GNU LGPL v2.1) ==
-Copyright (C) Igor Pavlov. Source code: https://www.7-zip.org/ (and alongside the GitHub Release archive)
-License text: licenses/LGPL-2.1.txt
+== 7-Zip 26.06 (GNU LGPL v2.1 or later, some parts BSD, on Linux and macOS also the unRAR restriction) ==
+Copyright (C) Igor Pavlov. Unchanged files of https://www.7-zip.org/
+Source code: 7z2606-src.7z, next to the files of our GitHub release and at https://github.com/ip7z/7zip/releases/tag/26.06
+License text: vendor/7zip/<system>/License.txt and licenses/LGPL-2.1.txt
 
 == Electron 45.4.1 & Chromium (MIT / BSD / GNU LGPL v2.1 for ffmpeg.dll) ==
 Electron: https://github.com/electron/electron/tree/v45.4.1

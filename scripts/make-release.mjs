@@ -26,7 +26,7 @@ if (!draft && ['PRIVACY.md', 'TERMS.md'].some((f) => /\[(CONTROLLER|EMAIL)\]/.te
 const outDir = path.join(root, 'release', draft ? 'ruru-draft' : 'ruru');
 const stage = path.join(outDir, 'Ruru');
 const tools = path.join(root, '.tools');
-const sevenZip = path.join(root, 'node_modules', '7zip-bin', 'win', process.arch === 'arm64' ? 'arm64' : 'x64', '7za.exe');
+const sevenZip = path.join(root, 'vendor', '7zip', 'win-x64', '7za.exe');
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
 
 /** node.exe for Windows x64 from nodejs.org (downloaded once, verified against SHASUMS256.txt). */
@@ -141,7 +141,7 @@ const copy = (rel) => {
 for (const f of ['package.json', 'package-lock.json', 'index.html', 'vite.config.ts', 'tsconfig.json', 'CREDITS.md', 'LICENSE', 'PRIVACY.md', 'TERMS.md', 'Ruru.ico', 'scripts/make-release.mjs']) copy(f);
 for (const d of ['src', 'public', 'dist/web', 'installer', 'licenses']) copy(d);
 // licenses for bundled libraries or those inside dist/web (React, etc.): full text of each license,
-// as required by MIT / ISC / Apache, plus 7-Zip (LGPL) for 7za.exe
+// as required by MIT / ISC / Apache (7-Zip has its own next to it, in vendor/7zip)
 const notices = [];
 const seenDeps = new Set();
 const visitDep = (name) => {
@@ -197,8 +197,8 @@ await rcedit(path.join(stage, 'Ruru.exe'), {
   'product-version': EXE_VERSION,
   'version-string': { FileDescription: 'Ruru Chess', ProductName: 'Ruru Chess', InternalName: 'Ruru', OriginalFilename: 'Ruru.exe' },
 });
-// only what the server needs on Windows: 7za for .7z / .zip / .gz ...
-for (const f of ['index.js', 'index.d.ts', 'package.json', 'LICENSE.txt', 'win']) copy(`node_modules/7zip-bin/${f}`);
+// only what the server needs on Windows: 7-Zip for .7z / .zip / .gz ...
+copy('vendor/7zip/win-x64');
 // ... and ts-fsrs for Tactics spaced repetition intervals (zero transitive dependencies)
 for (const f of ['package.json', 'LICENSE', 'dist/index.mjs', 'dist/index.cjs', 'dist/index.d.ts']) copy(`node_modules/ts-fsrs/${f}`);
 // ... and Mozilla's pdf.js (Apache-2.0) for "Book to Database": PDF text extraction only, no canvas, plus its

@@ -1,5 +1,6 @@
 /** Files, links and names that somebody else wrote, some of them on purpose to do harm. */
 import { afterAll, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +11,7 @@ import type { Game } from '../src/core/game.ts';
 import { MAX_LINE_PLIES, MAX_VARIATION_DEPTH, parseGame, writeGame } from '../src/core/pgn.ts';
 import type { Friend, TeamRow } from '../src/core/social.ts';
 import { linkAllowed } from '../src/server/about.ts';
-import { importArchive } from '../src/server/db/importer.ts';
+import { importArchive, sevenZipPath } from '../src/server/db/importer.ts';
 import { GameDatabase } from '../src/server/db/store.ts';
 import { findInvited } from '../src/web/share/invited.ts';
 
@@ -126,6 +127,24 @@ describe('archives', () => {
     const evil = path.join(dir, 'evil');
     expect(await whites(`-o${evil}.pgn`, '-so.pgn', '@list.pgn', '--.pgn', '-r.pgn')).toEqual(['W0', 'W1', 'W2', 'W3', 'W4', 'X0', 'X1', 'X2', 'X3', 'X4']);
     expect(fs.readdirSync(dir).filter((f) => f.startsWith('evil'))).toEqual([]);
+  });
+
+  it('goes by what a file is, and opens only the kinds that Ruru knows', async () => {
+    const game = path.join(dir, 'game.pgn');
+    fs.writeFileSync(game, pgn('W0'));
+    const open = async (kind: string) => {
+      const file = path.join(dir, `really-${kind}.zip`);
+      const base = path.join(dir, `really-${kind}.kbdb`);
+      expect(spawnSync(sevenZipPath(), ['a', `-t${kind}`, file, game], { windowsHide: true }).status).toBe(0);
+      const db = new GameDatabase(base, { create: true });
+      try {
+        return (await importArchive(file, db, base)).games;
+      } finally {
+        db.close();
+      }
+    };
+    expect(await open('7z')).toBe(1);
+    await expect(open('tar')).rejects.toThrow('7-Zip');
   });
 });
 

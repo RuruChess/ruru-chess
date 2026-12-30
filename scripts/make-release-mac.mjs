@@ -195,9 +195,9 @@ fs.chmodSync(packagedOcr, 0o755);
 fs.writeFileSync(path.join(app, 'THIRD-PARTY-LICENSES.txt'), thirdPartyNotices(root, pkg, electronDist));
 fs.copyFileSync(path.join(electronDist, 'LICENSE'), path.join(app, 'LICENSE.electron.txt'));
 fs.copyFileSync(path.join(electronDist, 'LICENSES.chromium.html'), path.join(app, 'LICENSES.chromium.html'));
-// only what the server needs on macOS: architecture-specific 7za (executable: /Applications is read-only) ...
-for (const f of ['index.js', 'index.d.ts', 'package.json', 'LICENSE.txt', `mac/${arch}`]) copy(`node_modules/7zip-bin/${f}`);
-const sevenZa = path.join(app, 'node_modules', '7zip-bin', 'mac', arch, '7za');
+// only what the server needs on macOS: architecture-specific 7-Zip (executable: /Applications is read-only) ...
+copy(`vendor/7zip/mac-${arch}`);
+const sevenZa = path.join(app, 'vendor', '7zip', `mac-${arch}`, '7zz');
 fs.chmodSync(sevenZa, 0o755);
 // ... ts-fsrs for Tactics and pdf.js (same as on Windows)
 for (const f of ['package.json', 'LICENSE', 'dist/index.mjs', 'dist/index.cjs', 'dist/index.d.ts']) copy(`node_modules/ts-fsrs/${f}`);
