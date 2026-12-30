@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RELEASE_NOTES, findReleaseNote, latestReleaseVersion, notesSince, shouldAutoShowReleaseNotes } from '../src/core/releaseNotes.ts';
+import pt from '../src/web/locales/pt.json' with { type: 'json' };
 
 describe('release notes data and auto-show logic', () => {
   it('has complete bilingual (el & en) user-facing notes for 5.0.0, 4.2.0, 4.1.0, 4.0.0, 3.3.0, 3.2.1, 3.2.0, 3.1.0 and 3.0.0', () => {
@@ -48,6 +49,10 @@ describe('release notes data and auto-show logic', () => {
         expect(text).not.toMatch(/[\u2013\u2014]/);
       }
     }
+    // where a function is: with the names that its buttons have
+    const places = findReleaseNote('5.0.0').sections.flatMap((s) => s.items.flatMap((i) => i.where ?? []));
+    expect(places.length).toBeGreaterThan(20);
+    for (const p of places) expect(pt, p.en).toHaveProperty([p.en]);
     // what came from R. L. is credited
     expect(findReleaseNote('5.0.0').sections.flatMap((s) => s.items).filter((i) => i.title.en.includes('R. L.')).length).toBe(2);
     expect(findReleaseNote('4.1.0').version).toBe('4.1.0');

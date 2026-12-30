@@ -7,6 +7,7 @@ import {
   Bird,
   BookOpen,
   CirclePlay,
+  CornerDownRight,
   Database,
   GitBranch,
   GraduationCap,
@@ -237,6 +238,12 @@ function NoteBody({ note }: { note: ReleaseNote }) {
                         {item.fromUsers && <span className="rn-from">{L('Από τα σχόλιά σας', 'From your feedback')}</span>}
                       </b>
                       <p>{t(item.desc)}</p>
+                      {item.where && (
+                        <span className="rn-where" title={L('Πού θα το βρεις', 'Where to find it')}>
+                          <CornerDownRight size={13} aria-label={L('Πού θα το βρεις', 'Where to find it')} />
+                          {item.where.map(t).join(' › ')}
+                        </span>
+                      )}
                     </div>
                   </li>
                 ))}

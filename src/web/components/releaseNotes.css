@@ -326,6 +326,22 @@
   color: var(--text-2);
 }
 
+/* where it is: the buttons to press, one after the other */
+.rn-where {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.rn-where svg {
+  flex: none;
+  align-self: center;
+}
+
 /* after an update: intermediate versions below the current one */
 .rn-older-h {
   display: grid;
