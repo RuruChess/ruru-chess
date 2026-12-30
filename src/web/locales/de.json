@@ -2197,5 +2197,7 @@
   "{n} new": "{n} neu",
   "{n} improved": "{n} verbessert",
   "{n} fixes": "{n} Korrekturen",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Züge mit der Tastatur eingeben: ein Feld unter dem Brett (Nf3, exd4, e2e4). Für Befehle / drücken"
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Züge mit der Tastatur eingeben: ein Feld unter dem Brett (Nf3, exd4, e2e4). Für Befehle / drücken",
+  "Play this position against the engine": "Diese Stellung gegen die Engine spielen",
+  "The engine returned no move.": "Die Engine hat keinen Zug geliefert."
 }

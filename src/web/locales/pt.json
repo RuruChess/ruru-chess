@@ -4740,5 +4740,6 @@
   "{n} new": "{n} novidades",
   "{n} improved": "{n} melhorias",
   "{n} fixes": "{n} correções",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Digitar lances com o teclado: uma caixa abaixo do tabuleiro (Nf3, exd4, e2e4). Para comandos, pressione /"
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Digitar lances com o teclado: uma caixa abaixo do tabuleiro (Nf3, exd4, e2e4). Para comandos, pressione /",
+  "Play this position against the engine": "Jogar esta posição contra o motor"
 }

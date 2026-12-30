@@ -401,6 +401,21 @@ async function main() {
     assert(pgn.includes('4. Ba4 Nf6') && pgn.includes('(2. f4 exf4)') && pgn.includes('{σχόλιο}'), `στο PGN λείπει η κίνηση, η βαριάντα ή το σχόλιο:\n${pgn}`);
   });
 
+  await check('Παίξε από εδώ: η μηχανή απαντά σε δική της παρτίδα, και η αποθηκευμένη μένει όπως είναι', async () => {
+    await keys('Home', 'ArrowRight');
+    await win().getByTitle('Παίξε αυτή τη θέση με τη μηχανή').click();
+    await page.locator('.tab.active', { hasText: 'Παίκτης' }).waitFor();
+    await waitFen(FEN.e4e5);
+    await win().getByTitle('Τέλος παιχνιδιού με μηχανή').click();
+    await tabClose().click();
+    await win().getByRole('dialog', { name: 'Παρτίδα' }).getByRole('button', { name: 'Όχι' }).click();
+    await page.locator('.tab', { hasText: 'Παίκτης' }).waitFor({ state: 'detached' });
+    await page.locator('.tab', { hasText: 'Karpov' }).click();
+    await waitDirty(false);
+    await keys('End');
+    await waitFen(FEN.nf6);
+  });
+
   await check('Σκακιέρα: Ctrl+V με παρτίδα ή θέση, και συντομεύσεις με ελληνικό πληκτρολόγιο', async () => {
     const before = page.locator('.tab.active');
     const was = await before.innerText();

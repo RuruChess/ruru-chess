@@ -2197,5 +2197,7 @@
   "{n} new": "нових: {n}",
   "{n} improved": "покращень: {n}",
   "{n} fixes": "виправлень: {n}",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Введення ходів з клавіатури: поле під дошкою (Nf3, exd4, e2e4). Для команд натисніть /"
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Введення ходів з клавіатури: поле під дошкою (Nf3, exd4, e2e4). Для команд натисніть /",
+  "Play this position against the engine": "Зіграти цю позицію проти рушія",
+  "The engine returned no move.": "Рушій не повернув хід."
 }

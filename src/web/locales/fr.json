@@ -2197,5 +2197,7 @@
   "{n} new": "{n} nouveautés",
   "{n} improved": "{n} améliorations",
   "{n} fixes": "{n} corrections",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Saisir les coups au clavier : un champ sous l’échiquier (Nf3, exd4, e2e4). Pour les commandes, tapez /"
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Saisir les coups au clavier : un champ sous l’échiquier (Nf3, exd4, e2e4). Pour les commandes, tapez /",
+  "Play this position against the engine": "Jouer cette position contre le moteur",
+  "The engine returned no move.": "Le moteur n’a renvoyé aucun coup."
 }

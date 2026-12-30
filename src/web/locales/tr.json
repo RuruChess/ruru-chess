@@ -2197,5 +2197,7 @@
   "{n} new": "{n} yeni",
   "{n} improved": "{n} iyileştirme",
   "{n} fixes": "{n} düzeltme",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Hamleleri klavyeyle yaz: tahtanın altında bir kutu (Nf3, exd4, e2e4). Komutlar için / tuşuna bas"
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Hamleleri klavyeyle yaz: tahtanın altında bir kutu (Nf3, exd4, e2e4). Komutlar için / tuşuna bas",
+  "Play this position against the engine": "Bu konumu motora karşı oyna",
+  "The engine returned no move.": "Motor hamle döndürmedi."
 }

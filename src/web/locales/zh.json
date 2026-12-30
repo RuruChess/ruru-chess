@@ -2197,5 +2197,7 @@
   "{n} new": "{n} 项新增",
   "{n} improved": "{n} 项改进",
   "{n} fixes": "{n} 项修复",
-  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "用键盘输入着法：棋盘下方的输入框（Nf3、exd4、e2e4）。按 / 输入命令"
+  "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "用键盘输入着法：棋盘下方的输入框（Nf3、exd4、e2e4）。按 / 输入命令",
+  "Play this position against the engine": "与引擎对弈此局面",
+  "The engine returned no move.": "引擎没有返回着法。"
 }

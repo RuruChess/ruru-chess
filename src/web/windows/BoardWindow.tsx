@@ -45,10 +45,11 @@ import { EvalGraph, type EvalPoint } from '../components/EvalGraph.tsx';
 import { ContextMenu, WinDialog, type MenuItem } from '../components/ui.tsx';
 import { openDbWith } from '../components/QuickSearch.tsx';
 import { PAWN_MODE_LABELS } from '../components/SearchDialog.tsx';
-import { CommentDialog, HeaderDialog, NagPalette, NoveltyDialog, PlayDialog, RepertoireAddDialog, SaveDialog, SetupDialog, setupProblem, type PlaySettings } from '../components/GameDialogs.tsx';
+import { CommentDialog, HeaderDialog, NagPalette, NoveltyDialog, PlayDialog, RepertoireAddDialog, SaveDialog, SetupDialog, lastPlay, setupProblem, todayPgnDate, type PlaySettings } from '../components/GameDialogs.tsx';
 import { ReviewPanel, gameKey, moveText, useFullAnalysis } from '../components/ReviewPanel.tsx';
 import { RuruCard } from '../components/RuruCard.tsx';
 import { typedMovesLabel, useTypedMoves } from '../components/TypedMoves.tsx';
+import { hasMaia2 } from '../play/maia2.ts';
 import { notPlayed } from '../tactics/common.tsx';
 import { readTypedLine, type TypedLine } from '../tactics/typedLine.ts';
 import type { GameEval } from '../annotate.ts';
@@ -97,6 +98,10 @@ type Practice = {
 
 /** Clock when playing against an engine (ms): the side to move at `node` has its clock running from `since`. */
 type Clock = { w: number; b: number; inc: number; since: number; node: GameNode };
+
+/** Both clocks full, at the first position of a game against an engine (null: no clock). */
+const startClock = (s: PlaySettings | undefined, node: GameNode): Clock | null =>
+  s?.clock ? { w: s.clock.base * 1000, b: s.clock.base * 1000, inc: s.clock.inc * 1000, since: Date.now(), node } : null;
 
 const turnOf = (n: GameNode): 'w' | 'b' => (n.fen.split(' ')[1] === 'b' ? 'b' : 'w');
 
@@ -187,7 +192,12 @@ export function BoardWindow({
   );
   // training: upcoming moves are hidden; guess on the board or step forward with →
   const [training, setTraining] = useState<{ tries: number; message: string } | null>(null);
-  const [play, setPlay] = useState<(PlaySettings & { thinking: boolean }) | null>(null);
+  /** a game against the engine; `at`: the position where it stands, the engine answers there even if moves follow */
+  const [play, setPlay] = useState<(PlaySettings & { thinking: boolean; at: GameNode | null }) | null>(tab.play ? { ...tab.play, thinking: false, at: ctrl.node } : null);
+  useEffect(() => {
+    if (tab.play) updateTab(tab.id, { play: undefined } as Partial<GameTab>);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** live shared analysis (via link) */
   const [share, setShare] = useState<ShareStart | null>(tab.share ?? null);
   /** embedded YouTube player (in the right column during normal analysis, or in place of the camera in Shared analysis) */
@@ -258,7 +268,7 @@ export function BoardWindow({
     setShare('new');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shareReq]);
-  const [clock, setClock] = useState<Clock | null>(null);
+  const [clock, setClock] = useState<Clock | null>(() => startClock(tab.play, ctrl.node));
   const clockRef = useRef(clock);
   clockRef.current = clock;
   const playRef = useRef(play);
@@ -617,6 +627,7 @@ export function BoardWindow({
     return out;
   }, [rv, mainNodes]);
   const pos = useMemo(() => Position.fromFen(fen), [fen]);
+  const over = useMemo(() => pos.status() !== 'ongoing', [pos]);
   const opening = useMemo(() => openingAt(eco, ctrl, node), [eco, ctrl, node]);
   const assistantActionsRef = useRef<{
     execute: (action: AssistantUiAction) => void;
@@ -908,7 +919,8 @@ export function BoardWindow({
         } else setTraining((t) => t && { ...t, tries: t.tries + 1, message: L('Όχι αυτή — δοκίμασε ξανά ή πάτα →', 'Not that one — try again or press →') });
         return;
       }
-      ctrl.play(m);
+      const at = ctrl.play(m, { asMainline: Boolean(playRef.current) });
+      setPlay((p) => p && { ...p, at });
     },
     [ctrl, training, node, practice, rv], // eslint-disable-line react-hooks/exhaustive-deps
   );
@@ -1145,9 +1157,9 @@ export function BoardWindow({
     });
   };
 
-  // engine opponent
+  // engine opponent (not where the user only looks back at an earlier position of the game)
   useEffect(() => {
-    if (!play || play.thinking) return;
+    if (!play || play.thinking || (node !== play.at && node.children.length)) return;
     const engineTurn = (pos.turn === 0 ? 'white' : 'black') !== play.color;
     if (!engineTurn || pos.status() !== 'ongoing') return;
     setPlay({ ...play, thinking: true });
@@ -1190,16 +1202,58 @@ export function BoardWindow({
       .then((r) => {
         const p = Position.fromFen(fen);
         const m = r.bestmove ? p.parseUci(r.bestmove) : 0;
-        // not if the game ended in the meantime (e.g. flagged)
-        if (m && ctrl.node.fen === fen && playRef.current) {
+        if (!m) throw new Error(L('Η μηχανή δεν έδωσε κίνηση.', 'The engine returned no move.'));
+        // not if the game ended in the meantime (e.g. flagged), or the user took the other side
+        if (ctrl.node.fen === fen && playRef.current?.color === play.color) {
           const san = p.san(m);
-          ctrl.play(m, { replaceMainline: true });
+          ctrl.play(m, { asMainline: true });
+          setPlay((p) => p && { ...p, at: null });
           if (ui.voiceSpeakOpponent === true) speakMove(san);
         }
       })
-      .catch(reportError)
+      .catch((e) => {
+        // without an engine there is no game (and asking it again would fail for ever)
+        reportError(e);
+        setPlay(null);
+      })
       .finally(() => setPlay((p) => p && { ...p, thinking: false }));
-  }, [play, pos, fen, ctrl]);
+  }, [play, node, pos, fen, ctrl]);
+
+  /**
+   * Starts a game against the engine from the position on the board. A stored game, a game between others and moves
+   * that follow stay as they are: the new game then opens on its own, with the moves up to here.
+   */
+  const startPlay = (s: PlaySettings) => {
+    const event = L('Παιχνίδι με μηχανή', 'Engine game');
+    const me = L('Παίκτης', 'Player');
+    const engine = s.engineName ?? 'Engine';
+    const header = {
+      Event: event,
+      Date: todayPgnDate(),
+      White: s.color === 'white' ? me : engine,
+      Black: s.color === 'white' ? engine : me,
+      ...(s.clock ? { TimeControl: `${s.clock.base}+${s.clock.inc}` } : {}),
+    };
+    const has = (v?: string) => Boolean(v && v !== '?');
+    const named = has(h.White) || has(h.Black);
+    const own = Boolean(play) || (!source && h.Event === event);
+    if (!own && (source || tab.live || named || has(h.Event) || ctrl.node.children.length)) {
+      const g = ctrl.game.lineTo(ctrl.node);
+      Object.assign(g.headers, header);
+      openTab({ id: newTabId('game'), kind: 'game', title: '…', pgn: writeGame(g), ply: g.mainline().length, orientation: s.color, play: s });
+      return;
+    }
+    setTraining(null);
+    // the lines of the analysis would give the moves away
+    if (panes.engine) togglePane('engine');
+    setOrientation(s.color);
+    // names that the user has written stay
+    ctrl.setHeaders({ ...h, ...(named && h.White !== me && h.Black !== me ? {} : header), Result: '*' });
+    setClock(startClock(s, ctrl.node));
+    setPlay({ ...s, thinking: false, at: ctrl.node });
+  };
+  /** The button under the board: starts at once, with the settings of the last time, for the side at the bottom. */
+  const playHere = async () => startPlay({ ...lastPlay(settings, await hasMaia2()), color: orientation });
 
   // clock: on each move, stop the mover's clock (+ increment) and write [%clk]
   useEffect(() => {
@@ -1631,7 +1685,7 @@ export function BoardWindow({
         },
         play
           ? { label: L('Τέλος παιχνιδιού με μηχανή', 'Stop engine game'), onClick: () => setPlay(null) }
-          : { label: L('Παίξε με μηχανή…', 'Play the engine…'), onClick: () => setDialog({ kind: 'play' }) },
+          : { label: L('Παίξε με μηχανή…', 'Play the engine…'), onClick: () => setDialog({ kind: 'play' }), disabled: over },
         { label: L('Σχόλιο μετά την κίνηση…', 'Comment after move…'), onClick: () => setDialog({ kind: 'comment', node: ctrl.node, before: false }) },
         { label: L('Σχόλιο παρτίδας…', 'Game comment…'), onClick: () => setDialog({ kind: 'comment', node: ctrl.game.root, before: false }) },
         { label: L('Αντιγραφή PGN', 'Copy PGN'), onClick: () => void copyText(ctrl.pgn(), 'PGN') },
@@ -2378,6 +2432,19 @@ export function BoardWindow({
         <button className="icon-btn" title={L('Γύρισμα σκακιέρας (F)', 'Flip board (F)')} onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
           <FlipVertical2 size={17} />
         </button>
+        <button
+          className={`icon-btn${play ? ' active' : ''}`}
+          title={play ? L('Τέλος παιχνιδιού με μηχανή', 'Stop engine game') : L('Παίξε αυτή τη θέση με τη μηχανή', 'Play this position against the engine')}
+          disabled={!play && (Boolean(practice) || over)}
+          onClick={(e) => {
+            // (the second click of a double click would stop it again)
+            if (e.detail > 1) return;
+            if (play) setPlay(null);
+            else void playHere();
+          }}
+        >
+          <Bot size={17} />
+        </button>
         <VoiceButton voice={voice} />
         <VoiceCalibrateButton voice={voice} />
         {source?.dbId && (
@@ -2438,7 +2505,8 @@ export function BoardWindow({
       )}
       {play && (
         <div className="mode-banner play">
-          <Bot size={16} /> {L('Παιχνίδι με μηχανή', 'Playing the engine')} · {L('επίπεδο', 'level')} {play.level}
+          <Bot size={16} /> {L('Παιχνίδι με μηχανή', 'Playing the engine')} · {play.engineName}
+          {play.engineId !== 'maia2' && ` · ${L('επίπεδο', 'level')} ${play.level}`}
           {clock && (
             <span className="clocks">
               {(['w', 'b'] as const).map((s) => (
@@ -2449,6 +2517,7 @@ export function BoardWindow({
             </span>
           )}
           <span className="msg">{play.thinking ? L('η μηχανή σκέφτεται…', 'engine thinking…') : ''}</span>
+          <button onClick={() => setDialog({ kind: 'play' })}>{L('Ρυθμίσεις', 'Settings')}</button>
           <button onClick={() => setPlay(null)}>{L('Τέλος', 'Stop')}</button>
         </div>
       )}
@@ -2902,27 +2971,11 @@ export function BoardWindow({
       {dialog?.kind === 'repertoire' && <RepertoireAddDialog ctrl={ctrl} node={node} opening={opening ? `${opening.eco} ${Lo(opening.name)}` : ''} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'play' && (
         <PlayDialog
+          side={play?.color ?? orientation}
           onClose={() => setDialog(null)}
           onStart={(s) => {
             setDialog(null);
-            setTraining(null);
-            setOrientation(s.color);
-            // new game: header with players and time control
-            if (!h.White || h.White === '?') {
-              const me = L('Παίκτης', 'Player');
-              const engine = s.engineName ?? settings?.engines.find((e) => e.id === (s.engineId ?? settings.defaultEngine))?.name ?? 'Engine';
-              const d = new Date();
-              ctrl.setHeaders({
-                ...h,
-                Event: L('Παιχνίδι με μηχανή', 'Engine game'),
-                Date: `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`,
-                White: s.color === 'white' ? me : engine,
-                Black: s.color === 'white' ? engine : me,
-                ...(s.clock ? { TimeControl: `${s.clock.base}+${s.clock.inc}` } : {}),
-              });
-            }
-            setClock(s.clock ? { w: s.clock.base * 1000, b: s.clock.base * 1000, inc: s.clock.inc * 1000, since: Date.now(), node: ctrl.node } : null);
-            setPlay({ ...s, thinking: false });
+            startPlay(s);
           }}
         />
       )}

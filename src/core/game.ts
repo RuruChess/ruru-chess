@@ -178,6 +178,14 @@ export class Game {
     return out.reverse();
   }
 
+  /** The moves up to `node` as a game of its own, without comments and variations. */
+  lineTo(node: GameNode): Game {
+    const g = new Game(this.startFen);
+    let at = g.root;
+    for (const n of this.pathTo(node)) at = g.addMove(at, n.move);
+    return g;
+  }
+
   /** Promotes a variation up one level. */
   promoteVariation(node: GameNode): void {
     let n: GameNode = node;

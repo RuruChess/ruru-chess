@@ -178,10 +178,13 @@ export class GameController {
     this.goTo(n);
   }
 
-  /** Plays a move: follows an existing branch or adds a new variation. */
-  play(move: number, opts: { replaceMainline?: boolean } = {}): GameNode {
+  /**
+   * Plays a move: follows an existing branch or adds a new variation. `asMainline`: a move of a game that is being
+   * played: from here on it is the game, and the moves that followed stay as a variation.
+   */
+  play(move: number, opts: { asMainline?: boolean } = {}): GameNode {
     const existing = this.node.children.find((c) => c.move === move);
-    if (existing) {
+    if (existing && (!opts.asMainline || existing === this.node.children[0])) {
       this.goTo(existing);
       return existing;
     }
@@ -190,8 +193,8 @@ export class GameController {
     if (move === NULL_MOVE ? pos.inCheck() : !pos.legalMoves().includes(move)) return this.node;
     if (this.blocked()) return this.node;
     this.snapshot();
-    if (opts.replaceMainline) this.node.children = [];
     const node = this.game.addMove(this.node, move);
+    if (opts.asMainline) this.node.children = [node, ...this.node.children.filter((c) => c !== node)];
     this.node = node;
     this.dirty = true;
     this.edits++;

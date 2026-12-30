@@ -4,12 +4,13 @@ import { BLACK_BIT, F_NULL, Position, START_FEN, BISHOP, KING, KNIGHT, PAWN, QUE
 import type { GameNode } from '../../core/game.ts';
 import { EVAL_NAGS, MOVE_NAGS, NAG_NAMES, OTHER_NAGS, nagGroup, nagSymbol } from '../../core/nag.ts';
 import { MEDALS, medalsToText, textToMedals } from '../../core/medals.ts';
-import { api, pickFiles, type DbInfo } from '../api.ts';
+import { api, pickFiles, type DbInfo, type Settings } from '../api.ts';
 import { asPng, findDiagrams } from '../books/findDiagrams.ts';
 import { ScanPack, type PackInfo } from '../books/ScanPack.tsx';
 import { L, Ls, fmtNum } from '../i18n.ts';
 import { useMaia2 } from '../play/maia2.ts';
 import { reportError, useApp } from '../store.ts';
+import { setUiLater } from '../tactics/store.ts';
 import type { GameController } from '../gameModel.ts';
 import { Board, pieceUrl } from './Board.tsx';
 import { AutocompleteInput, todayPgnDate, type DictName } from './AutocompleteInput.tsx';
@@ -637,23 +638,45 @@ export interface PlaySettings {
 /** Time controls for bullet / blitz / rapid (minutes + increment seconds). */
 const TIME_CONTROLS = ['1+0', '2+1', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30+0'];
 
-export function PlayDialog({ onClose, onStart }: { onClose: () => void; onStart: (s: PlaySettings) => void }) {
+/** The engine to play with: the one asked for, if it is still there, otherwise the default one. */
+const engineOf = (settings: Settings | null, maia2: boolean, id = ''): string => {
+  const engines = settings?.engines ?? [];
+  const there = id === 'maia2' ? maia2 : engines.some((e) => e.id === id);
+  return there ? id : settings?.defaultEngine || engines[0]?.id || (maia2 ? 'maia2' : '');
+};
+const engineNameOf = (settings: Settings | null, id: string, maiaElo: number): string =>
+  id === 'maia2' ? `Maia-2 (${maiaElo})` : (settings?.engines.find((e) => e.id === id)?.name ?? settings?.engines[0]?.name ?? 'Engine');
+
+/** The settings of the last game against the engine: with them the button under the board starts at once. */
+export function lastPlay(settings: Settings | null, maia2: boolean): Omit<PlaySettings, 'color'> {
+  const last = (settings?.ui as { enginePlay?: Partial<PlaySettings> } | undefined)?.enginePlay ?? {};
+  const engineId = engineOf(settings, maia2, last.engineId);
+  const maiaElo = last.maiaElo ?? 1500;
+  return {
+    engineId: engineId || undefined,
+    engineName: engineNameOf(settings, engineId, maiaElo),
+    maiaElo,
+    level: last.level ?? 8,
+    movetime: last.movetime ?? 1000,
+    clock: last.clock ?? null,
+  };
+}
+
+export function PlayDialog({ side, onClose, onStart }: { side: 'white' | 'black'; onClose: () => void; onStart: (s: PlaySettings) => void }) {
   const settings = useApp((s) => s.settings);
   const maia2 = useMaia2();
   const engines = settings?.engines ?? [];
-  const defaultId = settings?.defaultEngine ?? engines[0]?.id ?? '';
-  const [engineId, setEngineId] = useState<string>(defaultId || (maia2?.installed ? 'maia2' : ''));
-  const [maiaElo, setMaiaElo] = useState(1500);
-  const [color, setColor] = useState<'white' | 'black' | 'random'>('white');
-  const [level, setLevel] = useState(8);
-  const [movetime, setMovetime] = useState(1000);
-  const [tc, setTc] = useState('');
+  const [last] = useState(() => lastPlay(settings, true));
+  const [engineId, setEngineId] = useState(last.engineId ?? '');
+  const [maiaElo, setMaiaElo] = useState(last.maiaElo ?? 1500);
+  const [color, setColor] = useState<'white' | 'black' | 'random'>(side);
+  const [level, setLevel] = useState(last.level);
+  const [movetime, setMovetime] = useState(last.movetime);
+  const [tc, setTc] = useState(last.clock ? `${last.clock.base / 60}+${last.clock.inc}` : '');
   const clock = tc ? { base: Number(tc.split('+')[0]) * 60, inc: Number(tc.split('+')[1]) } : null;
-  const activeEngineId = engineId || defaultId || (maia2?.installed ? 'maia2' : '');
+  const activeEngineId = engineOf(settings, Boolean(maia2?.installed), engineId);
   const isMaia2 = activeEngineId === 'maia2';
-  const engineName = isMaia2
-    ? `Maia-2 (${maiaElo})`
-    : (engines.find((e) => e.id === activeEngineId)?.name ?? engines[0]?.name ?? 'Engine');
+  const engineName = engineNameOf(settings, activeEngineId, maiaElo);
   return (
     <Dialog
       title={L('Παιχνίδι με τη μηχανή', 'Play against the engine')}
@@ -663,7 +686,8 @@ export function PlayDialog({ onClose, onStart }: { onClose: () => void; onStart:
           <button onClick={onClose}>{L('Άκυρο', 'Cancel')}</button>
           <button
             className="primary"
-            onClick={() =>
+            onClick={() => {
+              setUiLater({ enginePlay: { engineId: activeEngineId, maiaElo, level, movetime, clock } });
               onStart({
                 color: color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color,
                 engineId: activeEngineId || undefined,
@@ -672,8 +696,8 @@ export function PlayDialog({ onClose, onStart }: { onClose: () => void; onStart:
                 level,
                 movetime,
                 clock,
-              })
-            }
+              });
+            }}
           >
             {L('Έναρξη', 'Start')}
           </button>

@@ -1,6 +1,7 @@
 /** Application state: open windows (tabs), settings, databases, messages. */
 import { create } from 'zustand';
 import { api, onServerEvent, onServerOpen, type DbInfo, type JobInfo, type SearchCriteria, type Settings } from './api.ts';
+import type { PlaySettings } from './components/GameDialogs.tsx';
 import { L, Ls, loadLanguage } from './i18n.ts';
 import { shouldOpenInNewWindow, type BooksView, type PlayCat } from './uiPrefs.ts';
 import type { LiveSource } from './watch/useLive.ts';
@@ -51,6 +52,8 @@ export type Tab =
       /** opens "Setup position" immediately (e.g. fixing a diagram from a screen snip) */
       setup?: boolean;
       orientation?: 'white' | 'black';
+      /** a game against the engine starts at once, from the position the tab opens at */
+      play?: PlaySettings;
       /** live shared analysis: new room or resume existing one */
       share?: 'new' | { server: string; id: string; token: string; name?: string };
       /** Watch Live: moves arrive live from Lichess */
