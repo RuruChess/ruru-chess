@@ -57,7 +57,15 @@ export function Notation({ ctrl, style, onMoveContext, onEditComment, hideFuture
       return next;
     });
   };
-  const size = (n: GameNode): number => n.children.reduce((s, c) => s + size(c), 1);
+  const size = (from: GameNode): number => {
+    let k = 0;
+    const stack = [from];
+    while (stack.length) {
+      k++;
+      stack.push(...stack.pop()!.children);
+    }
+    return k;
+  };
 
   useEffect(() => {
     const el = ref.current?.querySelector('.move.current');

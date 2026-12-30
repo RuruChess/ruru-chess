@@ -12,7 +12,7 @@
  */
 import { F_C960, F_NULL, NULL_MOVE, Position, START_FEN, castleRookSquare, to64, to88 } from './chess.ts';
 import { Game, GameNode } from './game.ts';
-import { MovetextTokenizer, T_COMMENT, T_EOF, T_NAG, T_RESULT, T_SAN, T_VEND, T_VSTART, composeComment, parseComment } from './pgn.ts';
+import { MAX_LINE_PLIES, MAX_VARIATION_DEPTH, MovetextTokenizer, T_COMMENT, T_EOF, T_NAG, T_RESULT, T_SAN, T_VEND, T_VSTART, composeComment, parseComment } from './pgn.ts';
 
 export const TK_NULL = 0x7fff;
 export const TK_VSTART = 0x8001;
@@ -109,11 +109,18 @@ export function decodeGame(tokens: Uint16Array, comments: string[] | null, start
   let pos = Position.fromFen(game.startFen);
   const stack: GameNode[] = [];
   let pendingPre = '';
+  /** inside a side line that is too deep (a database from before the limit) */
+  let skip = 0;
   for (let k = 0; k < tokens.length; k++) {
     const tk = tokens[k];
+    if (skip > 0) {
+      if (tk === TK_VSTART) skip++;
+      else if (tk === TK_VEND) skip--;
+      continue;
+    }
     if (tk < 0x8000) {
       const m = tokenToMove(pos, tk);
-      if (!(m & F_NULL) && (pos.board[m & 0x7f] === 0 || !pos.isLegalPseudo(m))) break;
+      if (cur.ply >= MAX_LINE_PLIES || (!(m & F_NULL) && (pos.board[m & 0x7f] === 0 || !pos.isLegalPseudo(m)))) break;
       const node = game.addMove(cur, m, pos);
       pos.makeMove(m);
       cur = node;
@@ -124,6 +131,10 @@ export function decodeGame(tokens: Uint16Array, comments: string[] | null, start
       }
     } else if (tk === TK_VSTART) {
       if (!cur.parent) break;
+      if (stack.length >= MAX_VARIATION_DEPTH) {
+        skip = 1;
+        continue;
+      }
       stack.push(cur);
       cur = cur.parent;
       pos = cur.position();
@@ -256,7 +267,7 @@ export function encodeMovetext(
     }
     switch (t) {
       case T_SAN: {
-        const m = pos.parseSan(tk.value);
+        const m = levelMoves < MAX_LINE_PLIES ? pos.parseSan(tk.value) : 0;
         if (!m) {
           if (depth > 0) {
             skipDepth = 1;
@@ -301,8 +312,8 @@ export function encodeMovetext(
         break;
       }
       case T_VSTART:
-        if (levelMoves === 0 || fresh) {
-          // variation without a reference move: skip entirely
+        if (levelMoves === 0 || fresh || depth >= MAX_VARIATION_DEPTH) {
+          // variation without a reference move, or too deep: skip entirely
           skipDepth = 1;
           skipClose = false;
           break;

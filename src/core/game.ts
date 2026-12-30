@@ -149,12 +149,25 @@ export class Game {
   /** All nodes in depth-first, main-line-first order. */
   allNodes(): GameNode[] {
     const out: GameNode[] = [];
-    const walk = (n: GameNode) => {
+    // a loop, here and below: a line of thousands of moves must not exhaust the stack
+    const stack = [this.root];
+    while (stack.length) {
+      const n = stack.pop()!;
       out.push(n);
-      for (const c of n.children) walk(c);
-    };
-    walk(this.root);
+      for (let i = n.children.length - 1; i >= 0; i--) stack.push(n.children[i]);
+    }
     return out;
+  }
+
+  /** Whether any node, the root too, fits. */
+  some(fits: (n: GameNode) => boolean): boolean {
+    const stack = [this.root];
+    while (stack.length) {
+      const n = stack.pop()!;
+      if (fits(n)) return true;
+      for (const c of n.children) stack.push(c);
+    }
+    return false;
   }
 
   findNode(id: number): GameNode | null {
@@ -241,13 +254,7 @@ export class Game {
     for (const c of root.children) c.parent = root;
     this.root = root;
     const shift = node.ply;
-    const walk = (n: GameNode) => {
-      for (const c of n.children) {
-        c.ply -= shift;
-        walk(c);
-      }
-    };
-    walk(root);
+    for (const n of this.allNodes()) n.ply -= shift;
     root.ply = 0;
     this.headers.SetUp = '1';
     this.headers.FEN = this.startFen;
@@ -255,8 +262,8 @@ export class Game {
 
   /** Strips variations, comments, NAGs, graphics, clocks ([%clk]), or evals ([%eval]) from the whole game. */
   strip(opts: StripOptions): void {
-    const walk = (n: GameNode) => {
-      if (opts.variations) n.children = n.children.slice(0, 1);
+    if (opts.variations) for (let n: GameNode | undefined = this.root; n; n = n.children[0]) n.children = n.children.slice(0, 1);
+    for (const n of this.allNodes()) {
       if (opts.comments) {
         n.comment = '';
         n.preComment = '';
@@ -268,9 +275,7 @@ export class Game {
       if (opts.shapes) n.shapes = [];
       if (opts.clocks) n.clock = '';
       if (opts.evals) n.evalText = '';
-      for (const c of n.children) walk(c);
-    };
-    walk(this.root);
+    }
   }
 
   /** Number of plies on the main line. */
@@ -304,7 +309,9 @@ export class Game {
   clone(): Game {
     const g = new Game(this.startFen);
     g.headers = { ...this.headers };
-    const copy = (src: GameNode, dst: GameNode) => {
+    const todo: Array<[GameNode, GameNode]> = [[this.root, g.root]];
+    while (todo.length) {
+      const [src, dst] = todo.pop()!;
       dst.comment = src.comment;
       dst.preComment = src.preComment;
       dst.nags = [...src.nags];
@@ -320,10 +327,9 @@ export class Game {
         n.fen = c.fen;
         n.ply = c.ply;
         dst.children.push(n);
-        copy(c, n);
+        todo.push([c, n]);
       }
-    };
-    copy(this.root, g.root);
+    }
     return g;
   }
 }

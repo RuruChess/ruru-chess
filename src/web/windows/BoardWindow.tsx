@@ -542,10 +542,7 @@ export function BoardWindow({
   const evalsOn = ui.showEvals !== false;
   const toggleClocks = () => void useApp.getState().saveUi({ showClocks: !clocksOn }).catch(reportError);
   const toggleEvals = () => void useApp.getState().saveUi({ showEvals: !evalsOn }).catch(reportError);
-  const hasTag = (k: 'clock' | 'evalText'): boolean => {
-    const walk = (n: GameNode): boolean => Boolean(n[k]) || n.children.some(walk);
-    return walk(ctrl.game.root);
-  };
+  const hasTag = (k: 'clock' | 'evalText'): boolean => ctrl.game.some((n) => Boolean(n[k]));
   const hasClocks = hasTag('clock');
 
   // engine arrows on the board: only if requested by the user
@@ -2072,10 +2069,7 @@ export function BoardWindow({
   });
 
   const isBookDb = Boolean(source && library.find((d) => d.id === source.dbId)?.origin === 'book');
-  const hasAnyComments = useMemo(() => {
-    const walk = (n: GameNode): boolean => Boolean(n.comment.trim() || n.preComment.trim()) || n.children.some(walk);
-    return walk(ctrl.game.root);
-  }, [ctrl, ctrl.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hasAnyComments = useMemo(() => ctrl.game.some((n) => Boolean(n.comment.trim() || n.preComment.trim())), [ctrl, ctrl.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const isBookGame = Boolean(isBookDb || h.BookKind || h.BookOrder || h.BookChapter);
   const showBookToggle = isBookGame || hasAnyComments;
 

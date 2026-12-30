@@ -366,6 +366,14 @@ export function applyComment(node: GameNode, raw: string, pre: boolean): void {
 // ---------------------------------------------------------------------------
 // Parse game into a tree
 
+/**
+ * Side lines inside side lines: what is deeper is left out. A file made on purpose with thousands of them would
+ * exhaust the stack (writing, notation) and bring the window down for everyone in a shared analysis.
+ */
+export const MAX_VARIATION_DEPTH = 100;
+/** Half moves in one line. By the rules no game can be longer than 11,797, so what comes after is not a legal move. */
+export const MAX_LINE_PLIES = 12_000;
+
 export interface ParseResult {
   game: Game;
   /** error message if moves stopped prematurely */
@@ -417,7 +425,7 @@ export function parseMovetextInto(game: Game, text: string, start: number, end: 
     }
     switch (t) {
       case T_SAN: {
-        const m = pos.parseSan(tk.value);
+        const m = cur.ply < MAX_LINE_PLIES ? pos.parseSan(tk.value) : 0;
         if (!m) {
           if (stack.length) {
             // illegal move in variation: ignore the rest of it
@@ -450,8 +458,8 @@ export function parseMovetextInto(game: Game, text: string, start: number, end: 
         else applyComment(cur, tk.value, false);
         break;
       case T_VSTART:
-        if (cur.isRoot || fresh) {
-          // variation without a parent move: ignored
+        if (cur.isRoot || fresh || stack.length >= MAX_VARIATION_DEPTH) {
+          // variation without a parent move, or too deep: ignored
           skipDepth = 1;
           break;
         }

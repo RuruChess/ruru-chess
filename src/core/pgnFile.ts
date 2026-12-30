@@ -9,7 +9,7 @@
  * Fast scan using a character lookup table and `indexOf` for comments, so 1 MB validates in a few ms
  * (within the 10 ms CPU limit of the Cloudflare Workers/Durable Objects free plan).
  */
-import type { Game, GameNode } from './game.ts';
+import type { Game } from './game.ts';
 import { writeGame } from './pgn.ts';
 import { FILE_MAX } from './social.ts';
 
@@ -291,11 +291,6 @@ export function checkPgnFile(data: Uint8Array): PgnFileCheck {
   return games && chess ? { games, text } : bad;
 }
 
-function clearClocks(node: GameNode): void {
-  node.clock = '';
-  for (const c of node.children) clearClocks(c);
-}
-
 /** A game formatted to pass checkPgnFile: legacy imports may contain control characters or unusual tags. */
 export function pgnForSending(game: Game, opts?: { stripClocks?: boolean }): string {
   const headers: Record<string, string> = {};
@@ -305,7 +300,7 @@ export function pgnForSending(game: Game, opts?: { stripClocks?: boolean }): str
   }
   if (!RESULTS.has(headers.Result)) headers.Result = '*';
   game.headers = headers;
-  if (opts?.stripClocks) clearClocks(game.root);
+  if (opts?.stripClocks) for (const n of game.allNodes()) n.clock = '';
   return writeGame(game).replace(CONTROL_G, ' ');
 }
 
