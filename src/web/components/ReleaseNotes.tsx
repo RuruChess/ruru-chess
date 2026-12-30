@@ -35,7 +35,7 @@ import {
   type NoteKind,
   type ReleaseNote,
 } from '../../core/releaseNotes.ts';
-import { L, Lv } from '../i18n.ts';
+import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { openLink, useAppInfo } from './About.tsx';
@@ -150,28 +150,16 @@ export function ReleaseNotesWindow({ active }: { active: boolean }) {
   );
 }
 
-/** How many changes a release has, and a button to each of its sections. */
+/** A button to each section of a release. */
 function Contents({ note }: { note: ReleaseNote }) {
-  const items = note.sections.flatMap((s) => s.items);
-  const of = (kind: NoteKind) => items.filter((i) => i.kind === kind).length;
-  const counts = [
-    [of('new'), Lv('{n} νέα', '{n} new', { n: of('new') })],
-    [of('improved'), Lv('{n} βελτιώσεις', '{n} improved', { n: of('improved') })],
-    [of('fix'), Lv('{n} διορθώσεις', '{n} fixes', { n: of('fix') })],
-  ] as const;
   return (
     <nav className="rn-toc" aria-label={L('Περιεχόμενα', 'Contents')}>
-      <p>
-        <b>{Lv('{n} αλλαγές', '{n} changes', { n: items.length })}</b>
-        {counts.map(([n, text]) => n > 0 && <span key={text}>{text}</span>)}
-      </p>
       {note.sections.map((sec, i) => {
         const Icon = CATEGORY_ICON[sec.category];
         return (
           <button key={i} type="button" className="rn-toc-b" onClick={() => document.getElementById(sectionId(note, i))?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
             <Icon size={15} aria-hidden />
             {t(sec.title)}
-            <span className="tnum">{sec.items.length}</span>
           </button>
         );
       })}

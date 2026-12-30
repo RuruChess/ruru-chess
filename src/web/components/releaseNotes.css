@@ -185,27 +185,11 @@
   color: var(--text-2);
 }
 
-/* how many changes, and a button to each section */
+/* a button to each section */
 .rn-toc {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.rn-toc p {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 14px;
-  width: 100%;
-  margin: 0 0 4px;
-  font-size: 14px;
-  color: var(--text-2);
-}
-
-.rn-toc p b {
-  font-size: 20px;
-  color: var(--text);
 }
 
 .rn-toc-b {
@@ -229,11 +213,6 @@
 
 .rn-toc-b svg {
   color: var(--accent);
-}
-
-.rn-toc-b span {
-  color: var(--muted);
-  font-weight: 500;
 }
 
 .rn-sections {
