@@ -1,6 +1,6 @@
 # Privacy policy — Ruru Chess
 
-Version 5.0.0 · 28 December 2026
+Version 5.0.0 · 30 December 2026
 
 ## Who is responsible
 
@@ -138,7 +138,7 @@ You can ask for access, correction, deletion, restriction or portability of your
 
 # Πολιτική απορρήτου — Ruru Chess
 
-Έκδοση 5.0.0 · 28 Δεκεμβρίου 2026
+Έκδοση 5.0.0 · 30 Δεκεμβρίου 2026
 
 ## Ποιος είναι υπεύθυνος
 

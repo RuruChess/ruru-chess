@@ -2,7 +2,7 @@
 
 Esta é uma tradução para o português do Brasil. Em caso de divergência, vale o texto em inglês.
 
-Versão 5.0.0 · 28 de dezembro de 2026
+Versão 5.0.0 · 30 de dezembro de 2026
 
 ## Quem é o responsável
 
