@@ -1,5 +1,5 @@
 /** Tests: FSRS, attempts and ratings, "Failed" deck, Woodpecker, speed rounds, leaderboard, puzzle of the day. */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FLIGHT } from '../../src/core/race.ts';
 import { Tactics } from '../../src/server/tactics/context.ts';
 import { dashboard, results, weakStrong } from '../../src/server/tactics/dashboard.ts';
@@ -175,6 +175,31 @@ describe('υπηρεσίες', () => {
     expect(r.best.ms).toBe(60_000);
     expect(JSON.parse(r.best.info)).toEqual({ n: 1, splits });
     expect((dashboard(svc, 30) as { runs: Record<string, unknown> }).runs['race:easy']).toEqual({ best: FLIGHT, runs: 3, ms: 60_000 });
+  });
+
+  it('αγώνας: ο συνηθισμένος ρυθμός είναι ο μεσαίος από τις 3 τελευταίες πτήσεις του επιπέδου, μικρές ή μεγάλες', () => {
+    vi.useFakeTimers();
+    try {
+      let at = Date.parse('2026-12-30T12:00:00');
+      const fly = (variant: string, ms: number, count = 4) => {
+        vi.setSystemTime((at += 60_000));
+        svc.saveRun({ mode: 'race', variant, score: count, ms: ms * count, puzzles: [], splits: Array.from({ length: count }, (_, i) => (i + 1) * ms) });
+      };
+      expect(svc.racePace('easy')).toBeNull();
+      fly('easy', 9000);
+      expect(svc.racePace('easy')).toBe(9000);
+      fly('easy:5', 8000);
+      expect(svc.racePace('easy')).toBe(8500);
+      for (const [variant, ms] of [['easy:20', 6000], ['easy', 4000], ['easy:3', 5000]] as const) fly(variant, ms);
+      expect(svc.racePace('easy')).toBe(5000);
+      // too short to say anything, another level, and a flight without its moments
+      fly('easy', 1000, 2);
+      fly('medium', 20_000);
+      svc.saveRun({ mode: 'race', variant: 'hard', score: 12, ms: 60_000 });
+      expect(['easy', 'medium', 'hard'].map((level) => svc.racePace(level))).toEqual([5000, 20_000, null]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('πίνακας επιδόσεων από προσπάθειες: πρώτες νίκες, διορθωμένα, επανάληψη ανά θέμα', () => {

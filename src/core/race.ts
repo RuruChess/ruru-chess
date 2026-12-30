@@ -1,12 +1,13 @@
 /**
  * Night Flight, the tactics race of the owls: everyone has the same number of puzzles to solve (default 12, configurable
  * from 3 to 50), and each solved puzzle brings an owl closer to the moon. A missed one gives nothing and costs a short
- * rest, while its solution is shown. Works both solo (against your best flight and a steady owl) and with friends over
- * the relay.
+ * rest, while its solution is shown. Works both solo (against your best flight and owls that keep to your pace) and with
+ * friends over the relay.
  */
 import { cleanLine, type AnswerSheet } from './answers.ts';
 import { Position } from './chess.ts';
 import { positionAt } from './puzzle.ts';
+import { rng } from './tournament/rng.ts';
 
 /** Default puzzles to solve on the way to the moon. */
 export const FLIGHT = 12;
@@ -18,6 +19,8 @@ export const RACE_MAX_SPARE = 50;
 export const RACE_PRESETS = [5, 10, 12, 20] as const;
 /** Rest after a mistake (ms). */
 export const REST_MS = 5000;
+/** The least time an owl of a solo race needs for a puzzle (ms). */
+const OWL_MIN_MS = 1500;
 /** Maximum players in a friends race room. */
 export const RACE_MAX_PLAYERS = 12;
 /** Countdown before the race starts (ms). */
@@ -29,11 +32,11 @@ export const RACE_WAIT_MS = 20_000;
 
 export type RaceLevel = 'easy' | 'medium' | 'hard';
 
-/** Ratings of the puzzles of a level (as many of each, from easier to harder), and the owl that sets the pace: how long it takes for a puzzle (ms). */
+/** Ratings of the puzzles of a level (as many of each, from easier to harder), its owl, and the time a puzzle is expected to take a player who has not flown it yet (ms). */
 export const RACE_LEVELS: Record<RaceLevel, { ratings: number[]; owl: string; pace: number }> = {
-  easy: { ratings: [650, 750, 850, 950], owl: 'chick', pace: 9000 },
-  medium: { ratings: [1150, 1250, 1350, 1450], owl: 'student', pace: 14_000 },
-  hard: { ratings: [1700, 1850, 2000, 2150], owl: 'expert', pace: 24_000 },
+  easy: { ratings: [650, 750, 850, 950], owl: 'chick', pace: 5500 },
+  medium: { ratings: [1150, 1250, 1350, 1450], owl: 'student', pace: 9000 },
+  hard: { ratings: [1700, 1850, 2000, 2150], owl: 'expert', pace: 17_000 },
 };
 
 /** The most owls that fly against someone alone: eight in the sky with them. */
@@ -48,14 +51,78 @@ export function clampRaceBots(v: unknown): number {
   return Number.isFinite(n) ? Math.max(1, Math.min(RACE_MAX_BOTS, n)) : 1;
 }
 
-/** The owls of a solo race: the one of the level, then its neighbours in strength, each a tenth faster than the one below it. */
-export function raceBots(level: RaceLevel, count: number): Array<{ owl: string; pace: number }> {
-  const { owl, pace } = RACE_LEVELS[level];
-  const at = BY_STRENGTH.indexOf(owl);
-  return BY_STRENGTH.map((id, i) => ({ owl: id, pace: Math.round(pace * 0.9 ** (i - at)), far: Math.abs(i - at) }))
+/** The strongest owl needs this much of the player's usual time for a puzzle, and every weaker one this much more than the one above it. */
+const TOP_EDGE = 1.05;
+const EDGE_STEP = 0.06;
+
+/** The owls of a solo race: the one of the level, then its neighbours in strength. `edge`: their time for a puzzle against the player's usual one. */
+export function raceBots(level: RaceLevel, count: number): Array<{ owl: string; edge: number }> {
+  const at = BY_STRENGTH.indexOf(RACE_LEVELS[level].owl);
+  const chosen = BY_STRENGTH.map((id, i) => ({ id, i, far: Math.abs(i - at) }))
     .sort((a, b) => a.far - b.far)
-    .slice(0, clampRaceBots(count))
-    .map(({ owl: id, pace: ms }) => ({ owl: id, pace: ms }));
+    .slice(0, clampRaceBots(count));
+  return chosen.map(({ id, i }) => ({ owl: id, edge: TOP_EDGE + EDGE_STEP * chosen.filter((o) => o.i > i).length }));
+}
+
+const middle = (list: readonly number[]): number => [...list].sort((a, b) => a - b)[list.length >> 1];
+
+/** The most that one puzzle counts in someone's pace (ms), a mistake included: longer than that was a break. */
+const longest = (pace: number): number => 3 * pace + REST_MS;
+
+/** How long a puzzle took in a flight, on average (ms). */
+export function flightPace(splits: readonly number[]): number | null {
+  const legs = splits.map((s, i) => s - (splits[i - 1] ?? 0));
+  return legs.length ? legs.reduce((sum, ms) => sum + Math.min(ms, longest(middle(legs))), 0) / legs.length : null;
+}
+
+/** `count` puzzles of a way that goes from easier to harder, evenly from all of it. */
+export const thinned = <T>(way: readonly T[], count: number): T[] => (way.length > count ? Array.from({ length: count }, (_, i) => way[Math.floor(((i + 0.5) * way.length) / count)]) : [...way]);
+
+export interface OwlFlight {
+  /** the ratings of the puzzles, in their order */
+  ratings: readonly number[];
+  /** when the player solved each puzzle so far (ms from the start) */
+  mine: readonly number[];
+  /** the player's usual time for a puzzle (ms); `known`: from past flights, not a guess */
+  usual: number;
+  known: boolean;
+  /** the owl's time for a puzzle against the player's (`raceBots`) */
+  edge: number;
+  /** the same seed gives the same flight */
+  seed: number;
+}
+
+/**
+ * When an owl of a solo race solves each puzzle (ms from the start). It thinks about as long as the player usually does,
+ * now more and now less; behind the player it hurries and ahead of them it takes its time, but not on the last puzzles.
+ * Only what the player had done when the owl began a puzzle counts for it, so what was already flown never changes.
+ */
+export function owlSplits({ ratings, mine, usual, known, edge, seed }: OwlFlight): number[] {
+  const rand = rng(seed);
+  // a puzzle rated a hundred points higher takes about a tenth longer; 1: the average of this flight
+  const work = ratings.map((r) => 1.1 ** (r / 100));
+  const all = work.reduce((sum, w) => sum + w, 0);
+  const size = work.map((w) => (w * work.length) / all);
+  const legs = mine.map((s, i) => s - (mine[i - 1] ?? 0));
+  const splits: number[] = [];
+  let flown = 0;
+  for (const own of size) {
+    const now = splits.at(-1) ?? 0;
+    // what the player did until now: the puzzles they solved and, once the owl is on its way, half of the one on their board
+    const solved = mine.filter((s) => s < now).length;
+    let done = 0;
+    let time = 0;
+    for (let i = 0; i < Math.min(solved + (now ? 1 : 0), size.length); i++) {
+      done += i < solved ? size[i] : size[i] / 2;
+      time += Math.min(i < solved ? legs[i] : now - (mine[i - 1] ?? 0), known ? longest(usual * size[i]) : Infinity);
+    }
+    const weight = known ? 12 : 0.5;
+    const pace = (usual * weight + time) / (weight + done);
+    const hurry = Math.max(size.length - splits.length <= 2 ? 1 : 0.8, Math.min(1.35, 1 + 0.12 * (done - flown)));
+    splits.push(now + Math.max(OWL_MIN_MS, Math.round((pace * own * edge * (0.6 + 0.8 * rand())) / hurry)));
+    flown += own;
+  }
+  return splits;
 }
 
 /** Owl portraits available for players in a friends race. */
@@ -96,7 +163,7 @@ export function clampRaceCount(v: unknown): number {
 /** The level that suits a puzzle rating. */
 export const raceLevelFor = (rating: number): RaceLevel => (rating < 1100 ? 'easy' : rating < 1650 ? 'medium' : 'hard');
 
-/** When an owl with a steady pace solves each puzzle (ms from the start). */
+/** The moments of a flight with an even pace (ms from the start). */
 export const steady = (pace: number, count: number = FLIGHT): number[] => Array.from({ length: clampRaceCount(count) }, (_, i) => (i + 1) * pace);
 
 /** Where an owl was `ms` after the start (0 to 1), from the moments it solved its puzzles; from one to the next it flies steadily. */

@@ -751,7 +751,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
       )
       .slice(0, RACE_MAX_SPARE);
     const statKey = count === FLIGHT ? `race:${level}` : `race:${level}:${count}`;
-    return { mode: 'race', variant: level, count, puzzles: way.map(compactJson), spare: spare.map(compactJson), stats: svc.runStats(statKey) };
+    return { mode: 'race', variant: level, count, puzzles: way.map(compactJson), spare: spare.map(compactJson), usual: svc.racePace(level), stats: svc.runStats(statKey) };
   });
 
   r.post('/api/tactics/run', (req) => {

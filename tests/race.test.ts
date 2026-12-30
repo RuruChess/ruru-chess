@@ -12,9 +12,11 @@ import {
   cleanRacePuzzles,
   createRaceState,
   finishRace,
+  flightPace,
   flightTime,
   flownAt,
   joinRace,
+  owlSplits,
   parseRaceLink,
   raceBots,
   raceLevelFor,
@@ -27,10 +29,12 @@ import {
   settleRace,
   startRace,
   steady,
+  thinned,
   type RaceLevel,
   type RacePuzzle,
   type RaceRoomState,
 } from '../src/core/race.ts';
+import { rng } from '../src/core/tournament/rng.ts';
 
 const SAMPLE_FEN = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
 const makePuzzles = (n: number, prefix = 'p'): RacePuzzle[] =>
@@ -42,20 +46,167 @@ const makePuzzles = (n: number, prefix = 'p'): RacePuzzle[] =>
     color: 'white',
   }));
 
+/** The ratings of a medium flight, from easier to harder. */
+const ratingsOf = (count: number): number[] => thinned(Array.from({ length: RACE_MAX_PUZZLES }, (_, i) => 1100 + 8 * i), count);
+
+/** A pretend player who thinks about `pace` ms for a puzzle, longer for the harder ones, and misses one in ten. */
+function fly(pace: number, rand: () => number, ratings = ratingsOf(FLIGHT)): number[] {
+  const splits: number[] = [];
+  let ms = 0;
+  while (splits.length < ratings.length) {
+    const bell = Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+    ms += pace * 1.1 ** ((ratings[splits.length] - 1300) / 100) * Math.exp(0.5 * bell - 0.125);
+    if (rand() < 0.1) ms += REST_MS;
+    else splits.push(Math.round(ms));
+  }
+  return splits;
+}
+
+/** 300 solo flights against one owl, each after five others. `form`: today's time for a puzzle against the usual one; `wait`: lost before the first puzzle (ms). */
+function season(pace: number, { form = 1, wait = 0, count = FLIGHT } = {}): { won: number; apart: number } {
+  const rand = rng(pace);
+  const ratings = ratingsOf(count);
+  const [{ edge }] = raceBots('medium', 1);
+  let won = 0;
+  let apart = 0;
+  for (let seed = 0; seed < 300; seed++) {
+    const usual = Array.from({ length: 5 }, () => flightPace(fly(pace, rand, ratings))!).sort((a, b) => a - b)[2];
+    const mine = fly(pace * form, rand, ratings).map((ms) => ms + wait);
+    const rival = owlSplits({ ratings, mine, usual, known: true, edge, seed });
+    if (mine[count - 1] < rival[count - 1]) won++;
+    const end = Math.min(mine[count - 1], rival[count - 1]);
+    apart += Math.abs(flownAt(mine, end, count) - flownAt(rival, end, count)) * count;
+  }
+  return { won: won / 300, apart: apart / 300 };
+}
+
 describe('Νυχτερινή πτήση', () => {
-  it('σόλο με 1 ως 7 κουκουβάγιες: πρώτη αυτή του επιπέδου, όλες διαφορετικές, η πιο δυνατή πιο γρήγορη', () => {
+  it('σόλο με 1 ως 7 κουκουβάγιες: πρώτη αυτή του επιπέδου, όλες διαφορετικές, η πιο δυνατή θέλει τον λιγότερο χρόνο', () => {
     for (const level of ['easy', 'medium', 'hard'] as RaceLevel[]) {
-      expect(raceBots(level, 1)).toEqual([{ owl: RACE_LEVELS[level].owl, pace: RACE_LEVELS[level].pace }]);
-      const bots = raceBots(level, 7);
-      expect(new Set(bots.map((b) => b.owl)).size).toBe(7);
-      const byElo = [...bots].sort((a, b) => owl(a.owl).elo - owl(b.owl).elo).map((b) => b.pace);
-      expect(byElo).toEqual([...byElo].sort((a, b) => b - a));
+      for (let n = 1; n <= 7; n++) {
+        const bots = raceBots(level, n);
+        expect(bots[0].owl).toBe(RACE_LEVELS[level].owl);
+        expect(new Set(bots.map((b) => b.owl)).size).toBe(n);
+        const byElo = [...bots].sort((a, b) => owl(b.owl).elo - owl(a.owl).elo).map((b) => b.edge);
+        expect(byElo).toEqual([...new Set(byElo)].sort((a, b) => a - b));
+        // more owls do not make the best of them faster
+        expect(byElo[0]).toBe(raceBots(level, 1)[0].edge);
+      }
     }
-    expect(raceBots('medium', 3)).toHaveLength(3);
     expect([0, 99, 'x'].map((n) => raceBots('easy', n as number).length)).toEqual([1, 7, 1]);
   });
 
-  it('μια κουκουβάγια με σταθερό ρυθμό προχωρά ομαλά ως το φεγγάρι και σταματά εκεί', () => {
+  it('μικρή πτήση: puzzles από όλο το επίπεδο, όλα διαφορετικά και με τη σειρά τους', () => {
+    const way = Array.from({ length: RACE_MAX_PUZZLES }, (_, i) => i);
+    for (let count = RACE_MIN_PUZZLES; count <= RACE_MAX_PUZZLES; count++) {
+      const some = thinned(way, count);
+      expect(some).toHaveLength(count);
+      const steps = some.slice(1).map((n, i) => n - some[i]);
+      expect(Math.min(...steps)).toBeGreaterThan(0);
+      expect(Math.max(...steps) - Math.min(...steps)).toBeLessThanOrEqual(1);
+      // no more than a step is left out at the two ends
+      expect(some[0]).toBeLessThan(way.length / count);
+      expect(way.length - some[count - 1]).toBeLessThanOrEqual(way.length / count);
+    }
+    expect(thinned(way, way.length)).toEqual(way);
+    expect(thinned([1, 2], 5)).toEqual([1, 2]);
+  });
+
+  it('η πτήση μιας κουκουβάγιας: μία στιγμή για κάθε puzzle, πάντα προς τα εμπρός, πιο αργά στα δύσκολα, η ίδια με το ίδιο seed', () => {
+    const rand = rng(1);
+    for (const count of [RACE_MIN_PUZZLES, 5, FLIGHT, RACE_MAX_PUZZLES]) {
+      const ratings = ratingsOf(count);
+      for (const usual of [100, 2000, 25_000]) {
+        for (const known of [true, false]) {
+          // a player who has solved nothing yet, and one who has arrived
+          for (const mine of [[], fly(usual, rand, ratings)]) {
+            const splits = owlSplits({ ratings, mine, usual, known, edge: 1, seed: count });
+            expect(splits).toHaveLength(count);
+            // however fast the player is, the owl needs at least a second for a puzzle
+            expect(splits.every((s, i) => Number.isFinite(s) && s >= (splits[i - 1] ?? 0) + 1000)).toBe(true);
+          }
+        }
+      }
+    }
+    const alone = (ratings: number[], seed: number) => owlSplits({ ratings, mine: [], usual: 9000, known: true, edge: 1, seed });
+    const [a, again, b, harder] = [alone([1200, 1300, 1400], 1), alone([1200, 1300, 1400], 1), alone([1200, 1300, 1400], 2), alone([1400, 1300, 1200], 1)];
+    expect(again).toEqual(a);
+    expect(b).not.toEqual(a);
+    expect(harder[0]).toBeGreaterThan(a[0]);
+  });
+
+  it('ό,τι πέταξε ήδη μια κουκουβάγια δεν αλλάζει όσο συνεχίζει ο παίκτης', () => {
+    const rand = rng(2);
+    for (let seed = 0; seed < 60; seed++) {
+      const flight = { ratings: ratingsOf(FLIGHT), usual: 8000, known: seed % 2 === 0, edge: 1, seed };
+      // the first star of the player comes at the very moment of the owl's first one
+      const [first] = owlSplits({ ...flight, mine: [] });
+      const mine = fly([2000, 8000, 25_000][seed % 3], rand).map((s, _, all) => s - all[0] + first);
+      const whole = owlSplits({ ...flight, mine });
+      for (let solved = 0; solved < FLIGHT; solved++) {
+        const live = owlSplits({ ...flight, mine: mine.slice(0, solved) });
+        // all that it began up to the player's next star, with the puzzle that is still on its board
+        const begun = 1 + whole.filter((s) => s <= mine[solved]).length;
+        expect(live.slice(0, begun)).toEqual(whole.slice(0, begun));
+      }
+    }
+  });
+
+  it('η κουκουβάγια βιάζεται πίσω από τον παίκτη και τον περιμένει όταν είναι μπροστά, πολύ περισσότερο αν δεν τον ξέρει, ποτέ στα δύο τελευταία puzzles', () => {
+    for (const [known, hurried, waited] of [[true, 0.7, 1.15], [false, 0.45, 4.5]] as const) {
+      const home = [3000, 9000, 60_000].map((pace) => owlSplits({ ratings: ratingsOf(FLIGHT), mine: steady(pace), usual: 9000, known, edge: 1, seed: 3 })[FLIGHT - 1]);
+      expect(home[0]).toBeLessThan(hurried * home[1]);
+      expect(home[2]).toBeGreaterThan(waited * home[1]);
+    }
+    // the puzzles 11 and 12, the last ones of a flight of 12 but not of 14, while the player is still at the first
+    const [last, middle] = [FLIGHT, FLIGHT + 2].map((count) => {
+      const splits = owlSplits({ ratings: Array.from({ length: count }, () => 1300), mine: [], usual: 9000, known: true, edge: 1, seed: 3 });
+      return splits[11] - splits[9];
+    });
+    expect(last).toBeLessThan(middle);
+  });
+
+  it('ισορροπία: με τον συνηθισμένο ρυθμό περίπου μισές νίκες, πιο γρήγορα περισσότερες, πιο αργά λιγότερες, κοντά ως το τέλος, για αργούς και για γρήγορους', () => {
+    for (const pace of [2000, 8000, 25_000]) {
+      const [fast, usual, slow] = [0.85, 1, 1.15].map((form) => season(pace, { form }));
+      expect(usual.won).toBeGreaterThan(0.45);
+      expect(usual.won).toBeLessThan(0.7);
+      expect(fast.won).toBeGreaterThan(usual.won + 0.06);
+      expect(slow.won).toBeLessThan(usual.won - 0.06);
+      // no race is decided before it starts
+      expect(fast.won).toBeLessThan(0.9);
+      expect(slow.won).toBeGreaterThan(0.3);
+      for (const { apart } of [fast, usual, slow]) expect(apart).toBeLessThan(2);
+    }
+  });
+
+  it('μια πτήση με 50 puzzles κερδίζεται όσο συχνά και μία με 12, κοντά ως το τέλος', () => {
+    const long = season(8000, { count: RACE_MAX_PUZZLES });
+    expect(Math.abs(long.won - season(8000).won)).toBeLessThan(0.15);
+    expect(long.apart).toBeLessThan(2);
+  });
+
+  it('η αναμονή στην αρχή δεν κερδίζει την κούρσα, όταν ο ρυθμός του παίκτη είναι γνωστός', () => {
+    const [none, short, minute, call] = [0, 20_000, 60_000, 300_000].map((wait) => season(8000, { wait }).won);
+    expect(short).toBeLessThan(none + 0.08);
+    expect(minute).toBeLessThan(none - 0.25);
+    expect(call).toBeLessThan(0.02);
+  });
+
+  it('ο ρυθμός μιας πτήσης: ο μέσος χρόνος, και ένα μεγάλο διάλειμμα μετρά μόνο σαν ένα αργό puzzle', () => {
+    expect(flightPace([])).toBeNull();
+    expect(flightPace(steady(8000, 5))).toBe(8000);
+    expect(flightPace([4000, 10_000, 15_000])).toBe(5000);
+    const late = (pace: number, at: number, ms: number) => flightPace(steady(pace).map((s, i) => (i < at ? s : s + ms)))!;
+    // a mistake counts in full, however fast the player is
+    expect(late(2000, 6, REST_MS + 2000)).toBeCloseTo(2000 + (REST_MS + 2000) / FLIGHT);
+    const breaks = [0, 6, FLIGHT - 1].map((at) => late(10_000, at, 300_000));
+    expect(new Set(breaks).size).toBe(1);
+    expect(breaks[0]).toBeGreaterThan(10_000);
+    expect(breaks[0]).toBeLessThan(13_000);
+  });
+
+  it('μια πτήση με σταθερό ρυθμό προχωρά ομαλά ως το φεγγάρι και σταματά εκεί', () => {
     const splits = steady(10_000);
     expect(splits).toHaveLength(FLIGHT);
     expect(flownAt(splits, 0)).toBe(0);

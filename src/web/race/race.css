@@ -138,7 +138,8 @@
   line-height: 14px;
 }
 .sky.is-crowded .sky-name {
-  max-width: 48px;
+  /* as wide as its lane, up to a name of about ten letters */
+  max-width: clamp(48px, calc(100cqw / var(--lanes) - 2px), 62px);
   padding: 0 4px;
   font-size: 10px;
   line-height: 14px;
@@ -284,6 +285,24 @@
   font-size: 13px;
 }
 .flight-times.is-many .flight-face {
+  width: 22px;
+  height: 22px;
+}
+/* before the start: in two columns, so that the owls below stay in view */
+.flight-times.is-plan {
+  display: block;
+  columns: 2 180px;
+  column-gap: 20px;
+}
+.flight-times.is-plan > li {
+  grid-template-columns: 16px 22px minmax(0, 1fr) auto;
+  gap: 6px;
+  break-inside: avoid;
+  margin-bottom: 2px;
+  padding: 1px 4px;
+  font-size: 13px;
+}
+.flight-times.is-plan .flight-face {
   width: 22px;
   height: 22px;
 }

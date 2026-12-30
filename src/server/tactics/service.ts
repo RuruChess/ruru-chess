@@ -3,6 +3,7 @@ import { F_NULL, Position } from '../../core/chess.ts';
 import { blitzScore, capGlicko, isProvisional, newGlicko, ratePuzzleAttempt, type Glicko } from '../../core/glicko2.ts';
 import { parseGames } from '../../core/pgn.ts';
 import { reviewGrade, solverMoveCount, validateLine } from '../../core/puzzle.ts';
+import { flightPace } from '../../core/race.ts';
 import { HttpError } from '../library.ts';
 import { saveSource } from './catalog.ts';
 import type { Tactics } from './context.ts';
@@ -751,6 +752,17 @@ export class TacticsService {
     const n = (this.t.user.prep('SELECT count(*) AS n, avg(score) AS avg FROM run WHERE mode = ?').get(mode) as { n: number; avg: number | null }) ?? { n: 0, avg: null };
     const today = this.t.user.prep('SELECT max(score) AS s FROM run WHERE mode = ? AND ts >= ?').get(mode, startOfDay(Date.now())) as { s: number | null };
     return { best, recent, count: n.n, average: n.avg, todayBest: today.s };
+  }
+
+  /** The user's usual time for a puzzle in the races of a level (ms): the middle one of their last flights, short or long. `null` before the first. */
+  racePace(level: string): number | null {
+    const rows = this.t.user.prep('SELECT info FROM run WHERE (mode = ? OR mode LIKE ?) AND score >= 3 AND json_valid(info) ORDER BY ts DESC LIMIT 3').all(`race:${level}`, `race:${level}:%`) as Array<{ info: string }>;
+    const paces = rows
+      .map((r) => flightPace((JSON.parse(r.info) as { splits?: number[] }).splits ?? []))
+      .filter((ms) => ms !== null)
+      .sort((a, b) => a - b);
+    const n = paces.length;
+    return n ? (paces[(n - 1) >> 1] + paces[n >> 1]) / 2 : null;
   }
 
   // -------------------------------------------------------------------------

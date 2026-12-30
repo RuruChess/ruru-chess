@@ -385,6 +385,8 @@ export interface RaceSet {
   puzzles: CompactPuzzle[];
   /** in place of the missed ones */
   spare: CompactPuzzle[];
+  /** the user's usual time for a puzzle at this level (ms), if they have flown it before */
+  usual?: number | null;
   stats: RunStats;
 }
 

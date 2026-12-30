@@ -824,7 +824,8 @@ async function main() {
       await win().getByText('Σωστό ήταν Ra8#').waitFor();
       // another puzzle takes the place of the missed one: 12 more to the moon
       for (const id of [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) await play(`race${id}`, 'Ra8');
-      await win().getByRole('heading', { name: 'Έφτασες στο φεγγάρι!' }).waitFor();
+      // the script plays much faster than anyone: the owl comes second
+      await win().getByRole('heading', { name: 'Πρώτη κουκουβάγια στο φεγγάρι!' }).waitFor();
       await win().getByText('Νέο ρεκόρ!').waitFor();
       await win().getByRole('button', { name: 'Τα λάθη ξανά (1)' }).waitFor();
       await win().getByRole('button', { name: 'Minigames', exact: true }).click();

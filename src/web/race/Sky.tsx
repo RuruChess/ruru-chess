@@ -1,5 +1,5 @@
 /** The sky of Night Flight: every owl flies up its own lane, from the treetops to the moon. */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { L } from '../i18n.ts';
 import { BotFace, feathersOf, type Mood } from '../play/faces.tsx';
 import { FLIGHT, RACE_MAX_PUZZLES, RACE_MIN_PUZZLES, RACE_PRESETS, clampRaceCount } from '../../core/race.ts';
@@ -53,7 +53,7 @@ export function Sky({ flyers, flying, message, total = FLIGHT }: { flyers: Flyer
   const stars = goalTotal <= 20 ? goalTotal : 12;
   const density = flyers.length >= 7 ? ' is-crowded' : flyers.length >= 5 ? ' is-medium' : '';
   return (
-    <div className={`sky${density}`} role="group" aria-label={L('Η πτήση', 'The flight')}>
+    <div className={`sky${density}`} style={{ '--lanes': flyers.length } as CSSProperties} role="group" aria-label={L('Η πτήση', 'The flight')}>
       {STARS.map(([x, y, r], i) => (
         <i key={i} className="sky-star" style={{ left: `${x}%`, top: `${y}%`, width: r, height: r, animationDelay: `${(i % 5) * 0.7}s` }} aria-hidden />
       ))}
