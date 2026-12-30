@@ -321,6 +321,36 @@
   padding: var(--sp-3);
 }
 
+/* ---- a position from a game: the board on the left, its moves on the right (GamePosition) ---- */
+.gpos {
+  display: grid;
+  grid-template-columns: 380px minmax(0, 1fr);
+  gap: var(--sp-4);
+}
+.gpos-board {
+  display: grid;
+  gap: var(--sp-2);
+  align-content: start;
+}
+.gpos-nav {
+  display: flex;
+  justify-content: center;
+  gap: var(--sp-1);
+}
+.gpos-moves {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: var(--sp-1);
+  min-width: 0;
+  max-height: 420px;
+}
+.gpos-list {
+  overflow: auto;
+}
+.gpos-other {
+  margin-right: auto;
+}
+
 @media (max-width: 1100px) {
   .share-grid {
     grid-template-columns: minmax(0, 1fr);

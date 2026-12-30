@@ -2204,5 +2204,10 @@
   "Invitation": "Запрошення",
   "Send the invitation": "Надіслати запрошення",
   "Ruru Assistant wants to invite to this shared analysis:": "Ruru Assistant хоче запросити до цього спільного аналізу:",
-  "Whoever joins sees the whole game, with its comments and variations.": "Хто приєднається, побачить усю партію з коментарями та варіантами."
+  "Whoever joins sees the whole game, with its comments and variations.": "Хто приєднається, побачить усю партію з коментарями та варіантами.",
+  "From a game": "З партії",
+  "Position from a game": "Позиція з партії",
+  "Another game": "Інша партія",
+  "Use this position": "Взяти цю позицію",
+  "Go to the position that everyone will see. The next move of the game becomes the right answer, unless it is marked as a mistake (?).": "Перейдіть до позиції, яку побачать усі. Наступний хід партії стане правильною відповіддю, якщо він не позначений як помилка (?)."
 }

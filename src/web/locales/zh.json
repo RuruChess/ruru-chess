@@ -2204,5 +2204,10 @@
   "Invitation": "邀请",
   "Send the invitation": "发送邀请",
   "Ruru Assistant wants to invite to this shared analysis:": "Ruru Assistant 想邀请以下人员加入此协同分析：",
-  "Whoever joins sees the whole game, with its comments and variations.": "加入的人会看到整盘棋，包括其中的评注和变化。"
+  "Whoever joins sees the whole game, with its comments and variations.": "加入的人会看到整盘棋，包括其中的评注和变化。",
+  "From a game": "从对局选取",
+  "Position from a game": "对局中的局面",
+  "Another game": "其他对局",
+  "Use this position": "使用此局面",
+  "Go to the position that everyone will see. The next move of the game becomes the right answer, unless it is marked as a mistake (?).": "转到所有人将看到的局面。对局的下一着会成为正确答案，除非它被标记为失误（?）。"
 }

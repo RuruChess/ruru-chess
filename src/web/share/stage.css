@@ -648,7 +648,7 @@ body > .stage-float {
 
 .quiz-ask-grid {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr);
+  grid-template-columns: 250px minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -659,7 +659,7 @@ body > .stage-float {
 }
 
 .quiz-ask-b {
-  width: 230px;
+  width: 250px;
   aspect-ratio: 1;
 }
 
@@ -681,6 +681,11 @@ body > .stage-float {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.quiz-ask-row .sa-btn {
+  gap: 4px;
+  padding: 0 8px;
 }
 
 .quiz-ask-opts {

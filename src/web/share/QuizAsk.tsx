@@ -2,12 +2,12 @@
  * Host composer for Wise Owl («Σοφή κουκουβάγια»): lets the host create a multiple-choice (2 to 4 options)
  * or find-the-move question from the current position, engine lines, or a batch of tactics puzzles.
  */
-import { useMemo, useState } from 'react';
-import { Check, Cpu, Feather, FlipVertical2, Sparkles, X } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Check, Cpu, Database, Feather, FlipVertical2, Grid3x3, Sparkles, X } from 'lucide-react';
 import { Position, moveFrom, moveTo } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { legalUci, standardUci } from '../../core/puzzle.ts';
-import { QUIZ_OPTION_MAX, QUIZ_OPTIONS, QUIZ_TEXT_MAX, QUIZ_TIMES, cleanQuestion, type QuizQuestion } from '../../core/quiz.ts';
+import { QUIZ_OPTION_MAX, QUIZ_OPTIONS, QUIZ_TEXT_MAX, QUIZ_TIMES, answersFor, cleanQuestion, freePlace, type QuizQuestion, type nextMove } from '../../core/quiz.ts';
 import type { PvLine } from '../api.ts';
 import { Board } from '../components/Board.tsx';
 import { Dialog } from '../components/ui.tsx';
@@ -17,6 +17,12 @@ import { bestMoveQuestion, wiseOwl } from './Quiz.tsx';
 
 const LETTERS = 'ABCD';
 export type QuizPuzzleLevel = 'easy' | 'medium' | 'hard';
+
+/** A position for the question; `next`: the move that was played there, as its right answer. */
+export interface QuizPosition {
+  fen: string;
+  next?: ReturnType<typeof nextMove>;
+}
 
 function timeLabel(s: number): string {
   if (s === 0) return L('Χωρίς όριο', 'No limit');
@@ -37,22 +43,23 @@ function sanOf(fen: string, uci: string): string {
 
 export function QuizAskDialog({
   fen: initialFen,
-  nextUci,
-  nextSan,
+  next: initialNext,
   lines,
   loadPuzzles,
+  pickPosition,
   onSend,
   onQueue,
   onClose,
 }: {
   fen: string;
   /** next mainline move in the game, if any (pre-filled as suggested right move) */
-  nextUci?: string;
-  nextSan?: string;
+  next?: QuizPosition['next'];
   /** host engine lines for the current position, if running */
   lines?: PvLine[];
   /** optional loader for a batch of tactics puzzles (available in the desktop app) */
   loadPuzzles?: (level: QuizPuzzleLevel) => Promise<QuizQuestion[]>;
+  /** optional window that brings another position than the one on the board of the room (available in the desktop app) */
+  pickPosition?: (from: 'setup' | 'game', fen: string, done: (p: QuizPosition | null) => void) => ReactNode;
   onSend: (q: QuizQuestion) => void;
   onQueue?: (rest: QuizQuestion[]) => void;
   onClose: () => void;
@@ -60,12 +67,14 @@ export function QuizAskDialog({
   const [fen, setFen] = useState(initialFen);
   const [mode, setMode] = useState<'choice' | 'move'>('choice');
   const [text, setText] = useState('');
-  const [options, setOptions] = useState<string[]>(() => [nextSan ?? '', '', '', '']);
-  const [rightOpts, setRightOpts] = useState<number[]>(() => (nextSan ? [0] : []));
-  const [rightMoves, setRightMoves] = useState<string[]>(() => (nextUci ? [nextUci] : []));
+  const [first] = useState(() => answersFor(initialFen, Array<string>(QUIZ_OPTIONS).fill(''), [], initialNext?.san));
+  const [options, setOptions] = useState<string[]>(first.options);
+  const [rightOpts, setRightOpts] = useState<number[]>(first.right);
+  const [rightMoves, setRightMoves] = useState<string[]>(() => (initialNext ? [initialNext.uci] : []));
   const [seconds, setSeconds] = useState<number>(30);
   const [flipped, setFlipped] = useState(false);
   const [busy, setBusy] = useState<QuizPuzzleLevel | null>(null);
+  const [picking, setPicking] = useState<'setup' | 'game' | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const turn = useMemo(() => {
@@ -111,6 +120,16 @@ export function QuizAskDialog({
     return moves.map((m) => ({ color: 'G', from: moveFrom(m), to: moveTo(m) }));
   }, [fen, mode, rightMoves, rightOpts, options]);
 
+  const takePosition = ({ fen: to, next }: QuizPosition) => {
+    const answers = answersFor(fen, options, rightOpts, next?.san);
+    setFen(to);
+    setOptions(answers.options);
+    setRightOpts(answers.right);
+    setRightMoves(next ? [next.uci] : []);
+    setFlipped(false);
+    setErr(null);
+  };
+
   const onBoardMove = (from: number, to: number, promo: number) => {
     setErr(null);
     let pos: Position;
@@ -132,7 +151,8 @@ export function QuizAskDialog({
       setRightOpts((prev) => (prev.includes(existing) ? prev : [...prev, existing]));
       return;
     }
-    const empty = options.findIndex((o) => !o.trim());
+    // (the first move played is the right one)
+    const empty = rightOpts.length ? options.findIndex((o) => !o.trim()) : freePlace(options);
     const slot = empty >= 0 ? empty : QUIZ_OPTIONS - 1;
     const next = [...options];
     next[slot] = san;
@@ -256,7 +276,7 @@ export function QuizAskDialog({
     <Dialog
       title={wiseOwl()}
       onClose={onClose}
-      width={660}
+      width={680}
       footer={
         <>
           <button type="button" onClick={onClose}>
@@ -275,6 +295,18 @@ export function QuizAskDialog({
               <Board fen={fen} orientation={orientation} movable="both" shapes={shapes} onMove={onBoardMove} animationMs={140} oneClick />
             </div>
             <div className="quiz-ask-row">
+              {pickPosition && (
+                <>
+                  <button type="button" className="sa-btn" onClick={() => setPicking('setup')}>
+                    <Grid3x3 size={14} aria-hidden />
+                    {L('Στήσε θέση', 'Set up position')}
+                  </button>
+                  <button type="button" className="sa-btn" onClick={() => setPicking('game')}>
+                    <Database size={14} aria-hidden />
+                    {L('Από παρτίδα', 'From a game')}
+                  </button>
+                </>
+              )}
               <button type="button" className="sa-btn" title={L('Γύρισμα σκακιέρας', 'Flip board')} onClick={() => setFlipped((x) => !x)}>
                 <FlipVertical2 size={14} aria-hidden />
               </button>
@@ -288,10 +320,7 @@ export function QuizAskDialog({
                 <button
                   type="button"
                   className="sa-btn"
-                  onClick={() => {
-                    setFen(initialFen);
-                    setRightMoves(nextUci ? [nextUci] : []);
-                  }}
+                  onClick={() => takePosition({ fen: initialFen, next: initialNext })}
                 >
                   {L('Τρέχουσα θέση', 'Current position')}
                 </button>
@@ -412,6 +441,11 @@ export function QuizAskDialog({
           </div>
         )}
       </div>
+      {picking &&
+        pickPosition?.(picking, fen, (p) => {
+          setPicking(null);
+          if (p) takePosition(p);
+        })}
     </Dialog>
   );
 }

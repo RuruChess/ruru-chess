@@ -2204,5 +2204,10 @@
   "Invitation": "Приглашение",
   "Send the invitation": "Отправить приглашение",
   "Ruru Assistant wants to invite to this shared analysis:": "Ruru Assistant хочет пригласить в этот совместный анализ:",
-  "Whoever joins sees the whole game, with its comments and variations.": "Тот, кто войдёт, увидит всю партию с комментариями и вариантами."
+  "Whoever joins sees the whole game, with its comments and variations.": "Тот, кто войдёт, увидит всю партию с комментариями и вариантами.",
+  "From a game": "Из партии",
+  "Position from a game": "Позиция из партии",
+  "Another game": "Другая партия",
+  "Use this position": "Взять эту позицию",
+  "Go to the position that everyone will see. The next move of the game becomes the right answer, unless it is marked as a mistake (?).": "Перейдите к позиции, которую увидят все. Следующий ход партии станет правильным ответом, если он не отмечен как ошибка (?)."
 }

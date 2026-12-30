@@ -1,6 +1,8 @@
 /** Tests: the questions of a shared analysis (Wise Owl), as the relay handles them. */
 import { describe, expect, it } from 'vitest';
-import { answerQuiz, askQuiz, cleanQuestion, quizView, showQuiz, standings, type Quiz, type QuizQuestion } from '../src/core/quiz.ts';
+import { START_FEN } from '../src/core/chess.ts';
+import { parseGames } from '../src/core/pgn.ts';
+import { answerQuiz, answersFor, askQuiz, cleanQuestion, nextMove, quizView, showQuiz, standings, type Quiz, type QuizQuestion } from '../src/core/quiz.ts';
 
 const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
 const choice: QuizQuestion = { fen: FEN, text: '', options: ['Qxf7#', 'd3', 'Nf3', 'Nc3'], right: ['0'], seconds: 20 };
@@ -96,5 +98,36 @@ describe('Σοφή κουκουβάγια', () => {
   it('ερώτηση που αντικαταστάθηκε πριν δειχτεί η απάντηση δεν δίνει φτερά', () => {
     const z = answer(askQuiz(null, choice, T), 'g1', '0', T);
     expect(askQuiz(z, find, T + 5).scores).toEqual({});
+  });
+
+  it('σε άλλη θέση φεύγουν οι κινήσεις της παλιάς, μένουν τα λόγια, και η σωστή κίνηση δεν είναι πάντα πρώτη', () => {
+    // «Bxf7+» is a move only in the old position
+    const old = ['Bxf7+', 'Τα λευκά είναι καλύτερα', '', 'Qxf7#'];
+    expect(answersFor(FEN, old, [3])).toEqual({ options: ['', 'Τα λευκά είναι καλύτερα', '', ''], right: [] });
+    // an answer in words that was the right one stays the right one
+    const kept = answersFor(FEN, old, [1], 'e4');
+    expect(kept.right).toEqual([1]);
+    expect(kept.options.filter(Boolean).sort()).toEqual(['e4', 'Τα λευκά είναι καλύτερα']);
+    expect(answersFor(FEN, ['α', 'β', 'γ', 'δ'], [2], 'e4')).toEqual({ options: ['α', 'β', 'γ', 'δ'], right: [2] });
+    const places = new Set<number>();
+    for (let i = 0; i < 200; i++) {
+      const { options, right } = answersFor(START_FEN, ['', '', '', ''], [], 'e4');
+      expect(options[right[0]]).toBe('e4');
+      places.add(right[0]);
+    }
+    expect([...places].sort()).toEqual([0, 1, 2, 3]);
+  });
+
+  it('η επόμενη κίνηση της παρτίδας είναι η σωστή απάντηση, εκτός αν έχει σημάδι λάθους', () => {
+    const { root } = parseGames('1. e4 e5 2. Ke2 $4 Nf6 $1 3. -- O-O-O *')[0].game;
+    const at = (n: number) => {
+      let x = root;
+      while (n--) x = x.children[0];
+      return nextMove(x);
+    };
+    expect(at(0)).toEqual({ uci: 'e2e4', san: 'e4' });
+    expect(at(2)).toBeUndefined();
+    expect(at(3)).toEqual({ uci: 'g8f6', san: 'Nf6' });
+    expect(at(4)).toBeUndefined();
   });
 });

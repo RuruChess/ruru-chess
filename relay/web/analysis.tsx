@@ -17,7 +17,7 @@ import { QuizAskDialog } from '../../src/web/share/QuizAsk.tsx';
 import { useShare } from '../../src/web/share/useShare.ts';
 import type { GameNode } from '../../src/core/game.ts';
 import { nagGroup, nagSymbol } from '../../src/core/nag.ts';
-import { standardUci } from '../../src/core/puzzle.ts';
+import { nextMove } from '../../src/core/quiz.ts';
 import { SHARE_CHAT } from '../../src/core/features.ts';
 
 function fmtClock(ms: number, hours = false): string {
@@ -154,7 +154,6 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
 
   let mainEnd = ctrl.game.root;
   while (mainEnd.children.length) mainEnd = mainEnd.children[0];
-  const nextNode = node.children[0];
 
   return (
     <div className="sa-main">
@@ -162,8 +161,7 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
       {askOpen && (
         <QuizAskDialog
           fen={node.fen}
-          nextUci={nextNode ? standardUci(nextNode.move) : undefined}
-          nextSan={nextNode?.san}
+          next={nextMove(node)}
           onSend={(q) => conn.send({ t: 'ask', q })}
           onClose={() => setAskOpen(false)}
         />

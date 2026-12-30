@@ -10,19 +10,20 @@ import type { GameController } from '../gameModel.ts';
 import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { autoSaveOn } from '../autosave.ts';
+import { SetupDialog } from '../components/GameDialogs.tsx';
 import { Dialog } from '../components/ui.tsx';
 import { playServer, serverBusy, serverDown } from '../online/server.ts';
 import { ShareChat, ShareHead } from './SharePanel.tsx';
 import { QuizStage } from './Quiz.tsx';
 import { QuizAskDialog, type QuizPuzzleLevel } from './QuizAsk.tsx';
+import { GamePositionDialog } from './GamePosition.tsx';
 import { sharePgn, useShare, type ShareEmote } from './useShare.ts';
 import { accountOf, inviteToRoom, setActivity, useSocial } from '../social/social.ts';
 import { findInvited, type InviteTarget } from './invited.ts';
 import { hosting, useAssistantStore } from '../assistant/store.ts';
 import { ShareInvite } from '../social/FriendPick.tsx';
 import { SHARE_CHAT } from '../../core/features.ts';
-import { standardUci } from '../../core/puzzle.ts';
-import { quizSheetQuestion, type QuizQuestion } from '../../core/quiz.ts';
+import { nextMove, quizSheetQuestion, type QuizQuestion } from '../../core/quiz.ts';
 import { SheetDialog, useKeepSheet } from '../answers/SheetDialog.tsx';
 import type { Pid, ShareLiveInfo } from '../../core/share.ts';
 import type { OwlEmoteId } from '../../core/emotes.ts';
@@ -249,6 +250,7 @@ function ShareLive({
   const [leaveDialog, setLeaveDialog] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const [quizQueue, setQuizQueue] = useState<QuizQuestion[]>([]);
+  const [askGame, setAskGame] = useState<GameController | null>(null);
   const toast = useApp((s) => s.toast);
   const autoOn = autoSaveOn(useApp((s) => s.settings?.ui as Record<string, unknown> | undefined));
 
@@ -507,10 +509,6 @@ function ShareLive({
     }
   };
 
-  const nextNode = ctrl.node.children[0];
-  const nextUci = nextNode ? standardUci(nextNode.move) : undefined;
-  const nextSan = nextNode?.san;
-
   return (
     <div className="sa-panel">
       <ShareHead conn={conn} link={shareLink(room)} video={video} onStop={stop} onAskQuiz={() => setAskOpen(true)} />
@@ -519,10 +517,16 @@ function ShareLive({
       {askOpen && (
         <QuizAskDialog
           fen={fen}
-          nextUci={nextUci}
-          nextSan={nextSan}
+          next={nextMove(ctrl.node)}
           lines={lines}
           loadPuzzles={loadPuzzles}
+          pickPosition={(from, at, done) =>
+            from === 'setup' ? (
+              <SetupDialog initialFen={at} onClose={() => done(null)} onDone={(x) => done({ fen: x })} />
+            ) : (
+              <GamePositionDialog game={askGame} onGame={setAskGame} onClose={() => done(null)} onDone={done} />
+            )
+          }
           onSend={(q) => conn.send({ t: 'ask', q })}
           onQueue={setQuizQueue}
           onClose={() => setAskOpen(false)}

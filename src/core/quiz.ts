@@ -4,9 +4,11 @@
  * The host sees each answer as it comes, with the line that was on the board of who gave it; the others see the right answer
  * when the host shows it, and never who answered what. A right answer earns feathers: the sooner, the more.
  */
-import { Position } from './chess.ts';
+import { NULL_MOVE, Position } from './chess.ts';
 import { cleanLine, type SheetQuestion } from './answers.ts';
-import { legalUci } from './puzzle.ts';
+import type { GameNode } from './game.ts';
+import { qualityNag } from './nag.ts';
+import { legalUci, standardUci } from './puzzle.ts';
 import type { Pid } from './share.ts';
 
 /** Seconds to choose from (0: no limit). */
@@ -94,6 +96,38 @@ export function cleanQuestion(v: unknown): QuizQuestion | null {
   const seconds = Number(o.seconds);
   if (!Number.isInteger(seconds) || seconds < 0 || seconds > 600) return null;
   return { fen: pos.fen(), text: clean(o.text, QUIZ_TEXT_MAX), options, right: [...new Set(o.right)], seconds };
+}
+
+/** The next move of a game, as the right answer in the position of `node`; none when it was marked as a mistake (? ?? ?!). */
+export function nextMove(node: GameNode): { uci: string; san: string } | undefined {
+  const n = node.children[0];
+  if (!n || n.move === NULL_MOVE || [2, 4, 6].includes(qualityNag(n.nags))) return undefined;
+  return { uci: standardUci(n.move), san: n.san };
+}
+
+/** The move that an answer names; 0 when it is words. */
+export function answerMove(fen: string, text: string): number {
+  try {
+    return Position.fromFen(fen).parseSan(text.trim());
+  } catch {
+    return 0;
+  }
+}
+
+/** A free place among the answers (-1: none), by chance: the right move goes there, or it would always be the first answer. */
+export function freePlace(options: readonly string[]): number {
+  const free = options.flatMap((o, i) => (o.trim() ? [] : [i]));
+  return free.length ? free[Math.floor(Math.random() * free.length)] : -1;
+}
+
+/** The answers when a question goes to another position: the moves of the old one leave, words stay. `next`: the right move there. */
+export function answersFor(from: string, options: readonly string[], right: readonly number[], next?: string): { options: string[]; right: number[] } {
+  const out = options.map((o) => (answerMove(from, o) ? '' : o));
+  const kept = right.filter((i) => out[i].trim());
+  const place = next ? freePlace(out) : -1;
+  if (!next || place < 0) return { options: out, right: kept };
+  out[place] = next;
+  return { options: out, right: kept.length ? kept : [place] };
 }
 
 /** The next question (after the final standings: a new quiz from the start). */

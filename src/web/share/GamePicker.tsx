@@ -21,7 +21,7 @@ interface FileGame {
   pgn: string;
 }
 
-function rowText(white: string, black: string) {
+export function rowText(white: string, black: string) {
   return `${white || '?'} – ${black || '?'}`;
 }
 

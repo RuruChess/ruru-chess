@@ -2204,5 +2204,10 @@
   "Invitation": "Davet",
   "Send the invitation": "Daveti gönder",
   "Ruru Assistant wants to invite to this shared analysis:": "Ruru Assistant bu ortak analize şunları davet etmek istiyor:",
-  "Whoever joins sees the whole game, with its comments and variations.": "Katılan herkes oyunun tamamını, yorumları ve varyantlarıyla görür."
+  "Whoever joins sees the whole game, with its comments and variations.": "Katılan herkes oyunun tamamını, yorumları ve varyantlarıyla görür.",
+  "From a game": "Bir oyundan",
+  "Position from a game": "Bir oyundan konum",
+  "Another game": "Başka oyun",
+  "Use this position": "Bu konumu kullan",
+  "Go to the position that everyone will see. The next move of the game becomes the right answer, unless it is marked as a mistake (?).": "Herkesin göreceği konuma gidin. Oyunun sonraki hamlesi, hata olarak işaretlenmemişse (?) doğru cevap olur."
 }

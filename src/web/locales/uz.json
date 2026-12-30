@@ -2204,5 +2204,10 @@
   "Invitation": "Taklif",
   "Send the invitation": "Taklifni yuborish",
   "Ruru Assistant wants to invite to this shared analysis:": "Ruru Assistant bu birgalikda tahlilga taklif qilmoqchi:",
-  "Whoever joins sees the whole game, with its comments and variations.": "Qo'shilgan odam butun partiyani izohlari va variantlari bilan ko'radi."
+  "Whoever joins sees the whole game, with its comments and variations.": "Qo'shilgan odam butun partiyani izohlari va variantlari bilan ko'radi.",
+  "From a game": "Partiyadan",
+  "Position from a game": "Partiyadan pozitsiya",
+  "Another game": "Boshqa partiya",
+  "Use this position": "Shu pozitsiyani olish",
+  "Go to the position that everyone will see. The next move of the game becomes the right answer, unless it is marked as a mistake (?).": "Hamma ko'radigan pozitsiyaga o'ting. Partiyaning keyingi yurishi, agar xato (?) deb belgilanmagan bo'lsa, to'g'ri javob bo'ladi."
 }

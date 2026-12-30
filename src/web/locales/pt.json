@@ -4746,5 +4746,10 @@
   "Invitation": "Convite",
   "Send the invitation": "Enviar o convite",
   "Ruru Assistant wants to invite to this shared analysis:": "O Ruru Assistant quer convidar para esta análise compartilhada:",
-  "Whoever joins sees the whole game, with its comments and variations.": "Quem entrar verá a partida inteira, com os comentários e as variantes."
+  "Whoever joins sees the whole game, with its comments and variations.": "Quem entrar verá a partida inteira, com os comentários e as variantes.",
+  "From a game": "De uma partida",
+  "Position from a game": "Posição de uma partida",
+  "Another game": "Outra partida",
+  "Use this position": "Usar esta posição",
+  "Go to the position that everyone will see. The next move of the game becomes the right answer, unless it is marked as a mistake (?).": "Vá até a posição que todos verão. O próximo lance da partida passa a ser a resposta correta, a menos que esteja marcado como erro (?)."
 }
