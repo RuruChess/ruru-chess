@@ -24,8 +24,9 @@ import { flightTime, type RaceLevel } from '../../core/race.ts';
 import { LEVELS, NightFlight, finished, nightFlight } from '../race/NightFlight.tsx';
 import { Sky } from '../race/Sky.tsx';
 import { wiseOwl } from '../share/Quiz.tsx';
+import { QuizSets } from '../share/QuizSets.tsx';
 import { accountOf } from '../social/social.ts';
-import { useAssistantStore } from '../assistant/store.ts';
+import { hosting, useAssistantStore } from '../assistant/store.ts';
 import { reportError, useApp } from '../store.ts';
 import { tacticsApi, type RunRow } from '../tactics/api.ts';
 import type { CommandsRef } from '../tactics/common.tsx';
@@ -387,6 +388,8 @@ function WiseOwlEntry() {
           )}
         </p>
       </div>
+      {/* in the room of the lesson, if one is open with this user as its host */}
+      <QuizSets onStart={(set) => launchShareQuiz({ mode: shareOpen && [...hosting].some((tab) => tab.startsWith('share-')) ? 'host' : 'new', set })} />
     </div>
   );
 }

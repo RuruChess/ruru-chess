@@ -550,6 +550,12 @@ export class GameDatabase {
     return (this.prep('SELECT ifnull(max(id), 0) AS m FROM games').get() as { m: number }).m;
   }
 
+  /** The games among these ids that start from a position of their own (exercises, endgames, …). */
+  ownStarts(from: number, to: number): number[] {
+    const rows = this.prep(`SELECT id FROM games WHERE id BETWEEN ? AND ? AND fen IS NOT NULL AND (flags & ${GF_DELETED}) = 0 ORDER BY id`).all(from, to);
+    return (rows as Array<{ id: number }>).map((r) => r.id);
+  }
+
   // -------------------------------------------------------------------------
   // Time control speed (classical / rapid / blitz / correspondence) per tournament
 

@@ -162,7 +162,7 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
         <QuizAskDialog
           fen={node.fen}
           next={nextMove(node)}
-          onSend={(q) => conn.send({ t: 'ask', q })}
+          onSend={([q]) => conn.send({ t: 'ask', q })}
           onClose={() => setAskOpen(false)}
         />
       )}

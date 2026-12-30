@@ -48,7 +48,7 @@ export function ShareWindow({ active }: { active: boolean }) {
     setSession({ key: Date.now(), ...s, title: players });
   };
   useEffect(() => {
-    useApp.setState({ shareSessionOpen: Boolean(session) });
+    useApp.setState(session ? { shareSessionOpen: true } : { shareSessionOpen: false, quizSet: null });
     return () => useApp.setState({ shareSessionOpen: false });
   }, [session]);
   const forceCloseSession = () => {
@@ -180,7 +180,8 @@ export function ShareWindow({ active }: { active: boolean }) {
     if (!quizReq) return;
     useApp.setState({ shareQuizRequest: null });
     if (quizReq.mode === 'host' && session) {
-      setQuizOpenSignal((n) => n + 1);
+      if (quizReq.set) useApp.setState({ quizSet: quizReq.set });
+      else setQuizOpenSignal((n) => n + 1);
       return;
     }
     if (quizReq.mode === 'join' && quizReq.id && quizReq.server) {
@@ -203,7 +204,8 @@ export function ShareWindow({ active }: { active: boolean }) {
       )
     )
       return;
-    begin({ start: 'new', fen: START_FEN, title: wiseOwl(), autoOpenQuiz: true });
+    useApp.setState({ quizSet: quizReq.set ?? null });
+    begin({ start: 'new', fen: START_FEN, title: wiseOwl(), autoOpenQuiz: !quizReq.set });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quizReq]);
 

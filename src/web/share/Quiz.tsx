@@ -93,14 +93,15 @@ function useTrial(quiz: LiveQuiz) {
 export function QuizStage({
   conn,
   link,
-  remaining = 0,
+  total,
   onNext,
   more,
   onAnswers,
 }: {
   conn: ShareConn;
   link?: string;
-  remaining?: number;
+  /** the host's app, in a set of questions: the number of the last one */
+  total?: number;
   onNext: () => void;
   more: boolean;
   /** the host's app: opens the answer sheet of the whole quiz */
@@ -120,14 +121,14 @@ export function QuizStage({
       </StageFloating>
     );
   }
-  return <Question conn={conn} quiz={quiz} link={link} remaining={remaining} onNext={onNext} more={more} onAnswers={onAnswers} onAside={() => (quiz.phase === 'over' ? conn.closeQuiz() : setAside(quiz.n))} />;
+  return <Question conn={conn} quiz={quiz} link={link} total={total} onNext={onNext} more={more} onAnswers={onAnswers} onAside={() => (quiz.phase === 'over' ? conn.closeQuiz() : setAside(quiz.n))} />;
 }
 
 function Question({
   conn,
   quiz,
   link,
-  remaining,
+  total,
   onNext,
   more,
   onAnswers,
@@ -136,7 +137,7 @@ function Question({
   conn: ShareConn;
   quiz: LiveQuiz;
   link?: string;
-  remaining: number;
+  total?: number;
   onNext: () => void;
   more: boolean;
   onAnswers?: () => void;
@@ -192,6 +193,15 @@ function Question({
     e.preventDefault();
   };
 
+  // after the last question of a set, the standings are where the next question was
+  const ends = quiz.n === total;
+  const next = (
+    <button type="button" className={`btn ${ends ? 'btn-secondary' : 'btn-primary'}`} onClick={onNext}>
+      <SkipForward className="ic" aria-hidden />
+      {more ? L('Επόμενη ερώτηση', 'Next question') : L('Νέα ερώτηση', 'New question')}
+    </button>
+  );
+
   const top = (
     <header className="quiz-top">
       <Owl pid={host} host={host} mood={mood} className="quiz-master" />
@@ -200,8 +210,8 @@ function Question({
           {wiseOwl()}
           {phase !== 'over' &&
             ` · ${
-              isHost && remaining > 0
-                ? Lv('Ερώτηση {n} από {total}', 'Question {n} of {total}', { n: quiz.n, total: quiz.n + remaining })
+              isHost && total
+                ? Lv('Ερώτηση {n} από {total}', 'Question {n} of {total}', { n: quiz.n, total })
                 : Lv('Ερώτηση {n}', 'Question {n}', { n: quiz.n })
             }`}
         </span>
@@ -228,7 +238,7 @@ function Question({
 
   if (phase === 'over') {
     return (
-      <Stage label={wiseOwl()} className="quiz is-over">
+      <Stage label={wiseOwl()} className="quiz is-over" view="over">
         {top}
         <Podium conn={conn} quiz={quiz} onAnswers={isHost ? onAnswers : undefined} />
       </Stage>
@@ -236,7 +246,7 @@ function Question({
   }
 
   return (
-    <Stage label={wiseOwl()} className="quiz" onKey={onKey}>
+    <Stage label={wiseOwl()} className="quiz" view={quiz.n} onKey={onKey}>
       {top}
       <div className="quiz-main">
         <section className="quiz-board" aria-label={L('Σκακιέρα', 'Board')}>
@@ -383,18 +393,16 @@ function Question({
             </div>
           )}
 
-          <div className="quiz-foot">
+          <div className={isHost ? 'quiz-foot is-host' : 'quiz-foot'}>
             {isHost ? (
               shown ? (
                 <>
-                  <button type="button" className="btn btn-primary" onClick={onNext}>
-                    <SkipForward className="ic" aria-hidden />
-                    {more ? L('Επόμενη ερώτηση', 'Next question') : L('Νέα ερώτηση', 'New question')}
-                  </button>
-                  <button type="button" className="btn btn-secondary" onClick={() => conn.send({ t: 'quiz', to: 'over' })}>
+                  {!ends && next}
+                  <button type="button" className={`btn ${ends ? 'btn-primary' : 'btn-secondary'}`} onClick={() => conn.send({ t: 'quiz', to: 'over' })}>
                     <Trophy className="ic" aria-hidden />
                     {L('Τελική κατάταξη', 'Final standings')}
                   </button>
+                  {ends && next}
                 </>
               ) : (
                 <button type="button" className={`btn ${open ? 'btn-secondary' : 'btn-primary'}`} onClick={() => conn.send({ t: 'quiz', to: 'shown' })}>

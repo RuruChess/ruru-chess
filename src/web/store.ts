@@ -154,7 +154,9 @@ interface AppState {
   /** true while Shared Analysis has an active room open */
   shareSessionOpen: boolean;
   /** request from Play -> Minigames ("Wise Owl") to open/start/join a quiz room in Shared Analysis */
-  shareQuizRequest: { seq: number; mode: 'host' | 'new' | 'join'; id?: string; server?: string; name?: string } | null;
+  shareQuizRequest: { seq: number; mode: 'host' | 'new' | 'join'; id?: string; server?: string; name?: string; set?: string } | null;
+  /** a prepared quiz of Wise Owl that waits for the room of the tab "Shared analysis" */
+  quizSet: string | null;
   /** what the "Play" and "Books" tabs show; null: their page of cards */
   playCat: PlayCat | null;
   booksView: BooksView | null;
@@ -165,7 +167,7 @@ interface AppState {
   /** brings the "Play" tab forward on this category (a match that starts always opens Match) */
   openPlay: (cat: PlayCat) => void;
   /** activates Shared Analysis and opens/starts/joins a Wise Owl quiz */
-  launchShareQuiz: (req: { mode: 'host' | 'new' | 'join'; id?: string; server?: string; name?: string }) => void;
+  launchShareQuiz: (req: { mode: 'host' | 'new' | 'join'; id?: string; server?: string; name?: string; set?: string }) => void;
   updateTab: (id: string, patch: Partial<Tab>) => void;
   setWatchPickForShare: (on: boolean) => void;
   setShareLivePick: (p: { title: string; live: LiveSource; orientation?: 'white' | 'black' } | null) => void;
@@ -197,6 +199,7 @@ export const useApp = create<AppState>((set, get) => ({
   shareLivePick: null,
   shareSessionOpen: false,
   shareQuizRequest: null,
+  quizSet: null,
   playCat: null,
   booksView: null,
   setWatchPickForShare: (on) => set({ watchPickForShare: on }),

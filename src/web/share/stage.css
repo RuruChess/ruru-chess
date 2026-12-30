@@ -500,6 +500,16 @@ body > .stage-float {
   padding-top: 6px;
 }
 
+/* (always in sight: a whole class makes a long table above it) */
+.quiz-foot.is-host {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-bottom: -12px;
+  padding-bottom: 12px;
+  background: var(--bg);
+}
+
 .quiz-spacer {
   flex: 1;
 }
@@ -511,7 +521,8 @@ body > .stage-float {
 
 .podium {
   position: relative;
-  flex: 1;
+  /* (as tall as a whole class: the screen scrolls, the first three are never cut off) */
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;

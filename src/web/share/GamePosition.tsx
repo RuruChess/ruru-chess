@@ -2,10 +2,11 @@
  * «From a game», for a question of Wise Owl: pick the game (from a database or a PGN file) and go to the position.
  * The others see nothing of it before the question starts.
  */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { nextMove } from '../../core/quiz.ts';
 import { Board } from '../components/Board.tsx';
+import { SetupDialog } from '../components/GameDialogs.tsx';
 import { Notation, type NotationStyle } from '../components/Notation.tsx';
 import { Dialog } from '../components/ui.tsx';
 import { GameController, useController, useMoveSounds } from '../gameModel.ts';
@@ -13,10 +14,21 @@ import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { ownsKey } from '../tactics/common.tsx';
 import { DbPicker, FilePicker, rowText } from './GamePicker.tsx';
-import type { QuizPosition } from './QuizAsk.tsx';
+import type { PickPosition, QuizPosition } from './QuizAsk.tsx';
 import './share.css';
 
-export function GamePositionDialog({
+/** The two ways to another position for a question: set it up, or take it from a game. */
+export function usePickPosition(): PickPosition {
+  const [game, setGame] = useState<GameController | null>(null);
+  return (from, at, done) =>
+    from === 'setup' ? (
+      <SetupDialog initialFen={at} onClose={() => done(null)} onDone={(x) => done({ fen: x })} />
+    ) : (
+      <GamePositionDialog game={game} onGame={setGame} onClose={() => done(null)} onDone={done} />
+    );
+}
+
+function GamePositionDialog({
   game,
   onGame,
   onClose,

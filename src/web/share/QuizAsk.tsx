@@ -1,6 +1,7 @@
 /**
  * Host composer for Wise Owl («Σοφή κουκουβάγια»): lets the host create a multiple-choice (2 to 4 options)
  * or find-the-move question from the current position, engine lines, or a batch of tactics puzzles.
+ * The same window writes the questions of a quiz that is prepared before the lesson (QuizSets.tsx).
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { Check, Cpu, Database, Feather, FlipVertical2, Grid3x3, Sparkles, X } from 'lucide-react';
@@ -8,6 +9,7 @@ import { Position, moveFrom, moveTo } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { legalUci, standardUci } from '../../core/puzzle.ts';
 import { QUIZ_OPTION_MAX, QUIZ_OPTIONS, QUIZ_TEXT_MAX, QUIZ_TIMES, answersFor, cleanQuestion, freePlace, type QuizQuestion, type nextMove } from '../../core/quiz.ts';
+import { SET_SECONDS } from '../../core/quizSet.ts';
 import type { PvLine } from '../api.ts';
 import { Board } from '../components/Board.tsx';
 import { Dialog } from '../components/ui.tsx';
@@ -24,55 +26,91 @@ export interface QuizPosition {
   next?: ReturnType<typeof nextMove>;
 }
 
-function timeLabel(s: number): string {
+/** The buttons of the time to answer; `value`: null when the questions they stand for have different ones. */
+export function TimeButtons({ value, onPick }: { value: number | null; onPick: (seconds: number) => void }) {
+  return (
+    <div className="quiz-ask-times">
+      {QUIZ_TIMES.map((s) => (
+        <button key={s} type="button" className={value === s ? 'on' : ''} aria-pressed={value === s} onClick={() => onPick(s)}>
+          {timeLabel(s)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function timeLabel(s: number): string {
   if (s === 0) return L('Χωρίς όριο', 'No limit');
   if (s < 60) return `${s}″`;
   return `${s / 60}′`;
 }
 
-/** Formats a UCI move in `fen` as figurine SAN. */
-function sanOf(fen: string, uci: string): string {
+const plainSan = (fen: string, uci: string): string => {
   try {
     const pos = Position.fromFen(fen);
     const m = legalUci(pos, uci);
-    return m ? figSan(pos.san(m)) : uci;
+    return m ? pos.san(m) : '';
   } catch {
-    return uci;
+    return '';
   }
+};
+
+/** Formats a UCI move in `fen` as figurine SAN. */
+export const sanOf = (fen: string, uci: string): string => figSan(plainSan(fen, uci)) || uci;
+
+/** What the window has in the beginning: the question to change, or a new one from the position and its next move. */
+function startFrom(fen: string, next: QuizPosition['next'], q?: QuizQuestion) {
+  if (q?.options.length) return { fen: q.fen, text: q.text, options: [...q.options, ...Array<string>(QUIZ_OPTIONS).fill('')].slice(0, QUIZ_OPTIONS), right: q.right.map(Number), moves: [] };
+  const san = q ? plainSan(q.fen, q.right[0]) : next?.san;
+  return { fen: q?.fen ?? fen, text: q?.text ?? '', ...answersFor(q?.fen ?? fen, Array<string>(QUIZ_OPTIONS).fill(''), [], san), moves: q?.right ?? (next ? [next.uci] : []) };
 }
 
+/** The window of another position than the one on the board; `done`: with the position, or null when it was closed. */
+export type PickPosition = (from: 'setup' | 'game', fen: string, done: (p: QuizPosition | null) => void) => ReactNode;
+
 export function QuizAskDialog({
-  fen: initialFen,
+  fen: roomFen,
   next: initialNext,
+  prepares,
+  question,
   lines,
   loadPuzzles,
   pickPosition,
+  more,
   onSend,
-  onQueue,
   onClose,
 }: {
   fen: string;
   /** next mainline move in the game, if any (pre-filled as suggested right move) */
   next?: QuizPosition['next'];
+  /** the questions are for a quiz that is being prepared: nothing is asked now */
+  prepares?: boolean;
+  /** a question of it to change, instead of a new one */
+  question?: QuizQuestion;
   /** host engine lines for the current position, if running */
   lines?: PvLine[];
   /** optional loader for a batch of tactics puzzles (available in the desktop app) */
   loadPuzzles?: (level: QuizPuzzleLevel) => Promise<QuizQuestion[]>;
   /** optional window that brings another position than the one on the board of the room (available in the desktop app) */
-  pickPosition?: (from: 'setup' | 'game', fen: string, done: (p: QuizPosition | null) => void) => ReactNode;
-  onSend: (q: QuizQuestion) => void;
-  onQueue?: (rest: QuizQuestion[]) => void;
+  pickPosition?: PickPosition;
+  /** other ways to begin, below the question */
+  more?: ReactNode;
+  /** one question, or a batch of them in a row */
+  onSend: (list: QuizQuestion[]) => void;
   onClose: () => void;
 }) {
+  const [first] = useState(() => startFrom(roomFen, initialNext, question));
+  const initialFen = first.fen;
   const [fen, setFen] = useState(initialFen);
-  const [mode, setMode] = useState<'choice' | 'move'>('choice');
-  const [text, setText] = useState('');
-  const [first] = useState(() => answersFor(initialFen, Array<string>(QUIZ_OPTIONS).fill(''), [], initialNext?.san));
+  const [mode, setMode] = useState<'choice' | 'move'>(question && !question.options.length ? 'move' : 'choice');
+  const [text, setText] = useState(first.text);
   const [options, setOptions] = useState<string[]>(first.options);
   const [rightOpts, setRightOpts] = useState<number[]>(first.right);
-  const [rightMoves, setRightMoves] = useState<string[]>(() => (initialNext ? [initialNext.uci] : []));
-  const [seconds, setSeconds] = useState<number>(30);
+  const [rightMoves, setRightMoves] = useState<string[]>(first.moves);
+  const [seconds, setSeconds] = useState<number>(question?.seconds ?? SET_SECONDS);
   const [flipped, setFlipped] = useState(false);
+  /** something was written: a click outside must not throw it away */
+  const touched = fen !== first.fen || text !== first.text || options.join('\n') !== first.options.join('\n') || rightMoves.join() !== first.moves.join();
   const [busy, setBusy] = useState<QuizPuzzleLevel | null>(null);
   const [picking, setPicking] = useState<'setup' | 'game' | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -213,10 +251,7 @@ export function QuizAskDialog({
         setErr(L('Δεν βρέθηκαν puzzles. Κατέβασε πρώτα μια συλλογή τακτικών.', 'No puzzles were found. Download a tactics collection first.'));
         return;
       }
-      const [first, ...rest] = batch;
-      const withTime = (q: QuizQuestion): QuizQuestion => ({ ...q, seconds });
-      onQueue?.(rest.map(withTime));
-      onSend(withTime(first));
+      onSend(batch.map((q) => ({ ...q, seconds })));
       onClose();
     } catch {
       setErr(L('Δεν φορτώθηκαν τα puzzles.', 'Could not load puzzles.'));
@@ -261,8 +296,7 @@ export function QuizAskDialog({
       setErr(L('Έλεγξε τη θέση και τις απαντήσεις.', 'Check the position and the answers.'));
       return;
     }
-    onQueue?.([]);
-    onSend(clean);
+    onSend([clean]);
     onClose();
   };
 
@@ -274,16 +308,17 @@ export function QuizAskDialog({
 
   return (
     <Dialog
-      title={wiseOwl()}
+      title={question ? L('Άλλαξε την ερώτηση', 'Edit the question') : prepares ? L('Νέα ερώτηση', 'New question') : wiseOwl()}
       onClose={onClose}
       width={680}
+      dirty={touched}
       footer={
         <>
           <button type="button" onClick={onClose}>
             {L('Άκυρο', 'Cancel')}
           </button>
           <button type="button" className="primary" onClick={submit}>
-            <Feather size={14} aria-hidden /> {L('Ξεκίνα την ερώτηση', 'Ask the room')}
+            <Feather size={14} aria-hidden /> {question ? L('Κράτησε τις αλλαγές', 'Keep the changes') : prepares ? L('Πρόσθεσε στο quiz', 'Add to the quiz') : L('Ξεκίνα την ερώτηση', 'Ask the room')}
           </button>
         </>
       }
@@ -316,7 +351,7 @@ export function QuizAskDialog({
                   {L('Από τη μηχανή', 'From engine')}
                 </button>
               )}
-              {fen !== initialFen && (
+              {!prepares && fen !== initialFen && (
                 <button
                   type="button"
                   className="sa-btn"
@@ -412,13 +447,7 @@ export function QuizAskDialog({
               <div className="faint small" style={{ marginBottom: 4 }}>
                 {L('Χρόνος απάντησης', 'Time to answer')}
               </div>
-              <div className="quiz-ask-times">
-                {QUIZ_TIMES.map((s) => (
-                  <button key={s} type="button" className={seconds === s ? 'on' : ''} onClick={() => setSeconds(s)}>
-                    {timeLabel(s)}
-                  </button>
-                ))}
-              </div>
+              <TimeButtons value={seconds} onPick={setSeconds} />
             </div>
 
             {err && (
@@ -429,10 +458,12 @@ export function QuizAskDialog({
           </div>
         </div>
 
-        {loadPuzzles && (
+        {loadPuzzles && !question && (
           <div className="quiz-ask-puzzles">
             <Sparkles size={14} className="sa-ic" aria-hidden />
-            <span className="faint small">{L('Ή ξεκίνα σετ 5 ασκήσεων από τα Τακτικά:', 'Or start a set of 5 puzzles from Tactics:')}</span>
+            <span className="faint small">
+              {prepares ? L('Ή πρόσθεσε 5 ασκήσεις από τα Τακτικά:', 'Or add 5 puzzles from Tactics:') : L('Ή ξεκίνα σετ 5 ασκήσεων από τα Τακτικά:', 'Or start a set of 5 puzzles from Tactics:')}
+            </span>
             {levels.map((lv) => (
               <button key={lv.id} type="button" className="sa-btn" disabled={busy !== null} onClick={() => void pickPuzzles(lv.id)}>
                 {lv.label}
@@ -440,6 +471,7 @@ export function QuizAskDialog({
             ))}
           </div>
         )}
+        {more}
       </div>
       {picking &&
         pickPosition?.(picking, fen, (p) => {

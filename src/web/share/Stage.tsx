@@ -1,5 +1,5 @@
 /** A game of the whole room (the questions of the host): over the game window in the app, over the page in the browser. */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Pid } from '../../core/share.ts';
 import { dialogOnTop } from '../components/ui.tsx';
@@ -20,9 +20,16 @@ export function Owl({ pid, host, mood, className = '' }: { pid: Pid; host: Pid; 
   );
 }
 
-/** `onKey`: a key pressed outside text fields and with no window on top; the analysis underneath never sees it. */
-export function Stage({ label, className = '', onKey, children }: { label: string; className?: string; onKey?: (e: KeyboardEvent) => void; children: ReactNode }) {
+/**
+ * `onKey`: a key pressed outside text fields and with no window on top; the analysis underneath never sees it.
+ * `view`: what is on the stage now; something new is seen from its top, also after a long table.
+ */
+export function Stage({ label, className = '', view, onKey, children }: { label: string; className?: string; view?: string | number; onKey?: (e: KeyboardEvent) => void; children: ReactNode }) {
   const anchor = useRef<HTMLSpanElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    box.current?.scrollTo(0, 0); // (new browsers return a promise here: it must not become the clean-up of the effect)
+  }, [view]);
   const [into, setInto] = useState<Element | null>(null);
   const keyRef = useRef(onKey);
   keyRef.current = onKey;
@@ -43,7 +50,7 @@ export function Stage({ label, className = '', onKey, children }: { label: strin
       <span ref={anchor} hidden />
       {into &&
         createPortal(
-          <div className={`stage tx ${className}`} role="region" aria-label={label}>
+          <div ref={box} className={`stage tx ${className}`} role="region" aria-label={label}>
             {children}
           </div>,
           into,

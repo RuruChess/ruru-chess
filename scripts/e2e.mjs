@@ -924,6 +924,57 @@ async function main() {
     await tabClose().click();
   });
 
+  await check('Έτοιμο quiz: ασκήσεις από αρχείο και μία δική μου, σειρά, αποθήκευση, άνοιγμα ξανά, διαγραφή', async () => {
+    const owl = async () => {
+      await page.locator('.tab .tab-title', { hasText: /^Παίξε$/ }).click();
+      await choose('Minigames');
+      await win().locator('.game-hero.is-quiz').click();
+    };
+    const press = (box, name) => box.getByRole('button', { name, exact: true }).click();
+    const exercise = (rook, text) => `[White "?"]\n[Black "?"]\n[Result "1-0"]\n[SetUp "1"]\n[FEN "6k1/5ppp/8/8/8/8/5PPP/${rook} w - - 0 1"]\n\n${text} 1-0\n\n`;
+    await page.reload();
+    await page.getByRole('button', { name: 'Νέα βάση' }).waitFor();
+    await owl();
+    await press(win(), 'Νέο quiz');
+    const set = page.getByRole('dialog', { name: 'Νέο quiz' });
+    await set.getByLabel('Όνομα').fill('Ματ στην όγδοη');
+    // two exercises and a whole game, which is no exercise
+    await press(set, 'Πολλές μαζί, από αρχείο ή βάση');
+    const many = page.getByRole('dialog', { name: 'Ασκήσεις από αρχείο ή βάση' });
+    const chooser = page.waitForEvent('filechooser');
+    await press(many, 'Άνοιγμα αρχείου PGN…');
+    const pgn = exercise('R5K1', '1. Ra8#') + exercise('1Q4K1', '{Ματ σε μία} 1. Qb8#') + '[White "A"]\n[Black "B"]\n[Result "*"]\n\n1. e4 e5 *\n';
+    await (await chooser).setFiles({ name: 'mates.pgn', mimeType: 'application/x-chess-pgn', buffer: Buffer.from(pgn) });
+    await many.getByText('«mates.pgn»: βρέθηκαν 2 ασκήσεις.').waitFor();
+    await press(many, 'Πρόσθεσε 2');
+    // and one with answers to choose from
+    await press(set, 'Πρόσθεσε ερώτηση');
+    const ask = page.getByRole('dialog', { name: 'Νέα ερώτηση' });
+    await ask.getByPlaceholder('Επιλογή A').fill('Πύργος');
+    await ask.getByPlaceholder('Επιλογή B').fill('Ίππος');
+    await ask.locator('.quiz-ask-check').first().click();
+    await press(ask, 'Πρόσθεσε στο quiz');
+    const rows = set.locator('.qset-list li');
+    await rows.nth(2).getByText('A: Πύργος').waitFor();
+    await rows.nth(2).getByRole('button', { name: 'Πιο πάνω' }).click();
+    await press(set, 'Αποθήκευση');
+    await set.waitFor({ state: 'detached' });
+    // it is there after a restart, as it was written
+    await page.reload();
+    await page.getByRole('button', { name: 'Νέα βάση' }).waitFor();
+    await owl();
+    await win().getByRole('button', { name: 'Ξεκίνα: Ματ στην όγδοη' }).waitFor();
+    await win().locator('.qsets-open', { hasText: '3 ερωτήσεις' }).click();
+    const again = page.getByRole('dialog', { name: 'Άλλαξε το quiz' });
+    await again.waitFor();
+    const said = await again.locator('.qset-txt').allInnerTexts();
+    assert(said.length === 3 && /a8#/.test(said[0]) && /A: Πύργος/.test(said[1]) && /Ματ σε μία[^]*b8#/.test(said[2]), `λάθος ερωτήσεις: ${JSON.stringify(said)}`);
+    page.once('dialog', (d) => void d.accept());
+    await press(again, 'Διαγραφή');
+    await win().locator('.qsets-open').waitFor({ state: 'detached' });
+    assert(!(await ok('GET', '/api/quizzes')).length, 'το quiz έμεινε');
+  });
+
   await check('Παρτίδα με bot: η κίνηση που γράφω στον Βοηθό παίζεται εκεί, μία κάθε φορά και στη σειρά μου', async () => {
     const say = async (text, answer) => {
       await page.locator('.ra-foot input[type=text]').fill(text);

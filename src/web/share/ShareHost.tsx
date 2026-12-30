@@ -10,13 +10,14 @@ import type { GameController } from '../gameModel.ts';
 import { L } from '../i18n.ts';
 import { useApp } from '../store.ts';
 import { autoSaveOn } from '../autosave.ts';
-import { SetupDialog } from '../components/GameDialogs.tsx';
 import { Dialog } from '../components/ui.tsx';
 import { playServer, serverBusy, serverDown } from '../online/server.ts';
 import { ShareChat, ShareHead } from './SharePanel.tsx';
 import { QuizStage } from './Quiz.tsx';
-import { QuizAskDialog, type QuizPuzzleLevel } from './QuizAsk.tsx';
-import { GamePositionDialog } from './GamePosition.tsx';
+import { QuizAskDialog } from './QuizAsk.tsx';
+import { PickQuizSet, QuizLobby } from './QuizLobby.tsx';
+import { keepRun, keptRun, quizApi, quizError, tacticsQuestions } from './quizData.ts';
+import { usePickPosition } from './GamePosition.tsx';
 import { sharePgn, useShare, type ShareEmote } from './useShare.ts';
 import { accountOf, inviteToRoom, setActivity, useSocial } from '../social/social.ts';
 import { findInvited, type InviteTarget } from './invited.ts';
@@ -24,12 +25,11 @@ import { hosting, useAssistantStore } from '../assistant/store.ts';
 import { ShareInvite } from '../social/FriendPick.tsx';
 import { SHARE_CHAT } from '../../core/features.ts';
 import { nextMove, quizSheetQuestion, type QuizQuestion } from '../../core/quiz.ts';
+import { placeIn, type QuizRun, type QuizSet } from '../../core/quizSet.ts';
 import { SheetDialog, useKeepSheet } from '../answers/SheetDialog.tsx';
 import type { Pid, ShareLiveInfo } from '../../core/share.ts';
 import type { OwlEmoteId } from '../../core/emotes.ts';
 import { liveRemaining, type LiveState } from '../watch/useLive.ts';
-import { tacticsApi } from '../tactics/api.ts';
-import { fenAt, firstSolverPly, fromCompact } from '../tactics/logic.ts';
 import type { ShareVideoControl } from './ShareMembers.tsx';
 
 export interface ShareRoom {
@@ -249,17 +249,22 @@ function ShareLive({
   const [chatOpen, setChatOpen] = useState(true);
   const [leaveDialog, setLeaveDialog] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
-  const [quizQueue, setQuizQueue] = useState<QuizQuestion[]>([]);
-  const [askGame, setAskGame] = useState<GameController | null>(null);
+  /** the questions that follow one another, and where the room is in them */
+  const [run, setRun] = useState<QuizRun | null>(() => keptRun(room.id));
+  const inRun = placeIn(run, conn.quiz?.phase === 'over' ? undefined : conn.quiz?.n);
+  /** a prepared quiz that waits for everyone to come in */
+  const [waiting, setWaiting] = useState<QuizSet | null>(null);
+  const pickPosition = usePickPosition();
   const toast = useApp((s) => s.toast);
   const autoOn = autoSaveOn(useApp((s) => s.settings?.ui as Record<string, unknown> | undefined));
 
   // someone joined (e.g. a friend who accepted the invite): show notice
+  // (not over a quiz or its waiting screen, where everyone is seen, and not one for each student of a class)
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
     const online = conn.presence.online;
     if (!conn.pid || !online.includes(conn.pid)) return;
-    if (seen.current) {
+    if (seen.current && !waiting && (!conn.quiz || conn.quiz.phase === 'over') && online.length <= 8) {
       for (const p of online) if (!seen.current.has(p)) toast(L(`Ο/Η ${conn.presence.names[p] ?? p} μπήκε στην κοινή ανάλυση.`, `${conn.presence.names[p] ?? p} joined the shared analysis.`), 'ok');
     }
     seen.current = new Set([...(seen.current ?? []), ...online]);
@@ -407,6 +412,15 @@ function ShareLive({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.status, conn.isHost, pendingShareInvite, room.id, title]);
 
+  /** One question, or many: then each one waits for its turn. */
+  const ask = (list: QuizQuestion[]) => {
+    const n = conn.quiz && conn.quiz.phase !== 'over' ? conn.quiz.n : 0;
+    const next = list.length > 1 ? { from: n + 1, list } : null;
+    setRun(next);
+    keepRun(room.id, next);
+    conn.send({ t: 'ask', q: list[0] });
+  };
+
   const didAutoQuiz = useRef(false);
   useEffect(() => {
     if (conn.status !== 'open' || !conn.isHost || conn.v < 4 || !pendingWiseOwl || !forHere(pendingWiseOwl.tab)) return;
@@ -414,32 +428,18 @@ function ShareLive({
     setPendingWiseOwl(null);
     didAutoQuiz.current = true; // (the question is ready: no window to write one)
     if (req.customQuestion) {
-      setQuizQueue([]);
-      conn.send({ t: 'ask', q: req.customQuestion });
+      ask([req.customQuestion]);
       setAskOpen(false);
       return;
     }
-    void tacticsApi
-      .race(req.level, req.count)
-      .then((set) => {
-        const pool = [...set.puzzles, ...set.spare];
-        const questions: QuizQuestion[] = [];
-        for (const p of pool) {
-          if (questions.length >= req.count) break;
-          const lp = fromCompact(p);
-          const ply = firstSolverPly(lp);
-          const uci = lp.moves[ply];
-          if (!uci) continue;
-          questions.push({ fen: fenAt(lp, ply), text: '', options: [], right: [uci], seconds: req.seconds });
-        }
+    void tacticsQuestions(req.level, req.count, req.seconds)
+      .then((questions) => {
         if (!questions.length) {
           toast(L('Δεν βρέθηκαν puzzles. Κατέβασε πρώτα μια συλλογή τακτικών.', 'No puzzles were found. Download a tactics collection first.'), 'error');
           setAskOpen(true);
           return;
         }
-        const [first, ...rest] = questions;
-        setQuizQueue(rest);
-        conn.send({ t: 'ask', q: first });
+        ask(questions);
         setAskOpen(false);
       })
       .catch(() => {
@@ -454,6 +454,29 @@ function ShareLive({
     didAutoQuiz.current = true;
     setAskOpen(true);
   }, [autoOpenQuiz, conn.status, conn.isHost, conn.v, pendingWiseOwl]);
+
+  // "Start" on a quiz that was prepared (Play -> Minigames -> Wise Owl)
+  const quizSet = useApp((s) => s.quizSet);
+  const openSet = (id: string) => void quizApi.get(id).then(setWaiting, quizError);
+  useEffect(() => {
+    if (!quizSet || conn.status !== 'open' || !conn.pid || !forHere()) return;
+    useApp.setState({ quizSet: null });
+    if (!conn.isHost) toast(L('Το quiz το ξεκινά ο οικοδεσπότης της ανάλυσης.', 'Only the host of the analysis can start the quiz.'), 'info');
+    else if (conn.v < 4) toast(L('Ο server της κοινής ανάλυσης δεν έχει ακόμη τη Σοφή κουκουβάγια.', 'The shared analysis server does not have Wise Owl yet.'), 'info');
+    else openSet(quizSet);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quizSet, conn.status, conn.pid, conn.isHost, conn.v]);
+
+  // in a set the answer comes up by itself when everyone answered or the time is up: the host only asks for the next question
+  // (a little later: an answer that was on its way still counts)
+  const { n: asked, phase, until = 0, seconds } = conn.quiz ?? {};
+  const inSet = Boolean(inRun) && conn.isHost && open;
+  useEffect(() => {
+    if (!inSet || !(phase === 'closed' || (phase === 'open' && seconds))) return;
+    const t = setTimeout(() => conn.send({ t: 'quiz', to: 'shown' }), 900 + (phase === 'open' ? Math.max(0, until - Date.now()) : 0));
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inSet, asked, phase, until, seconds]);
 
   const lastQuizSignal = useRef(quizOpenSignal ?? 0);
   useEffect(() => {
@@ -477,17 +500,6 @@ function ShareLive({
 
   const othersOnline = conn.presence.online.filter((p) => p !== conn.pid).length;
 
-  const loadPuzzles = async (level: QuizPuzzleLevel): Promise<QuizQuestion[]> => {
-    const set = await tacticsApi.race(level);
-    return set.puzzles.slice(0, 5).flatMap((p) => {
-      const lp = fromCompact(p);
-      const ply = firstSolverPly(lp);
-      const uci = lp.moves[ply];
-      if (!uci) return [];
-      return [{ fen: fenAt(lp, ply), text: '', options: [], right: [uci], seconds: 30 }];
-    });
-  };
-
   // what everyone answers is kept on this computer (Play > Minigames shows it)
   const [sheetOpen, setSheetOpen] = useState('');
   const { quiz, isHost, presence } = conn;
@@ -499,36 +511,42 @@ function ShareLive({
   }, [quiz, isHost, presence.names, room.id]);
   useKeepSheet(sheet);
 
-  const askNext = () => {
-    if (quizQueue.length) {
-      const [next, ...rest] = quizQueue;
-      setQuizQueue(rest);
-      conn.send({ t: 'ask', q: next });
-    } else {
-      setAskOpen(true);
-    }
-  };
+  const askNext = () => (inRun?.next ? conn.send({ t: 'ask', q: inRun.next }) : setAskOpen(true));
 
   return (
     <div className="sa-panel">
       <ShareHead conn={conn} link={shareLink(room)} video={video} onStop={stop} onAskQuiz={() => setAskOpen(true)} />
-      <QuizStage conn={conn} link={shareLink(room)} remaining={quizQueue.length} onNext={askNext} more={quizQueue.length > 0} onAnswers={sheet ? () => setSheetOpen(sheet.id) : undefined} />
+      <QuizStage conn={conn} link={shareLink(room)} total={inRun?.total} onNext={askNext} more={Boolean(inRun?.next)} onAnswers={sheet ? () => setSheetOpen(sheet.id) : undefined} />
+      {waiting && (
+        <QuizLobby
+          set={waiting}
+          conn={conn}
+          room={room.id}
+          link={shareLink(room)}
+          onStart={() => {
+            ask(waiting.questions);
+            setWaiting(null);
+          }}
+          onClose={() => setWaiting(null)}
+        />
+      )}
       {sheetOpen && <SheetDialog id={sheetOpen} onClose={() => setSheetOpen('')} />}
       {askOpen && (
         <QuizAskDialog
           fen={fen}
           next={nextMove(ctrl.node)}
           lines={lines}
-          loadPuzzles={loadPuzzles}
-          pickPosition={(from, at, done) =>
-            from === 'setup' ? (
-              <SetupDialog initialFen={at} onClose={() => done(null)} onDone={(x) => done({ fen: x })} />
-            ) : (
-              <GamePositionDialog game={askGame} onGame={setAskGame} onClose={() => done(null)} onDone={done} />
-            )
+          loadPuzzles={(level) => tacticsQuestions(level, 5)}
+          pickPosition={pickPosition}
+          more={
+            <PickQuizSet
+              onPick={(id) => {
+                setAskOpen(false);
+                openSet(id);
+              }}
+            />
           }
-          onSend={(q) => conn.send({ t: 'ask', q })}
-          onQueue={setQuizQueue}
+          onSend={ask}
           onClose={() => setAskOpen(false)}
         />
       )}
