@@ -1,7 +1,7 @@
 /**
  * "Minigames" in the "Play" tab: Ruru's 3 signature owl games:
  * (a) Night Flight (multi-player Owl Tactics Race with friends or solo)
- * (b) Wise Owl (live 4-option / find-the-move chess quiz with a trial board for each player)
+ * (b) Wise Owl (live 4-option / find-the-move chess quiz with a board for each player)
  * (c) Blindfold Chess (play the owl bots without pieces or without a board, with speech & voice input)
  * Below them, the answer sheets of the quizzes and races the user hosted.
  */
@@ -330,8 +330,8 @@ function WiseOwlEntry() {
             <h1 className="kb-title">{wiseOwl()}</h1>
             <p className="muted" style={{ margin: '4px 0 0' }}>
               {L(
-                'Φτιάξε γρήγορα ερώτηση με 4 επιλογές ή εύρεση κίνησης από οποιαδήποτε θέση ή από τα Τακτικά. Οι φίλοι μπαίνουν με link χωρίς λογαριασμό και δοκιμάζουν βαριάντες σε δική τους σκακιέρα χωρίς μηχανή. Βλέπεις τι απάντησε ο καθένας, με τη βαριάντα του.',
-                'Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.',
+                'Φτιάξε γρήγορα ερώτηση με 4 επιλογές ή εύρεση κίνησης από οποιαδήποτε θέση ή από τα Τακτικά. Οι φίλοι μπαίνουν με link χωρίς λογαριασμό και απαντούν σε δική τους σκακιέρα χωρίς μηχανή. Βλέπεις τι απάντησε ο καθένας, με τη βαριάντα του.',
+                'Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and answer on a board of their own with no engine. You see what each one answered, with their line.',
               )}
             </p>
           </div>

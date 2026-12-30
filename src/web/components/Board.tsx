@@ -4,7 +4,7 @@
  */
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { BLACK_BIT, F_C960, F_CASTLE, KING, PAWN, Position, QUEEN, ROOK, BISHOP, KNIGHT, castleRookSquare, moveFrom, moveTo, squareName } from '../../core/chess.ts';
+import { BLACK_BIT, F_C960, F_CASTLE, KING, PAWN, Position, QUEEN, ROOK, BISHOP, KNIGHT, castleRookSquare, moveFrom, movePromo, moveTo, squareName } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { oneClickFroms, premoveTargets, type Premove } from './quickMove.ts';
 import { clientPointToSquare, type BoardRect } from './boardCoords.ts';
@@ -120,6 +120,8 @@ export interface BoardProps {
   animationMs?: number;
   /** single-click move on the destination square when only one piece can reach it */
   oneClick?: boolean;
+  /** of the legal moves only these can be played (the answers of a question) */
+  only?: readonly number[];
   /** premove: pieces of this color can be queued even when it is not their turn */
   premovable?: 'white' | 'black';
   /** pending premove (orange square highlights) */
@@ -249,7 +251,7 @@ export function pieceUrl(set: string, piece: number): string {
 }
 
 export const Board = memo(function Board(props: BoardProps) {
-  const { fen, orientation, movable, lastMove, shapes = [], hintArrows = [], coordinates = true, blindfold = false } = props;
+  const { fen, orientation, movable, only, lastMove, shapes = [], hintArrows = [], coordinates = true, blindfold = false } = props;
   const theme = BOARD_THEMES[props.theme ?? DEFAULT_BOARD_THEME] ?? BOARD_THEMES[DEFAULT_BOARD_THEME];
   const pieceSet = props.pieceSet ?? 'cburnett';
   const flipped = orientation === 'black';
@@ -281,8 +283,13 @@ export const Board = memo(function Board(props: BoardProps) {
       return { pos: Position.start(), board: placement(fen), valid: false };
     }
   }, [fen]);
-  const legal = useMemo(() => (valid && movable !== 'none' ? pos.legalMoves() : []), [pos, valid, movable]);
+  const legal = useMemo(() => (valid && movable !== 'none' ? pos.legalMoves().filter((m) => !only || only.includes(m)) : []), [pos, valid, movable, only]);
   const checkSq = valid && pos.inCheck() ? pos.kingSq[pos.turn] : -1;
+
+  // the window with the pieces of a promotion closes when that move cannot be played any more
+  useLayoutEffect(() => {
+    if (promo && !legal.some((m) => moveFrom(m) === promo.from && moveTo(m) === promo.to)) setPromo(null);
+  }, [promo, legal]);
 
   // animate pieces using GPU Web Animations API (`el.animate`) before first paint:
   // 0 JS rAF loop, 0 SVG layout per frame, immune to main-thread GC pauses
@@ -764,7 +771,8 @@ export const Board = memo(function Board(props: BoardProps) {
         const white = pos.turn === 0;
         const [x, y0] = sqXY(promo.to, flipped);
         const down = y0 === 0;
-        return [QUEEN, KNIGHT, ROOK, BISHOP].map((t, i) => {
+        const pieces = [QUEEN, KNIGHT, ROOK, BISHOP].filter((t) => legal.some((m) => moveFrom(m) === promo.from && moveTo(m) === promo.to && movePromo(m) === t));
+        return pieces.map((t, i) => {
           const y = down ? y0 + i : y0 - i;
           const piece = t | (white ? 0 : BLACK_BIT);
           return (

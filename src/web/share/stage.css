@@ -165,7 +165,7 @@ body > .stage-float {
   }
 }
 
-/* ---- main body: private trial board + answers/standings ---- */
+/* ---- main body: the player's own board + answers/standings ---- */
 .quiz-main {
   --B: min(calc(100vh - 170px), 52vw, 560px);
   flex: 1;

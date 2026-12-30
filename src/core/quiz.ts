@@ -6,10 +6,10 @@
  * also write what they thought, before or after the answer: only the host who asked reads it.
  */
 import { NULL_MOVE, Position } from './chess.ts';
-import { cleanLine, cleanNote, type SheetQuestion } from './answers.ts';
+import { cleanLine, cleanNote, unnumbered, type SheetQuestion } from './answers.ts';
 import type { GameNode } from './game.ts';
 import { qualityNag } from './nag.ts';
-import { legalUci, standardUci } from './puzzle.ts';
+import { legalUci } from './puzzle.ts';
 import type { Pid } from './share.ts';
 
 /** Seconds to choose from (0: no limit). */
@@ -111,13 +111,13 @@ export function cleanQuestion(v: unknown): QuizQuestion | null {
 export function nextMove(node: GameNode): { uci: string; san: string } | undefined {
   const n = node.children[0];
   if (!n || n.move === NULL_MOVE || [2, 4, 6].includes(qualityNag(n.nags))) return undefined;
-  return { uci: standardUci(n.move), san: n.san };
+  return { uci: Position.fromFen(node.fen).moveToUci(n.move), san: n.san };
 }
 
 /** The move that an answer names; 0 when it is words. */
 export function answerMove(fen: string, text: string): number {
   try {
-    return Position.fromFen(fen).parseSan(text.trim());
+    return Position.fromFen(fen).parseSan(unnumbered(text));
   } catch {
     return 0;
   }

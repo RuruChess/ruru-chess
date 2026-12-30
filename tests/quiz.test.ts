@@ -1,8 +1,9 @@
 /** Tests: the questions of a shared analysis (Wise Owl), as the relay handles them. */
 import { describe, expect, it } from 'vitest';
-import { START_FEN } from '../src/core/chess.ts';
+import { cleanLine, optionMove } from '../src/core/answers.ts';
+import { Position, START_FEN } from '../src/core/chess.ts';
 import { parseGames } from '../src/core/pgn.ts';
-import { answerQuiz, answersFor, askQuiz, cleanQuestion, nextMove, noteQuiz, quizView, showQuiz, standings, type Quiz, type QuizQuestion } from '../src/core/quiz.ts';
+import { answerMove, answerQuiz, answersFor, askQuiz, cleanQuestion, nextMove, noteQuiz, quizView, showQuiz, standings, type Quiz, type QuizQuestion } from '../src/core/quiz.ts';
 
 const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
 const choice: QuizQuestion = { fen: FEN, text: '', options: ['Qxf7#', 'd3', 'Nf3', 'Nc3'], right: ['0'], seconds: 20 };
@@ -144,6 +145,16 @@ describe('Σοφή κουκουβάγια', () => {
     expect([...places].sort()).toEqual([0, 1, 2, 3]);
   });
 
+  it('απάντηση γραμμένη με τον αριθμό της κίνησης διαβάζεται σαν την ίδια κίνηση', () => {
+    const black = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2';
+    expect(answerMove(START_FEN, 'Nf3')).toBeGreaterThan(0);
+    for (const text of ['1. Nf3', '1.Nf3', ' 1 Nf3 ', '12. Nf3']) expect(answerMove(START_FEN, text)).toBe(answerMove(START_FEN, 'Nf3'));
+    for (const text of ['2...Nc6', '2... Nc6', '2. ... Nc6', '2… Nc6']) expect(answerMove(black, text)).toBe(answerMove(black, 'Nc6'));
+    for (const text of ['1.5 pawns', '64 squares', '3', 'White is better']) expect(answerMove(START_FEN, text)).toBe(0);
+    const castle = 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1';
+    expect(answerMove(castle, '0-0')).toBe(answerMove(castle, 'O-O'));
+  });
+
   it('η επόμενη κίνηση της παρτίδας είναι η σωστή απάντηση, εκτός αν έχει σημάδι λάθους', () => {
     const { root } = parseGames('1. e4 e5 2. Ke2 $4 Nf6 $1 3. -- O-O-O *')[0].game;
     const at = (n: number) => {
@@ -155,5 +166,23 @@ describe('Σοφή κουκουβάγια', () => {
     expect(at(2)).toBeUndefined();
     expect(at(3)).toEqual({ uci: 'g8f6', san: 'Nf6' });
     expect(at(4)).toBeUndefined();
+  });
+
+  it('ροκέ σε Chess960: γράφεται όπως το στέλνει η σκακιέρα (ο βασιλιάς πάνω στον πύργο)', () => {
+    const fen = 'rk5r/pppppppp/8/8/8/8/PPPPPPPP/RK5R w HAha - 0 1';
+    for (const [san, uci] of [
+      ['O-O', 'b1h1'],
+      ['O-O-O', 'b1a1'],
+    ]) {
+      expect(optionMove(Position.fromFen(fen), san)).toBe(uci);
+      expect(cleanLine(fen, [uci])).toEqual([uci]);
+      const { root } = parseGames(`[Variant "Chess960"]\n[SetUp "1"]\n[FEN "${fen}"]\n\n1. ${san} *`)[0].game;
+      expect(nextMove(root)).toEqual({ uci, san });
+      const q = cleanQuestion({ ...find, fen, right: [nextMove(root)!.uci] })!;
+      expect(quizView(showQuiz(answer(askQuiz(null, q, T), 'g1', uci, T + 1000)), 'g1', 'h', T + 2000).won?.g1).toBeGreaterThan(0);
+    }
+    const normal = 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1';
+    expect(optionMove(Position.fromFen(normal), 'O-O')).toBe('e1g1');
+    expect(cleanLine(normal, ['e1g1', 'e8c8'])).toEqual(['e1g1', 'e8c8']);
   });
 });

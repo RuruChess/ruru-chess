@@ -6,7 +6,7 @@
 import { Position } from './chess.ts';
 import { Game, type GameNode } from './game.ts';
 import { writeGame } from './pgn.ts';
-import { legalUci, lineSan, standardUci } from './puzzle.ts';
+import { legalUci, lineSan } from './puzzle.ts';
 import type { Pid } from './share.ts';
 
 /** Moves of a line that are sent and kept. */
@@ -64,7 +64,7 @@ export function cleanLine(fen: string, line: unknown): string[] {
   for (const uci of line.slice(0, LINE_MAX)) {
     const m = typeof uci === 'string' ? legalUci(pos, uci) : 0;
     if (!m) break;
-    out.push(standardUci(m));
+    out.push(pos.moveToUci(m));
     pos.makeMove(m);
   }
   return out;
@@ -128,11 +128,14 @@ export function rightMoves(q: SheetQuestion): string[] {
   });
 }
 
+/** An answer that may be a move, without the number in front of it ("1. Nf3", "2...Nc6"). */
+export const unnumbered = (text: string): string => text.trim().replace(/^\d+[\s.…]+/, '');
+
 /** The move an option stands for, if it is written as one. */
 export function optionMove(pos: Position, text: string): string | null {
   try {
-    const m = pos.parseSan(text);
-    return m ? standardUci(m) : null;
+    const m = pos.parseSan(unnumbered(text));
+    return m ? pos.moveToUci(m) : null;
   } catch {
     return null;
   }

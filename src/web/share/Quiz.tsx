@@ -1,15 +1,16 @@
 /**
  * Wise Owl («Σοφή κουκουβάγια»): the question of the host on everyone's screen. Each player has a board of their own to try
  * moves on, with no engine. Nobody else sees it; the line that is on it goes to the host with the answer, and so does what
- * the player writes about it. The host can have the answers on their screen as they come. Rules in `core/quiz.ts`; the relay
- * holds the answers and the clock.
+ * the player writes about it. When the answers to pick from are moves, the board takes only them, and playing one gives that
+ * answer. The host can have the answers on their screen as they come. Rules in `core/quiz.ts`; the relay holds the answers
+ * and the clock.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, Copy, ExternalLink, Eye, Feather, FlipVertical2, ListChecks, MessageSquareText, Minus, RotateCcw, SkipForward, Trophy, X } from 'lucide-react';
 import { Position, moveFrom, moveTo } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { legalUci } from '../../core/puzzle.ts';
-import { LINE_MAX, NOTE_MAX, cleanNote } from '../../core/answers.ts';
+import { LINE_MAX, NOTE_MAX, cleanNote, unnumbered } from '../../core/answers.ts';
 import { FEATHERS, quizSheetQuestion, standings } from '../../core/quiz.ts';
 import type { Pid } from '../../core/share.ts';
 import { Board } from '../components/Board.tsx';
@@ -27,16 +28,16 @@ export const wiseOwl = () => L('Σοφή κουκουβάγια', 'Wise Owl');
 export const bestMoveQuestion = () => L('Ποια είναι η καλύτερη κίνηση;', 'What is the best move?');
 
 /** The move an answer stands for, if any: the answers may be moves (SAN) or plain text. */
-function moveOf(q: LiveQuiz, answer: string): { san: string; move: number } | null {
+function moveOf(q: LiveQuiz, answer: string): { san: string; move: number; uci: string } | null {
   const pos = Position.fromFen(q.fen);
   const text = q.options[Number(answer)];
   let m = 0;
   try {
-    m = q.options.length ? pos.parseSan(text) : legalUci(pos, answer);
+    m = q.options.length ? pos.parseSan(unnumbered(text)) : legalUci(pos, answer);
   } catch {
     // plain text
   }
-  return m ? { san: pos.san(m), move: m } : null;
+  return m ? { san: pos.san(m), move: m, uci: pos.moveToUci(m) } : null;
 }
 
 const arrow = (color: string, m: { move: number } | null): Shape[] => (m ? [{ color, from: moveFrom(m.move), to: moveTo(m.move) }] : []);
@@ -110,19 +111,21 @@ export function QuizStage({
 }) {
   const quiz = conn.quiz;
   /** the question the player put aside for a while */
-  const [aside, setAside] = useState(0);
+  const [aside, setAside] = useState('');
   if (!quiz) return null;
-  if (!conn.isHost && aside === quiz.n && quiz.phase !== 'over') {
+  // the numbers start again at 1 in the next quiz
+  const id = `${quiz.since}-${quiz.n}`;
+  if (!conn.isHost && aside === id && quiz.phase !== 'over') {
     return (
       <StageFloating>
-        <button type="button" className="quiz-aside" onClick={() => setAside(0)}>
+        <button type="button" className="quiz-aside" onClick={() => setAside('')}>
           <Feather className="ic ic-sm" aria-hidden />
           {wiseOwl()} · {Lv('Ερώτηση {n}', 'Question {n}', { n: quiz.n })}
         </button>
       </StageFloating>
     );
   }
-  return <Question conn={conn} quiz={quiz} link={link} total={total} onNext={onNext} more={more} onAnswers={onAnswers} onAside={() => (quiz.phase === 'over' ? conn.closeQuiz() : setAside(quiz.n))} />;
+  return <Question key={quiz.since} conn={conn} quiz={quiz} link={link} total={total} onNext={onNext} more={more} onAnswers={onAnswers} onAside={() => (quiz.phase === 'over' ? conn.closeQuiz() : setAside(id))} />;
 }
 
 function Question({
@@ -163,8 +166,32 @@ function Question({
   }, [quiz.n, phase, quiz.until, quiz.seconds]);
   const open = phase === 'open' && !late;
   const shown = phase === 'shown';
-  const canAnswer = open && !isHost && mine === undefined;
-  const send = (a: string) => canAnswer && conn.send({ t: 'answer', n: quiz.n, a, line: trial.line.slice(0, LINE_MAX).map((x) => x.uci) });
+  const canAnswer = open && !isHost && mine === undefined && conn.status === 'open';
+  /** the moves among the answers: until the right one is shown, a player's board takes only these (not when some of them are squares: "a3" would be a move, "f7" would not) */
+  const choices = options.map((_, i) => moveOf(quiz, String(i))?.move ?? 0);
+  const strict = !isHost && !shown && choices.some(Boolean) && options.every((o, i) => choices[i] || !/^[a-h][1-8]$/.test(o));
+  const send = (a: string) => {
+    // the first one is on its way
+    if (!canAnswer || (strict && trial.line.length)) return;
+    const chosen = strict ? moveOf(quiz, a) : null;
+    if (chosen) {
+      trial.load([chosen.uci]);
+      playMoveSound(chosen.san);
+    }
+    conn.send({ t: 'answer', n: quiz.n, a, line: chosen ? [chosen.uci] : trial.line.slice(0, LINE_MAX).map((x) => x.uci) });
+  };
+  const playChoice = (from: number, to: number, promo: number) => {
+    const same = choices.filter((m) => m && moveFrom(m) === from && moveTo(m) === to);
+    const i = choices.indexOf(same.length === 1 ? same[0] : Position.fromFen(quiz.fen).findMove(from, to, promo));
+    if (i >= 0) send(String(i));
+  };
+  // the answer that was given stays on the board, also after a reload; one that was lost with the connection does not
+  const given = strict && mine !== undefined ? moveOf(quiz, mine)?.uci : undefined;
+  useEffect(() => {
+    if (given) trial.load([given]);
+    else if (strict) trial.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quiz.n, phase, given, strict, conn.status]);
   const won = pid ? quiz.won?.[pid] : undefined;
 
   useEffect(() => {
@@ -188,7 +215,7 @@ function Question({
 
   const onKey = (e: KeyboardEvent) => {
     const i = '1234'.indexOf(e.key) >= 0 ? Number(e.key) - 1 : LETTERS.indexOf(shortcutKey(e).toUpperCase());
-    if (e.key === 'ArrowLeft') trial.back();
+    if (e.key === 'ArrowLeft' && !strict) trial.back();
     else if (shortcutKey(e) === 'f') setFlipped((x) => !x);
     else if (options.length && e.key.length === 1 && i >= 0 && i < options.length) send(String(i));
     else return;
@@ -253,23 +280,38 @@ function Question({
       <div className="quiz-main">
         <section className="quiz-board" aria-label={L('Σκακιέρα', 'Board')}>
           <div className="quiz-b">
-            <Board fen={trial.fen} orientation={orientation} movable="both" lastMove={trial.line.at(-1)?.move} shapes={shapes} onMove={trial.play} animationMs={160} oneClick />
+            <Board
+              key={quiz.n}
+              fen={trial.fen}
+              orientation={orientation}
+              movable={strict && !canAnswer ? 'none' : 'both'}
+              only={strict ? choices : undefined}
+              lastMove={trial.line.at(-1)?.move}
+              shapes={shapes}
+              onMove={strict ? playChoice : trial.play}
+              animationMs={160}
+              oneClick={!strict}
+            />
             <OwlEmoteBubble emote={conn.lastEmote} side="corner" showName sound />
           </div>
           <div className="quiz-nav">
-            <button type="button" className="btn btn-ghost btn-icon" disabled={!trial.line.length} title={L('Πίσω (←)', 'Back (←)')} aria-label={L('Πίσω (←)', 'Back (←)')} onClick={trial.back}>
+            <button type="button" className="btn btn-ghost btn-icon" disabled={!trial.line.length || strict} title={L('Πίσω (←)', 'Back (←)')} aria-label={L('Πίσω (←)', 'Back (←)')} onClick={trial.back}>
               <ChevronLeft className="ic" aria-hidden />
             </button>
-            <button type="button" className="btn btn-ghost btn-icon" disabled={!trial.line.length} title={L('Αρχική θέση', 'Starting position')} aria-label={L('Αρχική θέση', 'Starting position')} onClick={trial.reset}>
+            <button type="button" className="btn btn-ghost btn-icon" disabled={!trial.line.length || strict} title={L('Αρχική θέση', 'Starting position')} aria-label={L('Αρχική θέση', 'Starting position')} onClick={trial.reset}>
               <RotateCcw className="ic" aria-hidden />
             </button>
             <button type="button" className="btn btn-ghost btn-icon" title={L('Γύρισμα σκακιέρας (F)', 'Flip board (F)')} aria-label={L('Γύρισμα σκακιέρας (F)', 'Flip board (F)')} onClick={() => setFlipped((x) => !x)}>
               <FlipVertical2 className="ic" aria-hidden />
             </button>
             <span className={`quiz-line${trial.line.length ? '' : ' faint'}`}>
-              {trial.line.length ? lineText(quiz.fen, trial.line.map((x) => x.san)) : isHost
-                  ? L('Δοκίμασε κινήσεις: αυτή τη σκακιέρα τη βλέπεις μόνο εσύ', 'Try moves: only you see this board')
-                  : L('Δοκίμασε κινήσεις: ο οικοδεσπότης βλέπει τη βαριάντα μαζί με την απάντηση', 'Try moves: the host sees your line with your answer')}
+              {trial.line.length
+                ? lineText(quiz.fen, trial.line.map((x) => x.san))
+                : strict
+                  ? canAnswer && L('Παίξε μία από τις απαντήσεις στη σκακιέρα ή πάτησέ την', 'Play one of the answers on the board, or press it')
+                  : canAnswer
+                    ? L('Δοκίμασε κινήσεις: ο οικοδεσπότης βλέπει τη βαριάντα μαζί με την απάντηση', 'Try moves: the host sees your line with your answer')
+                    : L('Δοκίμασε κινήσεις: αυτή τη σκακιέρα τη βλέπεις μόνο εσύ', 'Try moves: only you see this board')}
             </span>
           </div>
         </section>

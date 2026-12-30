@@ -209,7 +209,7 @@ function Sheet({ s }: { s: AnswerSheet }) {
                         type="button"
                         className={`${a ? (a.ok ? 'is-ok' : 'is-bad') : 'is-none'}${note ? ' has-note' : ''}`}
                         aria-pressed={i === at && pid === p.pid}
-                        title={[a && figSan(answerText(x, a)), note].filter(Boolean).join(': ')}
+                        title={[a && [a.pick !== undefined && LETTERS[a.pick], figSan(answerText(x, { ...a, pick: undefined }))].filter(Boolean).join(' '), note].filter(Boolean).join(': ')}
                         onClick={() => open(i, p.pid)}
                       >
                         {!a ? <MessageSquareText aria-label={L('Έγραψε, χωρίς απάντηση', 'Wrote, with no answer')} /> : a.ok ? <Check aria-label={L('Σωστό', 'Correct')} /> : <X aria-label={L('Λάθος', 'Wrong')} />}

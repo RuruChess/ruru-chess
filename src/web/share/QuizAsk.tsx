@@ -5,15 +5,17 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import { Check, Cpu, Database, Feather, FlipVertical2, Grid3x3, Sparkles, X } from 'lucide-react';
+import { unnumbered } from '../../core/answers.ts';
 import { Position, moveFrom, moveTo } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
-import { legalUci, standardUci } from '../../core/puzzle.ts';
-import { QUIZ_OPTION_MAX, QUIZ_OPTIONS, QUIZ_TEXT_MAX, QUIZ_TIMES, answerSan, answersFor, cleanQuestion, freePlace, type QuizQuestion, type nextMove } from '../../core/quiz.ts';
+import { legalUci } from '../../core/puzzle.ts';
+import { QUIZ_OPTION_MAX, QUIZ_OPTIONS, QUIZ_TEXT_MAX, QUIZ_TIMES, answerMove, answerSan, answersFor, cleanQuestion, freePlace, type QuizQuestion, type nextMove } from '../../core/quiz.ts';
 import { SET_SECONDS } from '../../core/quizSet.ts';
 import type { PvLine } from '../api.ts';
 import { Board } from '../components/Board.tsx';
 import { Dialog } from '../components/ui.tsx';
 import { L, Lv } from '../i18n.ts';
+import { readTypedMove } from '../tactics/logic.ts';
 import { figSan } from './SharePanel.tsx';
 import { bestMoveQuestion, wiseOwl } from './Quiz.tsx';
 
@@ -148,7 +150,7 @@ export function QuizAskDialog({
         const raw = options[idx]?.trim();
         if (!raw) continue;
         try {
-          const m = pos.parseSan(raw);
+          const m = pos.parseSan(unnumbered(raw));
           if (m) moves.push(m);
         } catch {
           // plain text option
@@ -179,7 +181,7 @@ export function QuizAskDialog({
     const m = pos.findMove(from, to, promo);
     if (!m) return;
     if (mode === 'move') {
-      const uci = standardUci(m);
+      const uci = pos.moveToUci(m);
       setRightMoves((prev) => (prev.includes(uci) ? prev : [...prev, uci]));
       return;
     }
@@ -212,7 +214,7 @@ export function QuizAskDialog({
       try {
         const pos = Position.fromFen(fen);
         const m = pos.parseSan(sans[0]);
-        if (m) setRightMoves([standardUci(m)]);
+        if (m) setRightMoves([pos.moveToUci(m)]);
       } catch {
         // ignore
       }
@@ -265,6 +267,12 @@ export function QuizAskDialog({
     setRightOpts((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]));
   };
 
+  /** a move in small or Greek letters, or as squares ("nf3", "g1f3"), the usual way: a player's board has to know it */
+  const usual = (t: string): string => {
+    const m = answerMove(fen, t) ? null : readTypedMove(fen, t);
+    return m && 'san' in m ? answerSan(m.san) : t;
+  };
+
   const submit = () => {
     setErr(null);
     let raw: QuizQuestion;
@@ -272,7 +280,7 @@ export function QuizAskDialog({
       const kept: Array<{ text: string; oldIdx: number }> = [];
       options.forEach((o, i) => {
         const t = o.trim();
-        if (t) kept.push({ text: t, oldIdx: i });
+        if (t) kept.push({ text: usual(t), oldIdx: i });
       });
       if (kept.length < 2) {
         setErr(L('Γράψε τουλάχιστον 2 επιλογές.', 'Enter at least 2 options.'));
