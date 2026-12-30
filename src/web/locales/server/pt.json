@@ -498,6 +498,7 @@
   "Έφτασες το όριο της ημέρας στον πάροχο AI. Διάλεξε άλλο μοντέλο στις Ρυθμίσεις ή δοκίμασε αύριο. (HTTP 429)": "Você atingiu o limite de hoje do serviço de IA. Escolha outro modelo nas Configurações ou tente amanhã. (HTTP 429)",
   "Ο πάροχος AI έχει πρόβλημα αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο. (HTTP {0})": "O serviço de IA está com problemas agora. Tente de novo daqui a pouco. (HTTP {0})",
   "Το πρόγραμμα AI σε αυτόν τον υπολογιστή δεν απαντά. Άνοιξέ το και δοκίμασε ξανά.": "O programa de IA neste computador não responde. Abra-o e tente de novo.",
+  "Δεν ήρθε απάντηση. Έλεγξε τη σύνδεση στο internet και δοκίμασε ξανά.": "Sem resposta. Verifique a conexão com a internet e tente novamente.",
   "Δεν υπάρχει σύνδεση με τον πάροχο AI. Έλεγξε το internet και δοκίμασε ξανά.": "Sem conexão com o serviço de IA. Verifique a internet e tente de novo.",
   "Το μοντέλο που διάλεξες στις Ρυθμίσεις δεν διαβάζει εικόνες. Διάλεξε άλλο.": "O modelo que você escolheu nas Configurações não lê imagens. Escolha outro.",
   "Δεν διαβάστηκαν κινήσεις. Χρειάζεται μια καθαρή φωτογραφία, με όλο το παρτιδόφυλλο μέσα.": "Nenhum lance pôde ser lido. É preciso uma foto nítida, com a planilha inteira.",

@@ -19,6 +19,7 @@ import path from 'node:path';
 import { normalizeLang, type AppLang } from '../core/lang.ts';
 import type { Router } from './http.ts';
 import { HttpError } from './library.ts';
+import { NO_ANSWER, netFetch } from './net.ts';
 import { APP_ROOT } from './paths.ts';
 import { appLocalDir } from './rename.ts';
 import type { PackSource } from './books/scanpack.ts';
@@ -129,7 +130,7 @@ export async function checkUpdate(force = false): Promise<UpdateInfo> {
   const none: UpdateInfo = { current: VERSION, latest: null, newer: false, url: null, checkedAt: Date.now() };
   if (!REPO) return none;
   if (!force && cached && Date.now() - cached.checkedAt < 6 * 3600_000) return cached;
-  const r = await fetch(UPDATE_API || `https://api.github.com/repos/${REPO}/releases/latest`, {
+  const r = await netFetch(UPDATE_API || `https://api.github.com/repos/${REPO}/releases/latest`, {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': `RuruChess/${VERSION}` },
     signal: AbortSignal.timeout(10_000),
   });
@@ -398,7 +399,7 @@ export function registerAbout(
         const msg = (e as Error).message;
         installAfter = false;
         st.status = 'error';
-        st.error = msg === 'fetch failed' ? 'Δεν έγινε η λήψη: έλεγξε τη σύνδεση στο internet και πάτα ξανά «Ενημέρωση».' : msg;
+        st.error = msg === NO_ANSWER ? 'Δεν έγινε η λήψη: έλεγξε τη σύνδεση στο internet και πάτα ξανά «Ενημέρωση».' : msg;
         emit();
       }
     })();

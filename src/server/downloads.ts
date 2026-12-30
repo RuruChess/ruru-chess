@@ -16,6 +16,7 @@ import type { Router } from './http.ts';
 import { HttpError, type EngineConfig, type Library } from './library.ts';
 import { addEngine, probeEngine } from './analysis.ts';
 import { NOT_PROGRAM } from './engine.ts';
+import { netError, netFetch } from './net.ts';
 import { VERSION } from './about.ts';
 import { listArchive, runQuiet, sevenZipPath } from './db/importer.ts';
 
@@ -75,7 +76,7 @@ export async function download(url: string, file: string, signal: AbortSignal, p
   let timer = setTimeout(() => stall.abort(), 60_000);
   const both = AbortSignal.any([signal, stall.signal]);
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': UA, ...(have ? { Range: `bytes=${have}-` } : {}) }, signal: both });
+    const res = await netFetch(url, { headers: { 'User-Agent': UA, ...(have ? { Range: `bytes=${have}-` } : {}) }, signal: both });
     if (res.status === 200) have = 0;
     else if (res.status !== 206) throw new Error(`Ο διακομιστής απάντησε ${res.status}`);
     if (!res.body) throw new Error('Κενή απάντηση');
@@ -99,7 +100,7 @@ export async function download(url: string, file: string, signal: AbortSignal, p
     fs.renameSync(part, file);
   } catch (e) {
     if (stall.signal.aborted && !signal.aborted) throw new Error('Δεν ήρθαν δεδομένα για 60 δευτ. — δοκίμασε ξανά (θα συνεχίσει από εκεί που σταμάτησε)');
-    throw e;
+    throw netError(e);
   } finally {
     clearTimeout(timer);
   }
@@ -143,7 +144,7 @@ const OS_NAMES: Partial<Record<NodeJS.Platform, string>> = { win32: 'Windows', l
 
 /** Latest release tag (e.g. 'sf_19') and matching assets for this machine, fetched from GitHub. */
 async function stockfishRelease(): Promise<{ tag: string; assets: Array<{ name: string; url: string }> }> {
-  const res = await fetch('https://api.github.com/repos/official-stockfish/Stockfish/releases/latest', { headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' } });
+  const res = await netFetch('https://api.github.com/repos/official-stockfish/Stockfish/releases/latest', { headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' } });
   if (!res.ok) throw new Error(`Δεν βρέθηκε η τελευταία έκδοση του Stockfish (GitHub ${res.status})`);
   const rel = (await res.json()) as { tag_name: string; assets: Array<{ name: string; browser_download_url: string }> };
   const urls = new Map(rel.assets.map((a) => [a.name, a.browser_download_url]));

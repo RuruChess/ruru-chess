@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { HttpError } from '../library.ts';
+import { netError, netFetch } from '../net.ts';
 import { VERSION } from '../about.ts';
 
 export const USER_AGENT = `RuruChess/${VERSION} (local chess app)`;
@@ -230,7 +231,7 @@ export async function politeFetch(url: string, init: RequestInit & { signal?: Ab
   await prev.catch(() => {});
   try {
     for (let attempt = 0; ; attempt++) {
-      const r = await fetch(url, { ...init, headers: { 'User-Agent': USER_AGENT, ...(init.headers ?? {}) } });
+      const r = await netFetch(url, { ...init, headers: { 'User-Agent': USER_AGENT, ...(init.headers ?? {}) } });
       if ((r.status === 429 || r.status >= 500) && attempt < 3) {
         await r.body?.cancel().catch(() => {});
         // Lichess requires a one-minute wait after 429
@@ -349,6 +350,8 @@ export async function downloadResumable(
   opts.signal.addEventListener('abort', abort, { once: true });
   try {
     await pipeline(body, out);
+  } catch (e) {
+    throw netError(e);
   } finally {
     opts.signal.removeEventListener('abort', abort);
   }
