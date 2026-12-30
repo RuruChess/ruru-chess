@@ -470,19 +470,31 @@ function Friend({ look: f, scarf, to, right }: { look: Figure; scarf: string; to
   );
 }
 
-/** The near wing of the left one, its tip closed like a fist that touches the middle of the picture. */
+/** Where the three fingers of a wing begin, how light they are, and from where to where they reach. */
+const FINGERS = [
+  [122.4, -0.04, 80, 97.5],
+  [104.6, 0.22, 80, 97.5],
+  [113.4, 0.1, 77, 100],
+] as const;
+
+/** The near wing of the left one, closed like a fist that touches the middle of the picture: three fingers with claws, as on the foot of an owl. */
 function Bump({ color }: { color: string }) {
   return (
     <>
       <path d="M83 117Q87.5 130 79 131.5 78.5 140 70.5 139 67.5 147 59.5 143.5 53 147 48.5 140L47 118Z" fill={shade(color, -0.34)} />
       <path d="M57 98C48 103 43.5 114 44 124 45 133 53 137.5 62 134.5 70 131.5 77 130 84 129.5V107C76 105.5 67 101 57 98Z" fill={shade(color, 0.02)} />
       <path d="M52 111q3 4.5 6 0M60.5 113q3 4.5 6 0M69 114.5q3 4.5 6 0M50.5 121q3 4.5 6 0M59 123q3 4.5 6 0M67.5 123.5q3 4.5 6 0" stroke={shade(color, -0.24)} strokeWidth="2" strokeLinecap="round" fill="none" />
-      <path d="M84 105.5H92Q100 107 100 118T92 130.5H84Q77 130 77 118T84 105.5Z" fill={shade(color, -0.42)} />
-      {[0.22, 0.14, 0.06, -0.04].map((tone, i) => (
-        <rect key={tone} x={i % 3 ? 82.5 : 81} y={105.5 + 6.4 * i} width="17.5" height="5.7" rx="2.85" fill={shade(color, tone)} />
+      {FINGERS.map(([y, tone, x, end]) => (
+        <g key={y} transform={`translate(0 ${y})`}>
+          <path
+            d={`M${x} 5.4Q${x + 1} 0 ${x + 7} 0H${end - 4.6}Q${end} 0 ${end} 4.6T${end - 4.6} 9.2H${x + 6}Q${x + 2} 9.2 ${x} 5.4Z`}
+            fill={shade(color, tone)}
+            stroke={shade(color, -0.42)}
+            strokeWidth="1.5"
+          />
+          <path d={`M${x + 4.6} 1.8Q${x - 2} 2.6 ${x - 3.4} 8.2Q${x + 1} 6.4 ${x + 4.8} 7.4 ${x + 6} 4.6 ${x + 4.6} 1.8Z`} fill="#f4e8cf" />
+        </g>
       ))}
-      <path d="M81.5 122.5Q84 117.5 89.5 116.5" stroke={shade(color, -0.42)} strokeWidth="8.4" strokeLinecap="round" fill="none" />
-      <path d="M80.5 122.5Q83.5 117 89.5 116" stroke={shade(color, 0.26)} strokeWidth="6.6" strokeLinecap="round" fill="none" />
     </>
   );
 }
