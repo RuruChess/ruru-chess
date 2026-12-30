@@ -401,6 +401,7 @@
   "Το αρχείο ξεπερνά το 1 MB": "The file is larger than 1 MB",
   "Το αρχείο που δημιουργήθηκε δεν είναι έγκυρο PDF.": "The file that was made is not a valid PDF.",
   "Το αρχείο που κατέβηκε δεν είναι το σωστό (έλεγχος SHA-256) — δοκίμασε ξανά": "The downloaded file is not the right one (SHA-256 check). Try again",
+  "Το αρχείο που κατέβηκε δεν είναι το σωστό (έλεγχος SHA-256). Δοκίμασε ξανά.": "The downloaded file is not the right one (SHA-256 check). Try again.",
   "Το αρχείο που κατέβηκε δεν είναι το σωστό (έλεγχος SHA-256). Πάτα ξανά «Ενημέρωση».": "The downloaded file is not the right one (SHA-256 check). Click “Update” again.",
   "Το αρχείο του Lc0 δεν περιέχει lc0.exe": "The Lc0 archive does not contain lc0.exe",
   "Το αρχείο του Lc0 δεν ταιριάζει με την επίσημη έκδοση (έλεγχος sha256)": "The Lc0 file does not match the official release (sha256 check)",

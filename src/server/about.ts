@@ -144,17 +144,23 @@ export async function checkUpdate(force = false): Promise<UpdateInfo> {
   return cached;
 }
 
-/** Opens only project links in the default browser (not arbitrary URLs). */
-function openLink(url: string): void {
-  const ok =
+/** Links that the window may open in the default browser: these and nothing else. */
+export function linkAllowed(url: string): boolean {
+  return (
     Object.values(LINKS).includes(url) ||
     (REPO !== null && url.startsWith(`https://github.com/${REPO}/`)) ||
     // lesson sources and their license
     /^https:\/\/en\.wikipedia\.org\/w\/index\.php\?title=[\w%().,'-]+&oldid=\d+$/.test(url) ||
     url === 'https://creativecommons.org/licenses/by-sa/4.0/' ||
     // download page for the reference database (Lumbra's Gigabase)
-    url === 'https://lumbrasgigabase.com/en/download-area-en/#pgn';
-  if (!ok || !https(url)) throw new HttpError(400, 'Μη αποδεκτός σύνδεσμος');
+    url === 'https://lumbrasgigabase.com/en/download-area-en/#pgn' ||
+    // Friends: a friend's page and latest game on Lichess and Chess.com
+    /^https:\/\/(?:lichess\.org\/@|www\.chess\.com\/(?:member|game|live|daily))\/[\w/-]+$/.test(url)
+  );
+}
+
+function openLink(url: string): void {
+  if (!linkAllowed(url) || !https(url)) throw new HttpError(400, 'Μη αποδεκτός σύνδεσμος');
   openExternal(url);
 }
 
@@ -285,7 +291,7 @@ export interface UpdateState {
   stagedOnClose?: boolean;
 }
 
-function sha256(file: string): Promise<string> {
+export function sha256(file: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const h = crypto.createHash('sha256');
     fs.createReadStream(file)

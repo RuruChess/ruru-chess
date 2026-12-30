@@ -17,7 +17,7 @@ import { HttpError, type EngineConfig, type Library } from './library.ts';
 import { addEngine, probeEngine } from './analysis.ts';
 import { NOT_PROGRAM } from './engine.ts';
 import { netError, netFetch } from './net.ts';
-import { VERSION } from './about.ts';
+import { VERSION, sha256 } from './about.ts';
 import { listArchive, runQuiet, sevenZipPath } from './db/importer.ts';
 
 export interface RefOption {
@@ -143,12 +143,15 @@ export function stockfishAssets(names: string[], platform: NodeJS.Platform = pro
 const OS_NAMES: Partial<Record<NodeJS.Platform, string>> = { win32: 'Windows', linux: 'Linux', darwin: 'macOS' };
 
 /** Latest release tag (e.g. 'sf_19') and matching assets for this machine, fetched from GitHub. */
-async function stockfishRelease(): Promise<{ tag: string; assets: Array<{ name: string; url: string }> }> {
+async function stockfishRelease(): Promise<{ tag: string; assets: Array<{ name: string; url: string; sha256: string }> }> {
   const res = await netFetch('https://api.github.com/repos/official-stockfish/Stockfish/releases/latest', { headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' } });
   if (!res.ok) throw new Error(`Δεν βρέθηκε η τελευταία έκδοση του Stockfish (GitHub ${res.status})`);
-  const rel = (await res.json()) as { tag_name: string; assets: Array<{ name: string; browser_download_url: string }> };
-  const urls = new Map(rel.assets.map((a) => [a.name, a.browser_download_url]));
-  const assets = stockfishAssets([...urls.keys()]).map((name) => ({ name, url: urls.get(name)! }));
+  const rel = (await res.json()) as { tag_name: string; assets: Array<{ name: string; browser_download_url: string; digest?: string | null }> };
+  const files = new Map(rel.assets.map((a) => [a.name, a]));
+  const assets = stockfishAssets([...files.keys()]).map((name) => {
+    const a = files.get(name)!;
+    return { name, url: a.browser_download_url, sha256: /^sha256:([a-f0-9]{64})$/i.exec(a.digest ?? '')?.[1].toLowerCase() ?? '' };
+  });
   if (!assets.length) throw new Error(`Η έκδοση ${rel.tag_name} του Stockfish δεν έχει αρχείο για ${OS_NAMES[process.platform] ?? process.platform} ${process.arch}`);
   return { tag: rel.tag_name, assets };
 }
@@ -414,6 +417,11 @@ export function registerDownloads(r: Router, lib: Library): void {
           });
           st.status = 'installing';
           emit();
+          // it is a program that will run: a file that is not the one on GitHub is never opened
+          if (asset.sha256 && (await sha256(archive)) !== asset.sha256) {
+            fs.rmSync(archive, { force: true });
+            throw new Error('Το αρχείο που κατέβηκε δεν είναι το σωστό (έλεγχος SHA-256). Δοκίμασε ξανά.');
+          }
           fs.rmSync(tmp, { recursive: true, force: true });
           await extractArchive(archive, tmp);
           fs.rmSync(archive, { force: true });
