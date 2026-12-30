@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { normalizeLang } from '../core/lang.ts';
+import { ownName } from '../core/ownNames.ts';
 import { Position, START_FEN } from '../core/chess.ts';
 import { GF_COMMENTS, GF_NAGS, GF_SHAPES, GF_VARIATIONS, decodeGame, encodeGame, replayMainline, tokenToMove } from '../core/codec.ts';
 import type { Game, GameNode } from '../core/game.ts';
@@ -391,7 +392,8 @@ export function registerApi(
     return { opened: out };
   });
 
-  r.post('/api/library/new', (req) => ({ entry: lib.create(String(req.body?.name ?? 'Νέα βάση'), req.body?.file ? String(req.body.file) : undefined) }));
+  const newDbName = () => ownName(lib.settings.language, 'Νέα βάση', 'New database', 'Novo banco de dados');
+  r.post('/api/library/new', (req) => ({ entry: lib.create(String(req.body?.name ?? newDbName()), req.body?.file ? String(req.body.file) : undefined) }));
   r.post('/api/library/:id/rename', (req) => {
     const entry = lib.rename(req.params.id, String(req.body?.name ?? ''));
     // other windows show the new name too (e.g. a tournament's database of games)
@@ -800,7 +802,7 @@ export function registerApi(
       if (checked.error === 'large') throw new HttpError(413, 'Το αρχείο ξεπερνά το 1 MB');
       throw new HttpError(400, 'Το αρχείο δεν είναι καθαρό PGN');
     }
-    return newDbFromPgn(String(req.body?.name ?? ''), 'Βάση από φίλο', data);
+    return newDbFromPgn(String(req.body?.name ?? ''), ownName(lib.settings.language, 'Βάση από φίλο', 'Database from a friend', 'Banco de dados de um amigo'), data);
   });
 
   // Lichess study (URL or 8-char ID) -> new database named after the study, one chapter per game
@@ -1830,13 +1832,13 @@ export function registerApi(
   r.get('/api/fs/list', (req) => listFolder(req.query.get('dir') || ''));
 
   // Electron (also on Windows) if available, otherwise the OS native dialog (fileDialog.ts)
-  r.post('/api/dialog/open', async (req) => ({ paths: await fileDialog('open', String(req.body?.initialDir ?? ''), '') }));
-  r.post('/api/dialog/save', async (req) => ({ paths: await fileDialog('save', String(req.body?.initialDir ?? ''), String(req.body?.name ?? 'export.pgn')) }));
-  r.post('/api/dialog/exe', async () => ({ paths: await fileDialog('exe', '', '') }));
-  r.post('/api/dialog/book', async () => ({ paths: await fileDialog('book', '', '') }));
-  r.post('/api/dialog/text', async () => ({ paths: await fileDialog('text', '', '') }));
-  r.post('/api/dialog/savebook', async (req) => ({ paths: await fileDialog('savebook', '', String(req.body?.name ?? 'book.bin')) }));
-  r.post('/api/dialog/savedb', async (req) => ({ paths: await fileDialog('savedb', String(req.body?.initialDir ?? ''), String(req.body?.name ?? 'Νέα βάση.kbdb')) }));
+  r.post('/api/dialog/open', async (req) => ({ paths: await fileDialog('open', String(req.body?.initialDir ?? ''), '', lib.settings.language) }));
+  r.post('/api/dialog/save', async (req) => ({ paths: await fileDialog('save', String(req.body?.initialDir ?? ''), String(req.body?.name ?? 'export.pgn'), lib.settings.language) }));
+  r.post('/api/dialog/exe', async () => ({ paths: await fileDialog('exe', '', '', lib.settings.language) }));
+  r.post('/api/dialog/book', async () => ({ paths: await fileDialog('book', '', '', lib.settings.language) }));
+  r.post('/api/dialog/text', async () => ({ paths: await fileDialog('text', '', '', lib.settings.language) }));
+  r.post('/api/dialog/savebook', async (req) => ({ paths: await fileDialog('savebook', '', String(req.body?.name ?? 'book.bin'), lib.settings.language) }));
+  r.post('/api/dialog/savedb', async (req) => ({ paths: await fileDialog('savedb', String(req.body?.initialDir ?? ''), String(req.body?.name ?? `${newDbName()}.kbdb`), lib.settings.language) }));
 
   // "Show in folder": Electron if available, otherwise explorer / open / xdg-open (never the file itself)
   r.post('/api/open-folder', (req) => {

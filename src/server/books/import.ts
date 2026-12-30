@@ -22,7 +22,9 @@ import {
   sanitizeBookFilenameTitle,
   type BookAiStats,
 } from '../../core/assistant/bookAi.ts';
+import { translateBookWords } from '../../core/bookWords.ts';
 import { isAppLang, type AppLang } from '../../core/lang.ts';
+import { ownName } from '../../core/ownNames.ts';
 import { enhanceBookWithAi, stitchSplitGamesWithRefDb, type BookAiStage } from '../assistant/bookAi.ts';
 import type { AssistantConfigStore } from '../assistant/config.ts';
 import { bookVerdict, textWarning, type BookVerdict, type TextScan } from '../../core/bookquality.ts';
@@ -141,11 +143,12 @@ export function diagramPositions(paragraphs: BookParagraph[], title: string): Pa
 
 /**
  * Games found, for the board (without "?" header placeholders). `movesOnly`: strips book prose comments
- * (keeps moves, variations, and !! ! ? ?? symbols).
+ * (keeps moves, variations, and !! ! ? ?? symbols). `lang`: for the words that Ruru itself adds.
  */
-function pageGames(games: Game[], title: string, movesOnly = false): PageGame[] {
+function pageGames(games: Game[], title: string, movesOnly: boolean, lang: AppLang): PageGame[] {
   const tag = (v: string | undefined) => (v && v !== '?' ? v : '');
   if (movesOnly) for (const g of games) g.strip({ comments: true });
+  translateBookWords(games, lang);
   return games.map((g) => ({
     title: tag(g.headers.Event) || title,
     white: tag(g.headers.White),
@@ -212,13 +215,16 @@ function isEpub(file: string): boolean {
   return b.equals(ZIP_HEAD);
 }
 
+/** A book without a name. */
+const noName = (lang: AppLang) => ownName(lang, 'Βιβλίο', 'Book', 'Livro');
+
 /** Filename (and database name) derived from the book title. */
-function safeName(s: string): string {
-  return s.replace(/[<>:"/\\|?*]|\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 120) || 'Βιβλίο';
+function safeName(s: string, lang: AppLang): string {
+  return s.replace(/[<>:"/\\|?*]|\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 120) || noName(lang);
 }
 
 /** Basename of the uploaded file (`?name=`), stripped of directory paths. */
-const uploadName = (req: Req, ext: string) => path.basename(String(req.query.get('name') ?? '').replace(/[\\/]/g, path.sep)).trim() || `Βιβλίο.${ext}`;
+const uploadName = (req: Req, ext: string, lang: AppLang) => path.basename(String(req.query.get('name') ?? '').replace(/[\\/]/g, path.sep)).trim() || `${noName(lang)}.${ext}`;
 
 /** Temp directory for a job: the uploaded book (deleted once read) and the PGN for the Library. */
 const jobDir = (id: string) => path.join(os.tmpdir(), 'knightbase-book', id);
@@ -443,13 +449,18 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
         if (j.abort.signal.aborted) throw new Error('cancelled');
         res.stats.splitParts = findSplitGamePairs(res.games).length;
         res.stats.trappedMoves = countTrappedMoves(res.games);
+        // last: until here the parser's own words are recognized in Greek
+        if (lib.settings.language !== 'el') {
+          translateBookWords(res.games, lib.settings.language);
+          res.pgn = res.games.map((g) => writeGame(g)).join('\n\n') + '\n';
+        }
         j.stats = res.stats;
         j.warnings = res.warnings.slice(0, 300);
         j.verdict = bookVerdict(res.stats, book.pages, res.warnings, scan);
         // the database takes the filename: PGN named after the book inside the job directory
         const dir = jobDir(j.id);
         fs.mkdirSync(dir, { recursive: true });
-        const pgn = path.join(dir, `${safeName(j.title)}.pgn`);
+        const pgn = path.join(dir, `${safeName(j.title, lib.settings.language)}.pgn`);
         fs.writeFileSync(pgn, res.pgn, 'utf8');
         j.status = 'importing';
         const { entry, job } = lib.openFile(pgn, { removeSource: true, origin: 'book' });
@@ -483,7 +494,7 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
       const type = String(req.raw.headers['content-type'] ?? '');
       const epub = /^application\/epub\+zip\b/i.test(type);
       if (!epub && !/^application\/pdf\b/i.test(type)) throw new HttpError(415, 'Χρειάζεται αρχείο PDF ή EPUB');
-      const name = uploadName(req, epub ? 'epub' : 'pdf');
+      const name = uploadName(req, epub ? 'epub' : 'pdf', lib.settings.language);
       const id = newId();
       const dir = jobDir(id);
       const src = path.join(dir, epub ? 'book.epub' : 'book.pdf');
@@ -552,7 +563,7 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
       const sid = crypto.randomUUID();
       const dir = jobDir(`pdf-${sid}`);
       await receive(req, dir, path.join(dir, 'book.pdf'), false);
-      sessions.set(sid, { sid, dir, name: uploadName(req, 'pdf'), last: Date.now() });
+      sessions.set(sid, { sid, dir, name: uploadName(req, 'pdf', lib.settings.language), last: Date.now() });
       return { sid };
     },
     { stream: true },
@@ -592,7 +603,7 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
       let res = parseWithBoards(book.paragraphs, book.boards, { title, author: book.author, shapes: false });
       if (res.diagrams) Object.assign(res.stats, { diagrams: res.diagrams, verified: res.verified });
       if (book.ocrPages) res.stats.ocrPages = book.ocrPages;
-      let games = pageGames(res.games, title, movesOnly);
+      let games = pageGames(res.games, title, movesOnly, lib.settings.language);
       // pages actually read ("To" may exceed the end of the PDF)
       const read = Math.max(0, Math.min(to, book.pages) - from + 1);
       let verdict = games.length ? bookVerdict(res.stats, read, res.warnings, scan) : undefined;
@@ -606,7 +617,7 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
           if (abort.signal.aborted) return { cancelled: true, games: [] };
           const againRes = parseWithBoards(again.paragraphs, again.boards, { title, author: book.author, shapes: false });
           if (againRes.diagrams) Object.assign(againRes.stats, { diagrams: againRes.diagrams, verified: againRes.verified });
-          const againGames = pageGames(againRes.games, title, movesOnly);
+          const againGames = pageGames(againRes.games, title, movesOnly, lib.settings.language);
           if (againGames.some((g) => g.moves > 0)) {
             res = againRes;
             games = againGames;
@@ -743,7 +754,7 @@ export function registerBooks(r: Router, lib: Library, assistantConfig?: Assista
     const gamesOf = (book: PdfBook) => {
       const parsed = resolveStartParse(book.paragraphs, book.boards, { title, author: '', shapes: false, startFen, startMode });
       // (before "Moves only", which strips comments)
-      return { games: pageGames(parsed.res.games, title, movesOnly), ...parsed.score, usedBoard: parsed.usedBoard };
+      return { games: pageGames(parsed.res.games, title, movesOnly, lib.settings.language), ...parsed.score, usedBoard: parsed.usedBoard };
     };
     try {
       // first try the PDF's own text inside the boxes (instant, preserving PDF figurines and bold); fall back to

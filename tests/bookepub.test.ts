@@ -431,6 +431,7 @@ describe('EPUB: ανέβασμα από το παράθυρο', () => {
   const created: string[] = [];
   beforeAll(async () => {
     const lib = {
+      settings: { language: 'el' },
       openFile: (p: string) => {
         opened.push(fs.readFileSync(p, 'utf8'));
         fs.rmSync(p, { force: true });

@@ -12,6 +12,7 @@ import {
   type AppLang,
 } from '../src/core/lang.ts';
 import { cleanFeedback } from '../src/core/feedback.ts';
+import { opponentDbName, opponentOfDb } from '../src/core/ownNames.ts';
 import { buildTranslateUrl, countryDisplayName } from '../src/core/otb.ts';
 import { L, Lo, Lpos, Ls, Lsec, decimalSep, fmtNum, language, loadLanguage, localizeServer, openingPt, setLanguage, setLocaleDict } from '../src/web/i18n.ts';
 import { folderLabel } from '../src/web/libraryView.ts';
@@ -565,9 +566,11 @@ describe('server messages (Greek on the server, translated by the window)', () =
       if (key === 'el') return;
       const said: Ast | undefined =
         node.type === 'NewExpression' && /Error$/.test(nameOf(node.callee)) ? node.arguments[nameOf(node.callee) === 'HttpError' ? 1 : 0]
-        : node.type === 'CallExpression' && nameOf(node.callee) === 'runJob' ? node.arguments[1]
+        : node.type === 'CallExpression' && ['runJob', 'enqueue'].includes(nameOf(node.callee)) ? node.arguments[1]
+        : node.type === 'CallExpression' && ['newJob', 'tick', 'progress'].includes(nameOf(node.callee)) ? node.arguments[2]
+        : node.type === 'CallExpression' && nameOf(node.callee) === 'push' && nameOf(node.callee.object) === 'warnings' ? node.arguments[0].properties?.find((p: Ast) => nameOf(p.key) === 'text')?.value
         : ['error', 'message', 'title', 'note'].includes(key) ? node.value
-        : node.type === 'AssignmentExpression' && nameOf(node.left) === 'error' ? node.right
+        : node.type === 'AssignmentExpression' && ['error', 'message', 'title', 'note'].includes(nameOf(node.left)) ? node.right
         : undefined;
       if (said) for (const t of texts(said, src)) if (GREEK.test(t)) found.add(t);
       for (const v of Object.values(node)) visit(v, src);
@@ -630,7 +633,10 @@ describe('the "My Games" database name', () => {
     expect(localizeServer(reply()).items.map((d) => d.name)).toEqual(['Minhas Partidas', 'My Games', 'Club games']);
   });
 
-  it('an opponent preparation database ("Αντίπαλος - …") shows its prefix in the current language', async () => {
+  it('an opponent preparation database ("Opponent - …"), made in any language, shows its prefix in the current one', async () => {
+    expect(APP_LANGS.map((l) => opponentDbName(l.code, 'x')).filter((n) => opponentOfDb(n) !== 'x')).toEqual([]);
+    expect(['el', 'en', 'pt', 'de'].map((l) => opponentDbName(l as AppLang, 'x'))).toEqual(['Αντίπαλος - x', 'Opponent - x', 'Adversário - x', 'Opponent - x']);
+    expect(opponentOfDb('Opponents - 2026')).toBeNull();
     const reply = () => ({ items: [{ id: 'p', kind: 'user', name: 'Αντίπαλος - Magnus Carlsen' }, { id: 'q', kind: 'user', name: 'Αντίπαλος' }], prep: { name: 'Αντίπαλος - x' } });
     setLocaleDict('pt', JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, 'pt.json'), 'utf8')) as Record<string, string>);
     await loadLanguage('pt');
@@ -640,6 +646,8 @@ describe('the "My Games" database name', () => {
     expect(r.prep.name).toBe('Αντίπαλος - x');
     await loadLanguage('en');
     expect(localizeServer(reply()).items[0].name).toBe('Opponent - Magnus Carlsen');
+    await loadLanguage('pt');
+    expect(localizeServer({ kind: 'user', name: 'Opponent - Magnus Carlsen' }).name).toBe('Adversário - Magnus Carlsen');
   });
 });
 
@@ -777,9 +785,9 @@ describe('folders Ruru makes in its databases folder', () => {
     expect(folderLabel('Τακτική', db, undefined)).toBe('Τακτική');
     await loadLanguage('en');
     expect(folderLabel('engines', db, db)).toBe('engines');
-    // the one with a Greek name on disk, in every language
-    expect(folderLabel('Τακτική', db, db)).toBe('Tactics');
+    // the one named by the language of the first start, in every language
+    for (const name of ['Τακτική', 'Tactics']) expect(folderLabel(name, db, db)).toBe('Tactics');
     await loadLanguage('el');
-    expect(folderLabel('Τακτική', db, db)).toBe('Τακτική');
+    for (const name of ['Τακτική', 'Tactics']) expect(folderLabel(name, db, db)).toBe('Τακτική');
   });
 });

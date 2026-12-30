@@ -1,10 +1,16 @@
 /** Shared Tactics state: data directory (<databases>/Tactics), both databases, task queue, and caches. */
 import fs from 'node:fs';
 import path from 'node:path';
+import type { AppLang } from '../../core/lang.ts';
+import { TACTICS_FOLDER, TACTICS_FOLDER_EL } from '../../core/ownNames.ts';
 import { JobQueue } from './jobs.ts';
 import { PuzzleDb, UserDb } from './store.ts';
 
-export const TACTICS_FOLDER = 'Τακτική';
+/** The folder that is already there (the Greek name first: up to 4.2.0 it was the only one); a new one is named by the language. */
+function tacticsFolder(databasesDir: string, lang: AppLang): string {
+  const there = [TACTICS_FOLDER_EL, TACTICS_FOLDER].find((f) => fs.existsSync(path.join(databasesDir, f)));
+  return there ?? (lang === 'el' ? TACTICS_FOLDER_EL : TACTICS_FOLDER);
+}
 
 export class Tactics {
   readonly dir: string;
@@ -16,8 +22,8 @@ export class Tactics {
   generation = 0;
   private listeners: Array<() => void> = [];
 
-  constructor(databasesDir: string) {
-    this.dir = path.join(databasesDir, TACTICS_FOLDER);
+  constructor(databasesDir: string, lang: AppLang = 'en') {
+    this.dir = path.join(databasesDir, tacticsFolder(databasesDir, lang));
     this.downloadsDir = path.join(this.dir, 'downloads');
     fs.mkdirSync(this.dir, { recursive: true });
   }

@@ -100,11 +100,11 @@ export function openUrlCommand(url: string, platform: NodeJS.Platform = process.
 export function spawnDetached(cmd: string, args: string[], opts: SpawnOptions = {}): ChildProcess | null {
   try {
     const child = spawn(cmd, args, { detached: true, stdio: 'ignore', ...opts });
-    child.on('error', (e) => console.error(`Δεν ξεκίνησε το ${cmd}: ${e.message}`));
+    child.on('error', (e) => console.error(`Could not start ${cmd}: ${e.message}`));
     child.unref();
     return child;
   } catch (e) {
-    console.error(`Δεν ξεκίνησε το ${cmd}: ${(e as Error).message}`);
+    console.error(`Could not start ${cmd}: ${(e as Error).message}`);
     return null;
   }
 }

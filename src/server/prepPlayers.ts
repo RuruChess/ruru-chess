@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs';
 import { TK_VEND, TK_VSTART } from '../core/codec.ts';
+import { opponentOfDb } from '../core/ownNames.ts';
 import {
   GameSet,
   nameMatches,
@@ -38,7 +39,7 @@ export function otbDbs(lib: Pick<Library, 'entries' | 'busy' | 'settings'>, prep
   const size = (e: DbEntry) => fs.statSync(e.file, { throwIfNoEntry: false })?.size ?? 0;
   return lib.entries
     .filter((e) => {
-      if (prepDbs.has(e.id) || e.name.startsWith('Αντίπαλος - ')) return false;
+      if (prepDbs.has(e.id) || opponentOfDb(e.name) !== null) return false;
       const job = lib.busy(e.id);
       return job?.kind !== 'import' && job?.kind !== 'convert';
     })
@@ -57,7 +58,7 @@ async function eachDb(dbs: DbEntry[], signal: AbortSignal | undefined, visit: (d
       await visit(db, e);
     } catch (err) {
       // a corrupted or newer-format database does not stop the rest
-      console.error(`Προετοιμασία, βάση «${e.name}»:`, (err as Error).message);
+      console.error(`Prepare, database "${e.name}":`, (err as Error).message);
     } finally {
       db?.close();
     }

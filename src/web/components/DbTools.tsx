@@ -432,7 +432,7 @@ export function ImproveDialog({ db, onClose }: { db: DbInfo; onClose: () => void
     if (!job || job.status === 'running') return;
     setJobId(null);
     if (job.status !== 'done') {
-      if (job.status === 'error') reportError(new Error(job.error ?? 'Σφάλμα'));
+      if (job.status === 'error') reportError(new Error(job.error ?? L('Σφάλμα', 'Error')));
       setStep(step === 'applying' ? 'preview' : 'setup');
       return;
     }

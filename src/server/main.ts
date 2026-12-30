@@ -102,7 +102,7 @@ router.post('/api/quit', (req) => {
 try {
   registerTactics(router, lib, analysis);
 } catch (e) {
-  console.error('Τακτική: δεν φορτώθηκε', e);
+  console.error('Tactics: not loaded', e);
 }
 
 /** First run: register engines already installed on this machine. */
@@ -113,7 +113,7 @@ async function autoEngines(): Promise<void> {
       const idn = await probeEngine(exe, [], { search: true });
       const engines = [...lib.settings.engines, { id: Math.random().toString(36).slice(2, 10), name: idn.name, path: exe, options: engineLoad(64, 256), ...(idn.build ? { build: idn.build } : {}) }];
       lib.saveSettings({ engines, defaultEngine: lib.settings.defaultEngine ?? engines[0].id });
-      console.log(`Βρέθηκε μηχανή: ${idn.name}`);
+      console.log(`Engine found: ${idn.name}`);
     } catch {
       // not a UCI engine
     }
@@ -183,9 +183,9 @@ async function replaceOlder(port: number, v: RunningServer): Promise<boolean> {
 
 async function start(): Promise<void> {
   const running = await runningServer(PORT);
-  if (running && (await replaceOlder(PORT, running))) console.log(`Έκλεισε η παλιότερη έκδοση ${running.version}· ξεκινά η ${VERSION}.`);
+  if (running && (await replaceOlder(PORT, running))) console.log(`The older version ${running.version} was closed; ${VERSION} starts.`);
   else if (running) {
-    console.log('Το Ruru τρέχει ήδη.');
+    console.log('Ruru is already running.');
     // the running server opens the window: it owns the control channel and maximizes it
     if (args.has('--open')) {
       const ok = await fetch(`http://127.0.0.1:${PORT}/api/window/main`, { method: 'POST', signal: AbortSignal.timeout(3000) }).then(
@@ -210,7 +210,7 @@ async function start(): Promise<void> {
   appUrl = url;
   assistant.listening(port);
   console.log(`Ruru: ${url}`);
-  if (!router.staticDir) console.log('(το περιβάλλον δεν έχει χτιστεί — τρέξε «npm run build» ή «npm run dev»)');
+  if (!router.staticDir) console.log('(the interface is not built yet: run "npm run build" or "npm run dev")');
   void autoEngines();
   // already-open windows (e.g. after a server restart): use the control channel (not in Electron)
   if (process.env.RURU_ELECTRON !== '1') connectBrowser(5);

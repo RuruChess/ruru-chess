@@ -504,5 +504,6 @@
   "Το μοντέλο που διάλεξες στις Ρυθμίσεις δεν διαβάζει εικόνες. Διάλεξε άλλο.": "O modelo que você escolheu nas Configurações não lê imagens. Escolha outro.",
   "Δεν διαβάστηκαν κινήσεις. Χρειάζεται μια καθαρή φωτογραφία, με όλο το παρτιδόφυλλο μέσα.": "Nenhum lance pôde ser lido. É preciso uma foto nítida, com a planilha inteira.",
   "Δεν στάλθηκε φωτογραφία.": "Nenhuma foto foi enviada.",
-  "Ο Ruru Assistant δεν έχει ρυθμιστεί στις Ρυθμίσεις.": "Configure primeiro o Ruru Assistant nas Configurações."
+  "Ο Ruru Assistant δεν έχει ρυθμιστεί στις Ρυθμίσεις.": "Configure primeiro o Ruru Assistant nas Configurações.",
+  "{0} ασκήσεις ή ενότητες δεν μπήκαν: ξεκινούν από θέση που υπάρχει μόνο ως εικόνα (διάγραμμα) στο βιβλίο.": "{0} exercícios ou seções ficaram de fora: começam de uma posição que só existe como imagem (diagrama) no livro."
 }

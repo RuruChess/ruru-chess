@@ -485,7 +485,7 @@ export function registerDownloads(r: Router, lib: Library): void {
           fs.mkdirSync(APP_DIR, { recursive: true });
           fs.writeFileSync(engineMarker, new Date().toISOString());
         } catch (e) {
-          console.warn('Αυτόματη λήψη του Stockfish:', (e as Error).message);
+          console.warn('Automatic download of Stockfish:', (e as Error).message);
         }
       }, 2000);
     }
@@ -503,12 +503,12 @@ export function registerDownloads(r: Router, lib: Library): void {
           fs.rmSync(file, { force: true });
           const half = installed(o);
           if (half && !lib.busy(half.id)) lib.remove(half.id, true);
-          console.log(`Βάση αναφοράς «${o.name}»: το κατεβασμένο αρχείο ήταν χαλασμένο και σβήστηκε`);
+          console.log(`Reference database "${o.name}": the downloaded file was damaged and has been deleted`);
           continue;
         }
-        if (resumeImport(o)) console.log(`Βάση αναφοράς «${o.name}»: η εισαγωγή είχε μείνει στη μέση· ξαναρχίζει`);
+        if (resumeImport(o)) console.log(`Reference database "${o.name}": the import had stopped halfway; it starts again`);
       } catch (e) {
-        console.warn('Συνέχεια εισαγωγής βάσης αναφοράς:', (e as Error).message);
+        console.warn('Resuming the import of the reference database:', (e as Error).message);
       }
     }
   }, 2500);

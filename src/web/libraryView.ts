@@ -1,4 +1,5 @@
 /** Databases: search, filters, sorting, and card badges (pure functions for LibraryWindow and tests). */
+import { TACTICS_FOLDER, TACTICS_FOLDER_EL } from '../core/ownNames.ts';
 import type { DbInfo } from './api.ts';
 import { normalize } from './search.ts';
 import { L, language } from './i18n.ts';
@@ -99,7 +100,7 @@ const samePath = (a: string, b: string) => a.replace(/[\\/]+$/, '').toLowerCase(
 /** A folder Ruru made in its databases folder, named in the UI language (the ones with an English name only in Portuguese); the folder keeps its name on disk. */
 export function folderLabel(name: string, dir: string, databasesDir: string | undefined): string {
   if (!databasesDir || !samePath(dir, databasesDir)) return name;
-  if (name === 'Τακτική') return L('Τακτική', 'Tactics');
+  if (name === TACTICS_FOLDER_EL || name === TACTICS_FOLDER) return L('Τακτική', 'Tactics');
   if (language() !== 'pt') return name;
   if (name === 'engines') return L('Μηχανές', 'Engines');
   if (name === '_downloads') return L('Λήψεις', 'Downloads');

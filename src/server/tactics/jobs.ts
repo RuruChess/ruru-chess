@@ -166,7 +166,7 @@ export class JobQueue {
       job.status = e.abort.signal.aborted ? 'cancelled' : 'error';
       if (job.status === 'error') {
         job.error = (err as Error).message;
-        console.error('Τακτική:', err);
+        console.error('Tactics:', err);
       }
     }
     job.finished = Date.now();

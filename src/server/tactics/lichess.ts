@@ -172,7 +172,7 @@ async function importArchive(t: Tactics, ctx: JobContext, a: ArchiveImport): Pro
   } catch (e) {
     if (!done.indexed) {
       ctx.progress({ phase: 'index', message: 'Επαναφορά ευρετηρίων (η εισαγωγή συνεχίζει αργότερα από το ίδιο σημείο)' });
-      await dbTask(db.file, 'indexes').catch((err: unknown) => console.error('Τακτική: επαναφορά ευρετηρίων', err));
+      await dbTask(db.file, 'indexes').catch((err: unknown) => console.error('Tactics: restoring the indexes', err));
       t.puzzlesChanged();
     }
     throw e;

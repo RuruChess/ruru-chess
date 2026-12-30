@@ -43,5 +43,5 @@ export function parseElo(s: string | undefined): number {
 
 /** Windows-safe filename. */
 export function safeFileName(s: string): string {
-  return s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'βάση';
+  return s.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || 'database';
 }

@@ -77,13 +77,13 @@ describe('Windows: PowerShell όπως πριν (golden)', () => {
   ];
 
   it.each(GOLDEN)('%s: ίδιο script με την e53c5b5', (kind, dir, name, middle) => {
-    expect(powershellScript(kind, dir, name)).toBe([...HEAD, ...middle, ...TAIL].join('\n'));
+    expect(powershellScript(kind, dir, name, 'el')).toBe([...HEAD, ...middle, ...TAIL].join('\n'));
   });
 });
 
 describe('φίλτρα', () => {
   it('από τη μία πηγή των Windows: «Όνομα|*.a;*.b», *.* → *', () => {
-    expect(parseWinFilter(winFilter('open'))).toEqual([
+    expect(parseWinFilter(winFilter('open', 'el'))).toEqual([
       { name: 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.hce;*.kbdb;*.7z;*.zip)', extensions: ['pgn', 'cbh', 'cbv', 'si4', 'si5', 'hce', 'kbdb', 'skdb', '7z', 'zip'] },
       { name: 'PGN (*.pgn)', extensions: ['pgn'] },
       { name: 'ChessBase (*.cbh;*.cbv)', extensions: ['cbh', 'cbv'] },
@@ -92,36 +92,45 @@ describe('φίλτρα', () => {
       { name: 'Αρχειοθήκες (*.7z;*.zip)', extensions: ['7z', 'zip'] },
       { name: 'Όλα τα αρχεία (*.*)', extensions: ['*'] },
     ]);
-    expect(parseWinFilter(winFilter('savedb'))).toEqual([{ name: 'Βάση Ruru (*.kbdb)', extensions: ['kbdb'] }]);
+    expect(parseWinFilter(winFilter('savedb', 'el'))).toEqual([{ name: 'Βάση Ruru (*.kbdb)', extensions: ['kbdb'] }]);
+  });
+
+  it('στη γλώσσα του προγράμματος, με τα ίδια αρχεία', () => {
+    const kinds = [...KINDS, 'text'] as const;
+    expect(parseWinFilter(winFilter('open', 'en')).map((f) => f.name.replace(/ \(.*/, ''))).toEqual(['Chess databases', 'PGN', 'ChessBase', 'Scid', 'HIARCS', 'Archives', 'All files']);
+    for (const lang of ['en', 'pt', 'de'] as const) {
+      expect(kinds.filter((k) => /[\u0370-\u03ff]/.test(winFilter(k, lang)))).toEqual([]);
+      for (const k of kinds) expect(parseWinFilter(winFilter(k, lang)).map((f) => f.extensions)).toEqual(parseWinFilter(winFilter(k, 'el')).map((f) => f.extensions));
+    }
   });
 
   it('μηχανές: φίλτρο .exe μόνο στα Windows', () => {
-    expect(dialogFilters('exe', 'win32')).toEqual([
+    expect(dialogFilters('exe', 'el', 'win32')).toEqual([
       { name: 'Μηχανές UCI (*.exe)', extensions: ['exe'] },
       { name: 'Όλα τα αρχεία (*.*)', extensions: ['*'] },
     ]);
-    expect(dialogFilters('exe', 'linux')).toEqual([]);
-    expect(dialogFilters('exe', 'darwin')).toEqual([]);
+    expect(dialogFilters('exe', 'el', 'linux')).toEqual([]);
+    expect(dialogFilters('exe', 'el', 'darwin')).toEqual([]);
   });
 
   it('Linux: και με κεφαλαία (διάκριση πεζών-κεφαλαίων)· Windows / macOS όπως είναι', () => {
-    expect(dialogFilters('save', 'linux')).toEqual([{ name: 'PGN (*.pgn)', extensions: ['pgn', 'PGN'] }]);
-    expect(dialogFilters('book', 'linux')).toEqual([
+    expect(dialogFilters('save', 'el', 'linux')).toEqual([{ name: 'PGN (*.pgn)', extensions: ['pgn', 'PGN'] }]);
+    expect(dialogFilters('book', 'el', 'linux')).toEqual([
       { name: 'Βιβλία Polyglot (*.bin)', extensions: ['bin', 'BIN'] },
       { name: 'Όλα τα αρχεία (*.*)', extensions: ['*'] },
     ]);
-    expect(dialogFilters('open', 'linux')[5]).toEqual({ name: 'Αρχειοθήκες (*.7z;*.zip)', extensions: ['7z', '7Z', 'zip', 'ZIP'] });
-    expect(dialogFilters('save', 'darwin')).toEqual([{ name: 'PGN (*.pgn)', extensions: ['pgn'] }]);
-    expect(dialogFilters('save', 'win32')).toEqual([{ name: 'PGN (*.pgn)', extensions: ['pgn'] }]);
+    expect(dialogFilters('open', 'el', 'linux')[5]).toEqual({ name: 'Αρχειοθήκες (*.7z;*.zip)', extensions: ['7z', '7Z', 'zip', 'ZIP'] });
+    expect(dialogFilters('save', 'el', 'darwin')).toEqual([{ name: 'PGN (*.pgn)', extensions: ['pgn'] }]);
+    expect(dialogFilters('save', 'el', 'win32')).toEqual([{ name: 'PGN (*.pgn)', extensions: ['pgn'] }]);
   });
 });
 
 describe('αίτημα προς το Electron', () => {
   it('τρόπος, πολλαπλή επιλογή, φίλτρα και προεπιλεγμένη διαδρομή', () => {
-    expect(hostDialogRequest('open', 'C:\\Βάσεις', '', 'win32')).toEqual({ type: 'file-dialog', mode: 'open', multi: true, filters: dialogFilters('open', 'win32'), defaultPath: 'C:\\Βάσεις' });
-    expect(hostDialogRequest('savedb', path.join('x', 'Βάσεις'), 'Νέα βάση.kbdb', 'linux')).toMatchObject({ mode: 'save', multi: false, defaultPath: path.join('x', 'Βάσεις', 'Νέα βάση.kbdb') });
-    expect(hostDialogRequest('savebook', '', 'Greekbase.bin', 'darwin')).toMatchObject({ mode: 'save', multi: false, defaultPath: 'Greekbase.bin' });
-    expect(hostDialogRequest('exe', '', '', 'linux')).toEqual({ type: 'file-dialog', mode: 'open', multi: false, filters: [], defaultPath: '' });
+    expect(hostDialogRequest('open', 'C:\\Βάσεις', '', 'el', 'win32')).toEqual({ type: 'file-dialog', mode: 'open', multi: true, filters: dialogFilters('open', 'el', 'win32'), defaultPath: 'C:\\Βάσεις' });
+    expect(hostDialogRequest('savedb', path.join('x', 'Βάσεις'), 'Νέα βάση.kbdb', 'el', 'linux')).toMatchObject({ mode: 'save', multi: false, defaultPath: path.join('x', 'Βάσεις', 'Νέα βάση.kbdb') });
+    expect(hostDialogRequest('savebook', '', 'Greekbase.bin', 'el', 'darwin')).toMatchObject({ mode: 'save', multi: false, defaultPath: 'Greekbase.bin' });
+    expect(hostDialogRequest('exe', '', '', 'el', 'linux')).toEqual({ type: 'file-dialog', mode: 'open', multi: false, filters: [], defaultPath: '' });
   });
 });
 
@@ -156,7 +165,7 @@ describe('Linux / macOS: από πού ξεκινά ο διάλογος', () => 
 
 describe('Linux: zenity / kdialog', () => {
   it('zenity, άνοιγμα: φάκελος με «/», πολλά αρχεία με αλλαγή γραμμής, φίλτρα', () => {
-    const args = zenityArgs('open', startPath('/home/u/Σκάκι', ''));
+    const args = zenityArgs('open', startPath('/home/u/Σκάκι', ''), 'el');
     expect(args.slice(0, 4)).toEqual(['--file-selection', '--filename=/home/u/Σκάκι/', '--multiple', '--separator=\n']);
     const filters = args.filter((a) => a.startsWith('--file-filter='));
     expect(filters).toHaveLength(7);
@@ -166,26 +175,26 @@ describe('Linux: zenity / kdialog', () => {
 
   it('zenity, αποθήκευση: κάθε όνομα αυτούσιο μέσα σε ένα --filename=…, ποτέ ως χωριστό όρισμα', () => {
     for (const name of NASTY) {
-      const args = zenityArgs('save', startPath('/home/u', name));
+      const args = zenityArgs('save', startPath('/home/u', name), 'el');
       expect(args).toEqual(['--file-selection', `--filename=/home/u/${name}`, '--save', '--confirm-overwrite', '--file-filter=PGN (*.pgn) | *.pgn *.PGN']);
       expect(args).not.toContain(name);
     }
-    expect(zenityArgs('exe', '/home/u/')).toEqual(['--file-selection', '--filename=/home/u/']);
+    expect(zenityArgs('exe', '/home/u/', 'el')).toEqual(['--file-selection', '--filename=/home/u/']);
   });
 
   it('kdialog: απόλυτη αρχική διαδρομή (ένα «-rf» δεν γίνεται διακόπτης), φίλτρα ένα ανά γραμμή, ένα αρχείο ανά γραμμή', () => {
-    const open = kdialogArgs('open', startPath('/home/u/Σκάκι', ''));
+    const open = kdialogArgs('open', startPath('/home/u/Σκάκι', ''), 'el');
     expect(open[0]).toBe('--getopenfilename');
     expect(open[1]).toBe('/home/u/Σκάκι/');
     expect(open[2].split('\n')).toHaveLength(7);
     expect(open[2].split('\n')[6]).toBe('*|Όλα τα αρχεία (*.*)');
     expect(open.slice(3)).toEqual(['--multiple', '--separate-output']);
     for (const name of NASTY) {
-      const save = kdialogArgs('savedb', startPath('/home/u', name));
+      const save = kdialogArgs('savedb', startPath('/home/u', name), 'el');
       expect(save).toEqual(['--getsavefilename', `/home/u/${name}`, '*.kbdb *.KBDB|Βάση Ruru (*.kbdb)']);
       expect(save[1].startsWith('/')).toBe(true);
     }
-    expect(kdialogArgs('exe', '/home/u/')).toEqual(['--getopenfilename', '/home/u/']);
+    expect(kdialogArgs('exe', '/home/u/', 'el')).toEqual(['--getopenfilename', '/home/u/']);
   });
 
   it('ποιο πρόγραμμα: στο KDE πρώτα το kdialog, αλλού το zenity· κανένα → null', () => {

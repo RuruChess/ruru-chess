@@ -9,6 +9,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import type { AppLang } from '../core/lang.ts';
+import { ownName } from '../core/ownNames.ts';
 import { findExecutable } from './desktop.ts';
 import { HttpError } from './library.ts';
 import { psQuote } from './psQuote.ts';
@@ -19,19 +21,20 @@ export type DialogKind = 'open' | 'save' | 'savebook' | 'savedb' | 'exe' | 'book
 
 const isSave = (kind: DialogKind) => kind === 'save' || kind === 'savebook' || kind === 'savedb';
 
-/** Filters in Windows dialog format ("Name|*.a;*.b|..."): single source of truth across all OSes. */
-export function winFilter(kind: DialogKind): string {
+/** Filters in Windows dialog format ("Name|*.a;*.b|..."): single source of truth across all OSes, named in the language of the program. */
+export function winFilter(kind: DialogKind, lang: AppLang): string {
+  const all = `${ownName(lang, 'Όλα τα αρχεία', 'All files', 'Todos os arquivos')} (*.*)|*.*`;
   return kind === 'savedb'
-    ? 'Βάση Ruru (*.kbdb)|*.kbdb'
+    ? `${ownName(lang, 'Βάση Ruru', 'Ruru database', 'Banco de dados do Ruru')} (*.kbdb)|*.kbdb`
     : kind === 'book' || kind === 'savebook'
-    ? 'Βιβλία Polyglot (*.bin)|*.bin|Όλα τα αρχεία (*.*)|*.*'
+    ? `${ownName(lang, 'Βιβλία Polyglot', 'Polyglot books', 'Livros Polyglot')} (*.bin)|*.bin|${all}`
     : kind === 'text'
-    ? 'Κείμενο (*.txt)|*.txt|Όλα τα αρχεία (*.*)|*.*'
+    ? `${ownName(lang, 'Κείμενο', 'Text', 'Texto')} (*.txt)|*.txt|${all}`
     : kind === 'exe'
-    ? 'Μηχανές UCI (*.exe)|*.exe|Όλα τα αρχεία (*.*)|*.*'
+    ? `${ownName(lang, 'Μηχανές UCI', 'UCI engines', 'Motores UCI')} (*.exe)|*.exe|${all}`
     : kind === 'save'
       ? 'PGN (*.pgn)|*.pgn'
-      : 'Βάσεις σκακιού (*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.hce;*.kbdb;*.7z;*.zip)|*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.hce;*.kbdb;*.skdb;*.7z;*.zip|PGN (*.pgn)|*.pgn|ChessBase (*.cbh;*.cbv)|*.cbh;*.cbv|Scid (*.si4;*.si5)|*.si4;*.si5|HIARCS (*.hce)|*.hce|Αρχειοθήκες (*.7z;*.zip)|*.7z;*.zip|Όλα τα αρχεία (*.*)|*.*';
+      : `${ownName(lang, 'Βάσεις σκακιού', 'Chess databases', 'Bancos de dados de xadrez')} (*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.hce;*.kbdb;*.7z;*.zip)|*.pgn;*.cbh;*.cbv;*.si4;*.si5;*.hce;*.kbdb;*.skdb;*.7z;*.zip|PGN (*.pgn)|*.pgn|ChessBase (*.cbh;*.cbv)|*.cbh;*.cbv|Scid (*.si4;*.si5)|*.si4;*.si5|HIARCS (*.hce)|*.hce|${ownName(lang, 'Αρχειοθήκες', 'Archives', 'Arquivos compactados')} (*.7z;*.zip)|*.7z;*.zip|${all}`;
 }
 
 /** "Name|*.a;*.b|..." -> [{ name, extensions: ['a', 'b'] }]; `*.*` -> `*` (all files). */
@@ -53,20 +56,20 @@ export function parseWinFilter(filter: string): FileFilter[] {
  * Per-OS filters: outside Windows, omit engine extension filters (no extension); on Linux, include uppercase
  * variants (`pgn`, `PGN`) because filters there are case-sensitive.
  */
-export function dialogFilters(kind: DialogKind, platform: NodeJS.Platform = process.platform): FileFilter[] {
+export function dialogFilters(kind: DialogKind, lang: AppLang, platform: NodeJS.Platform = process.platform): FileFilter[] {
   if (kind === 'exe' && platform !== 'win32') return [];
-  const filters = parseWinFilter(winFilter(kind));
+  const filters = parseWinFilter(winFilter(kind, lang));
   if (platform === 'win32' || platform === 'darwin') return filters;
   return filters.map((f) => ({ name: f.name, extensions: [...new Set(f.extensions.flatMap((e) => (e === '*' ? [e] : [e.toLowerCase(), e.toUpperCase()])))] }));
 }
 
 /** Request payload for Electron (without id): directory and filename are combined into one default path. */
-export function hostDialogRequest(kind: DialogKind, initialDir: string, name: string, platform: NodeJS.Platform = process.platform): Omit<FileDialogRequest, 'id'> {
+export function hostDialogRequest(kind: DialogKind, initialDir: string, name: string, lang: AppLang, platform: NodeJS.Platform = process.platform): Omit<FileDialogRequest, 'id'> {
   return {
     type: 'file-dialog',
     mode: isSave(kind) ? 'save' : 'open',
     multi: kind === 'open',
-    filters: dialogFilters(kind, platform),
+    filters: dialogFilters(kind, lang, platform),
     defaultPath: initialDir && name ? path.join(initialDir, name) : initialDir || name,
   };
 }
@@ -83,8 +86,8 @@ export function ensureExt(kind: DialogKind, file: string): string {
 // Windows: PowerShell (Windows Forms), kept verbatim from the legacy api.ts (golden test in fileDialog.test.ts)
 
 /** PowerShell script for the Windows file dialog. */
-export function powershellScript(kind: DialogKind, initialDir: string, name: string): string {
-  const filter = winFilter(kind);
+export function powershellScript(kind: DialogKind, initialDir: string, name: string, lang: AppLang): string {
+  const filter = winFilter(kind, lang);
   const script = [
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
     'Add-Type -AssemblyName System.Windows.Forms',
@@ -110,8 +113,8 @@ export function powershellScript(kind: DialogKind, initialDir: string, name: str
 }
 
 /** Windows file dialog (via PowerShell). */
-function powershellDialog(kind: DialogKind, initialDir: string, name: string): Promise<string[]> {
-  const encoded = Buffer.from(powershellScript(kind, initialDir, name), 'utf16le').toString('base64');
+function powershellDialog(kind: DialogKind, initialDir: string, name: string, lang: AppLang): Promise<string[]> {
+  const encoded = Buffer.from(powershellScript(kind, initialDir, name, lang), 'utf16le').toString('base64');
   return new Promise((resolve, reject) => {
     const p = spawn('powershell.exe', ['-NoProfile', '-STA', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true });
     let out = '';
@@ -140,17 +143,17 @@ export function startPath(dir: string, name: string): string {
 const patterns = (f: FileFilter) => f.extensions.map((e) => (e === '*' ? '*' : `*.${e}`)).join(' ');
 
 /** zenity arguments: initial path as a single `--filename=...` arg, multiple files separated by newlines (not "|"). */
-export function zenityArgs(kind: DialogKind, start: string): string[] {
+export function zenityArgs(kind: DialogKind, start: string, lang: AppLang): string[] {
   const args = ['--file-selection', `--filename=${start}`];
   if (isSave(kind)) args.push('--save', '--confirm-overwrite');
   if (kind === 'open') args.push('--multiple', '--separator=\n');
-  for (const f of dialogFilters(kind, 'linux')) args.push(`--file-filter=${f.name} | ${patterns(f)}`);
+  for (const f of dialogFilters(kind, lang, 'linux')) args.push(`--file-filter=${f.name} | ${patterns(f)}`);
   return args;
 }
 
 /** kdialog arguments: initial path (absolute) and filters ("*.a *.b|Name", one per line), one file per line. */
-export function kdialogArgs(kind: DialogKind, start: string): string[] {
-  const filter = dialogFilters(kind, 'linux')
+export function kdialogArgs(kind: DialogKind, start: string, lang: AppLang): string[] {
+  const filter = dialogFilters(kind, lang, 'linux')
     .map((f) => `${patterns(f)}|${f.name}`)
     .join('\n');
   const args = [isSave(kind) ? '--getsavefilename' : '--getopenfilename', start];
@@ -218,16 +221,16 @@ function runDialog(cmd: string, args: string[]): Promise<string[]> {
 const withExt = (kind: DialogKind, paths: string[]) => (isSave(kind) ? paths.map((p) => ensureExt(kind, p)) : paths);
 
 /** File dialog: uses Electron when available (on any OS), otherwise the native OS dialog. Cancel: []. */
-export async function fileDialog(kind: DialogKind, initialDir: string, name: string): Promise<string[]> {
-  const viaHost = askHost(hostDialogRequest(kind, initialDir, name));
+export async function fileDialog(kind: DialogKind, initialDir: string, name: string, lang: AppLang): Promise<string[]> {
+  const viaHost = askHost(hostDialogRequest(kind, initialDir, name, lang));
   if (viaHost) return withExt(kind, await viaHost);
-  if (process.platform === 'win32') return powershellDialog(kind, initialDir, name);
+  if (process.platform === 'win32') return powershellDialog(kind, initialDir, name, lang);
   const dir = startDir(initialDir);
   if (process.platform === 'darwin') return withExt(kind, await runDialog('osascript', osascriptArgs(kind, dir, name)));
   const tool = linuxDialogTool();
   if (!tool) throw new HttpError(501, 'Δεν βρέθηκε διάλογος αρχείων: εγκατέστησε το zenity (ή το kdialog). / No file dialog found: install zenity (or kdialog).');
   const start = startPath(dir, name);
-  return withExt(kind, await runDialog(tool, tool === 'zenity' ? zenityArgs(kind, start) : kdialogArgs(kind, start)));
+  return withExt(kind, await runDialog(tool, tool === 'zenity' ? zenityArgs(kind, start, lang) : kdialogArgs(kind, start, lang)));
 }
 
 // ---------------------------------------------------------------------------

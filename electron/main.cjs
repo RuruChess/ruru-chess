@@ -125,6 +125,17 @@ function logElectronError(where, detail) {
   }
 }
 
+/** An error of the desktop window itself, in the language of the program; before the first start, of the system. */
+function ownError(el, en) {
+  let lang;
+  try {
+    lang = JSON.parse(fs.readFileSync(path.join(APP_DATA_DIR, 'settings.json'), 'utf8')).language;
+  } catch {
+    // no settings yet
+  }
+  return new Error(String(lang || app.getLocale()).startsWith('el') ? el : en);
+}
+
 function readSavedUiSettings() {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(APP_DATA_DIR, 'settings.json'), 'utf8'));
@@ -1032,7 +1043,7 @@ async function printHtmlToPdf(msg) {
   let win = null;
   try {
     if (typeof msg.htmlPath !== 'string' || typeof msg.pdfPath !== 'string' || !fs.existsSync(msg.htmlPath)) {
-      throw new Error('Δεν βρέθηκε το προσωρινό HTML για εκτύπωση.');
+      throw ownError('Δεν βρέθηκε το προσωρινό HTML για εκτύπωση.', 'The temporary HTML for printing was not found.');
     }
     const partition = 'ruru-pdf-print';
     if (!pdfPrintSessionReady) {
@@ -1250,7 +1261,7 @@ async function startOrConnectServer() {
   child.on('exit', (code, signal) => {
     if (!serverUrl) {
       if (code === 0 && !signal) exitedCleanly = true;
-      else if (!earlyError) earlyError = new Error(`Ο τοπικός server τερμάτισε πρόωρα (code=${code}, signal=${signal}).`);
+      else if (!earlyError) earlyError = ownError(`Ο τοπικός server τερμάτισε πρόωρα (code=${code}, signal=${signal}).`, `Ruru’s local server stopped too early (code=${code}, signal=${signal}).`);
     }
     if (serverProc === child) serverProc = null;
   });
@@ -1268,7 +1279,7 @@ async function startOrConnectServer() {
         connectWindowHost(fallback.url);
         return fallback.url;
       }
-      throw new Error('Ο τοπικός server τερμάτισε χωρίς να ακούει σε θύρα.');
+      throw ownError('Ο τοπικός server τερμάτισε χωρίς να ακούει σε θύρα.', 'Ruru’s local server stopped without listening on a port.');
     }
     const candidatePort = detectedUrl ? Number(new URL(detectedUrl).port) : DEFAULT_PORT;
     const ready = await probeServer(candidatePort);
@@ -1281,7 +1292,7 @@ async function startOrConnectServer() {
     }
     await new Promise((r) => setTimeout(r, 150));
   }
-  throw new Error('Ο τοπικός server του Ruru δεν απάντησε έγκαιρα.');
+  throw ownError('Ο τοπικός server του Ruru δεν απάντησε έγκαιρα.', 'Ruru’s local server did not answer in time.');
 }
 
 async function stopServer() {

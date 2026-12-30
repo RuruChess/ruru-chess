@@ -75,8 +75,12 @@ const opened: string[] = [];
 const created: string[] = [];
 const jobDir = (id: string) => path.join(os.tmpdir(), 'knightbase-book', id);
 
+/** language of the program */
+const settings = { language: 'el' };
+
 beforeAll(async () => {
   const lib = {
+    settings,
     openFile: (p: string) => {
       opened.push(fs.readFileSync(p, 'utf8'));
       fs.rmSync(p, { force: true });
@@ -135,6 +139,22 @@ describe('Βιβλίο σε βάση: φόρτωση του PDF από το πα
     expect(pgn).toContain('1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4 Bc5 4. c3 Nf6');
     expect(pgn).toContain('3... a6');
     expect(fs.existsSync(path.join(jobDir(job.id), 'book.pdf'))).toBe(false);
+  });
+
+  it('όσα γράφει το ίδιο το Ruru μέσα στις παρτίδες είναι στη γλώσσα του προγράμματος', async () => {
+    const names: string[] = [];
+    try {
+      for (const language of ['el', 'en', 'pt', 'de']) {
+        settings.language = language;
+        const { job } = (await (await upload(BOOK)).json()) as { job: { id: string } };
+        created.push(job.id);
+        expect((await finished(job.id)).status).toBe('done');
+        names.push(/\[Black "(.*)"\]/.exec(opened.at(-1)!)![1]);
+      }
+    } finally {
+      settings.language = 'el';
+    }
+    expect(names).toEqual(['Όλο το κεφάλαιο', 'Whole chapter', 'Capítulo inteiro', 'Whole chapter']);
   });
 
   it('PDF χωρίς κείμενο (σκαναρισμένες σελίδες): το λέει καθαρά', async () => {

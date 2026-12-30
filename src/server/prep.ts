@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Position, START_FEN } from '../core/chess.ts';
 import { decodeGame, encodeGame, replayMainline, tokenToMove } from '../core/codec.ts';
+import { opponentDbName } from '../core/ownNames.ts';
 import { parseGames, writeGame } from '../core/pgn.ts';
 import {
   GameSet,
@@ -397,7 +398,7 @@ export function registerPrep(r: Router, lib: Library): void {
               state.state = 'error';
               // a database error message is not an error code
               state.error = src === 'otb' ? 'failed' : codeOf(e);
-              if (src === 'otb') console.error('Προετοιμασία, OTB:', e);
+              if (src === 'otb') console.error('Prepare, OTB:', e);
             }
           }
           state.found = got[src].length;
@@ -454,7 +455,7 @@ export function registerPrep(r: Router, lib: Library): void {
       if (progress.added) r.broadcast('db', { id: p.dbId });
       progress.phase = ac.signal.aborted ? 'cancelled' : 'done';
     } catch (e) {
-      console.error('Προετοιμασία:', e);
+      console.error('Prepare:', e);
       progress.phase = 'error';
     } finally {
       clearTimeout(timer);
@@ -581,7 +582,7 @@ export function registerPrep(r: Router, lib: Library): void {
       // "filters changed", or same opponent with no games: reuse the same database, not "Opponent - ... (2)", "(3)"
       const prev = typeof b.replace === 'string' ? list().find((x) => x.id === b.replace) : same;
       const reuse = prev && !running.has(prev.id) && isEmpty(prev) ? prev : undefined;
-      const title = `Αντίπαλος - ${name}`;
+      const title = opponentDbName(lib.settings.language, name);
       const entry = reuse ? lib.rename(reuse.dbId, title) : lib.create(title);
       p = {
         id: reuse?.id ?? crypto.randomUUID().slice(0, 10),

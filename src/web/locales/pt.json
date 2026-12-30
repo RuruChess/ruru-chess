@@ -5046,5 +5046,6 @@
   "For a shared analysis it shows which friends it will invite, and sends the invitation only if you say yes.": "Para uma análise compartilhada ele mostra quais amigos vai convidar, e só envia o convite se você disser sim.",
   "Connection for AI programs (MCP), an idea by R. L.": "Conexão para programas de IA (MCP), uma ideia de R. L.",
   "An AI program that supports MCP can read your databases, the position on the board and your engines. It is off by default, only for this computer, with a key of its own, and for every change Ruru asks for your permission.": "Um programa de IA compatível com MCP pode ler os seus bancos de dados, a posição no tabuleiro e os seus motores. Vem desativada, só para este computador, com uma chave própria, e para cada mudança o Ruru pede a sua permissão.",
-  "The owls keep pace with you. To win, solve a little faster than usual.": "As corujas acompanham de perto o seu ritmo. Para vencer, resolva um pouco mais rápido do que de costume."
+  "The owls keep pace with you. To win, solve a little faster than usual.": "As corujas acompanham de perto o seu ritmo. Para vencer, resolva um pouco mais rápido do que de costume.",
+  "Error": "Erro"
 }

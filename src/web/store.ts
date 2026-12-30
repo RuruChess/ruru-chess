@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import { api, onServerEvent, onServerOpen, type DbInfo, type JobInfo, type SearchCriteria, type Settings } from './api.ts';
 import type { PlaySettings } from './components/GameDialogs.tsx';
-import { L, Ls, loadLanguage } from './i18n.ts';
+import { L, Ls, loadLanguage, localizeServer } from './i18n.ts';
 import { shouldOpenInNewWindow, type BooksView, type PlayCat } from './uiPrefs.ts';
 import type { LiveSource } from './watch/useLive.ts';
 
@@ -256,7 +256,8 @@ export const useApp = create<AppState>((set, get) => ({
   loadSettings: async () => {
     const s = await api.get<Settings>('/api/settings');
     await loadLanguage(s.language);
-    set({ settings: s });
+    // (the databases may have come before the language was known, with their names as they are on the disk)
+    set((now) => ({ settings: s, library: now.library.map((d) => localizeServer({ ...d })) }));
   },
 
   saveSettings: async (patch) => {

@@ -6,6 +6,7 @@
  * literal built from it (L(el, `Removed ${n} games`)): each {n} carries the text found in its place.
  */
 import { intlLocale, normalizeLang, type AppLang } from '../core/lang.ts';
+import { opponentOfDb } from '../core/ownNames.ts';
 
 let lang: AppLang = 'en';
 const cache = new Map<AppLang, Record<string, string>>();
@@ -132,10 +133,9 @@ function localizeIn(v: unknown, depth: number): void {
     const mine = L('Οι παρτίδες μου', 'My games');
     o.name = mine === 'My games' ? 'My Games' : mine;
   }
-  // an opponent's preparation database is always created as "Αντίπαλος - <name>" (the server finds it by that prefix)
-  if (typeof o.kind === 'string' && typeof o.name === 'string' && o.name.startsWith('Αντίπαλος - ')) {
-    o.name = `${L('Αντίπαλος', 'Opponent')} - ${o.name.slice('Αντίπαλος - '.length)}`;
-  }
+  // so does an opponent's preparation database ("Opponent - <player>")
+  const opponent = typeof o.kind === 'string' && typeof o.name === 'string' ? opponentOfDb(o.name) : null;
+  if (opponent !== null) o.name = `${L('Αντίπαλος', 'Opponent')} - ${opponent}`;
   for (const k of Object.keys(o)) {
     const x = o[k];
     if (typeof x === 'string') {

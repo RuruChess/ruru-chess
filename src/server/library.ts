@@ -328,7 +328,7 @@ export class Library {
         try {
           this.startIndexJob(id);
         } catch (err) {
-          console.error('Ευρετήριο:', (err as Error).message);
+          console.error('Index:', (err as Error).message);
         }
       }, delay),
     );

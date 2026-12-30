@@ -45,6 +45,7 @@ import {
 } from '../../core/assistant/bookAi.ts';
 import { BLACK, F_NULL, NULL_MOVE, Position, START_FEN } from '../../core/chess.ts';
 import { decodeGame, encodeGame } from '../../core/codec.ts';
+import { isBookPart } from '../../core/bookWords.ts';
 import type { Game, GameNode } from '../../core/game.ts';
 import type { AppLang } from '../../core/lang.ts';
 import { writeGame } from '../../core/pgn.ts';
@@ -1582,7 +1583,7 @@ export function getBookReaderToc(lib: Library, dbId: string): { items: BookReade
 
     const w = clean(hd.White);
     const b = clean(hd.Black);
-    const bNamed = /^(?:Εισαγωγή|Όλο το κεφάλαιο|Ασκήσεις)$/.test(b) ? '' : b;
+    const bNamed = isBookPart(b) ? '' : b;
     const ev = clean(hd.Event);
     const exNum = clean(hd.Exercise);
     const prefixes = [bookTitle, ev].filter((p) => p.length >= 3);

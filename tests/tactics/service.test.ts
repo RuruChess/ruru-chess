@@ -1,4 +1,7 @@
 /** Tests: FSRS, attempts and ratings, "Failed" deck, Woodpecker, speed rounds, leaderboard, puzzle of the day. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FLIGHT } from '../../src/core/race.ts';
 import { Tactics } from '../../src/server/tactics/context.ts';
@@ -9,6 +12,24 @@ import { TacticsService } from '../../src/server/tactics/service.ts';
 import { addPuzzles, tempTactics } from './helpers.ts';
 
 const DAY = 86_400_000;
+
+describe('the folder of the puzzles', () => {
+  it('is named by the language the first time; one that is already there stays, whatever the language', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rcb-tactics-dir-'));
+    const folder = (sub: string, lang: 'el' | 'en' | 'pt') => {
+      const t = new Tactics(path.join(dir, sub), lang);
+      t.close();
+      return path.basename(t.dir);
+    };
+    expect([folder('a', 'en'), folder('a', 'el')]).toEqual(['Tactics', 'Tactics']);
+    // up to 4.2.0 it was Greek for everyone
+    expect([folder('b', 'el'), folder('b', 'en')]).toEqual(['Τακτική', 'Τακτική']);
+    expect(folder('c', 'pt')).toBe('Tactics');
+    fs.mkdirSync(path.join(dir, 'c', 'Τακτική'));
+    expect(folder('c', 'pt')).toBe('Τακτική');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
 
 describe('FSRS', () => {
   it('νέα κάρτα: Again ≤ Hard ≤ Good < Easy, διαστήματα σε ημέρες', () => {

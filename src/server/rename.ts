@@ -97,9 +97,9 @@ function serverRunning(port: number): boolean {
 function tryRename(from: string, to: string): void {
   try {
     fs.renameSync(from, to);
-    console.log(`Μετονομασία: ${from} → ${to}`);
+    console.log(`Renamed: ${from} → ${to}`);
   } catch (e) {
-    console.error(`Η μετονομασία ${from} → ${to} δεν έγινε (θα ξαναδοκιμαστεί): ${(e as Error).message}`);
+    console.error(`${from} → ${to} was not renamed (it will be tried again): ${(e as Error).message}`);
   }
 }
 

@@ -9,7 +9,7 @@ import { APP_DIR } from './paths.ts';
 export const ERROR_LOG = path.join(APP_DIR, 'errors.log');
 
 export function logError(err: unknown, where = ''): void {
-  console.error('Σφάλμα:', err);
+  console.error('Error:', err);
   try {
     if (fs.existsSync(ERROR_LOG) && fs.statSync(ERROR_LOG).size > 1_000_000) fs.renameSync(ERROR_LOG, `${ERROR_LOG}.old`);
     const text = err instanceof Error ? (err.stack ?? err.message) : String(err);

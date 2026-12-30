@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { BookOpen, Bot, Check, ChevronRight, Crop, Database, FileInput, FileText, FolderOpen, GitBranch, Info, Lock, MousePointerClick, ScanLine, ScanSearch, Search, Upload, X } from 'lucide-react';
 import { ApiError, api, onServerEvent, type DbInfo } from '../api.ts';
-import { L, Lv, fmtBytes, fmtNum, localizeServer } from '../i18n.ts';
+import { L, Ls, Lv, fmtBytes, fmtNum, localizeServer } from '../i18n.ts';
 import { newTabId, reportError, useApp } from '../store.ts';
 import { START_FEN } from '../../core/chess.ts';
 import { APP_LANGS, type AppLang } from '../../core/lang.ts';
@@ -898,7 +898,7 @@ function ImportCard({ j, onForget, onNew }: { j: BookImport; onForget: () => voi
                   <ul>
                     {(j.warnings ?? []).map((w, i) => (
                       <li key={i}>
-                        <span className="books-page-no">{L(`σ. ${w.page}`, `p. ${w.page}`)}</span> {w.text}
+                        <span className="books-page-no">{L(`σ. ${w.page}`, `p. ${w.page}`)}</span> {Ls(w.text)}
                       </li>
                     ))}
                   </ul>

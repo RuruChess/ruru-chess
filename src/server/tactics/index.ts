@@ -153,7 +153,7 @@ export function itemTitle(metaJson: string | null, lang: 'el' | 'en' = 'el'): st
  * (`puzzles.sqlite` which can be rebuilt, and `tactics-user.sqlite` holding user progress).
  */
 export function registerTactics(r: Router, lib: Library, analysis?: AnalysisManager): { tactics: Tactics; service: TacticsService } {
-  const t = new Tactics(lib.settings.databasesDir);
+  const t = new Tactics(lib.settings.databasesDir, lib.settings.language);
   const svc = new TacticsService(t);
   const mirrors = new Map<string, Job>();
 
@@ -199,7 +199,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
       if (stale.length) await finishImports(t);
     })().catch((e) => {
       bundled = null;
-      console.error('Μαθήματα:', e);
+      console.error('Lessons:', e);
     });
     return bundled;
   };
@@ -802,7 +802,7 @@ export function registerTactics(r: Router, lib: Library, analysis?: AnalysisMana
   try {
     repairIndexes(t);
   } catch (e) {
-    console.error('Τακτική: έλεγχος ευρετηρίων', e);
+    console.error('Tactics: check of the indexes', e);
   }
 
   return { tactics: t, service: svc };
