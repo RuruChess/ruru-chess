@@ -181,7 +181,9 @@ export function computeTree(db: GameDatabase, index: PositionIndex | null, fen: 
   const out = moves.map((m) => {
     const mv = tokenToMove(pos, m.token);
     const legal = pos.board[mv & 0x7f] !== 0 && pos.isLegalPseudo(mv);
-    const score = m.games ? (pos.turn === 0 ? m.w + m.d / 2 : m.l + m.d / 2) / m.games : 0;
+    // of the games with a result ("*" is not a loss)
+    const known = m.w + m.d + m.l;
+    const score = known ? (pos.turn === 0 ? m.w + m.d / 2 : m.l + m.d / 2) / known : 0;
     return {
       san: legal ? pos.san(mv) : '?',
       uci: legal ? pos.moveToUci(mv) : '',
@@ -191,7 +193,7 @@ export function computeTree(db: GameDatabase, index: PositionIndex | null, fen: 
       l: m.l,
       score,
       elo: m.elo,
-      perf: m.oppElo ? Math.round(m.oppElo + Math.max(-800, Math.min(800, 800 * (score - 0.5)))) : 0,
+      perf: m.oppElo && known ? Math.round(m.oppElo + Math.max(-800, Math.min(800, 800 * (score - 0.5)))) : 0,
       year: m.year,
     };
   });

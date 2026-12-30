@@ -818,7 +818,7 @@ export function createDbAndOtbTools(services: AssistantServices): RegisteredTool
             whiteWins: m.w,
             draws: m.d,
             blackWins: m.l,
-            scorePct: m.games ? Math.round(((m.w + 0.5 * m.d) / m.games) * 1000) / 10 : 0,
+            scorePct: m.w + m.d + m.l ? Math.round(((m.w + 0.5 * m.d) / (m.w + m.d + m.l)) * 1000) / 10 : 0,
             avgElo: m.elo ? Math.round(m.elo) : null,
             lastYear: m.year || null,
           })),

@@ -13,7 +13,7 @@ import { RESULT_TEXT, formatPgnDate, nameWords, parseElo, parsePgnDate, parseRes
 import { packJson, unpackJson } from './pack.ts';
 import { SPEED_ALL, eventNameSpeed, eventSpeed, nameDecides } from './speed.ts';
 import { START_FEN } from '../../core/chess.ts';
-import { GF_COMMENTS, GF_NAGS, GF_SHAPES, GF_VARIATIONS, decodeGame, encodeGame } from '../../core/codec.ts';
+import { decodeGame, encodeGame, GF_COMMENTS, GF_NAGS, GF_SHAPES, GF_VARIATIONS, TK_PRE } from '../../core/codec.ts';
 import { medalsOfFlags, medalsToText, textToMedals } from '../../core/medals.ts';
 
 export const GF_DELETED = 0x100;
@@ -137,6 +137,8 @@ export interface SearchCriteria {
   player?: string;
   /** if true, white/black also match with reversed colors */
   ignoreColors?: boolean;
+  /** white/black/player are whole names, picked from a list: "Li" is not "Liang" */
+  exact?: boolean;
   event?: string;
   site?: string;
   annotator?: string;
@@ -809,9 +811,10 @@ export class GameDatabase {
   }
 
   /**
-   * Duplicate games (same players, result, plies, year, and moves); keeps the oldest, ignoring
-   * already-deleted games. First finds candidates using a 52-bit key from header fields (~20 B
-   * per game, scaling to 12M+), then compares moves only for those candidates.
+   * Duplicate games (same players, result, plies, year, starting position and moves); keeps the oldest, or the
+   * one with comments when the other has none: a comment is never on a duplicate. Ignores already-deleted games.
+   * First finds candidates using a 52-bit key from header fields (~20 B per game, scaling to 12M+), then compares
+   * moves only for those candidates.
    */
   /** `onProgress`: (done, total) at most every 250 ms, from 0 up to done = total. */
   doubleIds(onProgress?: (done: number, total: number) => void): Int32Array {
@@ -848,20 +851,39 @@ export class GameDatabase {
     const cand: number[] = [];
     for (let i = 0; i < n; i++) if (dupKeys.has(keys[i])) cand.push(ids[i]);
     cand.sort((a, b) => a - b);
-    const one = this.prep('SELECT g.white AS w, g.black AS b, g.result AS r, g.plies AS p, g.date AS d, m.data AS data FROM games g JOIN moves m ON m.id = g.id WHERE g.id = ?');
-    const seen = new Set<string>();
+    const one = this.prep('SELECT g.white AS w, g.black AS b, g.result AS r, g.plies AS p, g.date AS d, g.fen AS fen, m.data AS data, m.comments AS comments FROM games g JOIN moves m ON m.id = g.id WHERE g.id = ?');
+    const sha1 = (...parts: Array<Uint8Array | string>) => parts.reduce((h, x) => h.update(x), createHash('sha1')).digest('base64');
+    /** the copy without comments that stays (0: one with comments stays, so every copy without them goes) */
+    const plain = new Map<string, number>();
+    const commented = new Set<string>();
     const dups: number[] = [];
     for (let j = 0; j < cand.length; j++) {
       const id = cand[j];
       if (onProgress && (j & 1023) === 1023) tick(SPLIT + Math.floor(((TOTAL - SPLIT) * j) / cand.length));
-      const g = one.get(id) as { w: number; b: number; r: number; p: number; d: number; data: Uint8Array } | undefined;
+      const g = one.get(id) as { w: number; b: number; r: number; p: number; d: number; fen: string | null; data: Uint8Array; comments: Uint8Array | string | null } | undefined;
       if (!g) continue;
-      const k = `${g.w}|${g.b}|${g.r}|${g.p}|${Math.floor(g.d / 10000)}|${createHash('sha1').update(g.data).digest('base64')}`;
-      if (seen.has(k)) dups.push(id);
-      else seen.add(k);
+      // the moves, without the marks of where a comment is
+      const moves = blobToTokens(g.data).filter((t) => t < TK_PRE);
+      const k = `${g.w}|${g.b}|${g.r}|${g.p}|${Math.floor(g.d / 10000)}|${g.fen ?? ''}|${sha1(new Uint8Array(moves.buffer, moves.byteOffset, moves.byteLength))}`;
+      const kept = plain.get(k);
+      if (!g.comments) {
+        if (kept === undefined) plain.set(k, id);
+        else dups.push(id);
+        continue;
+      }
+      // the clocks and evaluations of a site are the same in every copy of a game: only the rest is compared
+      const text = (unpackJson<string[]>(g.comments) ?? []).map((t) => t.replace(/\[%(clk|emt|eval)\b[^\]]*\]/g, '').trim());
+      const own = `${k}|${text.some(Boolean) ? sha1(g.data, text.join('\n')) : ''}`;
+      if (commented.has(own)) {
+        dups.push(id);
+        continue;
+      }
+      commented.add(own);
+      if (kept) dups.push(kept);
+      plain.set(k, 0);
     }
     onProgress?.(TOTAL, TOTAL);
-    return Int32Array.from(dups);
+    return Int32Array.from(dups).sort();
   }
 
   // -------------------------------------------------------------------------
@@ -1078,8 +1100,13 @@ export class GameDatabase {
       }
       where.push(`${col} IN (${ids.join(',')})`);
     };
-    const pw = c.white ? this.dictMatch('players', c.white) : null;
-    const pb = c.black ? this.dictMatch('players', c.black) : null;
+    const named = (name: string) => {
+      if (!c.exact) return this.dictMatch('players', name);
+      const id = this.playerIdByName(name);
+      return id === null ? [] : [id];
+    };
+    const pw = c.white ? named(c.white) : null;
+    const pb = c.black ? named(c.black) : null;
     if (pw && pb) {
       if (c.ignoreColors) {
         const a = pw.join(',') || '-1';
@@ -1101,7 +1128,7 @@ export class GameDatabase {
       } else inList('black', pb);
     }
     if (c.player) {
-      const p = this.dictMatch('players', c.player) ?? [];
+      const p = named(c.player) ?? [];
       const a = p.join(',') || '-1';
       where.push(`(white IN (${a}) OR black IN (${a}))`);
     }
@@ -1113,28 +1140,28 @@ export class GameDatabase {
       args.push(c.yearFrom * 10000);
     }
     if (c.yearTo) {
-      where.push('date < ?');
+      // (a game without a date is not "up to" a year, as with days, ECO and Elo)
+      where.push('date > 0 AND date < ?');
       args.push((c.yearTo + 1) * 10000);
     }
     if (c.dateFrom || c.dateTo) {
       where.push('date BETWEEN ? AND ?');
       args.push(c.dateFrom ?? 1, c.dateTo ?? 99999999);
     }
-    if (c.eloFrom) {
-      where.push(c.eloBoth ? 'welo >= ? AND belo >= ?' : '(welo >= ? OR belo >= ?)');
-      args.push(c.eloFrom, c.eloFrom);
-    }
-    if (c.eloTo) {
-      where.push(c.eloBoth ? 'welo <= ? AND belo <= ?' : '(welo <= ? OR belo <= ?)');
-      args.push(c.eloTo, c.eloTo);
+    if (c.eloFrom || c.eloTo) {
+      // the same player within both limits: 2500 against 1500 is not a game "from 2000 to 2200". 0 is an unknown Elo
+      const range = [Math.max(1, c.eloFrom ?? 1), c.eloTo || 9999];
+      where.push(`(welo BETWEEN ? AND ? ${c.eloBoth ? 'AND' : 'OR'} belo BETWEEN ? AND ?)`);
+      args.push(...range, ...range);
     }
     if (c.ecoFrom) {
       where.push('eco >= ?');
       args.push(c.ecoFrom.toUpperCase());
     }
     if (c.ecoTo) {
+      // ("to B" and "to B9" take the whole of B, or of B9x)
       where.push('eco <= ? AND eco <> \'\'');
-      args.push(c.ecoTo.toUpperCase());
+      args.push(c.ecoTo.toUpperCase() + '~');
     }
     if (c.results && c.results.length && c.results.length < 4) where.push(`result IN (${c.results.map(Number).join(',')})`);
     if (c.minPlies) {
@@ -1184,6 +1211,7 @@ export class GameDatabase {
       black: ['pb.key', 'JOIN players pb ON pb.id = g.black'],
       welo: ['g.welo', ''],
       belo: ['g.belo', ''],
+      elo: ['g.welo + g.belo', ''],
       event: ['e.key', 'JOIN events e ON e.id = g.event'],
       site: ['s.key', 'JOIN sites s ON s.id = g.site'],
       date: ['g.date', ''],
@@ -1235,25 +1263,24 @@ export class GameDatabase {
 
   players(prefix: string, limit = 200): Array<{ id: number; name: string; games: number; maxElo: number; first: number; last: number }> {
     const key = searchKey(prefix);
-    const cols = `p.id, p.name,
-          (SELECT count(*) FROM games WHERE white = p.id) + (SELECT count(*) FROM games WHERE black = p.id) AS games`;
     // multiple words without comma ("Magnus Carlsen"): any order, matching header search
     const anyOrder = !key.includes(',') && !key.includes('*') && nameWords(key).length > 1;
     const ids = anyOrder ? (this.dictMatch('players', prefix) ?? []).slice(0, 5000) : [];
     const rows = (
       anyOrder
         ? ids.length
-          ? this.db.prepare(`SELECT ${cols} FROM players p WHERE p.id > 0 AND p.id IN (${ids.join(',')}) ORDER BY p.key LIMIT ?`).all(limit)
+          ? this.db.prepare(`SELECT p.id, p.name FROM players p WHERE p.id > 0 AND p.id IN (${ids.join(',')}) ORDER BY p.key LIMIT ?`).all(limit)
           : []
-        : this.db.prepare(`SELECT ${cols} FROM players p WHERE p.id > 0 AND p.key >= ? AND p.key < ? ORDER BY p.key LIMIT ?`).all(key, key + '￿', limit)
-    ) as Array<{ id: number; name: string; games: number }>;
+        : this.db.prepare(`SELECT p.id, p.name FROM players p WHERE p.id > 0 AND p.key >= ? AND p.key < ? ORDER BY p.key LIMIT ?`).all(key, key + '￿', limit)
+    ) as Array<{ id: number; name: string }>;
     return rows.map((r) => {
       const s = this.db
         .prepare(
-          `SELECT max(CASE WHEN white = ? THEN welo ELSE belo END) AS maxElo, min(nullif(date,0)) AS first, max(date) AS last FROM games WHERE white = ? OR black = ?`,
+          `SELECT count(*) AS games, max(CASE WHEN white = ? THEN welo ELSE belo END) AS maxElo, min(nullif(date,0)) AS first, max(date) AS last
+           FROM games WHERE (white = ? OR black = ?) AND (flags & ${GF_DELETED}) = 0`,
         )
-        .get(r.id, r.id, r.id) as { maxElo: number | null; first: number | null; last: number | null };
-      return { ...r, maxElo: s.maxElo ?? 0, first: s.first ?? 0, last: s.last ?? 0 };
+        .get(r.id, r.id, r.id) as { games: number; maxElo: number | null; first: number | null; last: number | null };
+      return { ...r, games: s.games, maxElo: s.maxElo ?? 0, first: s.first ?? 0, last: s.last ?? 0 };
     });
   }
 
@@ -1589,21 +1616,38 @@ export class GameDatabase {
       ? (this.db.prepare('SELECT id FROM events WHERE key >= ? AND key < ? ORDER BY key LIMIT ?').all(key, key + '￿', limit) as Array<{ id: number }>).map((r) => r.id)
       : (this.db.prepare('SELECT DISTINCT event AS id FROM (SELECT event FROM games ORDER BY id DESC LIMIT 50000) LIMIT ?').all(limit) as Array<{ id: number }>).map((r) => r.id);
     if (!eventIds.length) return [];
-    return this.db
+    type Year = { event: string; site: string; year: number; games: number; eventId: number; siteId: number; first: number; last: number };
+    const years = this.db
       .prepare(
-        `SELECT e.name AS event, s.name AS site, g.date / 10000 AS year, count(*) AS games, g.event AS eventId, g.site AS siteId
+        `SELECT e.name AS event, s.name AS site, g.date / 10000 AS year, count(*) AS games, g.event AS eventId, g.site AS siteId, min(g.date) AS first, max(g.date) AS last
          FROM games g JOIN events e ON e.id = g.event JOIN sites s ON s.id = g.site
-         WHERE g.event IN (${eventIds.join(',')})
+         WHERE g.event IN (${eventIds.join(',')}) AND (g.flags & ${GF_DELETED}) = 0
          GROUP BY g.event, g.site, g.date / 10000 ORDER BY year DESC, e.key LIMIT ?`,
       )
-      .all(limit) as Array<{ event: string; site: string; year: number; games: number; eventId: number; siteId: number }>;
+      .all(limit) as Year[];
+    const at = new Map(years.map((y) => [`${y.eventId}|${y.siteId}|${y.year}`, y]));
+    return years
+      .filter((y) => {
+        const start = at.get(`${y.eventId}|${y.siteId}|${y.year - 1}`);
+        if (!start || !overNewYear(start, y)) return true;
+        start.games += y.games;
+        return false;
+      })
+      .map(({ first: _first, last: _last, ...t }) => t);
   }
 
   tournamentGames(eventId: number, siteId: number, year: number): Int32Array {
+    const years = this.db
+      .prepare(
+        `SELECT date / 10000 AS year, min(date) AS first, max(date) AS last FROM games
+         WHERE event = ? AND site = ? AND date / 10000 IN (?, ?) AND (flags & ${GF_DELETED}) = 0 GROUP BY 1 ORDER BY 1`,
+      )
+      .all(eventId, siteId, year, year + 1) as Array<{ year: number; first: number; last: number }>;
+    const last = years.length === 2 && overNewYear(years[0], years[1]) ? year + 1 : year;
     const out: number[] = [];
     for (const r of this.db
-      .prepare('SELECT id FROM games WHERE event = ? AND site = ? AND date / 10000 = ? ORDER BY id')
-      .iterate(eventId, siteId, year) as Iterable<{ id: number }>) out.push(r.id);
+      .prepare(`SELECT id FROM games WHERE event = ? AND site = ? AND date / 10000 BETWEEN ? AND ? AND (flags & ${GF_DELETED}) = 0 ORDER BY id`)
+      .iterate(eventId, siteId, year, last) as Iterable<{ id: number }>) out.push(r.id);
     return Int32Array.from(out);
   }
 
@@ -1775,6 +1819,9 @@ export class GameDatabase {
     return { backup, before, after: fs.statSync(file).size };
   }
 }
+
+/** One tournament over New Year: the games of the first year are all in December and those of the next all in January. */
+const overNewYear = (a: { first: number; last: number }, b: { first: number; last: number }): boolean => a.first % 10000 >= 1201 && b.first % 10000 >= 101 && b.last % 10000 <= 131;
 
 export interface DbStats {
   games: number;

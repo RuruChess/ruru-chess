@@ -143,14 +143,18 @@ export function GameList({ dbId, viewKey, count, sort, onSort, selected, onSelec
   });
   const items = rowVirtualizer.getVirtualItems();
 
+  const shown = useRef('');
+  shown.current = `${viewKey}:${refreshToken}`;
   const loadPage = useCallback(
     (p: number) => {
       if (!viewKey || loading.current.has(p)) return;
       loading.current.add(p);
+      const asked = shown.current;
       api
         .get<{ rows: GameRow[] }>(`/api/db/${dbId}/rows?key=${encodeURIComponent(viewKey)}&offset=${p * PAGE}&limit=${PAGE}`)
-        .then((r) => setPages((m) => new Map(m).set(p, r.rows)))
-        .catch(() => loading.current.delete(p));
+        // (rows of the previous list, that arrive after a new search or order, are not of this one)
+        .then((r) => shown.current === asked && setPages((m) => new Map(m).set(p, r.rows)))
+        .catch(() => shown.current === asked && loading.current.delete(p));
     },
     [dbId, viewKey],
   );

@@ -107,6 +107,26 @@ function legacyPositionGames(db: GameDatabase, index: PositionIndex, fen: string
 }
 
 describe('Database Openings tab performance & correctness', () => {
+  it('the score counts the games with a result: "*" is not a loss', async () => {
+    const file = path.join(dir, 'score.kbdb');
+    const base = file.replace(/\.kbdb$/, '');
+    const db = new GameDatabase(file, { create: true });
+    try {
+      for (const [moves, result] of [['1. e4 e5', '1-0'], ['1. e4 c5', '*'], ['1. e4 e6', '1/2-1/2'], ['1. d4 d5', '*']] as const) insertPgn(db, makePgn({ white: 'A', black: 'B', welo: 2000, belo: 2000, date: '2024.01.01', result, moves }));
+      await rebuildIndex(db, base, { maxPly: 7 });
+      const index = new PositionIndex(base);
+      try {
+        const [e4, d4] = computeTree(db, index, START_FEN).moves;
+        expect([e4.san, e4.games, e4.w, e4.d, e4.l, e4.score]).toEqual(['e4', 3, 1, 1, 0, 0.75]);
+        expect([d4.san, d4.games, d4.score, d4.perf]).toEqual(['d4', 1, 0, 0]);
+      } finally {
+        index.close();
+      }
+    } finally {
+      db.close();
+    }
+  });
+
   it('two-stage position-games matches legacy 5-way JOIN exactly (strong, sub-2400, deleted, ties, continuations)', async () => {
     const file = path.join(dir, 'equiv.kbdb');
     const base = file.replace(/\.kbdb$/, '');

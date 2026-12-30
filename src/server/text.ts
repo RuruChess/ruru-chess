@@ -15,28 +15,7 @@ export function nameWords(key: string): string[] {
   return key.split(/[\s,.\-'’()]+/).filter(Boolean);
 }
 
-/** "2004.05.??" → 20040500 (0 for unknown parts). */
-export function parsePgnDate(s: string | undefined): number {
-  if (!s) return 0;
-  const m = /^(\d{1,4}|\?+)[.\-/](\d{1,2}|\?+)[.\-/](\d{1,2}|\?+)/.exec(s.trim());
-  if (!m) {
-    const y = /^(\d{4})/.exec(s.trim());
-    return y ? Number(y[1]) * 10000 : 0;
-  }
-  const y = /^\d+$/.test(m[1]) ? Number(m[1]) : 0;
-  const mo = /^\d+$/.test(m[2]) ? Number(m[2]) : 0;
-  const d = /^\d+$/.test(m[3]) ? Number(m[3]) : 0;
-  if (y > 2999 || mo > 12 || d > 31) return y <= 2999 ? y * 10000 : 0;
-  return y * 10000 + mo * 100 + d;
-}
-
-export function formatPgnDate(n: number): string {
-  if (!n) return '????.??.??';
-  const y = Math.floor(n / 10000);
-  const m = Math.floor(n / 100) % 100;
-  const d = n % 100;
-  return `${y ? String(y).padStart(4, '0') : '????'}.${m ? String(m).padStart(2, '0') : '??'}.${d ? String(d).padStart(2, '0') : '??'}`;
-}
+export { formatPgnDate, parsePgnDate } from '../core/pgnDate.ts';
 
 /** 0 = *, 1 = 1-0, 2 = ½-½, 3 = 0-1 */
 export function parseResult(s: string | undefined): number {

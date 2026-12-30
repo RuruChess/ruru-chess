@@ -20,6 +20,7 @@ import { FILE_MAX_GAMES } from '../core/social.ts';
 import { GF_DELETED, type DictName, type GameDatabase, type SearchCriteria } from './db/store.ts';
 import { HANDLED, type Req, type Router } from './http.ts';
 import { AFTER_IMPORT, HttpError, Library, type EngineConfig } from './library.ts';
+import { netFetch } from './net.ts';
 import { invalidateTreeCache, positionGamesQuery, releaseTreeDb, treeQuery } from './db/treePool.ts';
 import { parsePositionGamesSort, sortPositionGameRows, type PositionGamesSort, type PositionGamesSortCol } from './db/treeWorker.ts';
 export { parsePositionGamesSort, sortPositionGameRows, type PositionGamesSort, type PositionGamesSortCol };
@@ -701,12 +702,14 @@ export function registerApi(
 
   r.post('/api/db/:id/copy', async (req) => {
     const ids = idsFromBody(req);
-    const src = db(req);
     const targetId = String(req.body?.target);
-    const dst = lib.handle(targetId).db;
+    lib.handle(targetId);
     let n = 0;
     try {
       await inParts(ids, (part) => {
+        // asked for again in each part: an import in between opens the database anew
+        const src = db(req);
+        const dst = lib.handle(targetId).db;
         dst.db.exec('BEGIN');
         try {
           for (const id of part) {
@@ -745,11 +748,11 @@ export function registerApi(
     const ids = idsFromBody(req);
     const file = String(req.body?.path ?? '');
     if (!file) throw new HttpError(400, 'Δεν δόθηκε αρχείο');
-    const gdb = db(req);
+    db(req);
     const fd = fs.openSync(file, 'w');
     let n = 0;
     try {
-      await inParts(ids, (part) => (n += writePgnTo(gdb, part, (s) => fs.writeSync(fd, s))));
+      await inParts(ids, (part) => (n += writePgnTo(db(req), part, (s) => fs.writeSync(fd, s))));
       return { exported: n, path: file };
     } finally {
       fs.closeSync(fd);
@@ -780,14 +783,11 @@ export function registerApi(
     let closed = false;
     res.on('close', () => (closed = true));
     const fmt = (g: Parameters<typeof pgnForSending>[0]) => pgnForSending(g, stripClocks ? { stripClocks: true } : undefined);
-    try {
-      for (let i = 0; i < ids.length && !closed; i += 500) {
-        writePgnTo(gdb, ids.slice(i, i + 500), (s) => res.write(s), fmt);
-        if (res.writableNeedDrain && !closed) await Promise.race([once(res, 'drain'), once(res, 'close')]).catch(() => (closed = true));
-      }
-    } finally {
-      res.end();
+    for (let i = 0; i < ids.length && !closed; i += 500) {
+      writePgnTo(db(req), ids.slice(i, i + 500), (s) => res.write(s), fmt);
+      if (res.writableNeedDrain && !closed) await Promise.race([once(res, 'drain'), once(res, 'close')]).catch(() => (closed = true));
     }
+    res.end();
     return HANDLED;
   });
 
@@ -1032,7 +1032,7 @@ export function registerApi(
     const pid = gdb.playerIdByName(name);
     if (pid === null) throw new HttpError(404, 'Δεν βρέθηκε ο παίκτης');
     const rows = gdb.db
-      .prepare('SELECT id, white, black, welo, belo, date, result, eco, event FROM games WHERE white = ? OR black = ? ORDER BY date')
+      .prepare(`SELECT id, white, black, welo, belo, date, result, eco, event FROM games WHERE (white = ? OR black = ?) AND (flags & ${GF_DELETED}) = 0 ORDER BY date`)
       .all(pid, pid) as Array<{ id: number; white: number; black: number; welo: number; belo: number; date: number; result: number; eco: string; event: number }>;
     const score = { white: [0, 0, 0], black: [0, 0, 0] };
     const ratings = new Map<number, number>();
@@ -1224,7 +1224,7 @@ export function registerApi(
     } finally {
       if (id) scansRunning.delete(id);
     }
-    if (req.body?.mark !== false && dups.length) gdb.setDeleted(dups, true);
+    if (req.body?.mark !== false && dups.length) db(req).setDeleted(dups, true);
     invalidateViews(req.params.id);
     return { doubles: dups.length, ids: dups };
   });
@@ -1703,7 +1703,7 @@ export function registerApi(
     if (!lib.settings.onlineLookups) throw new HttpError(403, 'Οι online αναζητήσεις είναι απενεργοποιημένες στις ρυθμίσεις');
     const hit = onlineCache.get(url);
     if (hit) return hit;
-    const res = await fetch(url, { headers: { 'User-Agent': `RuruChess/${VERSION} (local chess app)` }, signal: AbortSignal.timeout(10000) });
+    const res = await netFetch(url, { headers: { 'User-Agent': `RuruChess/${VERSION} (local chess app)` }, signal: AbortSignal.timeout(10000) });
     if (res.status === 404) return null;
     if (!res.ok) throw new HttpError(502, `Η υπηρεσία απάντησε ${res.status}`);
     const data = await res.json();

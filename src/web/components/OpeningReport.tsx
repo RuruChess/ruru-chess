@@ -56,7 +56,7 @@ export function OpeningReportDialog({ fen, opening, defaultDb, onOpenGame, onClo
         const t = await api.post<ReportTree>(`/api/db/${dbId}/tree`, { fen });
         if (!alive) return;
         setTree(t);
-        const [b, r] = await Promise.all([list({ col: 'welo', desc: true }), list({ col: 'date', desc: true })]);
+        const [b, r] = await Promise.all([list({ col: 'elo', desc: true }), list({ col: 'date', desc: true })]);
         if (!alive) return;
         setBest(b);
         setRecent(r);
@@ -73,7 +73,7 @@ export function OpeningReportDialog({ fen, opening, defaultDb, onOpenGame, onClo
   const tw = tree?.moves.reduce((a, m) => a + m.w, 0) ?? 0;
   const td = tree?.moves.reduce((a, m) => a + m.d, 0) ?? 0;
   const tl = tree?.moves.reduce((a, m) => a + m.l, 0) ?? 0;
-  const bestScore = tree ? [...tree.moves].filter((m) => m.games >= 5).sort((a, b) => b.score - a.score)[0] : undefined;
+  const bestScore = tree ? [...tree.moves].filter((m) => m.w + m.d + m.l >= 5).sort((a, b) => b.score - a.score)[0] : undefined;
 
   const gamesTable = (title: string, data: { key: string; rows: GameRowLite[] } | null) => (
     <div>
@@ -133,7 +133,7 @@ export function OpeningReportDialog({ fen, opening, defaultDb, onOpenGame, onClo
                     <b>{m.san}</b>
                   </td>
                   <td className="num">{fmtNum(m.games)}</td>
-                  <td className="num">{Math.round(m.score * 100)}%</td>
+                  <td className="num">{m.w + m.d + m.l ? `${Math.round(m.score * 100)}%` : ''}</td>
                   <td className="num">{m.elo || ''}</td>
                   <td className="num">{m.perf || ''}</td>
                   <td className="num">{m.year || ''}</td>

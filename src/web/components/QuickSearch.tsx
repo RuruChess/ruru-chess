@@ -73,6 +73,8 @@ export function QuickSearch() {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<PlayerRow[]>([]);
+  /** the text the suggestions belong to: Enter right after the last letter must not take one of the previous text */
+  const rowsFor = useRef('');
   const [err, setErr] = useState('');
   const [hi, setHi] = useState(0);
   const [setup, setSetup] = useState(false);
@@ -92,6 +94,7 @@ export function QuickSearch() {
         .get<PlayerRow[]>(`/api/db/${dbId}/players?prefix=${encodeURIComponent(text)}&limit=8`)
         .then((r) => {
           if (!live) return;
+          rowsFor.current = text;
           setRows(r);
           setErr('');
         })
@@ -127,8 +130,8 @@ export function QuickSearch() {
   const run = () => {
     if (fen) return show({ fen });
     if (!text) return show({ openSearch: true });
-    const r = rows[hi];
-    show({ filter: { player: r && open ? r.name : text } });
+    const r = open && rowsFor.current === text ? rows[hi] : undefined;
+    show({ filter: r ? { player: r.name, exact: true } : { player: text } });
   };
 
   const prepare = (name: string) => {
@@ -218,7 +221,7 @@ export function QuickSearch() {
           ) : (
             <>
               {rows.map((r, i) => (
-                <div key={r.id} className={`qs-row${i === hi ? ' hi' : ''}`} role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onClick={() => show({ filter: { player: r.name } })}>
+                <div key={r.id} className={`qs-row${i === hi ? ' hi' : ''}`} role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onClick={() => show({ filter: { player: r.name, exact: true } })}>
                   <span className="qs-main">{r.name}</span>
                   <span className="qs-aux">
                     {fmtNum(r.games)} {L('παρτ.', 'g.')}
@@ -226,10 +229,10 @@ export function QuickSearch() {
                     {years(r) ? ` · ${years(r)}` : ''}
                   </span>
                   <span className="qs-acts">
-                    <button className="qs-mini" title={L('Παρτίδες με τα λευκά', 'Games with White')} onClick={(e) => (e.stopPropagation(), show({ filter: { white: r.name } }))}>
+                    <button className="qs-mini" title={L('Παρτίδες με τα λευκά', 'Games with White')} onClick={(e) => (e.stopPropagation(), show({ filter: { white: r.name, exact: true } }))}>
                       {L('Λευκά', 'White')}
                     </button>
-                    <button className="qs-mini" title={L('Παρτίδες με τα μαύρα', 'Games with Black')} onClick={(e) => (e.stopPropagation(), show({ filter: { black: r.name } }))}>
+                    <button className="qs-mini" title={L('Παρτίδες με τα μαύρα', 'Games with Black')} onClick={(e) => (e.stopPropagation(), show({ filter: { black: r.name, exact: true } }))}>
                       {L('Μαύρα', 'Black')}
                     </button>
                     <button className="qs-mini" title={L('Προετοιμασία για αυτόν τον αντίπαλο (ρεπερτόριο, αδύνατα σημεία, και παρτίδες από Lichess / Chess.com)', 'Prepare for this opponent (repertoire, weak spots, plus games from Lichess / Chess.com)')} onClick={(e) => (e.stopPropagation(), prepare(r.name))}>

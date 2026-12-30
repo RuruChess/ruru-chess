@@ -427,7 +427,7 @@ export function TreePanel({ fen, style, dbId, onDbChange, onPlay, onShowGames, o
                 <td>
                   <ScoreBar w={m.w} d={m.d} l={m.l} />
                 </td>
-                <td className="num">{Math.round(m.score * 100)}%</td>
+                <td className="num">{m.w + m.d + m.l ? `${Math.round(m.score * 100)}%` : ''}</td>
                 <td className="num">{m.elo || ''}</td>
                 <td className="num">{m.perf || ''}</td>
                 <td className="num">{m.year || ''}</td>

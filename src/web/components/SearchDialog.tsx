@@ -35,10 +35,16 @@ export function SearchDialog({ initial, onClose, onSearch }: { initial: SearchSp
   const [fen, setFen] = useState<string | null>(initial.fen);
   const [usePos, setUsePos] = useState(Boolean(initial.fen));
   const [setup, setSetup] = useState<null | 'pos' | 'pawns'>(null);
-  const set = <K extends keyof SearchCriteria>(k: K, v: SearchCriteria[K]) => setF((x) => ({ ...x, [k]: v }));
+  const set = <K extends keyof SearchCriteria>(k: K, v: SearchCriteria[K]) =>
+    // a name typed here is the beginning of a name, also when the one before it was picked from a list
+    setF((x) => ({ ...x, [k]: v, ...(k === 'white' || k === 'black' ? { exact: undefined } : {}) }));
   const numOrUndef = (v: string) => (v.trim() === '' ? undefined : Number(v));
-  const results = f.results ?? [];
-  const toggleResult = (r: number) => set('results', results.includes(r) ? results.filter((x) => x !== r) : [...results, r]);
+  // no list = every result; all or none selected = no filter
+  const results = f.results?.length ? f.results : [0, 1, 2, 3];
+  const toggleResult = (r: number) => {
+    const next = results.includes(r) ? results.filter((x) => x !== r) : [...results, r];
+    set('results', next.length === 0 || next.length === 4 ? undefined : next);
+  };
   // empty value = all speeds; all or none selected = no filter
   const speeds = f.speeds ?? SPEED_ALL;
   const toggleSpeed = (bit: number) => {
@@ -159,7 +165,7 @@ export function SearchDialog({ initial, onClose, onSearch }: { initial: SearchSp
           [0, '*'],
         ].map(([r, label]) => (
           <label key={r} className="check">
-            <input type="checkbox" checked={!results.length || results.includes(r as number)} onChange={() => toggleResult(r as number)} /> {label}
+            <input type="checkbox" checked={results.includes(r as number)} onChange={() => toggleResult(r as number)} /> {label}
           </label>
         ))}
         <label className="check">

@@ -53,13 +53,17 @@ export function SetupPopover({ filters, onChange, onApply, onClose, onCollection
       setOpenings([]);
       return;
     }
+    let live = true;
     const t = setTimeout(() => {
       tacticsApi
         .openings(oq.trim())
-        .then((r) => setOpenings(r.families.slice(0, 8)))
-        .catch(() => setOpenings([]));
+        .then((r) => live && setOpenings(r.families.slice(0, 8)))
+        .catch(() => live && setOpenings([]));
     }, 180);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [oq]);
 
   const set = (patch: Partial<PickFilters>) => onChange({ ...filters, ...patch });

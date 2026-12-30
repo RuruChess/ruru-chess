@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
-import { HttpError } from './library.ts';
+import { AFTER_IMPORT, HttpError } from './library.ts';
 import { isOwnRequest } from './guard.ts';
 import { DbFormatError } from './db/store.ts';
 
@@ -205,10 +205,14 @@ export class Router {
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
           res.end(json);
         } catch (e) {
-          const status = e instanceof HttpError ? e.status : e instanceof DbFormatError ? 409 : 500;
+          // an import that began in the meantime closed the database under a long answer
+          const shut = (e as Error).message === 'database is not open';
+          const status = e instanceof HttpError ? e.status : shut || e instanceof DbFormatError ? 409 : 500;
           if (status === 500) logError(e, `${req.method} ${req.url}`);
-          if (!res.headersSent) res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ error: (e as Error).message }));
+          // half an answer is cut off: nobody may take it for a whole file
+          if (res.headersSent) return void res.destroy();
+          res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: shut ? AFTER_IMPORT : (e as Error).message }));
         }
         return;
       }

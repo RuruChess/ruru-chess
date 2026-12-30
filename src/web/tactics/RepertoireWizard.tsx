@@ -196,13 +196,17 @@ export function RepertoireWizard({
       setMatches([]);
       return;
     }
+    let live = true;
     const t = setTimeout(() => {
       void api
         .get<{ openings: OpeningCatalogEntry[] }>(`/api/repertoire/openings?q=${encodeURIComponent(q)}&limit=8`)
-        .then((r) => setMatches(r.openings))
-        .catch(() => setMatches([]));
+        .then((r) => live && setMatches(r.openings))
+        .catch(() => live && setMatches([]));
     }, 180);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [query]);
 
   // Fetch GM specialists whenever refDbId, root FEN, or side changes

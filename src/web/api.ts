@@ -151,6 +151,8 @@ export interface SearchCriteria {
   black?: string;
   player?: string;
   ignoreColors?: boolean;
+  /** white/black/player are whole names, picked from a list */
+  exact?: boolean;
   event?: string;
   site?: string;
   annotator?: string;

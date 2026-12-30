@@ -201,6 +201,11 @@ async function main() {
     for (const part of ['(2. f4 exf4)', '{σχόλιο}', 'a6 $1', 'Kasparov, Garry']) assert(g.pgn.includes(part), `λείπει «${part}» από το PGN`);
   });
 
+  await check('Διπλές παρτίδες (χωρίς σήμανση)', async () => {
+    const r = await ok('POST', `/api/db/${dbId}/doubles`, { mark: false });
+    assert(r.doubles === 1, `περίμενα 1, βρέθηκαν ${r.doubles}`);
+  });
+
   await check('Αποθήκευση αλλαγής σε παρτίδα', async () => {
     const g = await ok('GET', `/api/db/${dbId}/game/${gid}`);
     await ok('PUT', `/api/db/${dbId}/game/${gid}`, { pgn: g.pgn.replace('{σχόλιο}', '{σχόλιο smoke-edit}') });
@@ -240,11 +245,6 @@ async function main() {
     const pg = await ok('POST', `/api/db/${dbId}/position-games`, { fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2', limit: 10 });
     assert(pg.total === 2 && pg.games.length === 2, `position-games: total=${pg.total} len=${pg.games.length}`);
     assert(pg.games[0].next.length > 0, 'λείπει η συνέχεια της παρτίδας');
-  });
-
-  await check('Διπλές παρτίδες (χωρίς σήμανση)', async () => {
-    const r = await ok('POST', `/api/db/${dbId}/doubles`, { mark: false });
-    assert(r.doubles === 1, `περίμενα 1, βρέθηκαν ${r.doubles}`);
   });
 
   await check('Αντιγραφή σε άλλη βάση', async () => {
