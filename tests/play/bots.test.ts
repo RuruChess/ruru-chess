@@ -101,7 +101,10 @@ describe('bots', () => {
   it('ισοπαλία, αποτέλεσμα και ρεκόρ ανά bot', () => {
     expect(acceptsDraw(-20, 40)).toBe(true);
     expect(acceptsDraw(80, 40)).toBe(false);
-    expect(acceptsDraw(20, 10)).toBe(false);
+    // no quick draws: early on only when clearly worse
+    expect([20, 0, -100].map((score) => acceptsDraw(score, 10))).toEqual([false, false, false]);
+    expect(acceptsDraw(-200, 10)).toBe(true);
+    expect(acceptsDraw(0, 4, true)).toBe(false);
     expect(acceptsDraw(null, 40)).toBe(false);
     expect(acceptsDraw(5, 40, true)).toBe(true);
     expect(outcomeFor('1-0', 'white')).toBe('win');
@@ -205,6 +208,9 @@ describe('οι κουκουβάγιες', () => {
     expect(nextRival({ chick: won, mimic: { w: 0, d: 2, l: 5 } })?.id).toBe('mimic');
     expect(nextRival({ cafe: won })?.id).toBe('student');
     expect(nextRival({ full: won })?.id).toBe('chick');
+    // not much weaker than the user, when their strength is known
+    expect([100, 1230, 1650, 9999].map((elo) => nextRival({}, elo)?.id)).toEqual(['chick', 'cafe', 'sprinter', 'full']);
+    expect([{ chick: won }, { sprinter: won }, { wall: won }].map((stats) => nextRival(stats, 1650)?.id)).toEqual(['sprinter', 'attacker', 'romantic']);
     expect(nextRival(Object.fromEntries(OWLS.map((b) => [b.id, won])))).toBeNull();
   });
 });

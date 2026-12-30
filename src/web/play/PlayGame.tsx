@@ -29,7 +29,7 @@ import { useAssistantStore } from '../assistant/store.ts';
 import { MoveInput, useBoardSettings, useScreenKeys } from '../tactics/common.tsx';
 import { setUiLater } from '../tactics/store.ts';
 import { evalLabel, keepsGoal, solverEval } from '../tactics/practice.ts';
-import { pressureAcceptsDraw } from '../../core/pressure.ts';
+import { materialOf, pressureAcceptsDraw } from '../../core/pressure.ts';
 import { acceptsDraw, outcomeFor, practiceSuccess, repetitions, type BotSpec } from '../../core/play/bots.ts';
 import { NO_HINTS, clockMovetime, reasonText, requestBotMove, type BlindfoldMode, type EndReason, type PlayHints, type PlayResult, type PlaySettings } from './session.ts';
 import { usePlayHints } from './useHints.ts';
@@ -570,7 +570,10 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
       setDrawPending(false);
       if (overRef.current) return;
       // with target (Play position): not while the engine has something to play for (material or evaluation in its favor)
-      const ok = s.pressure ? pressureAcceptsDraw(botScore.current, played, tip.fen, !userWhite) : acceptsDraw(botScore.current, played, bot.id === 'full');
+      // the first 20 moves are no time for a draw, but a position that was set up may have hardly any pieces left (rook against rook: 10)
+      const ok = s.pressure
+        ? pressureAcceptsDraw(botScore.current, played, tip.fen, !userWhite)
+        : acceptsDraw(botScore.current, materialOf(tip.fen).total > 10 ? played : 40, bot.id === 'full');
       if (ok) finish('1/2-1/2', 'agreement');
       else {
         if (speech) setSay(L('Όχι, ας παίξουμε κι άλλο!', 'No, let’s play on!'));

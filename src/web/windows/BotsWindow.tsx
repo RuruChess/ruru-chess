@@ -12,7 +12,7 @@ import type { MoveEarsStatus } from '../../core/assistant/types.ts';
 import { L } from '../i18n.ts';
 import { newTabId, useApp } from '../store.ts';
 import { useAssistantStore } from '../assistant/store.ts';
-import { setUiLater } from '../tactics/store.ts';
+import { setUiLater, useTactics } from '../tactics/store.ts';
 import { addOutcome, type BotRecord, type BotSpec } from '../../core/play/bots.ts';
 import { LEELA_BOT, OWLS, customBot, nearestOwl, nextRival } from '../../core/play/owls.ts';
 import { useLc0 } from '../play/lc0.ts';
@@ -158,8 +158,14 @@ function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean
   const mem = ((settings?.ui as Record<string, unknown> | undefined)?.bots ?? {}) as Remembered;
   const stats = mem.stats ?? {};
   const engines = (settings?.engines ?? []).filter((e) => !e.human);
-  // the last opponent again, but once an owl is beaten the next one
-  const [botId, setBotId] = useState(() => (mem.bot && !(OWLS.some((b) => b.id === mem.bot) && stats[mem.bot]?.w) ? mem.bot : (nextRival(stats)?.id ?? 'full')));
+  // the last opponent again, but once an owl is beaten the next one, near the user's strength (people solve puzzles better than they play)
+  const [picked, setBotId] = useState(() => (mem.bot && !(OWLS.some((b) => b.id === mem.bot) && stats[mem.bot]?.w) ? mem.bot : null));
+  const solver = useTactics((s) => s.ratings?.standard);
+  const botId = picked ?? nextRival(stats, solver && !solver.provisional ? solver.rating - 300 : 0)?.id ?? 'full';
+  useEffect(() => {
+    const t = useTactics.getState();
+    if (!t.ratings) void t.refresh().catch(() => {});
+  }, []);
   const [engineId, setEngineId] = useState(settings?.defaultEngine && engines.some((e) => e.id === settings.defaultEngine) ? settings.defaultEngine : (engines[0]?.id ?? ''));
   const [color, setColor] = useState<'white' | 'black' | 'random'>(mem.color ?? 'white');
   const [tc, setTc] = useState(mem.tc ?? '');

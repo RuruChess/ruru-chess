@@ -433,10 +433,14 @@ export const OWLS: BotSpec[] = [
 /** The owl with this id (`full` when there is none). */
 export const owl = (id: string): BotSpec => OWLS.find((b) => b.id === id) ?? OWLS[OWLS.length - 1];
 
-/** The owl to suggest: the one after the strongest one beaten, then any left behind; null when all are beaten. */
-export function nextRival(stats: Record<string, BotRecord | undefined>): BotSpec | null {
+/**
+ * The owl to suggest: the one after the strongest one beaten, but not one much weaker than the user (`elo`, 0 when
+ * it is not known); then any left behind, and null when all are beaten.
+ */
+export function nextRival(stats: Record<string, BotRecord | undefined>, elo = 0): BotSpec | null {
   const beaten = (b: BotSpec) => (stats[b.id]?.w ?? 0) > 0;
-  return OWLS[OWLS.findLastIndex(beaten) + 1] ?? OWLS.find((b) => !beaten(b)) ?? null;
+  const next = Math.max(OWLS.findLastIndex(beaten) + 1, OWLS.indexOf(nearestOwl(elo)));
+  return OWLS[next] ?? OWLS.find((b) => !beaten(b)) ?? null;
 }
 
 /** The owl whose rating is the closest. */

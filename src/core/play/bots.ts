@@ -264,13 +264,14 @@ export function pickHuman(moves: HumanChoice[], bot: Pick<BotSpec, 'taste' | 'hu
 export const cpOfResult = (p: number): number => Math.round(Math.log(Math.min(0.98, Math.max(0.02, p)) / (1 - Math.min(0.98, Math.max(0.02, p)))) / 0.00368);
 
 /**
- * Does the bot accept a draw? Yes when not better (evaluation from its perspective <= 0.3,
- * or <= 0.1 in the first 30 plies); full engine only when worse or the position is dead.
+ * Does the bot accept a draw? In the first 20 moves only when it is clearly worse; then yes when not better
+ * (evaluation from its perspective <= 0.3), and the full engine only when worse or the position is dead.
  */
 export function acceptsDraw(botScore: number | null, plies: number, full = false): boolean {
   if (botScore === null) return false;
+  if (plies < 40) return botScore <= -150;
   if (full) return botScore <= 0 || Math.abs(botScore) < 15;
-  return botScore <= (plies < 30 ? 10 : 30);
+  return botScore <= 30;
 }
 
 export type GameOutcome = 'win' | 'loss' | 'draw';
