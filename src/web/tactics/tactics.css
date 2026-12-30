@@ -381,6 +381,7 @@
 .tx .input:hover, .tx .select:hover { border-color: var(--text-3); }
 .tx .input:focus-visible, .tx .select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent); }
 .tx .input-sm { height: var(--control-h-sm); font-size: var(--fs-sm); }
+.tx textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .tx .field-icon { position: relative; display: flex; align-items: center; min-width: 0; }
 .tx .field-icon > .ic { position: absolute; left: 10px; color: var(--text-3); pointer-events: none; }
 .tx .field-icon > .input { padding-left: 32px; width: 100%; }

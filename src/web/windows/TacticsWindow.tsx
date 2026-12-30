@@ -254,13 +254,16 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
 
   useCommandScope(`${tab.id}-${section}`, active, () => {
     const g = L('Τακτική', 'Tactics');
-    const out: Command[] = ready
-      ? [
-          ...modes.map((m) => ({ id: `tx.mode.${m.mode}`, title: L(`Βελτίωση: ${modeLabel(m)}`, `Improve: ${modeLabel(m)}`), extra: [m.mode, modeTitle(m)], group: g, icon: m.icon ?? Puzzle, checked: view === 'train' && !retry && mode === m.mode, run: () => pickMode(m.mode) })),
-          { id: 'tx.stats', title: L('Στατιστικά τακτικής', 'Tactics statistics'), extra: ['Statistics', 'dashboard', 'στατιστικα'], group: g, icon: ChartLine, checked: view === 'stats', run: () => setView((v) => (v === 'stats' ? 'train' : 'stats')) },
-          { id: 'tx.setup', title: L('Θέματα και δυσκολία…', 'Themes and difficulty…'), extra: ['Themes', 'difficulty', 'opening', 'source', 'θεματα', 'πηγη'], group: g, icon: SlidersHorizontal, disabled: mode !== 'rated', run: () => setSetupOpen(true) },
-        ]
-      : [];
+    // own puzzles from a PGN go in cycles without any collection
+    const out: Command[] = modes
+      .filter((m) => ready || m.mode === 'woodpecker')
+      .map((m) => ({ id: `tx.mode.${m.mode}`, title: L(`Βελτίωση: ${modeLabel(m)}`, `Improve: ${modeLabel(m)}`), extra: [m.mode, modeTitle(m)], group: g, icon: m.icon ?? Puzzle, checked: view === 'train' && !retry && mode === m.mode, run: () => pickMode(m.mode) }));
+    if (ready) {
+      out.push(
+        { id: 'tx.stats', title: L('Στατιστικά τακτικής', 'Tactics statistics'), extra: ['Statistics', 'dashboard', 'στατιστικα'], group: g, icon: ChartLine, checked: view === 'stats', run: () => setView((v) => (v === 'stats' ? 'train' : 'stats')) },
+        { id: 'tx.setup', title: L('Θέματα και δυσκολία…', 'Themes and difficulty…'), extra: ['Themes', 'difficulty', 'opening', 'source', 'θεματα', 'πηγη'], group: g, icon: SlidersHorizontal, disabled: mode !== 'rated', run: () => setSetupOpen(true) },
+      );
+    }
     if (section === 'tactics') {
       out.push({
         id: 'tx.coords',
@@ -319,7 +322,30 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
         </button>
       </>
     ) : null;
+  const inTrain = view === 'train' && !retry;
+  const modeButton = (m: (typeof MODE_INFO)[number]) => (
+    <button
+      key={m.mode}
+      type="button"
+      aria-pressed={inTrain && mode === m.mode}
+      title={modeTitle(m)}
+      onClick={(e) => {
+        pickMode(m.mode);
+        // on mouse click, don't keep focus on the button so Enter stays with the board (move typing)
+        if (e.detail > 0) e.currentTarget.blur();
+      }}
+    >
+      {m.icon && <m.icon aria-hidden />}
+      {modeLabel(m)}
+      {m.mode === 'review' && due > 0 && <span className="imp-badge tnum">{fmtNum(due)}</span>}
+    </button>
+  );
+  const cycles = (own: boolean) => (
+    <WoodpeckerView own={own} active={active} commandsRef={commandsRef} deckPref={prefs.woodpecker} onDeckPref={(id) => setPrefs({ woodpecker: id })} themes={prefs.filters.themes} />
+  );
   if (!ready) {
+    // no collection on this computer: one's own puzzles still go in cycles
+    const inCycles = inTrain && mode === 'woodpecker';
     const emptyBar =
       section === 'tactics' ? (
         <div className="tx txk imp-bar">
@@ -327,17 +353,17 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
           <div className="imp-modes" role="group" aria-label={L('Τρόπος', 'Mode')}>
             <button
               type="button"
-              aria-pressed={view !== 'coords'}
+              aria-pressed={view !== 'coords' && !inCycles}
               title={L('Λήψη της κύριας συλλογής και των πρόσθετων συλλογών', 'Download the main collection and the extra collections')}
               onClick={(e) => {
-                setView('train');
-                setSetupOpen(false);
+                pickMode('rated');
                 if (e.detail > 0) e.currentTarget.blur();
               }}
             >
               <Download aria-hidden />
               {L('Λήψη puzzles', 'Get puzzles')}
             </button>
+            {modes.filter((m) => m.mode === 'woodpecker').map(modeButton)}
             {coordsBtn}
           </div>
         </div>
@@ -354,6 +380,8 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
           ))}
         {view === 'coords' && section === 'tactics' ? (
           <Coordinates active={active && view === 'coords'} />
+        ) : inCycles ? (
+          cycles(true)
         ) : (
           <ImportScreen onReady={onImported} section={section} />
         )}
@@ -362,7 +390,6 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
   }
 
   const retryLabel = retry?.kind === 'theme' ? L('Επανάληψη όσων έχασες', 'Retry what you missed') : L('Ξανά τα επιλεγμένα', 'Retry the selected');
-  const inTrain = view === 'train' && !retry;
   const losses = today.attempts - today.wins;
   // at the top of the solving sidebar: difficulty (rated) and "Stop" (back to start screen)
   const head =
@@ -611,7 +638,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
       />
     );
   } else if (mode === 'woodpecker') {
-    content = <WoodpeckerView active={active} commandsRef={commandsRef} deckPref={prefs.woodpecker} onDeckPref={(id) => setPrefs({ woodpecker: id })} themes={prefs.filters.themes} />;
+    content = cycles(false);
   } else {
     curRun = mode as RunMode;
   }
@@ -627,23 +654,7 @@ export function TacticsWindow({ tab, active, section = 'tactics', slot }: { tab:
     <div className="tx txk imp-bar">
       <span className="imp-vr" aria-hidden />
       <div className="imp-modes" role="group" aria-label={L('Τρόπος', 'Mode')}>
-        {modes.map((m) => (
-          <button
-            key={m.mode}
-            type="button"
-            aria-pressed={inTrain && mode === m.mode}
-            title={modeTitle(m)}
-            onClick={(e) => {
-              pickMode(m.mode);
-              // on mouse click, don't keep focus on the button so Enter stays with the board (move typing)
-              if (e.detail > 0) e.currentTarget.blur();
-            }}
-          >
-            {m.icon && <m.icon aria-hidden />}
-            {modeLabel(m)}
-            {m.mode === 'review' && due > 0 && <span className="imp-badge tnum">{fmtNum(due)}</span>}
-          </button>
-        ))}
+        {modes.map(modeButton)}
         {coordsBtn}
       </div>
       <div className="imp-tools">

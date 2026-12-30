@@ -838,6 +838,42 @@ async function main() {
     }
   });
 
+  await check('Κύκλοι με δικές μου ασκήσεις από PGN, χωρίς λήψη puzzles: μόνο το λάθος, και ξανά όλες', async () => {
+    const start = '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1';
+    const side = () => win().locator('.tx-side');
+    const solve = async (said) => {
+      await waitFen(start);
+      await clickMove('a1', 'a8');
+      await side().getByText(said).waitFor();
+      await side().getByRole('button', { name: /^Επόμενο/ }).click();
+    };
+    await page.locator('.tab .tab-title', { hasText: /^Βελτίωση$/ }).click();
+    await choose('Τακτικά');
+    const modes = win().locator('.imp-bar .imp-modes');
+    assert((await modes.getByRole('button').allInnerTexts()).join() === 'Λήψη puzzles,Κύκλοι,Συντεταγμένες', 'λάθος τρόποι χωρίς συλλογή');
+    await modes.getByRole('button', { name: 'Κύκλοι' }).click();
+    // only the PGN: there is no collection to choose puzzles from
+    await win().locator('#wp-pgn-name').fill('Οι ασκήσεις μου');
+    await win().locator('#wp-pgn-text').fill(`[SetUp "1"]\n[FEN "${start}"]\n\n1. Ra8# *\n\n`.repeat(2));
+    await win().locator('.tx-wp-form').getByRole('button', { name: 'Εισαγωγή από PGN' }).click();
+    await side().getByText('Κύκλος 1: 0 / 2').waitFor();
+    await solve('Λύθηκε με την πρώτη');
+    // a mistake in the last one does not end the cycle before the solution is found and seen
+    await waitFen(start);
+    await clickMove('a1', 'a2');
+    await side().getByText('Το Ra2 δεν είναι η λύση', { exact: false }).waitFor();
+    await solve('Λύθηκε μετά από λάθος (Ra2)');
+    // done in a day, and still there to be solved again: first the missed one, then all of them
+    await side().getByText('Ο κύκλος 1 τελείωσε').waitFor();
+    await side().getByRole('checkbox', { name: 'Επανάληψη μόνο όσων έκανα λάθος (1)' }).check();
+    await side().getByRole('button', { name: 'Νέος κύκλος μόνο λαθών (1)' }).click();
+    await side().getByText('Κύκλος 2 (μόνο λάθη): 0 / 1').waitFor();
+    await solve('Λύθηκε με την πρώτη');
+    await side().getByRole('button', { name: 'Νέος κύκλος (στόχος 1 μέρα)' }).click();
+    await side().getByText('Κύκλος 3: 0 / 2').waitFor();
+    await win().locator('.imp-back').click();
+  });
+
   await check('Βιβλία: το PDF που διάβαζα μένει στο ράφι και ξανανοίγει στη σελίδα του', async () => {
     const objects = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count 12/Kids[${Array.from({ length: 12 }, (_, i) => `${3 + i} 0 R`).join(' ')}]>>`];
     for (let i = 0; i < 12; i++) objects.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 420 595]/Resources<<>>>>');

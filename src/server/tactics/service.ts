@@ -608,9 +608,13 @@ export class TacticsService {
     const cur = cycles[cycles.length - 1];
     const next = cur && !cur.finished ? this.woodpeckerNextId(deck, cur.id) : null;
     const last = cycles[cycles.length - 1];
-    // Smith & Tikkanen method: each cycle in half the time of the previous one, up to 7 cycles or one set in a single day
-    const nextTarget = last ? Math.max(1, Math.ceil((last.finished ? last.days : last.target_days) / 2)) : 28;
-    const complete = !!last?.finished && !last.mistakesOnly && (cycles.length >= 7 || last.days <= 1);
+    // Smith & Tikkanen method: each cycle in half the time of the previous one, up to 7 cycles or one set in a single day.
+    // Cycles of only the mistakes do not count, and a single day counts only where the set once took longer:
+    // a small one (own PGN) takes a day from the start, and is there to be solved again.
+    const full = cycles.filter((c) => !c.mistakesOnly);
+    const lastFull = full[full.length - 1];
+    const nextTarget = lastFull ? Math.max(1, Math.ceil((lastFull.finished ? lastFull.days : lastFull.target_days) / 2)) : 28;
+    const complete = !!last?.finished && !last.mistakesOnly && (full.length >= 7 || (last.days <= 1 && full.some((c) => c.days > 1)));
     return {
       id: d.id,
       name: d.name,

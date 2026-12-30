@@ -16,16 +16,23 @@ import { useTactics } from './store.ts';
 
 const DAY = 86_400_000;
 
+const daysOf = (n: number) => (n === 1 ? L('1 μέρα', '1 day') : L(`${fmtNum(n)} μέρες`, `${fmtNum(n)} days`));
+const mistakesOf = (n: number) => (n === 1 ? L('1 λάθος', '1 mistake') : L(`${fmtNum(n)} λάθη`, `${fmtNum(n)} mistakes`));
+const puzzlesIn = (n: number, time: string, days: string) =>
+  n === 1 ? L(`1 puzzle σε ${time} (${days})`, `1 puzzle in ${time} (${days})`) : L(`${fmtNum(n)} puzzles σε ${time} (${days})`, `${fmtNum(n)} puzzles in ${time} (${days})`);
+
 function CreateForm({
   onCreated,
   onCancel,
   themes,
   initialMode = 'puzzles',
+  own,
 }: {
   onCreated: (s: WoodpeckerSet) => void;
   onCancel?: () => void;
   themes: string[];
   initialMode?: 'puzzles' | 'pgn';
+  own: boolean;
 }) {
   const rating = Math.round(useTactics((s) => s.ratings?.standard.rating ?? 1500));
   const toast = useApp((s) => s.toast);
@@ -97,18 +104,20 @@ function CreateForm({
         )}
       </p>
 
-      <div className="tx-setup-row">
-        <span className="label">{L('Πηγή', 'Source')}</span>
-        <Segmented
-          value={sourceMode}
-          label={L('Πηγή σετ', 'Set source')}
-          onChange={setSourceMode}
-          options={[
-            { value: 'puzzles', label: L('Βάση puzzles', 'Puzzle database') },
-            { value: 'pgn', label: L('Εισαγωγή από PGN', 'Import from PGN') },
-          ]}
-        />
-      </div>
+      {!own && (
+        <div className="tx-setup-row">
+          <span className="label">{L('Πηγή', 'Source')}</span>
+          <Segmented
+            value={sourceMode}
+            label={L('Πηγή σετ', 'Set source')}
+            onChange={setSourceMode}
+            options={[
+              { value: 'puzzles', label: L('Βάση puzzles', 'Puzzle database') },
+              { value: 'pgn', label: L('Εισαγωγή από PGN', 'Import from PGN') },
+            ]}
+          />
+        </div>
+      )}
 
       {sourceMode === 'puzzles' ? (
         <>
@@ -208,7 +217,7 @@ function CyclePanel({
   set: WoodpeckerSet;
   sets: WoodpeckerSet[];
   onPick: (id: number) => void;
-  onNew: () => void;
+  onNew?: () => void;
   onImportPgn: () => void;
 }) {
   const c = set.cycles[set.cycles.length - 1];
@@ -224,10 +233,12 @@ function CyclePanel({
             <FileUp className="ic ic-sm" aria-hidden />
             {L('Εισαγωγή από PGN', 'Import from PGN')}
           </button>
-          <button type="button" className="link-btn" onClick={onNew}>
-            <Plus className="ic ic-sm" aria-hidden />
-            {L('Νέο σετ', 'New set')}
-          </button>
+          {onNew && (
+            <button type="button" className="link-btn" onClick={onNew}>
+              <Plus className="ic ic-sm" aria-hidden />
+              {L('Νέο σετ', 'New set')}
+            </button>
+          )}
         </div>
       </div>
       {sets.length > 1 ? (
@@ -258,7 +269,7 @@ function CyclePanel({
             </div>
             <div>
               <div className="st-n tnum">{fmtNum(c.mistakes ?? Math.max(0, c.solved - c.correct))}</div>
-              <div className="faint st-l">{L('λάθη', 'mistakes')}</div>
+              <div className="faint st-l">{c.solved - c.correct === 1 ? L('λάθος', 'mistake') : L('λάθη', 'mistakes')}</div>
             </div>
             <div>
               <div className="st-n tnum">{c.total_ms ? duration(c.total_ms, isEl) : '-'}</div>
@@ -270,7 +281,9 @@ function CyclePanel({
             </div>
             <div>
               <div className="st-n tnum">{left === null ? '-' : left >= 0 ? fmtNum(left) : '0'}</div>
-              <div className="faint st-l">{L(`μέρες ως τον στόχο (${c.target_days})`, `days to target (${c.target_days})`)}</div>
+              <div className="faint st-l">
+                {left === 1 ? L(`μέρα ως τον στόχο (${c.target_days})`, `day to target (${c.target_days})`) : L(`μέρες ως τον στόχο (${c.target_days})`, `days to target (${c.target_days})`)}
+              </div>
             </div>
           </div>
         </>
@@ -308,11 +321,14 @@ function CyclePanel({
   );
 }
 
-export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, themes }: { active: boolean; commandsRef: CommandsRef; deckPref: number | null; onDeckPref: (id: number) => void; themes: string[] }) {
+/** `own`: no collection on this computer, so the sets come only from the PGN of the user. */
+export function WoodpeckerView({ own, active, commandsRef, deckPref, onDeckPref, themes }: { own: boolean; active: boolean; commandsRef: CommandsRef; deckPref: number | null; onDeckPref: (id: number) => void; themes: string[] }) {
   const bs = useBoardSettings();
   const [sets, setSets] = useState<WoodpeckerSet[] | null>(null);
   const [creating, setCreating] = useState<false | 'puzzles' | 'pgn'>(false);
   const [mistakesOnly, setMistakesOnly] = useState(false);
+  /** the cycle whose last solution is still on the board: its end shows after "Next" */
+  const [lastShown, setLastShown] = useState<number | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const reload = useCallback(() => {
@@ -325,7 +341,7 @@ export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, them
 
   const set = sets?.find((s) => s.id === deckPref) ?? sets?.[0] ?? null;
   const curTotal = set?.current?.total ?? set?.total ?? 0;
-  const finished = Boolean(set?.current?.finished) || (set ? set.current?.next === null && (set.current?.solved ?? 0) >= curTotal : false);
+  const finished = set?.current?.id !== lastShown && (Boolean(set?.current?.finished) || (set ? set.current?.next === null && (set.current?.solved ?? 0) >= curTotal : false));
   const feed = useMemo<Feed | null>(
     () =>
       set
@@ -334,6 +350,7 @@ export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, them
             next: async () => {
               const r = await tacticsApi.nextWoodpecker(set.id);
               if (!r.puzzle || r.finished) {
+                setLastShown(null);
                 setVersion((v) => v + 1);
                 return null;
               }
@@ -344,6 +361,7 @@ export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, them
     [set?.id, set?.current?.id],
   );
 
+  const onNew = own ? undefined : () => setCreating('puzzles');
   const newCycle = (onlyMistakes: boolean) => {
     if (!set) return;
     setBusy(true);
@@ -372,7 +390,7 @@ export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, them
       </section>
       <aside className="tx-side">
         <div className="panel tx-task">{content}</div>
-        {set && !creating && <CyclePanel set={set} sets={sets} onPick={onDeckPref} onNew={() => setCreating('puzzles')} onImportPgn={() => setCreating('pgn')} />}
+        {set && !creating && <CyclePanel set={set} sets={sets} onPick={onDeckPref} onNew={onNew} onImportPgn={() => setCreating('pgn')} />}
       </aside>
     </div>
   );
@@ -381,7 +399,8 @@ export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, them
     return neutral(
       <CreateForm
         themes={themes}
-        initialMode={creating === 'pgn' ? 'pgn' : 'puzzles'}
+        own={own}
+        initialMode={own || creating === 'pgn' ? 'pgn' : 'puzzles'}
         onCancel={set ? () => setCreating(false) : undefined}
         onCreated={(s) => {
           setCreating(false);
@@ -402,10 +421,12 @@ export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, them
       <>
         <EmptyState icon={Bird} title={rec.complete ? L('Το σετ ολοκληρώθηκε!', 'The set is complete!') : L(`Ο κύκλος ${last?.n ?? ''} τελείωσε`, `Cycle ${last?.n ?? ''} is finished`)}>
           {last &&
-            L(
-              `${fmtNum(last.solved)} puzzles σε ${duration(last.total_ms, isEl)} (${fmtNum(last.days)} ${last.days === 1 ? 'μέρα' : 'μέρες'}), ${Math.round((last.accuracy ?? 0) * 100)}% σωστά, ${fmtNum(lastMistakes)} λάθη${last.onTime ? ', μέσα στον στόχο' : ''}.`,
-              `${fmtNum(last.solved)} puzzles in ${duration(last.total_ms, isEl)} (${fmtNum(last.days)} days), ${Math.round((last.accuracy ?? 0) * 100)}% correct, ${fmtNum(lastMistakes)} mistakes${last.onTime ? ', within target' : ''}.`,
-            )}{' '}
+            `${[
+              puzzlesIn(last.solved, duration(last.total_ms, isEl), daysOf(last.days)),
+              L(`${Math.round((last.accuracy ?? 0) * 100)}% σωστά`, `${Math.round((last.accuracy ?? 0) * 100)}% correct`),
+              mistakesOf(lastMistakes),
+              ...(last.onTime ? [L('μέσα στον στόχο', 'within target')] : []),
+            ].join(', ')}.`}{' '}
           {rec.complete
             ? L('Επτά κύκλοι ή ένα σετ σε μία μέρα: τα μοτίβα είναι δικά σου. Φτιάξε νέο σετ.', 'Seven cycles or a set in one day: the patterns are yours. Make a new set.')
             : rest
@@ -426,15 +447,17 @@ export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, them
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => newCycle(mistakesOnly && lastMistakes > 0)}>
               {mistakesOnly && lastMistakes > 0
                 ? L(`Νέος κύκλος μόνο λαθών (${fmtNum(lastMistakes)})`, `New mistakes-only cycle (${fmtNum(lastMistakes)})`)
-                : L(`Νέος κύκλος (στόχος ${rec.nextTargetDays} ${rec.nextTargetDays === 1 ? 'μέρα' : 'μέρες'})`, `New cycle (target ${rec.nextTargetDays} days)`)}
+                : L(`Νέος κύκλος (στόχος ${daysOf(rec.nextTargetDays)})`, `New cycle (target ${daysOf(rec.nextTargetDays)})`)}
             </button>
           )}
           <button type="button" className="btn btn-secondary" onClick={() => setCreating('pgn')}>
             {L('Εισαγωγή από PGN', 'Import from PGN')}
           </button>
-          <button type="button" className="btn btn-secondary" onClick={() => setCreating('puzzles')}>
-            {L('Νέο σετ', 'New set')}
-          </button>
+          {onNew && (
+            <button type="button" className="btn btn-secondary" onClick={onNew}>
+              {L('Νέο σετ', 'New set')}
+            </button>
+          )}
         </div>
       </>,
     );
@@ -449,8 +472,11 @@ export function WoodpeckerView({ active, commandsRef, deckPref, onDeckPref, them
       commandsRef={commandsRef}
       tip={L('Γρήγορα αλλά σωστά: μετρά ο χρόνος του κύκλου.', 'Fast but correct: the cycle time counts.')}
       empty={<EmptyState icon={Bird} title={L('Ο κύκλος τελείωσε', 'The cycle is finished')} />}
-      onResult={() => setVersion((v) => v + 1)}
-      side={() => <CyclePanel set={set} sets={sets} onPick={onDeckPref} onNew={() => setCreating('puzzles')} onImportPgn={() => setCreating('pgn')} />}
+      onResult={(r) => {
+        if (r.cycle?.finished) setLastShown(r.cycle.cycle);
+        setVersion((v) => v + 1);
+      }}
+      side={() => <CyclePanel set={set} sets={sets} onPick={onDeckPref} onNew={onNew} onImportPgn={() => setCreating('pgn')} />}
     />
   );
 }

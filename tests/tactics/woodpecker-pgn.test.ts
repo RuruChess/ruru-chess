@@ -135,4 +135,35 @@ describe('Woodpecker PGN import and mistakes-only cycles', () => {
       t.close();
     }
   });
+
+  it('a small set is solved again and again: one day is the end only for a set that once took longer', () => {
+    const { t, svc } = makeTactics();
+    const DAY = 86_400_000;
+    type Set = { id: number; current: { id: number; next: string | null }; recommendation: { nextTargetDays: number; complete: boolean } };
+    /** Solves the current cycle, as if it had started so many days ago; the first `missed` puzzles go wrong. */
+    const solve = (id: number, days: number, missed = 0) => {
+      const cycle = (svc.woodpecker(id) as Set).current.id;
+      t.user.db.exec(`UPDATE cycle SET started = ${Date.now() - days * DAY + 3_600_000} WHERE id = ${cycle}`);
+      for (let k = 0, p = svc.woodpeckerNextId(id, cycle); p !== null; k++, p = svc.woodpeckerNextId(id, cycle)) svc.attempt({ id: puzzleKey(p), mode: 'woodpecker', win: k >= missed, ms: 1000, cycle });
+      return (svc.woodpecker(id) as Set).recommendation;
+    };
+    try {
+      const small = (svc.createWoodpeckerFromPgn({ name: 'Small', pgn: SAMPLE_PGN }) as Set).id;
+      for (let n = 1; n <= 6; n++) {
+        expect(solve(small, 1), `cycle ${n}`).toMatchObject({ complete: false, nextTargetDays: 1 });
+        svc.startCycle(small);
+      }
+      expect(solve(small, 1).complete).toBe(true);
+
+      const long = (svc.createWoodpeckerFromPgn({ name: 'Long', pgn: SAMPLE_PGN }) as Set).id;
+      expect(solve(long, 20, 2)).toMatchObject({ complete: false, nextTargetDays: 10 });
+      // a cycle of only the mistakes neither ends the set nor shortens the time of the next full one
+      svc.startCycle(long, undefined, true);
+      expect(solve(long, 1)).toMatchObject({ complete: false, nextTargetDays: 10 });
+      svc.startCycle(long);
+      expect(solve(long, 1).complete).toBe(true);
+    } finally {
+      t.close();
+    }
+  });
 });
