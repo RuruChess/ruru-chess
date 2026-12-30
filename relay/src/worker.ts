@@ -200,7 +200,7 @@ export default {
       if (text.length > SHARE_MAX_PGN + 2000) return json({ error: 'too large' }, 413);
       let body: { name?: unknown; pgn?: unknown; rules?: unknown } = {};
       try {
-        body = JSON.parse(text) as typeof body;
+        body = (JSON.parse(text) ?? {}) as typeof body;
       } catch {
         return json({ error: 'bad request' }, 400);
       }
@@ -219,7 +219,7 @@ export default {
       if (text.length > RACE_MAX_MSG) return json({ error: 'too large' }, 413);
       let body: { name?: unknown; level?: unknown; puzzles?: unknown; spare?: unknown } = {};
       try {
-        body = JSON.parse(text) as typeof body;
+        body = (JSON.parse(text) ?? {}) as typeof body;
       } catch {
         return json({ error: 'bad request' }, 400);
       }
@@ -247,7 +247,7 @@ export default {
       if (text.length > 1000) return json({ error: 'bad request' }, 400);
       let body: { name?: unknown; key?: unknown; accept?: unknown } = {};
       try {
-        body = JSON.parse(text) as typeof body;
+        body = (JSON.parse(text) ?? {}) as typeof body;
       } catch {
         return json({ error: 'bad request' }, 400);
       }
@@ -1443,6 +1443,7 @@ export class RaceRoom extends DurableObject<Env> {
     } catch {
       return;
     }
+    if (!m || typeof m !== 'object') return;
     const pid = (ws.deserializeAttachment() as RaceAttach | null)?.pid;
     if (!pid) return;
     if (m.t === 'ping') return this.send(ws, { t: 'pong' });
