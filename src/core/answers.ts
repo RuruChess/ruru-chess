@@ -11,6 +11,8 @@ import type { Pid } from './share.ts';
 
 /** Moves of a line that are sent and kept. */
 export const LINE_MAX = 16;
+/** Characters of what a player thought. */
+export const NOTE_MAX = 500;
 export const SHEET_ID = /^(quiz|race)-[a-z2-9]{8}-\d{1,15}$/;
 
 export interface SheetAnswer {
@@ -33,6 +35,8 @@ export interface SheetQuestion {
   /** race: the whole solution from the position */
   solution?: string[];
   answers: Record<Pid, SheetAnswer>;
+  /** quiz: what they thought, in their words, also without an answer; '' when they erased it */
+  notes?: Record<Pid, string>;
 }
 
 export interface AnswerSheet {
@@ -66,6 +70,9 @@ export function cleanLine(fen: string, line: unknown): string[] {
   return out;
 }
 
+/** What a player wrote, on one line. */
+export const cleanNote = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, NOTE_MAX) : '');
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const texts = (v: unknown, max: number, count: number): string[] | null =>
   Array.isArray(v) && v.length <= count && v.every((x) => typeof x === 'string' && x.length <= max) ? (v as string[]) : null;
@@ -87,7 +94,8 @@ export function cleanSheetQuestion(v: unknown): SheetQuestion | null {
   } catch {
     return null; // the position does not read
   }
-  return { fen: v.fen, text: v.text.slice(0, 400), options, right, ...(solution ? { solution } : {}), answers };
+  const notes = isObj(v.notes) ? Object.fromEntries(Object.entries(v.notes).slice(0, 200).map(([p, t]) => [p.slice(0, 40), cleanNote(t)])) : null;
+  return { fen: v.fen, text: v.text.slice(0, 400), options, right, ...(solution ? { solution } : {}), answers, ...(notes ? { notes } : {}) };
 }
 
 export function cleanSheet(v: unknown): AnswerSheet | null {
@@ -98,9 +106,9 @@ export function cleanSheet(v: unknown): AnswerSheet | null {
   return { id: v.id, kind: v.id.startsWith('quiz') ? 'quiz' : 'race', at: v.at as number, names, questions: questions as SheetQuestion[] };
 }
 
-/** Everyone who answered something, from most to fewest right answers, then by name. */
+/** Everyone who answered or wrote something, from most to fewest right answers, then by name. */
 export function sheetPlayers(s: AnswerSheet): Array<{ pid: Pid; name: string; right: number; answered: number }> {
-  const pids = [...new Set(s.questions.flatMap((q) => Object.keys(q.answers)))];
+  const pids = [...new Set(s.questions.flatMap((q) => [...Object.keys(q.answers), ...Object.keys(q.notes ?? {}).filter((p) => q.notes![p])]))];
   return pids
     .map((pid) => {
       const all = s.questions.flatMap((q) => q.answers[pid] ?? []);
@@ -154,8 +162,8 @@ export function sheetTime(at: number): string {
 }
 
 /**
- * One game for each question: the solution is the main line and every answer a variation, with who gave it and in how many
- * seconds in a comment at its end. Answers without moves are written before the first move.
+ * One game for each question: the solution is the main line and every answer a variation, with who gave it, in how many
+ * seconds and what they thought in a comment at its end. Answers without moves are written before the first move.
  */
 export function sheetPgn(s: AnswerSheet, w: SheetWords): string {
   const players = sheetPlayers(s);
@@ -183,10 +191,14 @@ export function sheetPgn(s: AnswerSheet, w: SheetWords): string {
       q.options.forEach((o, k) => note(g.root, `${LETTERS[k]}: ${o}${q.right.includes(String(k)) ? ` (${w.right})` : ''}`));
       for (const p of players) {
         const a = q.answers[p.pid];
-        if (!a) continue;
+        const thought = q.notes?.[p.pid] ? `: ${q.notes[p.pid]}` : '';
+        if (!a) {
+          if (thought) note(g.root, `${p.name}${thought}`);
+          continue;
+        }
         const pick = a.pick === undefined ? '' : `${LETTERS[a.pick]}, `;
         const end = add(a.line);
-        note(end, `${p.name} (${pick}${a.ok ? w.right : w.wrong}, ${seconds(a.ms)} s)`);
+        note(end, `${p.name} (${pick}${a.ok ? w.right : w.wrong}, ${seconds(a.ms)} s)${thought}`);
         if (!a.ok && s.kind === 'race' && !end.isRoot && !end.nags.length) end.nags = [2];
       }
       return writeGame(g);
@@ -213,7 +225,8 @@ export function sheetCsv(s: AnswerSheet, w: SheetWords, sep: string): string {
       p.right,
       ...s.questions.map((q) => {
         const a = q.answers[p.pid];
-        return a ? `${a.ok ? '✓' : '✗'} ${answerText(q, a)} (${seconds(a.ms)} s)`.replace('  ', ' ') : '';
+        const answer = a ? `${a.ok ? '✓' : '✗'} ${answerText(q, a)} (${seconds(a.ms)} s)`.replace('  ', ' ') : '';
+        return [answer, q.notes?.[p.pid]].filter(Boolean).join(': ');
       }),
     ]),
   );

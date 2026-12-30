@@ -114,6 +114,8 @@ export type ShareClientMsg =
   /** host asks everyone a question (quiz.ts) */
   | { t: 'ask'; q: QuizQuestion }
   | { t: 'answer'; n: number; a: string; line?: string[] }
+  /** what a player thought about question `n`, for the host only */
+  | { t: 'note'; n: number; text: string }
   /** host shows the right answer or the final standings, or closes the quiz */
   | { t: 'quiz'; to: 'shown' | 'over' | null }
   | { t: 'ping' };

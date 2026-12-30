@@ -2,10 +2,11 @@
  * Wise Owl («Σοφή κουκουβάγια»): in a shared analysis, the host asks everyone about a position. There are answers to pick
  * from, or a move to find on one's own board. The relay keeps the right answer, what each player answered and the clock.
  * The host sees each answer as it comes, with the line that was on the board of who gave it; the others see the right answer
- * when the host shows it, and never who answered what. A right answer earns feathers: the sooner, the more.
+ * when the host shows it, and never who answered what. A right answer earns feathers: the sooner, the more. Each player can
+ * also write what they thought, before or after the answer: only the host who asked reads it.
  */
 import { NULL_MOVE, Position } from './chess.ts';
-import { cleanLine, type SheetQuestion } from './answers.ts';
+import { cleanLine, cleanNote, type SheetQuestion } from './answers.ts';
 import type { GameNode } from './game.ts';
 import { qualityNag } from './nag.ts';
 import { legalUci, standardUci } from './puzzle.ts';
@@ -48,7 +49,11 @@ export interface Quiz {
   started: number;
   /** when the first question was asked */
   since: number;
+  /** who asked it: the notes are for them, also when somebody else becomes the host */
+  by?: Pid;
   answers: Record<Pid, QuizAnswer>;
+  /** what each player thought, in their words; '' when they erased it */
+  notes?: Record<Pid, string>;
   /** feathers from the questions whose answer was shown */
   scores: Record<Pid, number>;
 }
@@ -66,6 +71,8 @@ export interface QuizView {
   left: number;
   answered: Pid[];
   mine?: string;
+  /** what they wrote themselves */
+  note?: string;
   scores: Record<Pid, number>;
   // only after the answer was shown
   right?: string[];
@@ -75,6 +82,8 @@ export interface QuizView {
   won?: Record<Pid, number>;
   /** who answered what: only for the host, who has it (and `right`) from the start */
   who?: Record<Pid, QuizAnswer>;
+  /** what everyone thought: only for the host who asked */
+  notes?: Record<Pid, string>;
 }
 
 const clean = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -134,9 +143,9 @@ export function answersFor(from: string, options: readonly string[], right: read
 }
 
 /** The next question (after the final standings: a new quiz from the start). */
-export function askQuiz(prev: Quiz | null, q: QuizQuestion, now: number): Quiz {
+export function askQuiz(prev: Quiz | null, q: QuizQuestion, now: number, by: Pid = 'h'): Quiz {
   const goesOn = prev && prev.phase !== 'over';
-  return { n: goesOn ? prev.n + 1 : 1, q, phase: 'open', started: now, since: goesOn ? prev.since : now, answers: {}, scores: goesOn ? prev.scores : {} };
+  return { n: goesOn ? prev.n + 1 : 1, q, phase: 'open', started: now, since: goesOn ? prev.since : now, by, answers: {}, scores: goesOn ? prev.scores : {} };
 }
 
 const leftOf = (z: Quiz, now: number): number => (z.q.seconds ? Math.max(0, z.q.seconds * 1000 - (now - z.started)) : 0);
@@ -151,6 +160,13 @@ export function answerQuiz(z: Quiz, pid: Pid, a: unknown, players: readonly Pid[
   const kept = line.length && (z.q.options.length || line[0] === a);
   const answers = { ...z.answers, [pid]: { a, ms: now - z.started, ...(kept ? { line } : {}) } };
   return { ...z, answers, phase: players.every((p) => answers[p]) ? 'closed' : 'open' };
+}
+
+/** Someone's note about the question, also after the answer; `null` when nothing changes. */
+export function noteQuiz(z: Quiz, pid: Pid, text: unknown): Quiz | null {
+  if (z.phase === 'over' || typeof text !== 'string') return null;
+  const note = cleanNote(text);
+  return note === (z.notes?.[pid] ?? '') ? null : { ...z, notes: { ...z.notes, [pid]: note } };
 }
 
 function isRight(q: Pick<QuizQuestion, 'fen' | 'options' | 'right'>, a: string): boolean {
@@ -182,8 +198,8 @@ export function showQuiz(z: Quiz): Quiz {
 export function quizView(z: Quiz, pid: Pid, host: Pid, now: number): QuizView {
   const { fen, text, options, seconds } = z.q;
   const phase = phaseOf(z, now);
-  const view: QuizView = { n: z.n, since: z.since, phase, fen, text, options, seconds, left: phase === 'open' ? leftOf(z, now) : 0, answered: Object.keys(z.answers), mine: z.answers[pid]?.a, scores: z.scores };
-  if (pid === host) Object.assign(view, { right: z.q.right, who: z.answers });
+  const view: QuizView = { n: z.n, since: z.since, phase, fen, text, options, seconds, left: phase === 'open' ? leftOf(z, now) : 0, answered: Object.keys(z.answers), mine: z.answers[pid]?.a, note: z.notes?.[pid], scores: z.scores };
+  if (pid === host) Object.assign(view, { right: z.q.right, who: z.answers, ...(z.by === pid ? { notes: z.notes } : {}) });
   if (phase !== 'shown') return view;
   const counts: Record<string, number> = {};
   for (const { a } of Object.values(z.answers)) counts[a] = (counts[a] ?? 0) + 1;
@@ -195,16 +211,16 @@ export function quizView(z: Quiz, pid: Pid, host: Pid, now: number): QuizView {
   };
 }
 
-/** The question for the host's answer sheet; `null` for the others, and until someone answers or the answer is shown. */
+/** The question for the host's answer sheet; `null` for the others, and until someone answers, writes or the answer is shown. */
 export function quizSheetQuestion(v: QuizView): SheetQuestion | null {
-  const { fen, text, options, right, who, phase } = v;
-  if (!who || !right || (phase === 'open' && !Object.keys(who).length)) return null;
+  const { fen, text, options, right, who, notes, phase } = v;
+  if (!who || !right || (phase === 'open' && !Object.keys(who).length && !notes)) return null;
   const q = { fen, text, options, right };
   const answers = Object.entries(who).map(([pid, { a, ms, line }]) => {
     const ok = isRight(q, a);
     return [pid, options.length ? { ok, ms, pick: Number(a), line: line ?? [] } : { ok, ms, line: line ?? [a] }];
   });
-  return { ...q, answers: Object.fromEntries(answers) };
+  return { ...q, answers: Object.fromEntries(answers), ...(notes ? { notes } : {}) };
 }
 
 /** Players from most to fewest feathers; the same place for the same number. */

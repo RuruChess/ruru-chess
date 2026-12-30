@@ -238,7 +238,7 @@ function Lobby({ onOpen }: { onOpen: (id: GameId) => void }) {
             <span className="game-hero-tags">
               <span className="owl-score">
                 <Feather className="ic ic-sm" aria-hidden />
-                {L('Βλέπεις τι απάντησε ο καθένας', 'You see what each one answered')}
+                {L('Βλέπεις τι απάντησε και τι σκέφτηκε ο καθένας', 'You see what each one answered and thought')}
               </span>
             </span>
           </span>

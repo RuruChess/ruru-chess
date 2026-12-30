@@ -43,7 +43,7 @@ export class AnswerStore {
     return r.value;
   }
 
-  /** Adds what is new: `questions` by their place in the sheet. An answer that is already there stays. */
+  /** Adds what is new: `questions` by their place in the sheet. An answer that is already there stays; a note may change. */
   add(id: string, body: { at?: unknown; names?: unknown; questions?: unknown }): void {
     const file = this.file(id);
     const had = readSafe(file, cleanSheet);
@@ -54,7 +54,8 @@ export class AnswerStore {
       const q = cleanSheetQuestion(raw);
       if (!q || !/^\d{1,3}$/.test(i)) throw new HttpError(400, 'BAD_INPUT');
       const was = questions[Number(i)];
-      questions[Number(i)] = was?.fen === q.fen ? { ...q, answers: { ...q.answers, ...was.answers } } : q;
+      const notes = { ...was?.notes, ...q.notes };
+      questions[Number(i)] = was?.fen === q.fen ? { ...q, answers: { ...q.answers, ...was.answers }, ...(Object.keys(notes).length ? { notes } : {}) } : q;
     }
     // (a question that was passed over with no answers was never sent)
     for (let i = 0; i < questions.length; i++) questions[i] ??= { fen: START_FEN, text: '', options: [], right: [], answers: {} };

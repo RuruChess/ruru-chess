@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { answerText, cleanLine, cleanSheet, sheetCsv, sheetPgn, sheetPlayers, LINE_MAX, type AnswerSheet, type SheetWords } from '../src/core/answers.ts';
 import { parseGames } from '../src/core/pgn.ts';
-import { answerQuiz, askQuiz, quizSheetQuestion, quizView, showQuiz } from '../src/core/quiz.ts';
+import { answerQuiz, askQuiz, noteQuiz, quizSheetQuestion, quizView, showQuiz } from '../src/core/quiz.ts';
 import { createRaceState, joinRace, raceAnswer, raceSheet, recordRaceMiss, startRace, type RacePuzzle } from '../src/core/race.ts';
 import { AnswerStore } from '../src/server/answers.ts';
 
@@ -56,6 +56,28 @@ describe('Φύλλο απαντήσεων', () => {
     const next = showQuiz(askQuiz(showQuiz(z), { fen: MATE, text: 'x', options: ['a', 'b'], right: ['1'], seconds: 0 }, 9000));
     const v = quizView(next, 'h', 'h', 9000);
     expect([v.n, v.since, quizSheetQuestion(v)?.answers]).toEqual([2, 1000, {}]);
+  });
+
+  it('ό,τι έγραψε ο καθένας μένει στο φύλλο, στο PGN και στον πίνακα, και χωρίς απάντηση', () => {
+    const z = noteQuiz(askQuiz(null, { fen: MATE, text: '', options: [], right: ['h5f7'], seconds: 30 }, 1000), 'g2', 'I did not see it')!;
+    // the host reads it before anybody answers
+    expect(quizSheetQuestion(quizView(z, 'h', 'h', 1000))).toMatchObject({ answers: {}, notes: { g2: 'I did not see it' } });
+    const s = sheet();
+    s.questions[0].notes = { g1: 'Bishop and queen on f7 } 1. e4', g3: '' };
+    s.questions[1].notes = { g3: '=1+1', g2: 'Black; more pieces' };
+    expect(cleanSheet(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(cleanSheet({ ...s, questions: [{ ...s.questions[0], notes: { g1: 5, g2: ' a \n b ' } }] })?.questions[0].notes).toEqual({ g1: '', g2: 'a b' });
+    const [one, two] = parseGames(sheetPgn(s, W)).map((r) => r.game);
+    expect(one.mainline().map((n) => `${n.san} ${n.comment}`)).toEqual(['Qxf7# Anna (right, 8.1 s): Bishop and queen on f7 ) 1. e4']);
+    expect(two.root.comment).toBe('Who is better? · A: White (right) · B: Black · Anna (A, right, 3.0 s) · Chloe; B: =1+1');
+    expect(two.mainline()[0].comment).toBe('=HYPERLINK("x") (B, wrong, 4.0 s): Black; more pieces');
+    const lines = sheetCsv(s, W, ';').split('\r\n');
+    expect(lines[1]).toBe('Anna;2;✓ Qxf7# (8.1 s): Bishop and queen on f7 } 1. e4;✓ A (3.0 s)');
+    expect(lines.find((l) => l.includes('Chloe'))).toMatch(/;'=1\+1$/);
+    expect(lines.find((l) => l.includes('HYPERLINK'))).toMatch(/;"✗ B Nc3 \(4\.0 s\): Black; more pieces"$/);
+    // someone who only wrote is in the sheet too, someone who erased it is not
+    s.questions = [{ ...s.questions[0], answers: {}, notes: { g1: '', g2: 'x' } }];
+    expect(sheetPlayers(s)).toEqual([{ pid: 'g2', name: '=HYPERLINK("x")', right: 0, answered: 0 }]);
   });
 
   it('Νυχτερινή πτήση: το λάθος με τις κινήσεις του, η πρώτη προσπάθεια μετράει, μαζί οι εφεδρικές που χρειάστηκαν', () => {
@@ -118,6 +140,12 @@ describe('Φύλλα απαντήσεων στον υπολογιστή', () => 
     expect(s.questions.map((x) => Object.keys(x.answers).sort())).toEqual([['g1', 'g2', 'g3'], [], ['g1', 'g2']]);
     expect(s.names).toEqual(names);
     expect(store.list()).toEqual([{ id, kind: 'quiz', at, players: 3, questions: 3 }]);
+    // an answer is final, what they thought may change
+    store.add(id, { at, names, questions: { 0: { ...q, answers: {}, notes: { g1: 'first', g2: 'b' } } } });
+    store.add(id, { at, names, questions: { 0: { ...q, answers: { g1: { ...g1, ok: false } }, notes: { g1: 'second' } } } });
+    store.add(id, { at, names, questions: { 0: { ...q, answers: {}, notes: { g2: '' } } } });
+    expect(store.get(id).questions[0]).toMatchObject({ answers: { g1: { ok: true } }, notes: { g1: 'second', g2: '' } });
+    expect(store.get(id).questions[2].notes).toBeUndefined();
     store.remove(id);
     expect(store.list()).toEqual([]);
     expect(() => store.get(id)).toThrow('NOT_FOUND');

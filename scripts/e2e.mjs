@@ -899,7 +899,7 @@ async function main() {
     await ok('POST', `/api/answers/${id}`, {
       at: 1760000000000,
       names: { g1: 'Άννα', g2: 'Βασίλης' },
-      questions: { 0: { ...mate, answers: { g1: { ok: true, ms: 4200, line: ['a1a8'] }, g2: { ok: false, ms: 9000, line: ['a1a7', 'g8f8', 'a7a8'] } } } },
+      questions: { 0: { ...mate, answers: { g1: { ok: true, ms: 4200, line: ['a1a8'] }, g2: { ok: false, ms: 9000, line: ['a1a7', 'g8f8', 'a7a8'] } }, notes: { g2: 'Κοίταξα μόνο το a7' } } },
     });
     await page.reload();
     await page.getByRole('button', { name: 'Νέα βάση' }).waitFor();
@@ -910,6 +910,7 @@ async function main() {
     await sheet.getByRole('row', { name: /Βασίλης.*0\/1/ }).getByRole('button', { name: 'Λάθος' }).click();
     const placed = (white) => sheet.locator(`svg.board[aria-label*="${white}"]`).waitFor();
     await placed('R4k2/5ppp');
+    await sheet.locator('.ans-note', { hasText: 'Κοίταξα μόνο το a7' }).waitFor();
     await page.keyboard.press('ArrowLeft');
     await placed('5k2/R4ppp');
     await page.route('**/api/open-folder', (route) => route.fulfill({ json: { ok: true } })); // (no window of Explorer in a test)
@@ -918,7 +919,7 @@ async function main() {
     await page.unroute('**/api/open-folder');
     const dir = path.join(docs, 'Ruru', 'Answers');
     const csv = fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('.csv'))), 'utf8');
-    assert(/Βασίλης[;,]0[;,]✗ Ra7 Kf8 Ra8\+ \(9\.0 s\)/.test(csv), `λάθος πίνακας: ${csv}`);
+    assert(/Βασίλης[;,]0[;,]✗ Ra7 Kf8 Ra8\+ \(9\.0 s\): Κοίταξα μόνο το a7/.test(csv), `λάθος πίνακας: ${csv}`);
     await sheet.getByRole('button', { name: 'Άνοιγμα ως βάση' }).click();
     await win().getByText('1 σωστοί από 2').first().waitFor();
     await tabClose().click();

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { START_FEN } from '../src/core/chess.ts';
 import { parseGames } from '../src/core/pgn.ts';
-import { answerQuiz, answersFor, askQuiz, cleanQuestion, nextMove, quizView, showQuiz, standings, type Quiz, type QuizQuestion } from '../src/core/quiz.ts';
+import { answerQuiz, answersFor, askQuiz, cleanQuestion, nextMove, noteQuiz, quizView, showQuiz, standings, type Quiz, type QuizQuestion } from '../src/core/quiz.ts';
 
 const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
 const choice: QuizQuestion = { fen: FEN, text: '', options: ['Qxf7#', 'd3', 'Nf3', 'Nc3'], right: ['0'], seconds: 20 };
@@ -98,6 +98,30 @@ describe('Σοφή κουκουβάγια', () => {
   it('ερώτηση που αντικαταστάθηκε πριν δειχτεί η απάντηση δεν δίνει φτερά', () => {
     const z = answer(askQuiz(null, choice, T), 'g1', '0', T);
     expect(askQuiz(z, find, T + 5).scores).toEqual({});
+  });
+
+  it('ό,τι σκέφτηκε ο παίκτης το διαβάζει μόνο ο οικοδεσπότης που ρώτησε, και γράφεται ως την τελική κατάταξη', () => {
+    let z = noteQuiz(askQuiz(null, choice, T), 'g1', '  The f7 pawn\n is weak ')!;
+    expect(noteQuiz(z, 'g1', 'The f7  pawn is weak')).toBeNull(); // nothing new
+    expect(quizView(z, 'h', 'h', T)).toMatchObject({ notes: { g1: 'The f7 pawn is weak' }, note: undefined, answered: [] });
+    expect(quizView(z, 'g1', 'h', T)).toMatchObject({ note: 'The f7 pawn is weak' });
+    for (const pid of ['g1', 'g2']) expect(quizView(z, pid, 'h', T).notes).toBeUndefined();
+    expect(JSON.stringify(quizView(z, 'g2', 'h', T))).not.toContain('pawn');
+    // the teacher left and a player became the host: the notes were not for them
+    expect(quizView(z, 'g2', 'g2', T).who).toEqual({});
+    expect(JSON.stringify(quizView(z, 'g2', 'g2', T))).not.toContain('pawn');
+    // after the answer, after the time and after the solution
+    z = noteQuiz(answer(z, 'g1', '0', T + 1000), 'g1', 'x'.repeat(900))!;
+    expect(z.notes!.g1).toHaveLength(500);
+    z = noteQuiz(showQuiz(z), 'g2', 'No time')!;
+    expect(Object.keys(z.answers)).toEqual(['g1']);
+    expect(z.scores).toEqual({ g1: 10 });
+    expect(noteQuiz(z, 'g2', '')?.notes?.g2).toBe('');
+    expect(noteQuiz(z, 'g3', ' ')).toBeNull();
+    for (const bad of [5, null, undefined, { a: 1 }]) expect(noteQuiz(z, 'g2', bad)).toBeNull();
+    expect(noteQuiz({ ...z, phase: 'over' }, 'g2', 'late')).toBeNull();
+    // the next question starts with none
+    expect(askQuiz(z, find, T).notes).toBeUndefined();
   });
 
   it('σε άλλη θέση φεύγουν οι κινήσεις της παλιάς, μένουν τα λόγια, και η σωστή κίνηση δεν είναι πάντα πρώτη', () => {

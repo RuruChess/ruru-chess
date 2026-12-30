@@ -1,14 +1,15 @@
 /**
  * Wise Owl («Σοφή κουκουβάγια»): the question of the host on everyone's screen. Each player has a board of their own to try
- * moves on, with no engine. Nobody else sees it; the line that is on it goes to the host with the answer. The host can have
- * the answers on their screen as they come. Rules in `core/quiz.ts`; the relay holds the answers and the clock.
+ * moves on, with no engine. Nobody else sees it; the line that is on it goes to the host with the answer, and so does what
+ * the player writes about it. The host can have the answers on their screen as they come. Rules in `core/quiz.ts`; the relay
+ * holds the answers and the clock.
  */
-import { useEffect, useState } from 'react';
-import { Check, ChevronLeft, Copy, ExternalLink, Eye, Feather, FlipVertical2, ListChecks, Minus, RotateCcw, SkipForward, Trophy, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronLeft, Copy, ExternalLink, Eye, Feather, FlipVertical2, ListChecks, MessageSquareText, Minus, RotateCcw, SkipForward, Trophy, X } from 'lucide-react';
 import { Position, moveFrom, moveTo } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { legalUci } from '../../core/puzzle.ts';
-import { LINE_MAX } from '../../core/answers.ts';
+import { LINE_MAX, NOTE_MAX, cleanNote } from '../../core/answers.ts';
 import { FEATHERS, quizSheetQuestion, standings } from '../../core/quiz.ts';
 import type { Pid } from '../../core/share.ts';
 import { Board } from '../components/Board.tsx';
@@ -180,7 +181,8 @@ function Question({
   const players = conn.presence.online.filter((p) => p !== host);
   const name = (p: Pid) => conn.presence.names[p] ?? p;
   const { answers = {}, ...asked } = quizSheetQuestion(quiz) ?? { fen: quiz.fen, text: '', options, right: [] };
-  const everyone = [...new Set([...Object.keys(answers), ...players])].map((p) => ({ pid: p, name: name(p) }));
+  const wrote = Object.keys(quiz.notes ?? {}).filter((p) => quiz.notes![p]);
+  const everyone = [...new Set([...Object.keys(answers), ...wrote, ...players])].map((p) => ({ pid: p, name: name(p) }));
   const first = trial.line[0];
   const mood: Mood = phase === 'over' ? 'proud' : shown ? (isHost || won ? 'happy' : 'surprised') : 'calm';
 
@@ -274,7 +276,7 @@ function Question({
 
         <aside className="quiz-side">
           {options.length > 0 ? (
-            <div className="quiz-options">
+            <div className={`quiz-options${options.every((o) => o.length <= 8) ? ' is-short' : ''}`}>
               {options.map((text, i) => {
                 const a = String(i);
                 const n = quiz.counts?.[a] ?? 0;
@@ -335,6 +337,8 @@ function Question({
               ) : null}
             </p>
           )}
+
+          {!isHost && <Thoughts conn={conn} quiz={quiz} />}
 
           {isHost && seeAll && everyone.length > 0 ? (
             <AnswerRows
@@ -421,6 +425,12 @@ function Question({
               >
                 <ListChecks className="ic" aria-hidden />
                 {L('Απαντήσεις', 'Answers')}
+                {wrote.length > 0 && (
+                  <span className="quiz-wrote tnum" title={Lv('Σκέψεις: {n}', 'Thoughts: {n}', { n: wrote.length })}>
+                    <MessageSquareText className="ic ic-sm" aria-hidden />
+                    {wrote.length}
+                  </span>
+                )}
               </button>
             )}
             <span className="quiz-spacer" />
@@ -429,6 +439,56 @@ function Question({
         </aside>
       </div>
     </Stage>
+  );
+}
+
+/**
+ * What the player thought, in their words: only the host reads it. It goes out by itself, so nothing is lost when the
+ * question changes. The field stays in its place from one question to the next: who is still typing must not find
+ * themselves pressing the letters of the answers.
+ */
+function Thoughts({ conn, quiz }: { conn: ShareConn; quiz: LiveQuiz }) {
+  const [typed, setTyped] = useState({ n: 0, text: '' });
+  const kept = quiz.note ?? '';
+  const text = typed.n === quiz.n ? typed.text : kept;
+  const waits = cleanNote(text) !== kept;
+  const push = () => waits && conn.send({ t: 'note', n: quiz.n, text });
+  const pushRef = useRef(push);
+  pushRef.current = push;
+  useEffect(() => {
+    if (!waits || conn.status !== 'open') return;
+    const t = setTimeout(() => pushRef.current(), 700);
+    return () => clearTimeout(t);
+  }, [text, waits, conn.status]);
+  return (
+    <label className="quiz-note">
+      <Owl pid={conn.pid ?? ''} host={conn.host} mood={kept && !waits ? 'happy' : 'think'} />
+      <span className="quiz-bubble">
+        <span>
+          <b>{L('Τι σκέφτηκες;', 'What did you think?')}</b>
+          {kept && !waits && (
+            <small>
+              <Check className="ic ic-sm" aria-hidden />
+              {L('Στάλθηκε', 'Sent')}
+            </small>
+          )}
+        </span>
+        <textarea
+          rows={2}
+          maxLength={NOTE_MAX}
+          enterKeyHint="done"
+          placeholder={L('Αν θέλεις. Το βλέπει μόνο ο οικοδεσπότης.', 'If you like. Only the host sees it.')}
+          value={text}
+          onChange={(e) => setTyped({ n: quiz.n, text: e.target.value })}
+          onBlur={push}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            e.currentTarget.blur();
+          }}
+        />
+      </span>
+    </label>
   );
 }
 

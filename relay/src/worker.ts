@@ -71,7 +71,7 @@ import {
   type VoiceState,
 } from '../../src/core/share.ts';
 import { PGN_MIME, readCapped } from '../../src/core/pgnFile.ts';
-import { answerQuiz, askQuiz, cleanQuestion, quizView, showQuiz, type Quiz } from '../../src/core/quiz.ts';
+import { answerQuiz, askQuiz, cleanQuestion, noteQuiz, quizView, showQuiz, type Quiz } from '../../src/core/quiz.ts';
 import {
   RACE_LOG_MAX,
   RACE_MAX_PLAYERS,
@@ -971,14 +971,14 @@ export class AnalysisRoom extends DurableObject<Env> {
     }
   }
 
-  /** Everyone gets the question as they may see it. */
-  private async setQuiz(quiz: Quiz | null): Promise<void> {
+  /** Everyone gets the question as they may see it. `only`: nothing changed for the others. */
+  private async setQuiz(quiz: Quiz | null, only?: Pid[]): Promise<void> {
     this.quiz = quiz;
     await this.save({ quiz: true });
     const now = Date.now();
     for (const w of this.open()) {
       const a = w.deserializeAttachment() as ShareAttach | null;
-      if (a) this.send(w, { t: 'quiz', quiz: quiz && quizView(quiz, a.pid, this.hostPid(), now) });
+      if (a && (!only || only.includes(a.pid))) this.send(w, { t: 'quiz', quiz: quiz && quizView(quiz, a.pid, this.hostPid(), now) });
     }
   }
 
@@ -1213,7 +1213,7 @@ export class AnalysisRoom extends DurableObject<Env> {
         if (!q) return;
         this.engine = null;
         this.broadcast({ t: 'engine', info: null }, ws);
-        await this.setQuiz(askQuiz(this.quiz, q, Date.now()));
+        await this.setQuiz(askQuiz(this.quiz, q, Date.now(), at.pid));
         return;
       }
       case 'answer': {
@@ -1221,6 +1221,12 @@ export class AnalysisRoom extends DurableObject<Env> {
         const players = this.presence().online.filter((p) => p !== host);
         const next = answerQuiz(this.quiz, at.pid, m.a, players, Date.now(), m.line);
         if (next) await this.setQuiz(next);
+        return;
+      }
+      case 'note': {
+        if (isHost || !this.quiz || m.n !== this.quiz.n) return;
+        const next = noteQuiz(this.quiz, at.pid, m.text);
+        if (next) await this.setQuiz(next, [host, at.pid]);
         return;
       }
       case 'quiz': {

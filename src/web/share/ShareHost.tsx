@@ -506,7 +506,7 @@ function ShareLive({
   const sheet = useMemo(() => {
     const q = isHost && quiz ? quizSheetQuestion(quiz) : null;
     if (!quiz || !q) return null;
-    const names = Object.fromEntries(Object.keys(q.answers).map((p) => [p, presence.names[p] ?? p]));
+    const names = Object.fromEntries(Object.keys({ ...q.answers, ...q.notes }).map((p) => [p, presence.names[p] ?? p]));
     return { id: `quiz-${room.id}-${quiz.since}`, at: quiz.since, names, questions: { [quiz.n - 1]: q } };
   }, [quiz, isHost, presence.names, room.id]);
   useKeepSheet(sheet);

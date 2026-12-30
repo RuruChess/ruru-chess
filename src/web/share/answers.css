@@ -75,6 +75,18 @@
   color: var(--text-2);
   font-size: 12.5px;
 }
+/* what they thought: a bubble below their answer */
+.ans-note {
+  width: fit-content;
+  max-width: calc(100% - 38px);
+  margin: 5px 0 9px 38px;
+  padding: 7px 13px;
+  border-radius: 4px 14px 14px;
+  background: var(--accent-soft);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 
 /* ---- the sheet: a table of players and questions, and below it one question ---- */
 .ans-scroll {
@@ -161,6 +173,19 @@
 }
 .ans-grid td button[aria-pressed='true'] {
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+.ans-grid button.has-note {
+  position: relative;
+}
+.ans-grid button.has-note:not(.is-none)::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 .ans-grid button.is-ok[aria-pressed='true'] {
   background: var(--ok-soft);

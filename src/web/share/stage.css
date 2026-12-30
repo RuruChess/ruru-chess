@@ -394,12 +394,120 @@ body > .stage-float {
   color: var(--text-2);
 }
 
+.quiz-say:empty {
+  min-height: 0;
+  margin-top: -14px;
+}
+
 .quiz-say.is-ok {
   color: var(--ok-text);
 }
 
 .quiz-say.is-bad {
   color: var(--danger-text);
+}
+
+/* ---- what the player thought: a bubble beside their owl ---- */
+.quiz-note {
+  display: flex;
+  align-items: flex-end;
+  gap: 13px;
+}
+
+.quiz-note .stage-owl {
+  width: 46px;
+  height: 46px;
+}
+
+.quiz-bubble {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 9px 13px 8px;
+  border: 1px solid var(--border);
+  border-radius: 16px 16px 16px 5px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+
+/* two small bubbles on the way from the owl */
+.quiz-bubble::before,
+.quiz-bubble::after {
+  content: '';
+  position: absolute;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel);
+}
+
+.quiz-bubble::before {
+  left: -8px;
+  bottom: 12px;
+  width: 9px;
+  height: 9px;
+}
+
+.quiz-bubble::after {
+  left: -14px;
+  bottom: 7px;
+  width: 5px;
+  height: 5px;
+}
+
+.quiz-bubble:focus-within,
+.quiz-bubble:focus-within::before,
+.quiz-bubble:focus-within::after {
+  border-color: var(--accent);
+}
+
+.quiz-bubble > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 14px;
+}
+
+.quiz-bubble b {
+  font-weight: var(--fw-semibold);
+}
+
+.quiz-bubble small {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ok-text);
+  font-size: 12.5px;
+}
+
+.quiz-bubble textarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 200px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
+
+/* (the whole bubble shows that it has the cursor) */
+.quiz-bubble textarea:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.quiz-wrote {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent-text);
 }
 
 /* ---- waiting participants ---- */
@@ -818,11 +926,19 @@ body > .stage-float {
     padding: 12px;
     gap: 16px;
   }
+  /* (a phone zooms in when the letters of a field are smaller) */
+  .quiz-bubble textarea {
+    font-size: 16px;
+  }
 }
 
 @media (max-width: 640px) {
-  .quiz-options {
+  .quiz-options:not(.is-short) {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .is-short .quiz-option {
+    gap: 7px;
+    padding: 10px 7px;
   }
   .quiz-ask-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -830,6 +946,12 @@ body > .stage-float {
   .quiz-ask-b {
     width: min(240px, 100%);
     margin: 0 auto;
+  }
+}
+
+@media (max-width: 359px) {
+  .quiz-options {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

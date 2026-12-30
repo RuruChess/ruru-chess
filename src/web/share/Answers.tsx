@@ -1,6 +1,7 @@
 /**
- * What everyone answered to a question, for the host only: right or wrong, the answer with the moves they played, and the
- * time. A click puts the moves on the board. Used live in a quiz and in the answer sheet (answers/SheetDialog.tsx).
+ * What everyone answered to a question, for the host only: right or wrong, the answer with the moves they played, the time,
+ * and what they wrote about it. A click puts the moves on the board. Used live in a quiz and in the answer sheet
+ * (answers/SheetDialog.tsx).
  */
 import { Check, X } from 'lucide-react';
 import { seconds, type SheetQuestion } from '../../core/answers.ts';
@@ -46,6 +47,7 @@ export function AnswerRows({
               <span className="ans-line">{a ? lineText(q.fen, lineSan(q.fen, a.line)) : live ? '…' : L('Δεν απάντησε', 'No answer')}</span>
               {a && <span className="ans-time tnum">{seconds(a.ms).replace('.', decimalSep())}″</span>}
             </button>
+            {q.notes?.[pid] && <p className="ans-note">{q.notes[pid]}</p>}
           </li>
         );
       })}

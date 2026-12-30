@@ -77,6 +77,19 @@ async function quiz() {
   const leaks = [a, a2, b, c].flatMap((x) => x.msgs).filter((m) => (m.t === 'quiz' || m.t === 'init') && m.quiz && (m.quiz.right || m.quiz.counts || m.quiz.who || m.quiz.won));
   ok(!leaks.length && ![a, b, c].some((x) => x.msgs.some((m) => m.t === 'engine' && m.info?.depth === 22)), 'τίποτα δεν διέρρευσε πριν από την απάντηση', leaks);
 
+  // what a player thought: the host reads it as it is written, and only the host
+  a.send({ t: 'note', n: 1, text: '  The secret\n thought ' });
+  ok((await h.until('quiz', (m) => m.quiz.notes?.[a.pid]))?.quiz.notes[a.pid] === 'The secret thought', 'ο οικοδεσπότης διαβάζει τι σκέφτηκε', h.get('quiz'));
+  ok((await a.until('quiz', (m) => m.quiz.note))?.quiz.note === 'The secret thought', 'όποιος το έγραψε το βρίσκει', a.get('quiz'));
+  h.send({ t: 'note', n: 1, text: 'from the host' });
+  b.send({ t: 'note', n: 2, text: 'for another question' });
+  b.send({ t: 'note', n: 1, text: { toString: 5 } });
+  b.send({ t: 'note', n: 1, text: 'x'.repeat(5000) });
+  ok((await h.until('quiz', (m) => m.quiz.notes?.[b.pid]))?.quiz.notes[b.pid].length === 500 && !h.get('quiz').quiz.notes.h, 'το πολύ μακρύ κείμενο κόβεται', h.get('quiz').quiz.notes);
+  await sleep(150);
+  const read = [b, c].flatMap((x) => x.msgs).filter((m) => JSON.stringify(m).includes('secret') || m.quiz?.notes);
+  ok(!read.length, 'κανείς άλλος δεν διαβάζει τι σκέφτηκε', read);
+
   a.send({ t: 'quiz', to: 'shown' });
   await sleep(150);
   ok(b.get('quiz').quiz.phase === 'closed', 'μόνο ο οικοδεσπότης δείχνει την απάντηση');

@@ -3,7 +3,7 @@
  * kept on this computer by `useKeepSheet` while the game runs. It can become a database, or files for other programs.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Database, FolderDown, Trash2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Database, FolderDown, MessageSquareText, Trash2, X } from 'lucide-react';
 import { answerText, optionMove, rightMoves, sheetCsv, sheetPgn, sheetPlayers, sheetTime, type AnswerSheet, type SheetQuestion, type SheetWords } from '../../core/answers.ts';
 import { Position, moveFrom, moveTo } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
@@ -24,6 +24,8 @@ export const sheetWhen = (at: number) => new Date(at).toLocaleString(language(),
 /** Sends what is new in the sheet of a game the user hosts to the server of this computer. */
 export function useKeepSheet(s: Pick<AnswerSheet, 'id' | 'at' | 'names'> & { questions: Record<number, SheetQuestion> } | null) {
   const sent = useRef<{ id: string; q: Record<string, string> }>({ id: '', q: {} });
+  // one at a time: a note that changed must not be overtaken by the one before it
+  const last = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     if (!s) return;
     if (sent.current.id !== s.id) sent.current = { id: s.id, q: {} };
@@ -31,10 +33,12 @@ export function useKeepSheet(s: Pick<AnswerSheet, 'id' | 'at' | 'names'> & { que
     const fresh = Object.entries(s.questions).filter(([i, x]) => q[i] !== JSON.stringify(x));
     if (!fresh.length) return;
     for (const [i, x] of fresh) q[i] = JSON.stringify(x);
-    api.post(`/api/answers/${s.id}`, { at: s.at, names: s.names, questions: Object.fromEntries(fresh) }).catch((e) => {
-      for (const [i] of fresh) delete q[i];
-      reportError(e);
-    });
+    last.current = last.current
+      .then(() => api.post(`/api/answers/${s.id}`, { at: s.at, names: s.names, questions: Object.fromEntries(fresh) }))
+      .catch((e) => {
+        for (const [i] of fresh) delete q[i];
+        reportError(e);
+      });
   }, [s]);
 }
 
@@ -105,7 +109,7 @@ export function SheetDialog({ id, sheet: live, onClose, onDeleted }: { id: strin
       onClose={onClose}
       width={1040}
       footer={
-        s?.questions.some((q) => Object.keys(q.answers).length) && (
+        s && sheetPlayers(s).length > 0 && (
           <>
             {onDeleted && (
               <button type="button" className="btn btn-ghost" style={{ marginRight: 'auto' }} onClick={() => void remove()}>
@@ -197,13 +201,19 @@ function Sheet({ s }: { s: AnswerSheet }) {
                 </th>
                 {s.questions.map((x, i) => {
                   const a = x.answers[p.pid];
+                  const note = x.notes?.[p.pid];
+                  if (!a && !note) return <td key={i} />;
                   return (
                     <td key={i}>
-                      {a && (
-                        <button type="button" className={a.ok ? 'is-ok' : 'is-bad'} aria-pressed={i === at && pid === p.pid} title={figSan(answerText(x, a))} onClick={() => open(i, p.pid)}>
-                          {a.ok ? <Check aria-label={L('Σωστό', 'Correct')} /> : <X aria-label={L('Λάθος', 'Wrong')} />}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className={`${a ? (a.ok ? 'is-ok' : 'is-bad') : 'is-none'}${note ? ' has-note' : ''}`}
+                        aria-pressed={i === at && pid === p.pid}
+                        title={[a && figSan(answerText(x, a)), note].filter(Boolean).join(': ')}
+                        onClick={() => open(i, p.pid)}
+                      >
+                        {!a ? <MessageSquareText aria-label={L('Έγραψε, χωρίς απάντηση', 'Wrote, with no answer')} /> : a.ok ? <Check aria-label={L('Σωστό', 'Correct')} /> : <X aria-label={L('Λάθος', 'Wrong')} />}
+                      </button>
                     </td>
                   );
                 })}
@@ -242,7 +252,7 @@ function Sheet({ s }: { s: AnswerSheet }) {
             <button type="button" className="btn btn-ghost btn-icon btn-sm" disabled={step >= line.length} aria-label={L('Μπροστά (→)', 'Forward (→)')} title={L('Μπροστά (→)', 'Forward (→)')} onClick={() => go(1)}>
               <ChevronRight className="ic" aria-hidden />
             </button>
-            <span className="faint">{pid ? (s.names[pid] ?? pid) : L('Σωστή απάντηση', 'Right answer')}</span>
+            <span className="faint">{pid && answer ? (s.names[pid] ?? pid) : L('Σωστή απάντηση', 'Right answer')}</span>
           </div>
         </div>
         <div>
