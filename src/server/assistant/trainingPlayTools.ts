@@ -12,7 +12,7 @@ import { Position, START_FEN } from '../../core/chess.ts';
 import type { AssistantUiAction, ConfirmationCard } from '../../core/assistant/types.ts';
 import { parseGames } from '../../core/pgn.ts';
 import { OWLS, nearestOwl, owl } from '../../core/play/owls.ts';
-import { clampRaceCount, type RaceLevel } from '../../core/race.ts';
+import { clampRaceBots, clampRaceCount, type RaceLevel } from '../../core/race.ts';
 import { GF_DELETED } from '../db/store.ts';
 import { findLocalBookFile, registerLocalBookToken, scanLocalBookFiles } from '../books/localFiles.ts';
 import { findStockfishEngine } from '../repertoire.ts';
@@ -723,7 +723,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
       schema: {
         name: 'start_night_flight',
         description:
-          'Starts Night Flight: the minigame where owls fly and climb toward the moon solving tactics puzzles (solo or live with friends + optional friend/team invites), with N auto-selected puzzles (3-50, e.g. 20 or 30) and chosen difficulty level. ALWAYS use this tool (not Wise Owl / Shared Analysis) when the user asks for the owl-climbing tactics race minigame.',
+          'Starts Night Flight: the minigame where owls fly and climb toward the moon solving tactics puzzles (solo against 1 to 7 owl bots, or live with up to 12 friends + optional friend/team invites), with N auto-selected puzzles (3-50, e.g. 20 or 30) and chosen difficulty level. ALWAYS use this tool (not Wise Owl / Shared Analysis) when the user asks for the owl-climbing tactics race minigame.',
         parameters: {
           type: 'object',
           properties: {
@@ -735,6 +735,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
               items: { type: 'string' },
               description: 'Optional friend or team names to invite to the live Night Flight room',
             },
+            bots: { type: 'number', description: 'Only solo: how many owl bots fly against the user (1-7). Leave it out to keep the last choice. Bots cannot join a race with friends' },
           },
           required: [],
         },
@@ -745,17 +746,19 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           args.mode === 'friends' || inviteFriends.length > 0 ? 'friends' : 'solo';
         const count = clampRaceCount(args.count ?? 12);
         const level = cleanRaceLevel(args.level);
+        const bots = mode === 'solo' && args.bots !== undefined ? clampRaceBots(args.bots) : undefined;
 
         pushUi(ctx, {
           kind: 'start_night_flight',
           mode,
           count,
           level,
+          ...(bots ? { bots } : {}),
           ...(inviteFriends.length ? { inviteFriends } : {}),
         });
         // Only the page knows whether there are puzzles to fly with
         const note = 'It starts when tactics puzzles are installed. Without them the page shows the button "Get puzzles".';
-        return { ok: true, minigame: 'night_flight', mode, count, level, invited: inviteFriends, note };
+        return { ok: true, minigame: 'night_flight', mode, count, level, ...(bots ? { bots } : {}), invited: inviteFriends, note };
       },
     },
     {

@@ -275,6 +275,8 @@ export type AssistantUiAction =
       mode: 'solo' | 'friends';
       count: number;
       level: 'easy' | 'medium' | 'hard';
+      /** owls to fly against in a solo race (1 to 7) */
+      bots?: number;
       inviteFriends?: string[];
     }
   | {

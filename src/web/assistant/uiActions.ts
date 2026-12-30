@@ -292,11 +292,13 @@ export function executeAssistantUiActions(actions: readonly AssistantUiAction[],
     }
 
     if (action.kind === 'start_night_flight') {
-      setUiLater({ nightFlight: { level: action.level, count: action.count } });
+      const before = (app.settings?.ui as Record<string, unknown> | undefined)?.nightFlight as { bots?: number } | undefined;
+      setUiLater({ nightFlight: { ...before, level: action.level, count: action.count, ...(action.bots ? { bots: action.bots } : {}) } });
       store.setPendingNightFlight({
         mode: action.mode,
         count: action.count,
         level: action.level,
+        ...(action.bots ? { bots: action.bots } : {}),
         ...(action.inviteFriends?.length ? { inviteFriends: action.inviteFriends } : {}),
       });
       app.openPlay('minigames');

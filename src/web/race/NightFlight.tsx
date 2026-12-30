@@ -1,6 +1,6 @@
 /**
  * Night Flight: a race of puzzles to the moon, built for playing live with friends (2 to 12 players over the relay)
- * or solo against your best flight and a steady owl. Supports configurable puzzle count (3 to 50, presets 5/10/12/20).
+ * or solo against your best flight and 1 to 7 steady owls. Supports configurable puzzle count (3 to 50, presets 5/10/12/20).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,13 +9,16 @@ import { owl } from '../../core/play/owls.ts';
 import {
   FLIGHT,
   RACE_LEVELS,
+  RACE_MAX_BOTS,
   RACE_MAX_PUZZLES,
   RACE_MAX_SPARE,
   REST_MS,
+  clampRaceBots,
   clampRaceCount,
   flightTime,
   flownAt,
   parseRaceLink,
+  raceBots,
   raceLevelFor,
   raceSheet,
   steady,
@@ -99,6 +102,11 @@ export function flightCount(): number {
   return saved === undefined ? FLIGHT : clampRaceCount(saved);
 }
 
+/** How many owls the user chose to fly against alone (1 to 7, default 1). */
+export function flightBots(): number {
+  return clampRaceBots(((useApp.getState().settings?.ui as Record<string, unknown> | undefined)?.nightFlight as { bots?: number } | undefined)?.bots ?? 1);
+}
+
 /** A flight that reached the moon (`null` for anything else). */
 export const finished = (r: RunRow | null | undefined, target: number = FLIGHT): RunRow | null => (r && r.score >= target && r.ms ? r : null);
 
@@ -143,25 +151,25 @@ function partOf(cur: OnBoard | null): number {
   return (cur.ply - first) / (cur.p.moves.length - first + 1);
 }
 
-function FlightSky({ f, level, target, best, cur, count }: { f: Flight; level: RaceLevel; target: number; best: RunRow | null; cur: OnBoard | null; count: number }) {
+function FlightSky({ f, level, bots, target, best, cur, count }: { f: Flight; level: RaceLevel; bots: number; target: number; best: RunRow | null; cur: OnBoard | null; count: number }) {
   const now = useNow(f.phase === 'fly');
   const t = elapsed(f, now);
-  const { owl: id, pace } = RACE_LEVELS[level];
-  const rivalSplits = steady(pace, target);
-  const rivalSolved = f.phase === 'ready' || f.phase === 'count' ? 0 : rivalSplits.filter((s) => s <= t).length;
   const bestSplits = best ? splitsOf(best, target) : null;
   const bestSolved = bestSplits ? (f.phase === 'ready' || f.phase === 'count' ? 0 : bestSplits.filter((s) => s <= t).length) : 0;
   const me = Math.min(1, (f.splits.length + (f.phase === 'fly' ? partOf(cur) : 0)) / target);
-  const rival = flownAt(rivalSplits, t, target);
   const flyers: Flyer[] = [
-    {
-      id: 'owl',
-      name: t2(owl(id).name),
-      owl: id,
-      at: rival,
-      solved: rivalSolved,
-      mood: f.phase !== 'fly' ? 'calm' : rival > me + 0.04 ? 'happy' : rival < me - 0.04 ? 'worried' : 'calm',
-    },
+    ...raceBots(level, bots).map(({ owl: id, pace }): Flyer => {
+      const splits = steady(pace, target);
+      const at = flownAt(splits, t, target);
+      return {
+        id,
+        name: t2(owl(id).name),
+        owl: id,
+        at,
+        solved: splits.filter((s) => s <= t).length,
+        mood: f.phase !== 'fly' ? 'calm' : at > me + 0.04 ? 'happy' : at < me - 0.04 ? 'worried' : 'calm',
+      };
+    }),
     { id: 'you', name: L('Εσύ', 'You'), owl: 'full', at: me, solved: f.splits.length, you: true, resting: f.restEnd !== null },
     ...(bestSplits
       ? [{ id: 'best', name: L('Το ρεκόρ σου', 'Your best'), owl: 'full', at: flownAt(bestSplits, t, target), solved: bestSolved, ghost: true }]
@@ -173,7 +181,7 @@ function FlightSky({ f, level, target, best, cur, count }: { f: Flight; level: R
 /** Times to the moon, the fastest first. */
 function Times({ rows }: { rows: Array<{ id: string; owl: string; name: string; ms: number; you?: boolean }> }) {
   return (
-    <ol className="flight-times">
+    <ol className={`flight-times${rows.length > 4 ? ' is-many' : ''}`}>
       {[...rows]
         .sort((a, b) => a.ms - b.ms)
         .map((r, i) => (
@@ -206,6 +214,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
   const [creating, setCreating] = useState(false);
   const [level, setLevel] = useState(flightLevel);
   const [target, setTarget] = useState(flightCount);
+  const [bots, setBots] = useState(flightBots);
   const targetDraftRef = useRef(String(target));
   const [records, setRecords] = useState<Record<string, RunRow>>({});
   const [f, setF] = useState<Flight | null>(null);
@@ -281,7 +290,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
     const n = raw ? clampRaceCount(raw) : target;
     if (n !== target) {
       setTarget(n);
-      setUiLater({ nightFlight: { level, count: n } });
+      setUiLater({ nightFlight: { level, count: n, bots } });
     }
     return n;
   };
@@ -365,9 +374,8 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
   const curTarget = f && f.phase !== 'ready' ? f.target : target;
   const statKey = curTarget === FLIGHT ? `race:${level}` : `race:${level}:${curTarget}`;
   const best = finished(records[statKey], curTarget);
-  const { owl: paceOwl, pace } = RACE_LEVELS[level];
   const rivals = [
-    { id: 'owl', owl: paceOwl, name: t2(owl(paceOwl).name), ms: pace * curTarget },
+    ...raceBots(level, bots).map(({ owl: id, pace }) => ({ id, owl: id, name: t2(owl(id).name), ms: pace * curTarget })),
     ...(best ? [{ id: 'best', owl: 'full', name: record ? L('Προηγούμενο ρεκόρ', 'Previous best') : L('Το ρεκόρ σου', 'Your best'), ms: best.ms! }] : []),
   ];
   const home = f?.phase === 'over' && f.splits.length === curTarget;
@@ -389,6 +397,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
     setTarget(goal);
     setLevel(req.level);
     setMode(req.mode);
+    if (req.bots) setBots(req.bots);
     autoLaunchRef.current = { mode: req.mode, count: goal, level: req.level, inviteFriends: req.inviteFriends };
   }, [pendingNightFlight, setPendingNightFlight]);
 
@@ -541,7 +550,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
                 label={L('Επίπεδο', 'Level')}
                 onChange={(v) => {
                   if (ref.current?.phase !== 'ready') return;
-                  setUiLater({ nightFlight: { level: v, count: target } });
+                  setUiLater({ nightFlight: { level: v, count: target, bots } });
                   setLevel(v);
                 }}
                 options={(Object.keys(LEVELS) as RaceLevel[]).map((v) => ({ value: v, label: LEVELS[v]() }))}
@@ -554,7 +563,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
                 }}
                 onChange={(n) => {
                   if (ref.current?.phase !== 'ready') return;
-                  setUiLater({ nightFlight: { level, count: n } });
+                  setUiLater({ nightFlight: { level, count: n, bots } });
                   setTarget(n);
                 }}
               />
@@ -596,6 +605,26 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
                 </div>
               ) : (
                 <>
+                  <div className="race-count-bar" role="group" aria-label={L('Αριθμός αντιπάλων', 'Number of opponents')}>
+                    <span className="faint small race-count-lbl">{L('Αντίπαλοι:', 'Opponents:')}</span>
+                    <div className="race-presets">
+                      {Array.from({ length: RACE_MAX_BOTS }, (_, i) => i + 1).map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          className={`race-preset-btn is-small tnum${bots === n ? ' on' : ''}`}
+                          aria-pressed={bots === n}
+                          disabled={f.phase !== 'ready'}
+                          onClick={() => {
+                            setUiLater({ nightFlight: { level, count: target, bots: n } });
+                            setBots(n);
+                          }}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <Times rows={rivals} />
                   <div className="tx-actions tx-actions-done">
                     <button ref={startRef} type="button" className="btn btn-primary btn-lg" disabled={f.phase !== 'ready' || noLocalPuzzles} onClick={start}>
@@ -670,7 +699,7 @@ export function NightFlight({ active, commandsRef, onRetry }: { active: boolean;
             </>
           )}
         </div>
-        {f && <FlightSky f={f} level={level} target={curTarget} best={best} cur={cur} count={count} />}
+        {f && <FlightSky f={f} level={level} bots={mode === 'solo' ? bots : 1} target={curTarget} best={best} cur={cur} count={count} />}
       </aside>
     </div>
   );

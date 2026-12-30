@@ -16,6 +16,7 @@ import {
   flownAt,
   joinRace,
   parseRaceLink,
+  raceBots,
   raceLevelFor,
   raceStandings,
   raceStateView,
@@ -42,6 +43,18 @@ const makePuzzles = (n: number, prefix = 'p'): RacePuzzle[] =>
   }));
 
 describe('Νυχτερινή πτήση', () => {
+  it('σόλο με 1 ως 7 κουκουβάγιες: πρώτη αυτή του επιπέδου, όλες διαφορετικές, η πιο δυνατή πιο γρήγορη', () => {
+    for (const level of ['easy', 'medium', 'hard'] as RaceLevel[]) {
+      expect(raceBots(level, 1)).toEqual([{ owl: RACE_LEVELS[level].owl, pace: RACE_LEVELS[level].pace }]);
+      const bots = raceBots(level, 7);
+      expect(new Set(bots.map((b) => b.owl)).size).toBe(7);
+      const byElo = [...bots].sort((a, b) => owl(a.owl).elo - owl(b.owl).elo).map((b) => b.pace);
+      expect(byElo).toEqual([...byElo].sort((a, b) => b - a));
+    }
+    expect(raceBots('medium', 3)).toHaveLength(3);
+    expect([0, 99, 'x'].map((n) => raceBots('easy', n as number).length)).toEqual([1, 7, 1]);
+  });
+
   it('μια κουκουβάγια με σταθερό ρυθμό προχωρά ομαλά ως το φεγγάρι και σταματά εκεί', () => {
     const splits = steady(10_000);
     expect(splits).toHaveLength(FLIGHT);

@@ -36,6 +36,28 @@ export const RACE_LEVELS: Record<RaceLevel, { ratings: number[]; owl: string; pa
   hard: { ratings: [1700, 1850, 2000, 2150], owl: 'expert', pace: 24_000 },
 };
 
+/** The most owls that fly against someone alone: eight in the sky with them. */
+export const RACE_MAX_BOTS = 7;
+
+/** The owls that can fly in a solo race, from the weakest to the strongest. */
+const BY_STRENGTH = ['chick', 'mimic', 'beginner', 'kid', 'knight', 'cafe', 'student', 'club', 'sprinter', 'attacker', 'wall', 'romantic', 'solid', 'endgame', 'expert', 'hunter', 'master', 'oracle', 'north'];
+
+/** Clamps a user-chosen number of owls into [1, RACE_MAX_BOTS] (falls back to one). */
+export function clampRaceBots(v: unknown): number {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.max(1, Math.min(RACE_MAX_BOTS, n)) : 1;
+}
+
+/** The owls of a solo race: the one of the level, then its neighbours in strength, each a tenth faster than the one below it. */
+export function raceBots(level: RaceLevel, count: number): Array<{ owl: string; pace: number }> {
+  const { owl, pace } = RACE_LEVELS[level];
+  const at = BY_STRENGTH.indexOf(owl);
+  return BY_STRENGTH.map((id, i) => ({ owl: id, pace: Math.round(pace * 0.9 ** (i - at)), far: Math.abs(i - at) }))
+    .sort((a, b) => a.far - b.far)
+    .slice(0, clampRaceBots(count))
+    .map(({ owl: id, pace: ms }) => ({ owl: id, pace: ms }));
+}
+
 /** Owl portraits available for players in a friends race. */
 export const RACE_OWLS = [
   'full',

@@ -28,6 +28,7 @@ export interface PendingNightFlightRequest {
   mode: 'solo' | 'friends';
   count: number;
   level: 'easy' | 'medium' | 'hard';
+  bots?: number;
   inviteFriends?: string[];
 }
 

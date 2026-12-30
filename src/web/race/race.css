@@ -279,6 +279,14 @@
 .flight-times > .is-you {
   background: var(--accent-soft);
 }
+.flight-times.is-many > li {
+  padding: 1px 8px;
+  font-size: 13px;
+}
+.flight-times.is-many .flight-face {
+  width: 22px;
+  height: 22px;
+}
 .flight-times.is-live {
   max-height: 148px;
   overflow: auto;
@@ -354,6 +362,11 @@
   font-size: 13px;
   font-weight: var(--fw-semibold);
   cursor: pointer;
+}
+
+.race-preset-btn.is-small {
+  min-width: 28px;
+  padding: 0 6px;
 }
 
 .race-preset-btn:hover:not(:disabled) {
