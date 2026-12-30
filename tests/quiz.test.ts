@@ -104,6 +104,8 @@ describe('Σοφή κουκουβάγια', () => {
     // «Bxf7+» is a move only in the old position
     const old = ['Bxf7+', 'Τα λευκά είναι καλύτερα', '', 'Qxf7#'];
     expect(answersFor(FEN, old, [3])).toEqual({ options: ['', 'Τα λευκά είναι καλύτερα', '', ''], right: [] });
+    // the sign of the mate would give the answer away
+    expect(answersFor(FEN, ['', '', '', ''], [], 'Qxf7#').options.filter(Boolean)).toEqual(['Qxf7']);
     // an answer in words that was the right one stays the right one
     const kept = answersFor(FEN, old, [1], 'e4');
     expect(kept.right).toEqual([1]);

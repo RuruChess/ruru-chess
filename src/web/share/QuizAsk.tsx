@@ -8,7 +8,7 @@ import { Check, Cpu, Database, Feather, FlipVertical2, Grid3x3, Sparkles, X } fr
 import { Position, moveFrom, moveTo } from '../../core/chess.ts';
 import type { Shape } from '../../core/game.ts';
 import { legalUci, standardUci } from '../../core/puzzle.ts';
-import { QUIZ_OPTION_MAX, QUIZ_OPTIONS, QUIZ_TEXT_MAX, QUIZ_TIMES, answersFor, cleanQuestion, freePlace, type QuizQuestion, type nextMove } from '../../core/quiz.ts';
+import { QUIZ_OPTION_MAX, QUIZ_OPTIONS, QUIZ_TEXT_MAX, QUIZ_TIMES, answerSan, answersFor, cleanQuestion, freePlace, type QuizQuestion, type nextMove } from '../../core/quiz.ts';
 import { SET_SECONDS } from '../../core/quizSet.ts';
 import type { PvLine } from '../api.ts';
 import { Board } from '../components/Board.tsx';
@@ -183,8 +183,8 @@ export function QuizAskDialog({
       setRightMoves((prev) => (prev.includes(uci) ? prev : [...prev, uci]));
       return;
     }
-    const san = pos.san(m);
-    const existing = options.findIndex((o) => o.trim() === san);
+    const san = answerSan(pos.san(m));
+    const existing = options.findIndex((o) => answerSan(o) === san);
     if (existing >= 0) {
       setRightOpts((prev) => (prev.includes(existing) ? prev : [...prev, existing]));
       return;
@@ -203,7 +203,7 @@ export function QuizAskDialog({
     setErr(null);
     const sans: string[] = [];
     for (const l of lines) {
-      const s = l.san[0];
+      const s = answerSan(l.san[0] ?? '');
       if (s && !sans.includes(s)) sans.push(s);
       if (sans.length >= QUIZ_OPTIONS) break;
     }
@@ -223,7 +223,7 @@ export function QuizAskDialog({
       const pos = Position.fromFen(fen);
       for (const m of pos.legalMoves()) {
         if (sans.length >= QUIZ_OPTIONS) break;
-        const s = pos.san(m);
+        const s = answerSan(pos.san(m));
         if (!sans.includes(s)) sans.push(s);
       }
     } catch {

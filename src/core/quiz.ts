@@ -120,13 +120,16 @@ export function freePlace(options: readonly string[]): number {
   return free.length ? free[Math.floor(Math.random() * free.length)] : -1;
 }
 
+/** A move as an answer to choose from: without the + or # that would give it away. */
+export const answerSan = (san: string): string => san.trim().replace(/[+#]+$/, '');
+
 /** The answers when a question goes to another position: the moves of the old one leave, words stay. `next`: the right move there. */
 export function answersFor(from: string, options: readonly string[], right: readonly number[], next?: string): { options: string[]; right: number[] } {
   const out = options.map((o) => (answerMove(from, o) ? '' : o));
   const kept = right.filter((i) => out[i].trim());
   const place = next ? freePlace(out) : -1;
   if (!next || place < 0) return { options: out, right: kept };
-  out[place] = next;
+  out[place] = answerSan(next);
   return { options: out, right: kept.length ? kept : [place] };
 }
 
