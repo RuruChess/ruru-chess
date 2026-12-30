@@ -8,6 +8,7 @@ import { ArrowUpFromLine, ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, 
 import { Board } from '../../src/web/components/Board.tsx';
 import { Notation } from '../../src/web/components/Notation.tsx';
 import { OwlEmoteBubble, OwlEmoteDock } from '../../src/web/components/OwlEmotes.tsx';
+import { dialogOnTop } from '../../src/web/components/ui.tsx';
 import { GameController, useController, useMoveSounds } from '../../src/web/gameModel.ts';
 import { L } from '../../src/web/i18n.ts';
 import { ShareChat, ShareEngine, ShareHead, figSan } from '../../src/web/share/SharePanel.tsx';
@@ -66,6 +67,7 @@ export function AnalysisPage({ id, token, name, onToken }: { id: string; token: 
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (dialogOnTop()) return;
       if (pick) {
         const n = pick.node.children.length;
         if (e.key === 'ArrowDown') setPick({ ...pick, index: (pick.index + 1) % n });

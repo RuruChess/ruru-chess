@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Pid } from '../../core/share.ts';
+import { dialogOnTop } from '../components/ui.tsx';
 import { BotFace, type Mood } from '../play/faces.tsx';
 import '../tactics/tactics.css';
 import './stage.css';
@@ -19,7 +20,7 @@ export function Owl({ pid, host, mood, className = '' }: { pid: Pid; host: Pid; 
   );
 }
 
-/** `onKey`: a key pressed outside text fields; the analysis underneath never sees it. */
+/** `onKey`: a key pressed outside text fields and with no window on top; the analysis underneath never sees it. */
 export function Stage({ label, className = '', onKey, children }: { label: string; className?: string; onKey?: (e: KeyboardEvent) => void; children: ReactNode }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const [into, setInto] = useState<Element | null>(null);
@@ -30,7 +31,7 @@ export function Stage({ label, className = '', onKey, children }: { label: strin
     setInto(el);
     const down = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, textarea, select, .modal') || (el !== document.body && !el.classList.contains('active'))) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || t.closest('input, textarea, select') || dialogOnTop() || (el !== document.body && !el.classList.contains('active'))) return;
       e.stopPropagation();
       keyRef.current?.(e);
     };

@@ -42,7 +42,7 @@ import { Notation, displaySan, stepNotationRow, type MoveMark, type NotationStyl
 import { EnginePanel, EvalBar } from '../components/EnginePanel.tsx';
 import { TreePanel } from '../components/TreePanel.tsx';
 import { EvalGraph, type EvalPoint } from '../components/EvalGraph.tsx';
-import { ContextMenu, WinDialog, type MenuItem } from '../components/ui.tsx';
+import { ContextMenu, WinDialog, dialogOnTop, type MenuItem } from '../components/ui.tsx';
 import { openDbWith } from '../components/QuickSearch.tsx';
 import { PAWN_MODE_LABELS } from '../components/SearchDialog.tsx';
 import { CommentDialog, HeaderDialog, NagPalette, NoveltyDialog, PlayDialog, RepertoireAddDialog, SaveDialog, SetupDialog, lastPlay, setupProblem, todayPgnDate, type PlaySettings } from '../components/GameDialogs.tsx';
@@ -1791,7 +1791,7 @@ export function BoardWindow({
   keyRef.current = (e: KeyboardEvent) => {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
-    if (dialog || closeRequest === tab.id) return;
+    if (dialog || closeRequest === tab.id || dialogOnTop()) return;
     if ((/^[1-9]$/.test(e.key) && voice.answer(Number(e.key) - 1)) || (e.key === 'Escape' && voice.answer(null))) {
       e.preventDefault();
       return;
@@ -1907,7 +1907,7 @@ export function BoardWindow({
   pasteRef.current = (e: ClipboardEvent) => {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-    if (dialog || closeRequest === tab.id || training || practice || play || document.querySelector('.modal-backdrop')) return;
+    if (dialog || closeRequest === tab.id || training || practice || play || dialogOnTop()) return;
     const text = e.clipboardData?.getData('text/plain');
     if (!text) return;
     e.preventDefault();

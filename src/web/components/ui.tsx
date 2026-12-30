@@ -39,6 +39,9 @@ export function Dialog({ title, onClose, children, footer, width, dirty = false 
   );
 }
 
+/** Is a small window open on top? Then the keys are its own. (One that waits in a hidden tab does not count.) */
+export const dialogOnTop = () => [...document.querySelectorAll('.modal-backdrop')].some((el) => el.getClientRects().length > 0);
+
 /**
  * Small Windows-style dialog window (save prompts, database picker):
  * blue title bar, content, buttons bottom-right. Esc = close.

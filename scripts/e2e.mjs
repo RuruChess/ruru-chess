@@ -438,6 +438,13 @@ async function main() {
     await paste('αυτό δεν είναι παρτίδα');
     await page.locator('.toast', { hasText: 'δεν είναι παρτίδα (PGN)' }).waitFor();
     await waitFen(FEN.pasted);
+    // with a small window on top, the keys do not move the game behind it
+    await page.getByRole('button', { name: 'Feedback' }).click();
+    await page.locator('.win-title').click();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Escape');
+    await page.locator('.win-dialog').waitFor({ state: 'detached' });
+    await waitFen(FEN.pasted);
     const files = () => win().locator('svg.board text').allInnerTexts();
     const white = await files();
     await greek('φ', 'KeyF', 70);
