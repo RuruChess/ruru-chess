@@ -420,7 +420,7 @@ try {
     await page.locator('.tab').first().waitFor({ timeout: 20_000 });
     const tabClicks = [
       { label: /Improve|Βελτίωση/, shot: null },
-      { label: /^(Play|Παίξε)$/, cat: 'Bots', shot: null },
+      { label: /^(Play|Παίξε)$/, card: 'bots', shot: null },
       { label: /Books|Βιβλία/, shot: `ruru-books-mac-${arch}.png` },
       { label: /OTB Tournaments|OTB Τουρνουά/, shot: `ruru-otb-mac-${arch}.png` },
     ];
@@ -429,15 +429,14 @@ try {
       if ((await btn.count()) > 0) {
         await btn.click();
         await page.waitForTimeout(1200);
-        if (t.cat) {
-          // "Play" opens on Match; Bots is a category inside the tab
+        if (t.card) {
+          // "Play" opens on its cards
           const shown = await page
-            .locator('section.window.active')
-            .getByRole('tab', { name: t.cat, exact: true })
+            .locator(`section.window.active .imp-card.is-${t.card}`)
             .click({ timeout: 10_000 })
-            .then(() => page.locator('[data-guide="bots"]').waitFor({ timeout: 10_000 }))
+            .then(() => page.locator(`section.window.active [data-guide="${t.card}"]`).waitFor({ timeout: 10_000 }))
             .then(() => true, () => false);
-          check(shown, `κατηγορία ${t.cat} στην καρτέλα ${t.label}`);
+          check(shown, `κάρτα ${t.card} στην καρτέλα ${t.label}`);
         }
         if (t.shot) await page.screenshot({ path: path.join(shots, t.shot) });
         check(true, `άνοιγμα καρτέλας ${t.label}`);

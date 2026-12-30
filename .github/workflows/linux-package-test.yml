@@ -52,6 +52,11 @@ jobs:
       - name: Download Electron runtime
         run: node node_modules/electron/install.js
 
+      # the arm64 machines of GitHub have no Chrome for the check of the pages
+      - name: Download Chromium (arm64)
+        if: env.ARCH == 'arm64'
+        run: node node_modules/playwright-core/cli.js install --with-deps chromium
+
       - name: Build .AppImage and .deb
         run: node scripts/make-release-linux.mjs --draft --arch "$ARCH"
 

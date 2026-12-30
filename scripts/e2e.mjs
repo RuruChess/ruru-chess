@@ -1016,6 +1016,7 @@ async function main() {
     await win().locator('.bots-start').waitFor();
     await say('d4', 'Παίχτηκε: d4.');
     await page.waitForFunction((n) => document.querySelectorAll('.tab').length === n + 1, tabs);
+    await page.locator('.ra-head button').last().click();
     await ok('POST', '/api/assistant/config', { enabled: false });
     await page.locator('.ra-launcher').waitFor({ state: 'detached' });
     await tabClose().click();
