@@ -2200,5 +2200,9 @@
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Saisir les coups au clavier : un champ sous l’échiquier (Nf3, exd4, e2e4). Pour les commandes, tapez /",
   "Play this position against the engine": "Jouer cette position contre le moteur",
   "The engine returned no move.": "Le moteur n’a renvoyé aucun coup.",
-  "Close without keeping your changes?": "Fermer sans garder les modifications ?"
+  "Close without keeping your changes?": "Fermer sans garder les modifications ?",
+  "Invitation": "Invitation",
+  "Send the invitation": "Envoyer l'invitation",
+  "Ruru Assistant wants to invite to this shared analysis:": "Ruru Assistant veut inviter à cette analyse partagée :",
+  "Whoever joins sees the whole game, with its comments and variations.": "Toute personne qui rejoint voit la partie entière, avec ses commentaires et ses variantes."
 }

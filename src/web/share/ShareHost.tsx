@@ -17,6 +17,7 @@ import { QuizStage } from './Quiz.tsx';
 import { QuizAskDialog, type QuizPuzzleLevel } from './QuizAsk.tsx';
 import { sharePgn, useShare, type ShareEmote } from './useShare.ts';
 import { accountOf, inviteToRoom, setActivity, useSocial } from '../social/social.ts';
+import { findInvited, type InviteTarget } from './invited.ts';
 import { hosting, useAssistantStore } from '../assistant/store.ts';
 import { ShareInvite } from '../social/FriendPick.tsx';
 import { SHARE_CHAT } from '../../core/features.ts';
@@ -391,28 +392,16 @@ function ShareLive({
     return () => void hosting.delete(tabId);
   }, [conn.status, conn.isHost, tabId]);
 
+  /** who the Assistant wants here: they come only after the user's yes (a text in a game may have asked for it) */
+  const [toInvite, setToInvite] = useState<InviteTarget[]>([]);
   useEffect(() => {
     if (conn.status !== 'open' || !conn.isHost || !pendingShareInvite || !forHere(pendingShareInvite.tab)) return;
     const { names } = pendingShareInvite;
     setPendingShareInvite(null);
-    const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     const { friends, teams } = useSocial.getState();
-    let sentCount = 0;
-    for (const raw of names) {
-      const q = norm(raw);
-      const fr = friends.find((f) => f.state === 'friend' && norm(f.name).includes(q));
-      if (fr && inviteToRoom({ peer: fr.id }, 'analysis', room.id, { title })) {
-        sentCount++;
-        continue;
-      }
-      const tm = teams.find((t) => t.state === 'member' && norm(t.name).includes(q));
-      if (tm && inviteToRoom({ team: tm.id }, 'analysis', room.id, { title })) {
-        sentCount++;
-      }
-    }
-    if (!sentCount) {
-      toast(L(`Αντίγραψε το link για να καλέσεις: ${names.join(', ')}`, `Copy the room link to invite: ${names.join(', ')}`), 'info');
-    }
+    const { found, unknown } = findInvited(names, friends, teams);
+    setToInvite(found);
+    if (unknown.length) toast(L(`Αντίγραψε το link για να καλέσεις: ${unknown.join(', ')}`, `Copy the room link to invite: ${unknown.join(', ')}`), 'info');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.status, conn.isHost, pendingShareInvite, room.id, title]);
 
@@ -544,6 +533,41 @@ function ShareLive({
         {chatOpen ? '▾' : '▸'} {L('Συνομιλία', 'Chat')}{conn.chat.length ? ` (${conn.chat.length})` : ''}
       </button>}
       {SHARE_CHAT && chatOpen && <ShareChat conn={conn} />}
+      {toInvite.length > 0 && (
+        <Dialog
+          title={L('Πρόσκληση', 'Invitation')}
+          onClose={() => setToInvite([])}
+          width={400}
+          footer={
+            <>
+              <button type="button" onClick={() => setToInvite([])}>
+                {L('Όχι τώρα', 'Not now')}
+              </button>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  const left = toInvite.filter((t) => !inviteToRoom(t.to, 'analysis', room.id, { title })).map((t) => t.name);
+                  if (left.length) toast(L(`Αντίγραψε το link για να καλέσεις: ${left.join(', ')}`, `Copy the room link to invite: ${left.join(', ')}`), 'info');
+                  setToInvite([]);
+                }}
+              >
+                {L('Στείλε την πρόσκληση', 'Send the invitation')}
+              </button>
+            </>
+          }
+        >
+          <p>{L('Ο Ruru Assistant θέλει να καλέσει σε αυτή την κοινή ανάλυση:', 'Ruru Assistant wants to invite to this shared analysis:')}</p>
+          <ul className="sa-invited">
+            {toInvite.map((t) => (
+              <li key={t.name}>
+                <b>{t.name}</b>
+              </li>
+            ))}
+          </ul>
+          <p className="small faint">{L('Όποιος μπει βλέπει όλη την παρτίδα, με τα σχόλια και τις βαριάντες της.', 'Whoever joins sees the whole game, with its comments and variations.')}</p>
+        </Dialog>
+      )}
       {leaveDialog && (
         <Dialog
           title={L('Αποχώρηση από την κοινή ανάλυση', 'Leave shared analysis')}

@@ -43,6 +43,10 @@ function cleanInviteNames(raw: unknown): string[] {
   return [...new Set(raw.map((x) => String(x ?? '').trim()).filter((x) => x.length > 0 && x.length <= 64))].slice(0, 12);
 }
 
+/** What the model is told about the names: a question on the screen, so that it does not say that they were invited. */
+const invites = (names: string[]) =>
+  names.length ? { waitsForYes: names, note: 'Nobody is invited yet. Ruru shows the names that match to the user and sends the invitations only after a yes.' } : {};
+
 function cleanRaceLevel(raw: unknown): RaceLevel {
   const v = String(raw ?? 'medium').trim().toLowerCase();
   if (v === 'easy' || v === 'εύκολο' || v === 'ευκολο') return 'easy';
@@ -437,7 +441,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
             inviteFriends: {
               type: 'array',
               items: { type: 'string' },
-              description: 'Optional list of friend or study-team names to invite automatically once the room opens',
+              description: 'Optional list of friend or study-team names, only those the user named: Ruru asks the user before it invites them',
             },
             quizPuzzles: {
               type: 'number',
@@ -499,9 +503,9 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           ok: true,
           started: true,
           preloaded: Boolean(pgn || fen),
-          invited: inviteFriends,
           quizPuzzles: quizPuzzles ?? null,
           quizLevel: quizLevel ?? null,
+          ...invites(inviteFriends),
         };
       },
     },
@@ -530,7 +534,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
             inviteFriends: {
               type: 'array',
               items: { type: 'string' },
-              description: 'Optional friend or team names to invite automatically',
+              description: 'Optional friend or team names, only those the user named: Ruru asks the user before it invites them',
             },
             title: { type: 'string', description: 'Optional quiz room title' },
           },
@@ -597,7 +601,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
             options,
             bestMove: best,
             seconds,
-            invited: inviteFriends,
+            ...invites(inviteFriends),
           };
         }
 
@@ -609,7 +613,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           ...(inviteFriends.length ? { inviteFriends } : {}),
           ...(title ? { title } : {}),
         });
-        return { ok: true, quiz: 'wise_owl', count, level, seconds, invited: inviteFriends };
+        return { ok: true, quiz: 'wise_owl', count, level, seconds, ...invites(inviteFriends) };
       },
     },
     {
@@ -653,7 +657,7 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           color,
           ...(inviteFriends.length ? { inviteFriends } : {}),
         });
-        return { ok: true, match: 'friend', tc, color, invited: inviteFriends };
+        return { ok: true, match: 'friend', tc, color, note: 'The link of the match is on the screen. Nobody got a message: the user sends it.' };
       },
     },
     {
@@ -757,8 +761,10 @@ export function createTrainingPlayTools(services: AssistantServices): Registered
           ...(inviteFriends.length ? { inviteFriends } : {}),
         });
         // Only the page knows whether there are puzzles to fly with
-        const note = 'It starts when tactics puzzles are installed. Without them the page shows the button "Get puzzles".';
-        return { ok: true, minigame: 'night_flight', mode, count, level, ...(bots ? { bots } : {}), invited: inviteFriends, note };
+        const note =
+          'It starts when tactics puzzles are installed. Without them the page shows the button "Get puzzles".' +
+          (mode === 'friends' ? ' Nobody got a message: the user sends the link of the race.' : '');
+        return { ok: true, minigame: 'night_flight', mode, count, level, ...(bots ? { bots } : {}), note };
       },
     },
     {

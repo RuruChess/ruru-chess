@@ -239,10 +239,11 @@ describe('MCP Server End-to-End (real HTTP JSON-RPC client, read-only + approval
     expect(await taken()).toEqual([{ kind: 'start_night_flight', mode: 'friends', count: 30, level: 'hard', inviteFriends: ['Nikos'] }]);
     expect(await taken()).toEqual([]);
     const raceReply = await racePromise;
-    const raceData = JSON.parse(raceReply.json.result.content[0].text) as { allowed: boolean; count: number; mode: string; invited: string[] };
+    const raceData = JSON.parse(raceReply.json.result.content[0].text) as { allowed: boolean; count: number; mode: string; note: string };
     expect(raceData.allowed).toBe(true);
     expect(raceData.count).toBe(30);
     expect(raceData.mode).toBe('friends');
-    expect(raceData.invited).toEqual(['Nikos']);
+    // nobody got a message, and the model is told so
+    expect(raceData.note).toMatch(/Nobody got a message/);
   });
 });

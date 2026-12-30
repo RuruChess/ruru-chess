@@ -2200,5 +2200,9 @@
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "用键盘输入着法：棋盘下方的输入框（Nf3、exd4、e2e4）。按 / 输入命令",
   "Play this position against the engine": "与引擎对弈此局面",
   "The engine returned no move.": "引擎没有返回着法。",
-  "Close without keeping your changes?": "关闭而不保留更改？"
+  "Close without keeping your changes?": "关闭而不保留更改？",
+  "Invitation": "邀请",
+  "Send the invitation": "发送邀请",
+  "Ruru Assistant wants to invite to this shared analysis:": "Ruru Assistant 想邀请以下人员加入此协同分析：",
+  "Whoever joins sees the whole game, with its comments and variations.": "加入的人会看到整盘棋，包括其中的评注和变化。"
 }

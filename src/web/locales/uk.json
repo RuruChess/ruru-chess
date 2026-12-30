@@ -2200,5 +2200,9 @@
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Введення ходів з клавіатури: поле під дошкою (Nf3, exd4, e2e4). Для команд натисніть /",
   "Play this position against the engine": "Зіграти цю позицію проти рушія",
   "The engine returned no move.": "Рушій не повернув хід.",
-  "Close without keeping your changes?": "Закрити без збереження змін?"
+  "Close without keeping your changes?": "Закрити без збереження змін?",
+  "Invitation": "Запрошення",
+  "Send the invitation": "Надіслати запрошення",
+  "Ruru Assistant wants to invite to this shared analysis:": "Ruru Assistant хоче запросити до цього спільного аналізу:",
+  "Whoever joins sees the whole game, with its comments and variations.": "Хто приєднається, побачить усю партію з коментарями та варіантами."
 }

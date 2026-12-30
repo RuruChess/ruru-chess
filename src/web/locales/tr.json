@@ -2200,5 +2200,9 @@
   "Type moves with the keyboard: a box below the board (Nf3, exd4, e2e4). For commands press /": "Hamleleri klavyeyle yaz: tahtanın altında bir kutu (Nf3, exd4, e2e4). Komutlar için / tuşuna bas",
   "Play this position against the engine": "Bu konumu motora karşı oyna",
   "The engine returned no move.": "Motor hamle döndürmedi.",
-  "Close without keeping your changes?": "Değişiklikler korunmadan kapatılsın mı?"
+  "Close without keeping your changes?": "Değişiklikler korunmadan kapatılsın mı?",
+  "Invitation": "Davet",
+  "Send the invitation": "Daveti gönder",
+  "Ruru Assistant wants to invite to this shared analysis:": "Ruru Assistant bu ortak analize şunları davet etmek istiyor:",
+  "Whoever joins sees the whole game, with its comments and variations.": "Katılan herkes oyunun tamamını, yorumları ve varyantlarıyla görür."
 }

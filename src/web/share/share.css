@@ -521,6 +521,12 @@
   padding: 6px 16px;
 }
 
+/* who the Assistant wants to invite */
+.sa-invited {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+
 /* host leave dialog (Leave vs End for everyone) */
 .sa-leave-dlg {
   display: grid;
