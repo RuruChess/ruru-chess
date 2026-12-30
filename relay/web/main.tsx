@@ -8,7 +8,7 @@ import '../../src/web/tactics/tactics.css';
 import '../../src/web/play/play.css';
 import '../../src/web/online/online.css';
 import '../../src/web/watch/watch.css';
-import { StrictMode, Suspense, lazy, useEffect, useState } from 'react';
+import { StrictMode, Suspense, lazy, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Copy, Download, Moon, Radio, Swords } from 'lucide-react';
 import { CONTACT_EMAIL } from '../../src/core/features.ts';
@@ -60,20 +60,6 @@ const LICENSES = /^\/licenses\/?$/.test(location.pathname);
 
 function Page() {
   const [lang, setLang] = useState<AppLang>(language());
-  const [ready, setReady] = useState(initialLang === 'en' || initialLang === 'el');
-  useEffect(() => {
-    if (ready) return;
-    let alive = true;
-    void loadLanguage(initialLang).finally(() => {
-      if (alive) {
-        setLang(language());
-        setReady(true);
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [ready]);
   const changeLang = async (next: AppLang) => {
     await loadLanguage(next);
     write(LANG_KEY, next);
@@ -89,7 +75,7 @@ function Page() {
         ? L('Νυχτερινή πτήση - Ruru', 'Night Flight - Ruru')
         : L('Παρτίδα σκάκι - Ruru', 'Chess game - Ruru');
   return (
-    <div className="ol-page" key={`${lang}-${ready ? 1 : 0}`}>
+    <div className="ol-page" key={lang}>
       <header className="ol-top">
         <img src="/icon.png" alt="" />
         <span>Ruru</span>
@@ -207,8 +193,13 @@ function Join({ id, kind }: { id: string; kind: 'game' | 'analysis' | 'race' }) 
   const [joined, setJoined] = useState(Boolean(token));
 
   if (!joined) {
+    // (kept as it is typed: another language starts the page over)
+    const rename = (v: string) => {
+      setName(v);
+      write('kb.online.name', v);
+    };
     const go = () => {
-      write('kb.online.name', name.trim());
+      rename(name.trim());
       setJoined(true);
     };
     return (
@@ -229,7 +220,7 @@ function Join({ id, kind }: { id: string; kind: 'game' | 'analysis' | 'race' }) 
         </h1>
         <label className="field">
           <span className="field-label">{L('Το όνομά σου', 'Your name')}</span>
-          <input className="input" autoFocus maxLength={24} value={name} placeholder={L('Φίλος', 'Friend')} onChange={(e) => setName(e.target.value)} />
+          <input className="input" autoFocus maxLength={24} value={name} placeholder={L('Φίλος', 'Friend')} onChange={(e) => rename(e.target.value)} />
         </label>
         <button type="submit" className="btn btn-primary bots-start">
           {kind === 'race' ? <Moon className="ic" aria-hidden /> : <Swords className="ic" aria-hidden />}
@@ -333,8 +324,21 @@ function Game({ id, token, name, onToken }: { id: string; token: string | null; 
   );
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <Page />
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById('root')!);
+const start = () =>
+  root.render(
+    <StrictMode>
+      <Page />
+    </StrictMode>,
+  );
+// The page opens once, in its language: a name that is being typed or a game that was joined does not start over when the
+// words come. Where they are late, it opens in English and they take their place.
+if (initialLang === 'en' || initialLang === 'el') start();
+else {
+  const late = setTimeout(start, 4000);
+  const ready = () => {
+    clearTimeout(late);
+    start();
+  };
+  loadLanguage(initialLang).then(ready, ready);
+}
