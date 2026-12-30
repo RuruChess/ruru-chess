@@ -6,13 +6,14 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { Position, START_FEN } from '../../core/chess.ts';
 import { Game } from '../../core/game.ts';
 import { GameController, useController } from '../gameModel.ts';
+import { L } from '../i18n.ts';
 import { SpeakMoves } from '../play/Blindfold.tsx';
 import { cancelSpeech, speakMove, speakPrompt, unlockSpeech } from '../speech.ts';
 import { useApp } from '../store.ts';
 import { useVoiceMoves, VoiceButton, VoiceCalibrateButton, VoiceLine } from '../windows/voiceMoves.tsx';
 import type { UseOnlineVoice } from './OnlineGame.tsx';
 
-export const useOnlineVoice: UseOnlineVoice = ({ active, moves, sans, me, blind, play, takeback, back, forward, flip, sanOf }) => {
+export const useOnlineVoice: UseOnlineVoice = ({ active, waiting, moves, sans, me, blind, play, takeback, back, forward, flip, sanOf }) => {
   const ui = useApp((s) => s.settings?.ui) as Record<string, unknown> | undefined;
   const toast = useApp((s) => s.toast);
   const [chosen, setChosen] = useState<boolean | null>(null);
@@ -64,9 +65,12 @@ export const useOnlineVoice: UseOnlineVoice = ({ active, moves, sans, me, blind,
     toast,
   });
 
+  const wait = waiting ? L('Θα λες τις κινήσεις σου μόλις έρθει ο φίλος σου', 'You can say your moves as soon as your friend joins') : undefined;
   return {
-    button: <VoiceButton voice={voice} />,
-    said: (
+    button: <VoiceButton voice={voice} wait={wait} />,
+    said: wait ? (
+      blind && <span className="muted small">{wait}</span>
+    ) : (
       <>
         <VoiceCalibrateButton voice={voice} />
         <VoiceLine voice={voice} sanOf={sanOf} />

@@ -394,12 +394,12 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     await waitFen(E4);
   });
 
-  await check('Φωνή σε τυφλή παρτίδα με φίλο: γράφω ή λέω την κίνηση, κάθε κίνηση ακούγεται μία φορά, το undo ρωτά τον φίλο', async () => {
+  await check('Φωνή σε τυφλή παρτίδα με φίλο: φαίνεται από την αναμονή, γράφω ή λέω την κίνηση, κάθε κίνηση ακούγεται μία φορά, το undo ρωτά τον φίλο', async () => {
     // a made-up relay, and a friend who plays what the test says
     const sent = [];
     let relay = null;
     let room = null;
-    const state = () => relay.send(JSON.stringify({ t: 'state', state: room, online: { host: true, guest: true }, now: Date.now() }));
+    const state = () => relay.send(JSON.stringify({ t: 'state', state: room, online: { host: true, guest: room.guestJoined }, now: Date.now() }));
     const play = (by, uci) => {
       const out = applyMove(room, by, uci, room.moves.length, Date.now());
       assert(out.ok, out.error);
@@ -407,7 +407,7 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
       state();
     };
     await page.route('http://friend.test/api/new', (r) => {
-      room = { ...newRoom({ id: 'abcd2345', tc: null, hostColor: 'w', hostName: 'A' }, Date.now()), guestJoined: true, names: { host: 'A', guest: 'B' } };
+      room = newRoom({ id: 'abcd2345', tc: null, hostColor: 'w', hostName: 'A' }, Date.now());
       return r.fulfill({ json: { id: room.id, token: 't' }, headers: { 'access-control-allow-origin': '*' } });
     });
     await page.routeWebSocket('ws://friend.test/**', (ws) => {
@@ -444,8 +444,17 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     const list = (san) => on.locator('.bots-moves', { hasText: san }).waitFor();
     await on.getByRole('button', { name: 'Άδεια σκακιέρα' }).click();
     await on.getByRole('button', { name: 'Φτιάξε link' }).click();
+    // the friend is awaited: what was chosen shows already, and the microphone stands in its place
+    const pieces = () => on.locator('.bots-boardbox image[data-sq]').count();
     await on.locator('.play-blind-bar').waitFor();
-    assert((await on.locator('.bots-boardbox image[data-sq]').count()) === 0, 'φαίνονται κομμάτια');
+    assert((await pieces()) === 0, 'φαίνονται κομμάτια στην αναμονή');
+    assert(await mic().isDisabled(), 'το μικρόφωνο ανοίγει χωρίς τον φίλο');
+    await on.getByRole('button', { name: 'Ματιά στη σκακιέρα' }).click();
+    assert((await pieces()) === 32, 'η ματιά δεν δείχνει τα κομμάτια');
+    room = { ...room, guestJoined: true, names: { host: 'A', guest: 'B' } };
+    state();
+    await on.getByText('Σειρά σου', { exact: true }).waitFor();
+    assert((await pieces()) === 0, 'φαίνονται κομμάτια');
     await on.locator('.tx-type input').fill('e4');
     await on.locator('.tx-type input').press('Enter');
     await list('e4');

@@ -35,6 +35,8 @@ export interface BoardLook {
 /** The game, as the voice needs it. */
 export interface VoicedGame {
   active: boolean;
+  /** the friend is not here yet: the microphone stands in its place, and opens when they come */
+  waiting: boolean;
   /** the moves so far (UCI, and as they are written), with the one that is on its way to the server */
   moves: string[];
   sans: string[];
@@ -325,6 +327,8 @@ export function OnlineGame({ conn, look, blind, onBlind, useVoice, active, event
   }, [ply]);
 
   const playing = me !== null && Boolean(s?.guestJoined && !s.result);
+  // (while the friend is awaited the screen is already the one that was chosen for the game)
+  const seated = me !== null && Boolean(s && !s.result);
   const canMove = playing && conn.status === 'open' && atTip && !pending && me === turnOf(fens[tipPly]);
   const playUci = (uci: string): boolean => {
     const p = Position.fromFen(fens[tipPly]);
@@ -347,15 +351,15 @@ export function OnlineGame({ conn, look, blind, onBlind, useVoice, active, event
   useEffect(() => {
     setPeeking(false);
     setPeeks(0);
-  }, [s?.game]);
-  const hidden = playing && blind !== 'off' && !peeking;
+  }, [s?.game, s?.guestJoined]);
+  const hidden = seated && blind !== 'off' && !peeking;
   const changeBlind = (mode: BlindfoldMode) => {
     setPeeking(false);
     setPremove(null);
     onBlind(mode);
   };
   const peek = () => {
-    if (!peeking) setPeeks(peeks + 1);
+    if (!peeking && playing) setPeeks(peeks + 1);
     setPeeking(!peeking);
   };
 
@@ -363,6 +367,7 @@ export function OnlineGame({ conn, look, blind, onBlind, useVoice, active, event
   const sanOf = (san: string) => sanText(san, look.figurines ?? true);
   const voice = useVoice?.({
     active: active && playing,
+    waiting: seated && !playing,
     moves: shown,
     sans,
     me,
@@ -600,7 +605,7 @@ export function OnlineGame({ conn, look, blind, onBlind, useVoice, active, event
           </div>
         )}
 
-        {playing && blind !== 'off' && (
+        {seated && blind !== 'off' && (
           <>
             <div className="play-blind-bar">
               {voice?.speech}
@@ -685,14 +690,14 @@ export function OnlineGame({ conn, look, blind, onBlind, useVoice, active, event
             <FlipVertical2 className="ic" aria-hidden />
           </button>
           {!over && me !== null && blind === 'off' && <TypedMovesButton typed={typed} />}
-          {playing && (
+          {seated && (
             <button type="button" className={`btn btn-ghost btn-sm${blind === 'off' ? '' : ' is-on'}`} aria-pressed={blind !== 'off'} title={blindfoldLabel()} aria-label={blindfoldLabel()} onClick={() => changeBlind(blind === 'off' ? 'board' : 'off')}>
               <EyeOff className="ic" aria-hidden />
             </button>
           )}
-          {playing && blind === 'off' && voice?.button}
+          {seated && blind === 'off' && voice?.button}
         </div>
-        {playing && blind === 'off' && voice && <div className="play-voice-row">{voice.said}</div>}
+        {seated && blind === 'off' && voice && <div className="play-voice-row">{voice.said}</div>}
 
         {!over && me !== null && s.guestJoined && (
           <div className="play-actions">

@@ -1050,6 +1050,17 @@
 .tx .play-voice-row:empty {
   display: none;
 }
+/* among buttons the microphone looks like one */
+.tx :is(.blind-controls-row, .blind-stage-tools, .play-voice-row) .voice-mic {
+  justify-content: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+}
+.tx :is(.blind-controls-row, .blind-stage-tools, .play-voice-row) .voice-mic.off {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
 .voice-cal-cta {
   white-space: nowrap;
 }

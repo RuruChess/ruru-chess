@@ -523,7 +523,8 @@ export function useVoiceMoves(board: VoiceBoard): VoiceMoves {
   };
 }
 
-export function VoiceButton({ voice: { state, pushToTalk, line, toggle, pushDown, pushUp, levelRef, download, closeDownload, downloaded } }: { voice: VoiceMoves }) {
+/** `wait`: why it cannot be opened yet. */
+export function VoiceButton({ voice: { state, pushToTalk, line, toggle, pushDown, pushUp, levelRef, download, closeDownload, downloaded }, wait }: { voice: VoiceMoves; wait?: string }) {
   const title = pushToTalk
     ? state === 'ptt'
       ? L('Μίλα τώρα… άφησε για αποστολή', 'Speak now… release to send')
@@ -538,9 +539,10 @@ export function VoiceButton({ voice: { state, pushToTalk, line, toggle, pushDown
       <button
         type="button"
         className={`icon-btn voice-mic ${state}${line?.kind === 'again' ? ' again' : ''}`}
-        title={title}
-        aria-label={title}
+        title={wait ?? title}
+        aria-label={wait ?? title}
         aria-pressed={state !== 'off' && state !== 'standby'}
+        disabled={wait !== undefined}
         onClick={pushToTalk ? undefined : toggle}
         onPointerDown={pushToTalk ? (e) => { e.preventDefault(); pushDown(); } : undefined}
         onPointerUp={pushToTalk ? () => pushUp() : undefined}
