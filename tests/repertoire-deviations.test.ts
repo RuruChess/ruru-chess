@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseGame } from '../src/core/pgn.ts';
-import { addDeviationToGame, buildRepertoireIndex, findGameDeviation } from '../src/core/repertoire/deviations.ts';
+import { addDeviationToGame, buildRepertoireIndex, findGameDeviation, ownerNames } from '../src/core/repertoire/deviations.ts';
 
 describe('repertoire deviation detection', () => {
   const whiteRepPgn = `[Event "Repertoire White"]
@@ -86,5 +86,22 @@ describe('repertoire deviation detection', () => {
     // Re-indexing after merge resolves the deviation
     const idx2 = buildRepertoireIndex([{ id: 1, game: repGame }]);
     expect(findGameDeviation(idx2, g)).toBeNull();
+  });
+});
+
+describe('whose games these are', () => {
+  const games = (...pairs: Array<[string, string]>) => pairs.map(([white, black]) => ({ white, black }));
+
+  it('the accounts of the user, as the names are written in the games', () => {
+    expect(ownerNames(games(['OwlFan', 'a'], ['b', 'owlfan'], ['c', 'Owl_2']), ['owlfan', 'owl_2']).sort()).toEqual(['OwlFan', 'Owl_2', 'owlfan']);
+  });
+  it('without accounts, the one who plays in most of them', () => {
+    expect(ownerNames(games(['Ana', 'a'], ['b', 'Ana'], ['Ana', 'c'], ['d', 'e']), ['', 'somebody else'])).toEqual(['Ana']);
+  });
+  it('nobody in a collection of many players, in a match, or without names', () => {
+    expect(ownerNames(games(['a', 'b'], ['c', 'd'], ['a', 'e'], ['f', 'g']), [])).toEqual([]);
+    expect(ownerNames(games(['Ana', 'Bob'], ['Bob', 'Ana']), [])).toEqual([]);
+    expect(ownerNames(games(['?', '?'], ['?', '?']), [''])).toEqual([]);
+    expect(ownerNames([], ['ana'])).toEqual([]);
   });
 });

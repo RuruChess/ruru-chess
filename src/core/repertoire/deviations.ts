@@ -66,6 +66,20 @@ function formatMoveLabel(n: GameNode, game: Game, forceDots: boolean): string {
 }
 
 /**
+ * The player whose games these are, as the name is written in them: the accounts of the user, or the one who plays in
+ * most of the games. Empty for a collection of many players, and for a match between two.
+ */
+export function ownerNames(games: Array<{ white: string; black: string }>, accounts: string[]): string[] {
+  const own = new Set(accounts.map((a) => a.trim().toLowerCase()).filter(Boolean));
+  const isOwn = (name: string) => own.has(name.trim().toLowerCase());
+  const count = new Map<string, number>();
+  for (const g of games) for (const name of new Set([g.white, g.black])) if (name && name !== '?') count.set(name, (count.get(name) ?? 0) + 1);
+  if (games.filter((g) => isOwn(g.white) || isOwn(g.black)).length > games.length / 2) return [...count.keys()].filter(isOwn);
+  const most = [...count].filter(([, n]) => n > games.length / 2).map(([name]) => name);
+  return most.length === 1 ? most : [];
+}
+
+/**
  * Infers whether a repertoire database is meant for White or Black from headers
  * and branching structure (opponent moves branch more widely than repertoire moves).
  */

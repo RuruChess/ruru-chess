@@ -13,7 +13,7 @@ import { EcoBook } from '../core/eco.ts';
 import { normalizeIndexMaxPly } from '../core/indexDepth.ts';
 import { MAX_MERGE, mergeGames } from '../core/merge.ts';
 import { parseGames, writeGame } from '../core/pgn.ts';
-import { addDeviationToGame, buildRepertoireIndex, findGameDeviation, type RepSide } from '../core/repertoire/deviations.ts';
+import { addDeviationToGame, buildRepertoireIndex, findGameDeviation, ownerNames, type RepSide } from '../core/repertoire/deviations.ts';
 import { myGamesOf } from './mygames.ts';
 import { checkPgnFile, pgnForSending } from '../core/pgnFile.ts';
 import { FILE_MAX_GAMES } from '../core/social.ts';
@@ -1492,11 +1492,15 @@ export function registerApi(
     const sideReq = String(req.body?.side ?? 'auto');
     const mySide: RepSide = sideReq === 'white' || sideReq === 'black' ? sideReq : index.detectedSide;
 
-    // Scan most recent non-deleted games from the target games DB
-    const recentRows = gdb.db
-      .prepare(`SELECT id FROM games WHERE (flags & ${GF_DELETED}) = 0 ORDER BY date DESC, id DESC LIMIT ?`)
-      .all(maxGames) as Array<{ id: number }>;
-    const scanIds = recentRows.map((x) => x.id);
+    // Scan most recent non-deleted games from the target games DB. In the games of one player, only those with the
+    // colour of the repertoire: in the others these are the moves of the opponents
+    const newest = (and = '') =>
+      (gdb.db.prepare(`SELECT id FROM games WHERE (flags & ${GF_DELETED}) = 0 ${and} ORDER BY date DESC, id DESC LIMIT ?`).all(maxGames) as Array<{ id: number }>).map((x) => x.id);
+    const recent = newest();
+    const { lichess = '', chesscom = '' } = lib.settings.myGames ?? {};
+    const player = ownerNames(gdb.rows(recent), [lichess, chesscom]);
+    const playerIds = gdb.db.prepare(`SELECT id FROM players WHERE name IN (${player.map(() => '?').join(',')})`).all(...player) as Array<{ id: number }>;
+    const scanIds = playerIds.length ? newest(`AND ${mySide} IN (${playerIds.map((x) => x.id).join(',')})`) : recent;
     const gameMoves = gdb.moveDataBatch(scanIds);
 
     const hits: Array<{ gameId: number; dev: ReturnType<typeof findGameDeviation> & object }> = [];
@@ -1527,6 +1531,7 @@ export function registerApi(
     return {
       detectedSide: index.detectedSide,
       mySide,
+      player: player.join(', '),
       repertoirePositions: index.positions.size,
       totalScanned: scanIds.length,
       totalDeviations,

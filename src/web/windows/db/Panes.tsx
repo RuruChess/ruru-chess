@@ -782,6 +782,8 @@ interface RepDeviationRow {
 interface RepDeviationsReply {
   detectedSide: 'white' | 'black';
   mySide: 'white' | 'black';
+  /** whose games these are: only those with the colour of the repertoire were checked ('' = games of many players) */
+  player: string;
   repertoirePositions: number;
   totalScanned: number;
   totalDeviations: number;
@@ -1008,6 +1010,7 @@ export function RepertoirePane({
                 </div>
                 <span className="muted small">
                   {L(`Ελέγχθηκαν ${fmtNum(devData.totalScanned)} παρτίδες`, `Scanned ${fmtNum(devData.totalScanned)} games`)}
+                  {devData.player && ` · ${L('Παίκτης', 'Player')}: ${devData.player}`}
                   {' · '}
                   {L('Ρεπερτόριο', 'Repertoire')}: {devData.mySide === 'white' ? L('Λευκά', 'White') : L('Μαύρα', 'Black')}
                 </span>
