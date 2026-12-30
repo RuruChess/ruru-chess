@@ -7,10 +7,10 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Bot, Gamepad2, Trophy, Users } from 'lucide-react';
 import { owl, OWLS } from '../../core/play/owls.ts';
 import { flightTime } from '../../core/race.ts';
-import { BoardCorner, Hub, HubNav, type HubItem } from '../components/Hub.tsx';
+import { Hub, HubNav, type HubItem } from '../components/Hub.tsx';
 import { L, Lv } from '../i18n.ts';
 import { useOnShow } from '../idle.ts';
-import { BotFace } from '../play/faces.tsx';
+import { BotFace, FistBump } from '../play/faces.tsx';
 import { finished } from '../race/NightFlight.tsx';
 import { useApp } from '../store.ts';
 import { tacticsApi, type RunRow } from '../tactics/api.ts';
@@ -84,8 +84,11 @@ function useCards(active: boolean): HubItem<PlayCat>[] {
       name: L('Φίλος', 'Friend'),
       text: L('Κάλεσε φίλο, ομάδα ή όποιον θες με ένα link, χωρίς λογαριασμό', 'Invite a friend, a team or anyone by link, with no account'),
       progress: ui.friend?.tc && <span>{Lv('Τελευταία φορά {tc}', 'Last time {tc}', { tc: ui.friend.tc.replace('+', ' + ') })}</span>,
-      // the other side has just answered: 1... e5
-      art: <BoardCorner rows={['rnbqk', 'pppp.', '.....', '....p']} file={0} rank={8} marks={['e7', 'e5']} />,
+      art: (
+        <span className="hub-art is-bump" aria-hidden>
+          <FistBump />
+        </span>
+      ),
     },
     {
       id: 'bots',

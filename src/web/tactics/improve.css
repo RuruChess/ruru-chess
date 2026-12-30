@@ -188,6 +188,15 @@
   width: var(--owl);
   height: var(--owl);
 }
+.hub-art.is-bump {
+  background: color-mix(in srgb, #2fa37c 20%, var(--panel));
+}
+.hub-art.is-bump > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
 .hub-art.is-cup {
   background: color-mix(in srgb, #e0a82e 24%, var(--panel));
 }

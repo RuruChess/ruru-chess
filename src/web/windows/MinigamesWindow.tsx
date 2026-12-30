@@ -94,7 +94,8 @@ const ON_THE_WAY = [
 
 /**
  * Picture of Wise Owl: an owl, the question on a board and the four answers. A real question: Black has just taken the
- * queen (1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 Bxd1), and 6. Bxf7+ Ke7 7. Nd5 is mate.
+ * queen (1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6 5. Nxe5 Bxd1), and 6. Bxf7+ Ke7 7. Nd5 is mate. (No answer about d1:
+ * this corner of the board does not show it.)
  */
 function WiseOwlArt() {
   return (
@@ -105,7 +106,7 @@ function WiseOwlArt() {
       <span className="quiz-art-opts">
         <span className="quiz-art-tile">
           <b>A</b>
-          <i>Nxd1</i>
+          <i>Nxf7</i>
         </span>
         <span className="quiz-art-tile is-right">
           <b>B</b>

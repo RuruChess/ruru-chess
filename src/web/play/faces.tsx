@@ -49,6 +49,9 @@ interface Look {
   right?: Look;
 }
 
+/** An owl that is not on a portrait. */
+type Figure = Omit<Look, 'bg'>;
+
 /** The tip of the left tuft. */
 const TUFTS = { plain: [18, 15], small: [22, 19], tall: [22, 9], wide: [13, 18] } as const;
 
@@ -341,7 +344,8 @@ function lid(outer: number, inner: number, below = false): string {
 }
 
 /** What a mood changes: brow [inner, outer], eyelids above [outer, inner], the lower ones, the pupil and where it looks. */
-const MOODS: Record<Mood, { brow: [number, number]; lids?: [number, number]; low?: number; pupil?: number; to?: [number, number]; open?: boolean }> = {
+type Expression = { brow: [number, number]; lids?: [number, number]; low?: number; pupil?: number; to?: [number, number]; open?: boolean };
+const MOODS: Record<Mood, Expression> = {
   calm: { brow: [0, 0] },
   think: { brow: [1, -1.5], lids: [-6, -5], to: [-2.5, 2.5] },
   happy: { brow: [-3, -2], lids: [-12, -12], low: 4.5, open: true },
@@ -356,8 +360,7 @@ export const feathersOf = (id: string): string => (LOOKS[id] ?? LOOKS.custom).fe
 
 const MIRROR = 'matrix(-1 0 0 1 100 0)';
 
-function Eye({ look: f, mood, right }: { look: Look; mood: Mood; right?: boolean }) {
-  const m = MOODS[mood];
+function Eye({ look: f, m, right }: { look: Figure; m: Expression; right?: boolean }) {
   const [iris, shadow] = EYES[f.eyes];
   const lids = m.lids ?? f.lids ?? [-9, -8.5];
   const [dx, dy] = m.to ?? [0, 0];
@@ -381,19 +384,13 @@ function Eye({ look: f, mood, right }: { look: Look; mood: Mood; right?: boolean
   );
 }
 
-function Owl({ look: f, mood }: { look: Look; mood: Mood }) {
+function Head({ look: f, m }: { look: Figure; m: Expression }) {
   const tip = f.tufts && TUFTS[f.tufts];
-  const m = MOODS[mood];
   const beak = f.beak ?? '#e8a033';
   const stern = m === MOODS.calm && f.lids && f.lids[1] > f.lids[0] ? 2.5 : 0;
   const brow = browOf(tip, m.brow[0] + stern - (f.kind ?? 0), m.brow[1]);
   return (
     <>
-      <rect width="100" height="100" fill={f.bg} />
-      {f.back}
-      <Duo d="M4 104C6 86 24 76 50 76S94 86 96 104Z" fill={shade(f.feathers, -0.14)} />
-      <path d="M27 104C28 89 37 82 50 82S72 89 73 104Z" fill={f.belly ?? f.face} />
-      {f.marks && <path d={MARKS[f.marks]} stroke={f.markColor ?? shade(f.feathers, 0.08)} strokeWidth="2.4" fill="none" />}
       <Duo d={headOf(tip)} fill={f.feathers} />
       {f.hat}
       {f.heart ? (
@@ -412,12 +409,25 @@ function Owl({ look: f, mood }: { look: Look; mood: Mood }) {
       )}
       {[undefined, MIRROR].map((t) => (
         <g key={t ?? ''} transform={t}>
-          <Eye look={f} mood={mood} right={!!t} />
+          <Eye look={f} m={m} right={!!t} />
           <path d={brow} fill={t ? shade(f.brow, -0.16) : f.brow} />
         </g>
       ))}
       {m.open && <path d="M45 63h10l-5 13Z" fill="#7d2320" />}
       <Duo d={m.open ? 'M50 51 56.5 58Q56 65 50 68 44 65 43.5 58Z' : 'M50 51 56.5 58Q56 66 50 73 44 66 43.5 58Z'} fill={beak} dark={shade(beak, -0.22)} />
+    </>
+  );
+}
+
+function Owl({ look: f, mood }: { look: Look; mood: Mood }) {
+  return (
+    <>
+      <rect width="100" height="100" fill={f.bg} />
+      {f.back}
+      <Duo d="M4 104C6 86 24 76 50 76S94 86 96 104Z" fill={shade(f.feathers, -0.14)} />
+      <path d="M27 104C28 89 37 82 50 82S72 89 73 104Z" fill={f.belly ?? f.face} />
+      {f.marks && <path d={MARKS[f.marks]} stroke={f.markColor ?? shade(f.feathers, 0.08)} strokeWidth="2.4" fill="none" />}
+      <Head look={f} m={MOODS[mood]} />
       {f.front}
     </>
   );
@@ -434,6 +444,67 @@ export function BotFace({ bot, mood = 'calm' }: { bot: Pick<BotSpec, 'id' | 'kin
           <Owl look={look.right} mood={mood} />
         </RightHalf>
       )}
+    </svg>
+  );
+}
+
+/** Two friends, each with a scarf in the colour of the other. */
+const FRIENDS: Figure[] = [
+  { feathers: '#cf7a36', face: '#fbe6c6', brow: '#9c5220', eyes: 'dark', size: 1.04, pupil: 6.8, kind: 3, marks: 'chevrons' },
+  { feathers: '#3b74b4', face: '#e6eff8', brow: '#28558a', eyes: 'gold', tufts: 'plain', kind: 1, marks: 'drops' },
+];
+
+/** One of them, standing: body, folded wing on its far side, head and scarf. */
+function Friend({ look: f, scarf, to, right }: { look: Figure; scarf: string; to: [number, number]; right?: boolean }) {
+  const far = right ? MIRROR : undefined;
+  return (
+    <>
+      <Duo d="M50 74C30 74 15 90 13 112 11.5 132 20 160 50 160S88.5 132 87 112C85 90 70 74 50 74Z" fill={shade(f.feathers, -0.1)} />
+      <path d="M50 84C36 84 28 96 27 112 26 134 32 160 50 160S74 134 73 112C72 96 64 84 50 84Z" fill={f.face} />
+      <path d={MARKS[f.marks!]} transform="translate(0 37)" stroke={shade(f.feathers, 0.15)} strokeWidth="2.4" fill="none" />
+      <path d="M22 86C9 95 4 116 12 146 22 140 28 124 29 106 29 97 27 90 22 86Z" fill={shade(f.feathers, right ? -0.34 : -0.24)} transform={far} />
+      <path d="M27 88 23 113l4.5-1.5 3 3 4-2 3.5 2.5L42 95Z" fill={shade(scarf, right ? -0.24 : -0.12)} transform={far} />
+      <Head look={f} m={{ brow: [-3, -2], lids: [-12, -12], low: 8, to, open: true }} />
+      <Duo d="M26 74.5Q50 92 74 74.5 80 78 80 86.5 50 106 20 86.5 20 78 26 74.5Z" fill={scarf} />
+    </>
+  );
+}
+
+/** The near wing of the left one, its tip closed like a fist that touches the middle of the picture. */
+function Bump({ color }: { color: string }) {
+  return (
+    <>
+      <path d="M83 117Q87.5 130 79 131.5 78.5 140 70.5 139 67.5 147 59.5 143.5 53 147 48.5 140L47 118Z" fill={shade(color, -0.34)} />
+      <path d="M57 98C48 103 43.5 114 44 124 45 133 53 137.5 62 134.5 70 131.5 77 130 84 129.5V107C76 105.5 67 101 57 98Z" fill={shade(color, 0.02)} />
+      <path d="M52 111q3 4.5 6 0M60.5 113q3 4.5 6 0M69 114.5q3 4.5 6 0M50.5 121q3 4.5 6 0M59 123q3 4.5 6 0M67.5 123.5q3 4.5 6 0" stroke={shade(color, -0.24)} strokeWidth="2" strokeLinecap="round" fill="none" />
+      <path d="M84 105.5H92Q100 107 100 118T92 130.5H84Q77 130 77 118T84 105.5Z" fill={shade(color, -0.42)} />
+      {[0.22, 0.14, 0.06, -0.04].map((tone, i) => (
+        <rect key={tone} x={i % 3 ? 82.5 : 81} y={105.5 + 6.4 * i} width="17.5" height="5.7" rx="2.85" fill={shade(color, tone)} />
+      ))}
+      <path d="M81.5 122.5Q84 117.5 89.5 116.5" stroke={shade(color, -0.42)} strokeWidth="8.4" strokeLinecap="round" fill="none" />
+      <path d="M80.5 122.5Q83.5 117 89.5 116" stroke={shade(color, 0.26)} strokeWidth="6.6" strokeLinecap="round" fill="none" />
+    </>
+  );
+}
+
+/** The picture of "Friend": two owls that bump their wings before the game. */
+export function FistBump() {
+  const [a, b] = FRIENDS;
+  return (
+    <svg viewBox="0 0 200 160" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">
+      <g transform="translate(0 -8)">
+        <g transform="translate(-10 23)">
+          <Friend look={a} scarf={b.feathers} to={[2.5, 1.5]} />
+        </g>
+        <g transform="translate(110 23)">
+          <Friend look={b} scarf={a.feathers} to={[-2.5, 1.5]} right />
+        </g>
+        <Bump color={a.feathers} />
+        <g transform="matrix(-1 0 0 1 200 0)">
+          <Bump color={b.feathers} />
+        </g>
+        <path d="M100 98V87M90 100.5 84.5 91.5M110 100.5 115.5 91.5M100 138V147M90.5 136 86 143.5M109.5 136 114 143.5" stroke="#f2b933" strokeWidth="3.2" strokeLinecap="round" />
+      </g>
     </svg>
   );
 }
