@@ -114,7 +114,8 @@ async function check(name, fn) {
     console.log(`  ✓ ${name}${note ? ` — ${note}` : ''} (${Date.now() - t} ms)`);
   } catch (e) {
     results.push({ name, ok: false });
-    console.log(`  ✗ ${name}: ${e.message}`);
+    // "fetch failed" says nothing by itself, the reason is in the cause
+    console.log(`  ✗ ${name}: ${e.message}${e.cause ? ` (${e.cause.code ?? ''} ${e.cause.message ?? ''})` : ''}`);
   }
 }
 
