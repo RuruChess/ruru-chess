@@ -35,7 +35,7 @@
 			"id": "d45186353cfc4aba810fd5eda3b6c10e"
 		}
 	],
-	// Per-IP limits per minute, against abuse: new rooms, Friends calls and connections, voice (/ice).
+	// Per-IP limits per minute, against abuse: new rooms, Friends calls and connections, voice (/ice), entering a room.
 	"ratelimits": [
 		{
 			"name": "ROOMS_LIMIT",
@@ -58,6 +58,14 @@
 			"namespace_id": "3003",
 			"simple": {
 				"limit": 60,
+				"period": 60
+			}
+		},
+		{
+			"name": "JOIN_LIMIT",
+			"namespace_id": "3004",
+			"simple": {
+				"limit": 120,
 				"period": 60
 			}
 		}

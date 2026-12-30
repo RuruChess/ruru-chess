@@ -101,6 +101,7 @@ import {
 } from '../../src/core/race.ts';
 import { FILE_DAYS, FILE_MAX, FILE_RE, TEAM_RE, cleanFileName, hashKey, parseNameTag, parseRecovery, USER_RE } from '../../src/core/social.ts';
 import { Conversation, Directory, Team, UserHub, type SocialEnv } from './social.ts';
+import { Flood } from './flood.ts';
 import { FEEDBACK_MAX, cleanFeedback } from '../../src/core/feedback.ts';
 
 export { Conversation, Directory, Team, UserHub };
@@ -113,6 +114,7 @@ interface Env extends SocialEnv {
   ROOMS_LIMIT: RateLimit;
   SOCIAL_LIMIT: RateLimit;
   VOICE_LIMIT: RateLimit;
+  JOIN_LIMIT: RateLimit;
   /** Admin secret (npx wrangler secret put ADMIN_KEY) */
   ADMIN_KEY?: string;
   /** Cloudflare Realtime TURN (optional secrets: wrangler secret put TURN_KEY_ID / TURN_API_TOKEN) */
@@ -174,9 +176,11 @@ export default {
           ? env.VOICE_LIMIT
           : url.pathname === '/social' || url.pathname === '/api/admin' || url.pathname.startsWith('/api/social/')
             ? env.SOCIAL_LIMIT
-            : null;
+            : /^\/w[sar]\//.test(url.pathname)
+              ? env.JOIN_LIMIT
+              : null;
     // GET on room endpoints returns a plain 405 and is not counted
-    if (limiter && (req.method === 'POST' || limiter === env.SOCIAL_LIMIT)) {
+    if (limiter && (req.method === 'POST' || limiter === env.SOCIAL_LIMIT || limiter === env.JOIN_LIMIT)) {
       const { success } = await limiter.limit({ key: req.headers.get('CF-Connecting-IP') ?? 'local' });
       if (!success) return json({ error: 'rate' }, 429);
     }
@@ -503,6 +507,7 @@ export class GameRoom extends DurableObject<Env> {
   private room: RoomState | null = null;
   private tokens: Tokens | null = null;
   private emoteAt = new Map<string, number>();
+  private flood = new Flood(120, 10);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -618,7 +623,7 @@ export class GameRoom extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): Promise<void> {
-    if (typeof data !== 'string' || data.length > MAX_MSG || !this.room) return;
+    if (!this.flood.ok(ws) || typeof data !== 'string' || data.length > MAX_MSG || !this.room) return;
     let m: ClientMsg;
     try {
       m = JSON.parse(data) as ClientMsg;
@@ -745,6 +750,9 @@ const UCI_RE = /^(?:[a-h][1-8][a-h][1-8][qrbn]?|0000)$/;
 /** each participant's position stays on their WebSocket (up to 2 KB) */
 const CURSOR_KEEP = 200;
 
+/** Messages that are only passed on to the others. The rest are also written to the storage, which costs more. */
+const PASSED_ON = new Set<string>(['cursor', 'rtc', 'engine', 'live', 'videoSync', 'voice', 'hand', 'emote'] satisfies ShareClientMsg['t'][]);
+
 export class AnalysisRoom extends DurableObject<Env> {
   private meta: ShareMeta | null = null;
   private pgn = '';
@@ -756,6 +764,7 @@ export class AnalysisRoom extends DurableObject<Env> {
   private videoSync: VideoSyncState | null = null;
   private quiz: Quiz | null = null;
   private emoteAt = new Map<Pid, number>();
+  private flood = new Flood(1200, 60);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -1035,7 +1044,7 @@ export class AnalysisRoom extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): Promise<void> {
     const meta = this.meta;
-    if (typeof data !== 'string' || data.length > SHARE_MAX_PGN + 1000 || !meta) return;
+    if (!this.flood.ok(ws) || typeof data !== 'string' || data.length > SHARE_MAX_PGN + 1000 || !meta) return;
     let m: ShareClientMsg;
     try {
       m = JSON.parse(data) as ShareClientMsg;
@@ -1044,6 +1053,7 @@ export class AnalysisRoom extends DurableObject<Env> {
     }
     const at = ws.deserializeAttachment() as ShareAttach | null;
     if (!at || typeof m !== 'object' || !m) return;
+    if (!PASSED_ON.has(m.t) && !this.flood.ok(ws, 3)) return;
     const host = this.hostPid();
     const isHost = at.pid === host;
     switch (m.t) {
@@ -1314,6 +1324,7 @@ export class RaceRoom extends DurableObject<Env> {
   private state: RaceRoomState | null = null;
   /** what everyone answered in this round, for the host */
   private log: RaceAnswer[] = [];
+  private flood = new Flood(120, 10);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -1435,7 +1446,7 @@ export class RaceRoom extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (!this.state || !this.meta) return;
+    if (!this.flood.ok(ws) || !this.state || !this.meta) return;
     if (typeof raw !== 'string' || raw.length > RACE_MAX_MSG) return;
     let m: RaceClientMsg;
     try {

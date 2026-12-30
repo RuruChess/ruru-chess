@@ -124,9 +124,37 @@ async function quiz() {
   for (const x of [h2, b2, d]) x.close();
 }
 
+/** Whoever sends without a stop goes out and the room goes on. A busy hand is never taken for one. */
+async function flood() {
+  const room = await newRoom();
+  const h = await join(room, 'Teacher', room.token);
+  const a = await join(room, 'Anna');
+  const bad = await join(room, 'Bad');
+  // the arrow key held down, and a comment that is saved with every letter
+  for (let i = 0; i < 400; i++) h.send({ t: 'cursor', path: i % 2 ? ['e2e4'] : [] });
+  for (let i = 1; i <= 100; i++) h.send({ t: 'pgn', pgn: `1. e4 {${'x'.repeat(i)}} e5 *` });
+  ok((await a.until('pgn', (m) => m.pgn.includes('x'.repeat(100)))) && h.code === 0, 'πολλές κινήσεις και γράμματα μαζί περνούν', h.code);
+  for (let i = 0; i < 3000; i++) bad.send({ t: 'chat', text: `spam ${i}` });
+  ok(await until(() => bad.code === 4408), 'όποιος στέλνει χωρίς σταματημό βγαίνει', bad.code);
+  h.send({ t: 'chat', text: 'still here' });
+  ok(await a.until('chat', (m) => m.msg.text === 'still here'), 'το δωμάτιο συνεχίζει για τους άλλους');
+  const back = await join(room, 'Bad', bad.token);
+  ok(back.pid === bad.pid && back.code === 0, 'μπορεί να ξαναμπεί', back.code);
+  for (const x of [back, a, h]) x.close();
+}
+
+/** Knocking at rooms without a stop, from one address. */
+async function knocks() {
+  const codes = [];
+  while (codes.length < 140) codes.push(...(await Promise.all(Array.from({ length: 10 }, () => fetch(`${relay.base}/wa/aaaaaaaa`).then((r) => r.status)))));
+  ok(!codes.slice(0, 60).includes(429) && codes.includes(429), 'όριο εισόδων ανά διεύθυνση', codes.indexOf(429));
+}
+
 try {
   relay = await startRelay(dir);
   await quiz();
+  await flood();
+  await knocks();
 } catch (e) {
   failed++;
   console.error('✗', e, '\n', relay?.log().slice(-3000));

@@ -57,6 +57,7 @@ import {
   type TeamRow,
 } from '../../src/core/social.ts';
 import { randomId } from '../../src/core/online.ts';
+import { Flood } from './flood.ts';
 import { FEEDBACK_DAYS, FEEDBACK_PER_HOUR, type FeedbackIn } from '../../src/core/feedback.ts';
 
 export interface SocialEnv {
@@ -377,6 +378,7 @@ function cleanActivity(a: unknown): Activity | null {
 
 export class UserHub extends DurableObject<SocialEnv> {
   private sql: SqlStorage;
+  private flood = new Flood(300, 10);
 
   constructor(ctx: DurableObjectState, env: SocialEnv) {
     super(ctx, env);
@@ -593,7 +595,7 @@ export class UserHub extends DurableObject<SocialEnv> {
   }
 
   async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): Promise<void> {
-    if (typeof data !== 'string' || data.length > 8000) return;
+    if (!this.flood.ok(ws) || typeof data !== 'string' || data.length > 8000) return;
     let m: SocialClientMsg;
     try {
       m = JSON.parse(data) as SocialClientMsg;
@@ -631,6 +633,8 @@ export class UserHub extends DurableObject<SocialEnv> {
     const err = (code: SocialError) => this.send(ws, { t: 'error', code });
     switch (m.t) {
       case 'activity': {
+        // every change goes to all friends
+        if (!this.allow('activity', 120, 60_000)) return;
         ws.serializeAttachment({ auth: true, a: cleanActivity(m.a) } satisfies Attach);
         await this.pushPresence();
         return;
