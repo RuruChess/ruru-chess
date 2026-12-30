@@ -260,6 +260,9 @@ export class Router {
   listen(port: number, host: string): Promise<http.Server> {
     const server = http.createServer((req, res) => void this.handle(req, res));
     server.on('upgrade', (req, socket) => this.upgrade(req, socket));
+    // Usually 5 seconds. When the disk keeps the server busy for longer, the time is up before it reads the request that waits
+    // on the connection: it closes it, and a program without a browser (MCP) gets an error instead of an answer.
+    server.keepAliveTimeout = 75_000;
     return new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(port, host, () => resolve(server));

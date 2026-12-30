@@ -41,6 +41,10 @@ describe('τοπικός server: μόνο η ίδια η εφαρμογή', () =
     }
   });
 
+  it('δεν κλείνει σε λίγα δευτερόλεπτα τη σύνδεση όπου ίσως περιμένει ήδη ένα αίτημα', () => {
+    expect(server.keepAliveTimeout).toBeGreaterThanOrEqual(60_000);
+  });
+
   it('απορρίπτει ξένο Host (DNS rebinding), και στα στατικά και στα events', async () => {
     for (const host of ['attacker.example', `attacker.example:${port}`, '127.0.0.1:1', `127.0.0.1.attacker.example:${port}`]) {
       for (const path of ['/api/probe', '/api/events', '/']) expect(await send({ host }, 'GET', path)).toMatchObject({ status: 403, ran: false });
