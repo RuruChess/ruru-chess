@@ -323,6 +323,16 @@ describe('βάσεις Scid 5 (.si5 / .sn5 / .sg5)', () => {
       } finally {
         dbZip.close();
       }
+
+      // one of the three files is not in the archive
+      const half = path.join(dir, 'half.zip');
+      expect(spawnSync(sevenZipPath(), ['a', '-tzip', half, `${base}.si5`, `${base}.sg5`], { windowsHide: true }).status).toBe(0);
+      const dbHalf = new GameDatabase(path.join(dir, 'half.kbdb'), { create: true });
+      try {
+        await expect(importAny(half, dbHalf, path.join(dir, 'half'), { skipIndex: true })).rejects.toThrow(/sn5/);
+      } finally {
+        dbHalf.close();
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

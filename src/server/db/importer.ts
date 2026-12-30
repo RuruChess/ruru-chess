@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
 import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import sevenBin from '7zip-bin';
 import { GameDatabase } from './store.ts';
 import { autoMaxPly } from '../../core/indexDepth.ts';
@@ -492,10 +493,10 @@ export async function rebuildIndex(db: GameDatabase, base: string, opts: { maxPl
 // ---------------------------------------------------------------------------
 // Sources
 
-async function feedStream(stream: Readable, pool: WorkerPool, sink: Sink, report: (b: number) => void, signal?: AbortSignal): Promise<void> {
+/** `seq`: the number of the first batch (it goes on from file to file of the same import). Returns the next one. */
+async function feedStream(stream: Readable, pool: WorkerPool, sink: Sink, report: (b: number) => void, signal?: AbortSignal, seq = 0): Promise<number> {
   let carry: Buffer = Buffer.alloc(0);
   let encoding = '';
-  let seq = 0;
   let bytes = 0;
   const send = async (chunk: Buffer) => {
     const i = await pool.acquire();
@@ -529,6 +530,7 @@ async function feedStream(stream: Readable, pool: WorkerPool, sink: Sink, report
   if (!encoding) encoding = detectEncoding(carry.subarray(0, 1 << 20));
   if (carry.length) await send(carry);
   report(bytes);
+  return seq;
 }
 
 /** Imports a PGN file. */
@@ -540,12 +542,19 @@ export async function importPgnFile(file: string, db: GameDatabase, base: string
   });
 }
 
+/**
+ * A file inside an archive, as an argument of 7-Zip. The names are written by whoever made the archive: given bare,
+ * a name like "-o…" or "@…" would be read as an order to 7-Zip.
+ */
+const member = (name: string) => `-i!${name}`;
+
 /** Archive contents (.7z/.zip): [name, size]. */
 export async function listArchive(file: string): Promise<Array<{ name: string; size: number }>> {
   const out = await new Promise<string>((res, rej) => {
-    const p = spawn(sevenZipPath(), ['l', '-slt', '-ba', file], { windowsHide: true });
+    // (UTF-8: in the code page of the console a name in another alphabet is lost, and with it the file)
+    const p = spawn(sevenZipPath(), ['l', '-slt', '-ba', '-sccUTF-8', file], { windowsHide: true });
     let s = '';
-    p.stdout.on('data', (d) => (s += d));
+    p.stdout.setEncoding('utf8').on('data', (d) => (s += d));
     p.on('error', rej);
     p.on('close', (code) => (code === 0 ? res(s) : rej(new Error(`7-Zip: κωδικός ${code}`))));
   });
@@ -579,13 +588,14 @@ export async function importArchive(file: string, db: GameDatabase, base: string
   const total = chosen.reduce((a, m) => a + m.size, 0);
   return runImport(db, base, opts, Math.round(total / 1100), total, async (pool, sink, report) => {
     let done = 0;
+    let seq = 0;
     for (const m of chosen) {
-      const p = spawn(sevenZipPath(), ['e', '-so', '-bd', file, m.name], { windowsHide: true });
+      const p = spawn(sevenZipPath(), ['e', '-so', '-bd', member(m.name), file], { windowsHide: true });
       const errChunks: Buffer[] = [];
       p.stderr.on('data', (d: Buffer) => errChunks.push(d));
       const exit = new Promise<number>((res) => p.on('close', (c) => res(c ?? 0)));
       const base0 = done;
-      await feedStream(p.stdout, pool, sink, (b) => report(base0 + b), opts.signal);
+      seq = await feedStream(p.stdout, pool, sink, (b) => report(base0 + b), opts.signal, seq);
       const code = await exit;
       if (code !== 0 && !opts.signal?.aborted) throw new Error(`7-Zip: ${Buffer.concat(errChunks).toString().trim() || 'κωδικός ' + code}`);
       done += m.size;
@@ -612,28 +622,27 @@ export async function importCbh(file: string, db: GameDatabase, base: string, op
   });
 }
 
-/** Scid database (.si4 or .si5) inside .7z / .zip: extract the three files to a temp folder, import, and delete them. */
+/**
+ * Scid database (.si4 or .si5) inside .7z / .zip: its three files go to a temp folder, are imported, and deleted.
+ * They come through a pipe and get names of ours: 7-Zip itself writes nothing on the disk, whatever names or links
+ * somebody has put in the archive.
+ */
 async function importScidArchive(file: string, si: string, all: Array<{ name: string; size: number }>, db: GameDatabase, base: string, opts: ImportOptions): Promise<ImportProgress> {
   const dir = path.join(os.tmpdir(), 'knightbase-scid', crypto.randomUUID().slice(0, 8));
   fs.mkdirSync(dir, { recursive: true });
   try {
     const ver = /\.si5$/i.test(si) ? '5' : '4';
-    const stem = si.replace(/\.si[45]$/i, '');
-    const sn = all.find((m) => m.name.toLowerCase() === `${stem.toLowerCase()}.sn${ver}`)?.name ?? `${stem}.sn${ver}`;
-    const sg = all.find((m) => m.name.toLowerCase() === `${stem.toLowerCase()}.sg${ver}`)?.name ?? `${stem}.sg${ver}`;
-    await new Promise<void>((res, rej) => {
-      const p = spawn(sevenZipPath(), ['e', '-y', `-o${dir}`, file, si, sn, sg], { windowsHide: true });
-      const kill = () => p.kill();
-      opts.signal?.addEventListener('abort', kill, { once: true });
-      p.on('error', rej);
-      p.on('close', (code) => {
-        opts.signal?.removeEventListener('abort', kill);
-        if (opts.signal?.aborted) rej(new Error('Ακυρώθηκε'));
-        else if (code === 0) res();
-        else rej(new Error(`7-Zip: κωδικός ${code}`));
-      });
-    });
-    return await importScid(path.join(dir, path.basename(si)), db, base, opts);
+    const stem = si.replace(/\.si[45]$/i, '').toLowerCase();
+    for (const kind of ['si', 'sn', 'sg']) {
+      const name = all.find((m) => m.name.toLowerCase() === `${stem}.${kind}${ver}`)?.name;
+      if (!name) continue; // importScid says which one is missing
+      const p = spawn(sevenZipPath(), ['e', '-so', '-bd', member(name), file], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      const code = new Promise<number | null>((res, rej) => p.once('error', rej).once('close', res));
+      await Promise.all([code, pipeline(p.stdout, fs.createWriteStream(path.join(dir, `base.${kind}${ver}`)))]);
+      if (opts.signal?.aborted) throw new Error('Ακυρώθηκε');
+      if ((await code) !== 0) throw new Error(`7-Zip: κωδικός ${await code}`);
+    }
+    return await importScid(path.join(dir, `base.si${ver}`), db, base, opts);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
