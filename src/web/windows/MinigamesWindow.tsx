@@ -2,7 +2,7 @@
  * "Minigames" in the "Play" tab: Ruru's 3 signature owl games:
  * (a) Night Flight (multi-player Owl Tactics Race with friends or solo)
  * (b) Wise Owl (live 4-option / find-the-move chess quiz with a board for each player)
- * (c) Blindfold Chess (play the owl bots without pieces or without a board, with speech & voice input)
+ * (c) Blindfold Chess (an owl or a friend, without pieces or without a board, with speech & voice input)
  * Below them, the answer sheets of the quizzes and races the user hosted.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -19,7 +19,7 @@ import { L, Lv } from '../i18n.ts';
 import { playServer } from '../online/server.ts';
 import { BotAvatar } from '../play/PlayGame.tsx';
 import { BotFace } from '../play/faces.tsx';
-import { OWLS, owl } from '../../core/play/owls.ts';
+import { owl } from '../../core/play/owls.ts';
 import { flightTime, type RaceLevel } from '../../core/race.ts';
 import { LEVELS, NightFlight, finished, nightFlight } from '../race/NightFlight.tsx';
 import { Sky } from '../race/Sky.tsx';
@@ -50,7 +50,7 @@ function parseQuizLink(input: string): string | null {
 }
 
 /** `slot`: place in the row of categories for the way back out of a game (null while another category is shown). */
-export function MinigamesWindow({ active, slot }: { active: boolean; slot: HTMLElement | null }) {
+export function MinigamesWindow({ active, slot, onBlindFriend }: { active: boolean; slot: HTMLElement | null; onBlindFriend: () => void }) {
   const [game, setGame] = useState<GameId | null>(null);
   const [retry, setRetry] = useState<string[] | null>(null);
   const pendingNightFlight = useAssistantStore((s) => s.pendingNightFlight);
@@ -78,7 +78,7 @@ export function MinigamesWindow({ active, slot }: { active: boolean; slot: HTMLE
       ) : game === 'quiz' ? (
         <WiseOwlEntry />
       ) : (
-        <BotsWindow active={active} blindfoldPreset />
+        <BotsWindow active={active} blindfoldPreset onFriend={onBlindFriend} />
       )}
     </div>
   );
@@ -249,10 +249,9 @@ function Lobby({ onOpen }: { onOpen: (id: GameId) => void }) {
           <span className="game-hero-txt">
             <span className="game-name">{blindfoldChess()}</span>
             <span className="game-about">
-              {Lv(
-                'Παίξε χωρίς κομμάτια ή χωρίς σκακιέρα ενάντια στις {n} κουκουβάγιες, με εκφώνηση και φωνητικές κινήσεις',
-                'Play without pieces or without a board against the {n} owls, with spoken moves and voice input',
-                { n: OWLS.length },
+              {L(
+                'Παίξε με μια κουκουβάγια ή με φίλο χωρίς κομμάτια ή χωρίς σκακιέρα: γράψε τις κινήσεις ή πες τες',
+                'Play an owl or a friend without pieces or without a board: type your moves or say them',
               )}
             </span>
             <span className="game-hero-tags">

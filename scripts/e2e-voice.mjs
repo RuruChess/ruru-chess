@@ -2,6 +2,7 @@
 // ready scores. What is checked is the board: the same rules as with the mouse, in every mode.
 import fs from 'node:fs';
 import path from 'node:path';
+import { applyMove, newRoom } from '../src/core/online.ts';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -391,6 +392,78 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     await waitFen(START);
     await heard([command('forward')]);
     await waitFen(E4);
+  });
+
+  await check('Φωνή σε τυφλή παρτίδα με φίλο: γράφω ή λέω την κίνηση, κάθε κίνηση ακούγεται μία φορά, το undo ρωτά τον φίλο', async () => {
+    // a made-up relay, and a friend who plays what the test says
+    const sent = [];
+    let relay = null;
+    let room = null;
+    const state = () => relay.send(JSON.stringify({ t: 'state', state: room, online: { host: true, guest: true }, now: Date.now() }));
+    const play = (by, uci) => {
+      const out = applyMove(room, by, uci, room.moves.length, Date.now());
+      assert(out.ok, out.error);
+      room = out.state;
+      state();
+    };
+    await page.route('http://friend.test/api/new', (r) => {
+      room = { ...newRoom({ id: 'abcd2345', tc: null, hostColor: 'w', hostName: 'A' }, Date.now()), guestJoined: true, names: { host: 'A', guest: 'B' } };
+      return r.fulfill({ json: { id: room.id, token: 't' }, headers: { 'access-control-allow-origin': '*' } });
+    });
+    await page.routeWebSocket('ws://friend.test/**', (ws) => {
+      relay = ws;
+      ws.onMessage((text) => {
+        const m = JSON.parse(text);
+        sent.push(m.t);
+        if (m.t === 'move') play('w', m.uci);
+      });
+      ws.send(JSON.stringify({ t: 'welcome', role: 'host' }));
+      state();
+    });
+    const { ui } = await ok('GET', '/api/settings');
+    await ok('PUT', '/api/settings', { ui: { ...ui, playServer: 'http://friend.test', friend: { name: 'A', color: 'white', tc: '', via: 'link' } } });
+    await page.reload();
+    await win().waitFor();
+    // the phrases of the voice are started with a place and a length, the sound of a move is not
+    await page.evaluate(() => {
+      const { start } = AudioBufferSourceNode.prototype;
+      window.heard = { moves: 0, phrases: 0 };
+      AudioBufferSourceNode.prototype.start = function (...when) {
+        window.heard[when.length === 3 ? 'phrases' : 'moves']++;
+        return start.apply(this, when);
+      };
+    });
+    const sounds = async (moves, phrases, what) => {
+      await sleep(500);
+      const h = await page.evaluate(() => window.heard);
+      assert(h.moves === moves && h.phrases === phrases, `${what}: ${h.moves} ήχοι και ${h.phrases} φράσεις, όχι ${moves} και ${phrases}`);
+    };
+    await page.locator('.tab', { hasText: 'Παίξε' }).first().click();
+    await page.locator('.imp-card', { hasText: 'Φίλος' }).first().click();
+    const on = page.locator('.improve-page.on');
+    const list = (san) => on.locator('.bots-moves', { hasText: san }).waitFor();
+    await on.getByRole('button', { name: 'Άδεια σκακιέρα' }).click();
+    await on.getByRole('button', { name: 'Φτιάξε link' }).click();
+    await on.locator('.play-blind-bar').waitFor();
+    assert((await on.locator('.bots-boardbox image[data-sq]').count()) === 0, 'φαίνονται κομμάτια');
+    await on.locator('.tx-type input').fill('e4');
+    await on.locator('.tx-type input').press('Enter');
+    await list('e4');
+    await sounds(1, 0, 'η δική μου κίνηση');
+    play('b', 'e7e5');
+    await list('e5');
+    await sounds(2, 1, 'η κίνηση του φίλου');
+    await openMic();
+    await heard([move('g1f3', 'Nf3')]);
+    await list('f3');
+    await heard([command('undo')]);
+    for (let i = 0; i < 40 && !sent.includes('takeback'); i++) await sleep(50);
+    assert(sent.includes('takeback'), 'το undo δεν ρώτησε τον φίλο');
+    assert(room.moves.join(' ') === 'e2e4 e7e5 g1f3', `παίχτηκε ${room.moves.join(' ')}`);
+    await page.evaluate(() => localStorage.removeItem('kb.friend.room'));
+    await ok('PUT', '/api/settings', { ui });
+    await page.reload();
+    await win().waitFor();
   });
 
   await check('Φωνή «Χωρίς χέρια»: ανοίγει με τη σκακιέρα, το stop μόνο κοιμίζει, ξυπνά με wake up', async () => {

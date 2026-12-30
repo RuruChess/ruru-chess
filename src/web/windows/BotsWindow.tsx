@@ -3,7 +3,7 @@
  * or an engine; options (color, clock, hints), and the bot game inline in the tab; post-game analysis, rematch, or next opponent.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Activity, ArrowRight, Check, EyeOff, FlipVertical2, Mic, RotateCcw, Settings as SettingsIcon, SlidersHorizontal, Swords } from 'lucide-react';
+import { Activity, ArrowRight, Check, EyeOff, FlipVertical2, Mic, RotateCcw, Settings as SettingsIcon, SlidersHorizontal, Swords, Users } from 'lucide-react';
 import { Tag } from '../components/ui/Chip.tsx';
 import { Segmented } from '../components/ui/Segmented.tsx';
 import { Switch } from '../components/ui/Switch.tsx';
@@ -61,7 +61,8 @@ function rival(id: string, custom: BotSpec, leela: boolean): BotSpec {
 /** The engine at the user's own strength. The number of positions that goes with a strength is Stockfish's: any other engine gets time. */
 const engineBot = (strength: { elo?: number; skill?: number }, engine = ''): BotSpec => ({ ...customBot(strength), ...(/stockfish/i.test(engine) ? {} : { movetime: 800 }) });
 
-export function BotsWindow({ active, blindfoldPreset = false }: { active: boolean; blindfoldPreset?: boolean }) {
+/** `blindfoldPreset`: the page of Blindfold Chess. `onFriend`: from there to a game with a friend. */
+export function BotsWindow({ active, blindfoldPreset = false, onFriend }: { active: boolean; blindfoldPreset?: boolean; onFriend?: () => void }) {
   const [game, setGame] = useState<{ s: PlaySettings; startFen?: string; seq: number } | null>(null);
   const seq = useRef(0);
   const settings = useApp((st) => st.settings);
@@ -109,7 +110,7 @@ export function BotsWindow({ active, blindfoldPreset = false }: { active: boolea
       {game ? (
         <BotGame key={game.seq} s={game.s} startFen={game.startFen} active={active} onLobby={() => setGame(null)} onStart={(next) => start(next, game.startFen)} />
       ) : (
-        <Lobby blindfoldPreset={blindfoldPreset} onStart={(next) => start(next)} />
+        <Lobby blindfoldPreset={blindfoldPreset} onFriend={onFriend} onStart={(next) => start(next)} />
       )}
     </div>
   );
@@ -152,7 +153,7 @@ function OwlGrid({ stats, chosen, onPick, onPlay }: { stats: Record<string, BotR
   );
 }
 
-function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean; onStart: (s: PlaySettings) => void }) {
+function Lobby({ blindfoldPreset = false, onFriend, onStart }: { blindfoldPreset?: boolean; onFriend?: () => void; onStart: (s: PlaySettings) => void }) {
   const settings = useApp((s) => s.settings);
   const openTab = useApp((s) => s.openTab);
   const mem = ((settings?.ui as Record<string, unknown> | undefined)?.bots ?? {}) as Remembered;
@@ -250,16 +251,22 @@ function Lobby({ blindfoldPreset = false, onStart }: { blindfoldPreset?: boolean
   return (
     <div className="bots-lobby owl-lobby">
       <div className="bots-list">
-        <h1 className="kb-title" data-guide={blindfoldPreset ? undefined : 'bots'}>
-          {blindfoldPreset ? (
-            <>
+        {blindfoldPreset ? (
+          <div className="blind-title">
+            <h1 className="kb-title">
               <EyeOff className="ic" aria-hidden style={{ verticalAlign: '-3px', marginRight: 8 }} />
               {L('Τυφλό Σκάκι', 'Blindfold Chess')}
-            </>
-          ) : (
-            L('Διάλεξε αντίπαλο', 'Choose an opponent')
-          )}
-        </h1>
+            </h1>
+            <button type="button" className="btn btn-secondary" onClick={onFriend}>
+              <Users className="ic" aria-hidden />
+              {L('Παίξε με φίλο', 'Play a friend')}
+            </button>
+          </div>
+        ) : (
+          <h1 className="kb-title" data-guide="bots">
+            {L('Διάλεξε αντίπαλο', 'Choose an opponent')}
+          </h1>
+        )}
         <OwlGrid stats={stats} chosen={chosen.id} onPick={setBotId} onPlay={start} />
         <Maia2Install compact />
         <div className="bots-engines">

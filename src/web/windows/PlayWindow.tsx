@@ -11,6 +11,7 @@ import { Hub, HubNav, type HubItem } from '../components/Hub.tsx';
 import { L, Lv } from '../i18n.ts';
 import { useOnShow } from '../idle.ts';
 import { BotFace, FistBump } from '../play/faces.tsx';
+import type { BlindfoldMode } from '../play/session.ts';
 import { finished } from '../race/NightFlight.tsx';
 import { useApp } from '../store.ts';
 import { tacticsApi, type RunRow } from '../tactics/api.ts';
@@ -127,6 +128,8 @@ export function PlayWindow({ active }: { active: boolean }) {
   const wasActive = useRef(false);
   /** place in the row for the breadcrumb of an open minigame */
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  /** how the user plays with friends now: Blindfold Chess, a minigame, opens Friend without the pieces */
+  const [blind, setBlind] = useState<BlindfoldMode>('off');
   let cat = chosen;
   // a match in progress always opens Friend, whatever was shown last (before Friend has ever
   // mounted, its remembered room is the only sign of one)
@@ -153,10 +156,19 @@ export function PlayWindow({ active }: { active: boolean }) {
         {!cat && <Hub title={L('Παίξε', 'Play')} note={L('Φίλοι, bots, τουρνουά και minigames σε ένα μέρος', 'Friends, bots, tournaments and minigames in one place')} items={cards} onOpen={open} />}
         {PLAY_CATS.filter((c) => visited.current.has(c)).map((c) => (
           <div key={c} className={`improve-page${c === cat ? ' on' : ''}`} role="tabpanel" aria-label={cards.find((x) => x.id === c)?.name}>
-            {c === 'match' && <FriendWindow active={active && c === cat} />}
+            {c === 'match' && <FriendWindow active={active && c === cat} blind={blind} onBlind={setBlind} />}
             {c === 'bots' && <BotsWindow active={active && c === cat} />}
             {c === 'tournaments' && <TournamentsWindow />}
-            {c === 'minigames' && <MinigamesWindow active={active && c === cat} slot={slot} />}
+            {c === 'minigames' && (
+              <MinigamesWindow
+                active={active && c === cat}
+                slot={slot}
+                onBlindFriend={() => {
+                  if (blind === 'off') setBlind('board');
+                  open('match');
+                }}
+              />
+            )}
           </div>
         ))}
       </div>

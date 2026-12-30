@@ -17,6 +17,7 @@ import { L, language, loadLanguage, setLanguage } from '../../src/web/i18n.ts';
 import { parseRoomCode } from '../../src/core/online.ts';
 import { OnlineGame } from '../../src/web/online/OnlineGame.tsx';
 import { useOnlineRoom } from '../../src/web/online/useRoom.ts';
+import type { BlindfoldMode } from '../../src/web/play/session.ts';
 import { FriendsRace } from '../../src/web/race/FriendsRace.tsx';
 import { AnalysisPage } from './analysis.tsx';
 import { LegalText, legalTitle, type LegalDoc } from '../../src/web/components/LegalText.tsx';
@@ -244,6 +245,7 @@ function Join({ id, kind }: { id: string; kind: 'game' | 'analysis' | 'race' }) 
 
 function Game({ id, token, name, onToken }: { id: string; token: string | null; name: string; onToken: (t: string) => void }) {
   const conn = useOnlineRoom(location.origin, id, token, { name, onToken });
+  const [blind, setBlind] = useState<BlindfoldMode>('off');
   const [copied, setCopied] = useState(false);
   const [sharing, setSharing] = useState(false);
   const download = (pgn: string) => {
@@ -286,6 +288,8 @@ function Game({ id, token, name, onToken }: { id: string; token: string | null; 
         active
         event={L('Παρτίδα με φίλο', 'Game with a friend')}
         look={{ sounds: true, figurines: true }}
+        blind={blind}
+        onBlind={setBlind}
         onJoinAnalysis={(aid) => {
           location.href = `/a/${aid}`;
         }}

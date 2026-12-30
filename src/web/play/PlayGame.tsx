@@ -4,7 +4,7 @@
  * hints, and (for goal positions) engine move-checking on every move.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleCheck, CircleX, Copy, Eye, EyeOff, Flag, FlipVertical2, Handshake, Lightbulb, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleCheck, CircleX, Copy, Flag, FlipVertical2, Handshake, Lightbulb, RotateCcw } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
 import { Game, type GameNode } from '../../core/game.ts';
 import { Board } from '../components/Board.tsx';
@@ -15,7 +15,6 @@ import { EvalBar } from '../components/EnginePanel.tsx';
 import { displaySan, type NotationStyle } from '../components/Notation.tsx';
 import { Tag } from '../components/ui/Chip.tsx';
 import { Spinner } from '../components/ui/Progress.tsx';
-import { Segmented } from '../components/ui/Segmented.tsx';
 import { Switch } from '../components/ui/Switch.tsx';
 import { api, type PvLine } from '../api.ts';
 import { GameController, useController } from '../gameModel.ts';
@@ -32,6 +31,7 @@ import { evalLabel, keepsGoal, solverEval } from '../tactics/practice.ts';
 import { materialOf, pressureAcceptsDraw } from '../../core/pressure.ts';
 import { acceptsDraw, outcomeFor, practiceSuccess, repetitions, type BotSpec } from '../../core/play/bots.ts';
 import { NO_HINTS, clockMovetime, reasonText, requestBotMove, type BlindfoldMode, type EndReason, type PlayHints, type PlayResult, type PlaySettings } from './session.ts';
+import { BlindStage, BlindfoldChoice, PeekButton, SpeakMoves } from './Blindfold.tsx';
 import { usePlayHints } from './useHints.ts';
 import { BotFace, feeling, type Mood } from './faces.tsx';
 import { VoiceButton, VoiceCalibrateButton, VoiceLine, useVoiceMoves } from '../windows/voiceMoves.tsx';
@@ -692,32 +692,17 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
           )}
           <div className="bots-boardbox">
             {blindMode === 'full' && blindActive ? (
-              <div className="blind-stage" role="region" aria-label={L('Παρτίδα στα τυφλά', 'Blindfold game')}>
-                <span className="blind-stage-badge">{L('Στα τυφλά (χωρίς σκακιέρα)', 'Blindfold (no board)')}</span>
-                <div className="blind-stage-last tnum">
-                  {tip.isRoot
-                    ? L('Αρχική θέση', 'Starting position')
-                    : `${Math.ceil(tip.ply / 2)}${tip.ply % 2 === 1 ? '.' : '…'} ${displaySan(tip.san, style)}`}
-                </div>
-                {!tip.isRoot && (
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={repeatLastMove}>
-                    <Volume2 className="ic ic-sm" aria-hidden />
-                    {L('Άκουσε ξανά', 'Hear again')}
-                  </button>
-                )}
-                <div className="blind-stage-input">
-                  <MoveInput ref={moveInputRef} fen={tip.fen} ready={canType} onMove={playUciMove} resetKey="" />
-                </div>
-                <div className="blind-stage-tools">
-                  <VoiceButton voice={voice} />
-                  <VoiceCalibrateButton voice={voice} />
-                  <VoiceLine voice={voice} sanOf={(san) => displaySan(san, style)} />
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={togglePeek}>
-                    <Eye className="ic ic-sm" aria-hidden />
-                    {L('Ματιά στη σκακιέρα', 'Peek at the board')}
-                  </button>
-                </div>
-              </div>
+              <BlindStage
+                ply={tip.ply}
+                san={displaySan(tip.san, style)}
+                input={<MoveInput ref={moveInputRef} fen={tip.fen} ready={canType} onMove={playUciMove} resetKey="" />}
+                onHear={repeatLastMove}
+              >
+                <VoiceButton voice={voice} />
+                <VoiceCalibrateButton voice={voice} />
+                <VoiceLine voice={voice} sanOf={(san) => displaySan(san, style)} />
+                <PeekButton onClick={togglePeek} />
+              </BlindStage>
             ) : (
               <Board
                 fen={node.fen}
@@ -796,28 +781,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
 
         {!over && !friend && (
           <div className="play-blind-bar">
-            <div className="play-speech-row">
-              <button
-                type="button"
-                className={`btn btn-sm ${speakOn ? 'btn-secondary' : 'btn-ghost'}`}
-                aria-pressed={speakOn}
-                onClick={() => toggleSpeakOn(!speakOn)}
-                title={L('Εκφώνηση κίνησης αντιπάλου', 'Speak opponent’s move')}
-              >
-                {speakOn ? <Volume2 className="ic ic-sm" aria-hidden /> : <VolumeX className="ic ic-sm" aria-hidden />}
-                {L('Εκφώνηση κινήσεων', 'Speak moves')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={tip.isRoot}
-                onClick={repeatLastMove}
-                title={L('Εκφώνηση τελευταίας κίνησης', 'Speak last move')}
-              >
-                <Volume2 className="ic ic-sm" aria-hidden />
-                {L('Επανάληψη τελευταίας κίνησης', 'Repeat last move')}
-              </button>
-            </div>
+            <SpeakMoves on={speakOn} onToggle={() => toggleSpeakOn(!speakOn)} onRepeat={tip.isRoot ? null : repeatLastMove} />
             {blindMode !== 'off' && speakOn && (
               <Switch
                 checked={confirmOwnMove}
@@ -825,16 +789,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
                 label={L('Επιβεβαίωση της δικής μου κίνησης', 'Confirm my own move aloud')}
               />
             )}
-            <Segmented<BlindfoldMode>
-              label={L('Στα τυφλά (Blindfold)', 'Blindfold')}
-              value={blindMode}
-              onChange={changeBlindMode}
-              options={[
-                { value: 'off', label: L('Όχι', 'Off') },
-                { value: 'board', label: L('Άδεια σκακιέρα', 'No pieces') },
-                { value: 'full', label: L('Χωρίς σκακιέρα', 'No board') },
-              ]}
-            />
+            <BlindfoldChoice value={blindMode} onChange={changeBlindMode} />
           </div>
         )}
 
@@ -842,10 +797,7 @@ export function PlayGame({ s, active, startFen = START_FEN, friend = false, goal
           <div className="blind-controls">
             {blindMode === 'board' && <MoveInput ref={moveInputRef} fen={tip.fen} ready={canType} onMove={playUciMove} resetKey="" />}
             <div className="blind-controls-row">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={togglePeek}>
-                {peeking ? <EyeOff className="ic ic-sm" aria-hidden /> : <Eye className="ic ic-sm" aria-hidden />}
-                {peeking ? L('Κρύψε ξανά τη σκακιέρα', 'Hide board again') : L('Ματιά στη σκακιέρα', 'Peek at the board')}
-              </button>
+              <PeekButton peeking={peeking} onClick={togglePeek} />
             </div>
           </div>
         )}

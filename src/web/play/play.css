@@ -979,7 +979,14 @@
   background: var(--surface-2);
 }
 
-/* ---- Blindfold Chess on owl bots ---- */
+/* ---- Blindfold Chess ---- */
+.tx .blind-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
 .tx .play-blind-bar {
   display: flex;
   flex-direction: column;
@@ -1039,6 +1046,9 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.tx .play-voice-row:empty {
+  display: none;
 }
 .voice-cal-cta {
   white-space: nowrap;

@@ -4,7 +4,7 @@
  * No engine assistance: this is a human-vs-human game.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Flag, FlipVertical2, Handshake, Radio, RotateCcw, Send, Undo2, Wifi, WifiOff, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, EyeOff, Flag, FlipVertical2, Handshake, Radio, RotateCcw, Send, Undo2, Wifi, WifiOff, X } from 'lucide-react';
 import { Position, START_FEN } from '../../core/chess.ts';
 import { ONLINE_MAX_CHAT, colorOf, opposite, roomPgn, timeLeft, turnOf, type Color, type OnlineEnd } from '../../core/online.ts';
 import { Board } from '../components/Board.tsx';
@@ -13,9 +13,12 @@ import { OwlEmoteBubble, OwlEmoteDock } from '../components/OwlEmotes.tsx';
 import { TypedMovesButton, useTypedMoves } from '../components/TypedMoves.tsx';
 import type { Premove } from '../components/quickMove.ts';
 import { shortcutKey } from '../commands.ts';
-import { L } from '../i18n.ts';
+import { L, Lv } from '../i18n.ts';
+import { BlindStage, BlindfoldChoice, PeekButton, blindfoldLabel } from '../play/Blindfold.tsx';
+import type { BlindfoldMode } from '../play/session.ts';
 import { EmojiPicker } from '../share/SharePanel.tsx';
 import { playMoveSound, playSound } from '../sounds.ts';
+import { MoveInput } from '../tactics/common.tsx';
 import type { RoomConn, RoomEmote } from './useRoom.ts';
 
 export interface BoardLook {
@@ -29,9 +32,45 @@ export interface BoardLook {
   figurines?: boolean;
 }
 
+/** The game, as the voice needs it. */
+export interface VoicedGame {
+  active: boolean;
+  /** the moves so far (UCI, and as they are written), with the one that is on its way to the server */
+  moves: string[];
+  sans: string[];
+  me: Color | null;
+  blind: boolean;
+  /** false when it is not our move */
+  play: (uci: string) => boolean;
+  /** asks the friend for the last move back */
+  takeback: () => void;
+  back: () => void;
+  forward: () => void;
+  flip: () => void;
+  sanOf: (san: string) => string;
+}
+export type UseOnlineVoice = (game: VoicedGame) => {
+  /** the microphone, and what it heard */
+  button: ReactNode;
+  said: ReactNode;
+  /** squares of the numbers of a question, for the board */
+  numbers?: number[];
+  /** the buttons of the voice that says the moves */
+  speech: ReactNode;
+  /** says the last move again */
+  repeat: () => void;
+  /** a move of the friend has come */
+  onMove: (san: string) => void;
+};
+
 export interface OnlineGameProps {
   conn: RoomConn;
   look: BoardLook;
+  /** blindfold chess, only on this screen: each player chooses for themselves */
+  blind: BlindfoldMode;
+  onBlind: (mode: BlindfoldMode) => void;
+  /** a hook, only inside the program (onlineVoice.tsx): the page of the friend has no speech model */
+  useVoice?: UseOnlineVoice;
   /** accepts keyboard shortcuts (← → Home End F) */
   active: boolean;
   /** PGN "Event" tag */
@@ -106,7 +145,7 @@ function replay(moves: string[]): { fens: string[]; codes: number[] } {
   return { fens, codes };
 }
 
-export function OnlineGame({ conn, look, active, event, site, head, endActions, onJoinAnalysis }: OnlineGameProps) {
+export function OnlineGame({ conn, look, blind, onBlind, useVoice, active, event, site, head, endActions, onJoinAnalysis }: OnlineGameProps) {
   const s = conn.state;
   const role = conn.role;
   const me: Color | null = s && (role === 'host' || role === 'guest') ? colorOf(s, role) : null;
@@ -220,10 +259,13 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
     if (!s) return;
     const prev = heard.current;
     heard.current = { game: s.game, n: s.moves.length };
-    if (!prev || prev.game !== s.game || s.moves.length <= prev.n || !look.sounds) return;
+    if (!prev || prev.game !== s.game || s.moves.length <= prev.n) return;
     // our own move sound already played when we made it
-    const last = s.moves.length - 1;
-    if (turnOf(s.fen) !== me) playMoveSound(s.sans[last]);
+    if (me !== null && turnOf(s.fen) !== me) return;
+    const san = s.sans[s.moves.length - 1];
+    if (look.sounds) playMoveSound(san);
+    voice?.onMove(san);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s, me, look.sounds]);
   const ended = useRef<string>('');
   useEffect(() => {
@@ -282,18 +324,57 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
     listRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
   }, [ply]);
 
+  const playing = me !== null && Boolean(s?.guestJoined && !s.result);
+  const canMove = playing && conn.status === 'open' && atTip && !pending && me === turnOf(fens[tipPly]);
+  const playUci = (uci: string): boolean => {
+    const p = Position.fromFen(fens[tipPly]);
+    const m = canMove ? p.parseUci(uci) : 0;
+    if (m) sendMove(p, m);
+    return m !== 0;
+  };
   // (what is written while the friend is thinking is played with their move)
   const typed = useTypedMoves({
     active,
     fen: fens[tipPly],
-    ready: Boolean(s?.guestJoined && !s.result && conn.status === 'open' && atTip && !pending && me === turnOf(fens[tipPly])),
-    onMove: (uci) => {
-      const p = Position.fromFen(fens[tipPly]);
-      const m = p.parseUci(uci);
-      if (m) sendMove(p, m);
-    },
+    ready: canMove,
+    onMove: playUci,
     resetKey: String(s?.game ?? 0),
-    hidden: !s || Boolean(s.result) || me === null,
+    hidden: !s || Boolean(s.result) || me === null || blind !== 'off',
+  });
+
+  const [peeking, setPeeking] = useState(false);
+  const [peeks, setPeeks] = useState(0);
+  useEffect(() => {
+    setPeeking(false);
+    setPeeks(0);
+  }, [s?.game]);
+  const hidden = playing && blind !== 'off' && !peeking;
+  const changeBlind = (mode: BlindfoldMode) => {
+    setPeeking(false);
+    setPremove(null);
+    onBlind(mode);
+  };
+  const peek = () => {
+    if (!peeking) setPeeks(peeks + 1);
+    setPeeking(!peeking);
+  };
+
+  const sans = s?.sans.length === tipPly ? s.sans : [...(s?.sans ?? []), ...(pending ? [Position.fromFen(fens[tipPly - 1]).san(codes[tipPly - 1])] : [])];
+  const sanOf = (san: string) => sanText(san, look.figurines ?? true);
+  const voice = useVoice?.({
+    active: active && playing,
+    moves: shown,
+    sans,
+    me,
+    blind: blind !== 'off',
+    play: playUci,
+    takeback: () => {
+      if (s && !s.takebackOffer && s.moves.length > (me === 'w' ? 0 : 1)) conn.send({ t: 'takeback' });
+    },
+    back: () => setView(Math.max(0, ply - 1)),
+    forward: () => setView(ply + 1 >= tipPly ? null : ply + 1),
+    flip: () => setOrientation((o) => (o === 'white' ? 'black' : 'white')),
+    sanOf,
   });
 
   if (!s) {
@@ -308,7 +389,6 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
   const turn = turnOf(fens[tipPly]);
   const myTurn = me !== null && turn === me;
   const connected = conn.status === 'open';
-  const canMove = connected && !over && atTip && myTurn && !pending && s.guestJoined;
   const nameOf = (c: Color) => {
     const isHost = c === s.hostColor;
     const n = isHost ? s.names.host : s.names.guest;
@@ -389,7 +469,6 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
     if (i % 2 === 0) rows.push({ num: i / 2 + 1, w: i + 1 });
     else rows[rows.length - 1].b = i + 1;
   }
-  const sans = s.sans.length === tipPly ? s.sans : [...s.sans, ...(pending ? [Position.fromFen(fens[tipPly - 1]).san(codes[tipPly - 1])] : [])];
 
   const resign = () => {
     if (over || me === null) return;
@@ -427,6 +506,8 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
     setEmojiOpen(false);
   };
 
+  const moveInput = <MoveInput fen={fens[tipPly]} ready={canMove} onMove={playUci} resetKey={String(s.game)} />;
+
   return (
     <div className="tx-main bots-main ol-main">
       <section className="tx-board bots-board" aria-label={L('Σκακιέρα', 'Board')}>
@@ -434,24 +515,34 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
         <OwlEmoteBubble emote={topEmote} side="top" sound={Boolean(look.sounds)} />
         <div className="bots-boardwrap">
           <div className="bots-boardbox">
-            <Board
-              fen={fen}
-              orientation={orientation}
-              movable={canMove && me ? (me === 'w' ? 'white' : 'black') : 'none'}
-              lastMove={ply > 0 ? codes[ply - 1] : undefined}
-              shapes={drawn.shapes}
-              onShape={drawn.onShape}
-              hintArrows={typed.arrows}
-              premovable={connected && !over && atTip && me && s.guestJoined ? (me === 'w' ? 'white' : 'black') : undefined}
-              premove={atTip ? premove : null}
-              onPremove={setPremove}
-              theme={look.theme}
-              pieceSet={look.pieceSet}
-              coordinates={look.coordinates ?? true}
-              animationMs={look.animationMs ?? 200}
-              oneClick={false}
-              onMove={onMove}
-            />
+            {hidden && blind === 'full' ? (
+              <BlindStage ply={tipPly} san={sanOf(sans[tipPly - 1] ?? '')} input={moveInput} onHear={voice?.repeat}>
+                {voice?.button}
+                {voice?.said}
+                <PeekButton onClick={peek} />
+              </BlindStage>
+            ) : (
+              <Board
+                fen={fen}
+                orientation={orientation}
+                movable={canMove && me ? (me === 'w' ? 'white' : 'black') : 'none'}
+                lastMove={ply > 0 ? codes[ply - 1] : undefined}
+                shapes={drawn.shapes}
+                onShape={drawn.onShape}
+                hintArrows={typed.arrows}
+                numbers={voice?.numbers}
+                blindfold={hidden}
+                premovable={connected && !over && atTip && me && s.guestJoined && !hidden ? (me === 'w' ? 'white' : 'black') : undefined}
+                premove={atTip && !hidden ? premove : null}
+                onPremove={setPremove}
+                theme={look.theme}
+                pieceSet={look.pieceSet}
+                coordinates={look.coordinates ?? true}
+                animationMs={look.animationMs ?? 200}
+                oneClick={false}
+                onMove={onMove}
+              />
+            )}
           </div>
         </div>
         <OwlEmoteBubble emote={bottomEmote} side="bottom" sound={Boolean(look.sounds)} />
@@ -509,6 +600,25 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
           </div>
         )}
 
+        {playing && blind !== 'off' && (
+          <>
+            <div className="play-blind-bar">
+              {voice?.speech}
+              <BlindfoldChoice value={blind} onChange={changeBlind} />
+            </div>
+            {(blind === 'board' || peeking) && (
+              <div className="blind-controls">
+                {blind === 'board' && moveInput}
+                <div className="blind-controls-row">
+                  <PeekButton peeking={peeking} onClick={peek} />
+                  {voice?.button}
+                  {voice?.said}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
         {s.analysisId && onJoinAnalysis && (
           <div className="ol-offer ol-share-ready" role="status">
             <Radio className="ic" aria-hidden />
@@ -528,6 +638,7 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
             <div className="muted small">
               {s.reason ? endText(s.reason, loser) : ''}
               {s.moves.length ? ` · ${moveCount(Math.ceil(s.moves.length / 2))}` : ''}
+              {me !== null && blind !== 'off' ? ` · ${L('Στα τυφλά', 'Blindfold')} (${Lv('ματιές: {n}', 'peeks: {n}', { n: peeks })})` : ''}
             </div>
             <div className="play-over-actions">
               {me !== null && (
@@ -547,11 +658,11 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
             <div key={r.num} className="bots-move-row tnum">
               <span className="bots-move-num">{r.num}.</span>
               <button type="button" className={`bots-move${r.w === ply ? ' on' : ''}`} onClick={() => setView(r.w! === tipPly ? null : r.w!)}>
-                {sanText(sans[r.w! - 1] ?? '', look.figurines ?? true)}
+                {sanOf(sans[r.w! - 1] ?? '')}
               </button>
               {r.b && (
                 <button type="button" className={`bots-move${r.b === ply ? ' on' : ''}`} onClick={() => setView(r.b! === tipPly ? null : r.b!)}>
-                  {sanText(sans[r.b - 1] ?? '', look.figurines ?? true)}
+                  {sanOf(sans[r.b - 1] ?? '')}
                 </button>
               )}
             </div>
@@ -573,8 +684,15 @@ export function OnlineGame({ conn, look, active, event, site, head, endActions, 
           <button type="button" className="btn btn-ghost btn-sm" title={L('Αναστροφή σκακιέρας (F)', 'Flip board (F)')} onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
             <FlipVertical2 className="ic" aria-hidden />
           </button>
-          {!over && me !== null && <TypedMovesButton typed={typed} />}
+          {!over && me !== null && blind === 'off' && <TypedMovesButton typed={typed} />}
+          {playing && (
+            <button type="button" className={`btn btn-ghost btn-sm${blind === 'off' ? '' : ' is-on'}`} aria-pressed={blind !== 'off'} title={blindfoldLabel()} aria-label={blindfoldLabel()} onClick={() => changeBlind(blind === 'off' ? 'board' : 'off')}>
+              <EyeOff className="ic" aria-hidden />
+            </button>
+          )}
+          {playing && blind === 'off' && voice?.button}
         </div>
+        {playing && blind === 'off' && voice && <div className="play-voice-row">{voice.said}</div>}
 
         {!over && me !== null && s.guestJoined && (
           <div className="play-actions">

@@ -14,7 +14,9 @@ import type { GameRef } from '../../core/tournament/state.ts';
 import type { Player, Result } from '../../core/tournament/types.ts';
 import { L } from '../i18n.ts';
 import { OnlineGame } from '../online/OnlineGame.tsx';
+import { useOnlineVoice } from '../online/onlineVoice.tsx';
 import { useOnlineRoom } from '../online/useRoom.ts';
+import type { BlindfoldMode } from '../play/session.ts';
 import { newTabId, useApp } from '../store.ts';
 import { useBoardSettings } from '../tactics/common.tsx';
 import { patchTournamentPgnHeaders } from './botMatch.ts';
@@ -48,6 +50,7 @@ export function OnlineTourMatch({
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [recorded, setRecorded] = useState(false);
+  const [blind, setBlind] = useState<BlindfoldMode>('off');
   const savedOnce = useRef(false);
 
   const inviteUrl = `${room.server.replace(/\/+$/, '')}/g/${room.roomId}`;
@@ -89,6 +92,9 @@ export function OnlineTourMatch({
         active
         event={tournamentName}
         site={hostOf(room.server)}
+        blind={blind}
+        onBlind={setBlind}
+        useVoice={useOnlineVoice}
         look={{
           theme: bs.theme,
           pieceSet: bs.pieceSet,

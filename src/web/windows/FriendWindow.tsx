@@ -13,6 +13,7 @@ import { newTabId, useApp } from '../store.ts';
 import { setUiLater } from '../tactics/store.ts';
 import { useBoardSettings } from '../tactics/common.tsx';
 import { OnlineGame } from '../online/OnlineGame.tsx';
+import { useOnlineVoice } from '../online/onlineVoice.tsx';
 import { useOnlineRoom } from '../online/useRoom.ts';
 import '../tactics/tactics.css';
 import '../play/play.css';
@@ -20,7 +21,9 @@ import '../online/online.css';
 import '../online/friend.css';
 import { accountOf, activityOf, setActivity, useSocial } from '../social/social.ts';
 import { useAssistantStore } from '../assistant/store.ts';
+import { BlindfoldChoice, blindfoldLabel } from '../play/Blindfold.tsx';
 import { InvitePanel, type InviteVia } from '../play/InvitePanel.tsx';
+import type { BlindfoldMode } from '../play/session.ts';
 import { randomId, roomCode, roomPgn } from '../../core/online.ts';
 import { qrSvg } from '../../core/qr.ts';
 import { gameSaveKey, hostOf, type AutoSaved } from '../../core/autosave.ts';
@@ -80,7 +83,13 @@ function saveRoom(r: Room | null): void {
 
 export const linkOf = (r: Room) => `${r.server.replace(/\/+$/, '')}/g/${r.id}`;
 
-export function FriendWindow({ active }: { active: boolean }) {
+/** Blindfold chess with a friend: what this user chose, for the next game and for the one that is played. */
+interface Blind {
+  blind: BlindfoldMode;
+  onBlind: (mode: BlindfoldMode) => void;
+}
+
+export function FriendWindow({ active, blind, onBlind }: { active: boolean } & Blind) {
   const [room, setRoom] = useState<Room | null>(loadRoom);
   const open = (r: Room | null) => {
     saveRoom(r);
@@ -95,6 +104,8 @@ export function FriendWindow({ active }: { active: boolean }) {
     if (room?.id === join.id) return;
     const cur = activityOf('friend');
     if (room && cur && !cur.open && !window.confirm(L('Η τωρινή παρτίδα σου δεν τελείωσε. Να την αφήσεις για τη νέα;', 'Your current game is not over. Leave it for the new one?'))) return;
+    // (what was chosen for another game is not for this one)
+    onBlind('off');
     open({ server: join.server, id: join.id, token: randomId(24), guest: true, name: join.name, ...(join.watch ? { watch: true } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [join]);
@@ -108,11 +119,11 @@ export function FriendWindow({ active }: { active: boolean }) {
   }, [host]);
   return room ? (
     <div className="tx bots friend">
-      <FriendGame key={room.id} room={room} active={active} onLobby={() => open(null)} />
+      <FriendGame key={room.id} room={room} active={active} blind={blind} onBlind={onBlind} onLobby={() => open(null)} />
     </div>
   ) : (
     <div className="kb-wrap">
-      <Lobby onCreate={open} />
+      <Lobby blind={blind} onBlind={onBlind} onCreate={open} />
     </div>
   );
 }
@@ -131,7 +142,7 @@ function ClockPreview({ tc }: { tc: string }) {
 // ---------------------------------------------------------------------------
 // new invite
 
-function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
+function Lobby({ blind, onBlind, onCreate }: { onCreate: (r: Room) => void } & Blind) {
   const settings = useApp((s) => s.settings);
   const bs = useBoardSettings();
   const ui = (settings?.ui ?? {}) as Record<string, unknown>;
@@ -230,7 +241,7 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
             <ClockPreview tc={tc} />
           </div>
           <div className="friend-pboard">
-            <Board fen={START_FEN} orientation={color === 'black' ? 'black' : 'white'} movable="none" theme={bs.theme} pieceSet={bs.pieceSet} coordinates={bs.coordinates} animationMs={0} />
+            <Board fen={START_FEN} orientation={color === 'black' ? 'black' : 'white'} movable="none" blindfold={blind !== 'off'} theme={bs.theme} pieceSet={bs.pieceSet} coordinates={bs.coordinates} animationMs={0} />
           </div>
           <div className="friend-pbar">
             <span className="friend-pav" aria-hidden>
@@ -292,6 +303,10 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
                   </select>
                 </label>
               </div>
+              <div className="kb-field">
+                {blindfoldLabel()}
+                <BlindfoldChoice kb value={blind} onChange={onBlind} />
+              </div>
               <details className="kb-more">
                 <summary>{L('Για προχωρημένους', 'Advanced')}</summary>
                 <label className="kb-field">
@@ -325,7 +340,7 @@ function Lobby({ onCreate }: { onCreate: (r: Room) => void }) {
 // ---------------------------------------------------------------------------
 // the game
 
-function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; onLobby: () => void }) {
+function FriendGame({ room, active, blind, onBlind, onLobby }: { room: Room; active: boolean; onLobby: () => void } & Blind) {
   const openTab = useApp((s) => s.openTab);
   const toast = useApp((s) => s.toast);
   const library = useApp((s) => s.library);
@@ -568,6 +583,9 @@ function FriendGame({ room, active, onLobby }: { room: Room; active: boolean; on
         event={event}
         site={site}
         look={{ ...bs, figurines: (ui.notation ?? 'figurine') === 'figurine' }}
+        blind={blind}
+        onBlind={onBlind}
+        useVoice={useOnlineVoice}
         head={head}
         onJoinAnalysis={(aid, pgn) => void openSharedAnalysis(pgn, aid)}
         endActions={(pgn) => (

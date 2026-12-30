@@ -1971,7 +1971,7 @@
   "Spoken moves ready (Alt+M)": "语音走棋已就绪 (Alt+M)",
   "Live tactics race with friends (2 to 12 players) or solo: solve the same puzzles and reach the moon first": "与好友实时战术竞速（2 至 12 人）或单人挑战：解答相同题目，率先飞抵月球",
   "With friends & Solo": "好友对战与单人",
-  "Play without pieces or without a board against the {n} owls, with spoken moves and voice input": "无棋子或无棋盘对弈 {n} 只猫头鹰，支持语音播报与语音走棋",
+  "Play an owl or a friend without pieces or without a board: type your moves or say them": "与猫头鹰或好友对弈，不看棋子或不看棋盘：输入着法，或直接说出来",
   "No pieces · No board": "无棋子 · 无棋盘",
   "Invalid room link or code (8 letters and digits).": "房间链接或代码无效（需为 8 位字母和数字）。",
   "Open Quiz in active Shared Analysis": "在当前共享分析中打开问答",
