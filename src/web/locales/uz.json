@@ -1866,7 +1866,7 @@
   "Your mistakes again ({n})": "Xatolarni qayta yechish ({n})",
   "The flight": "Parvoz",
   "Play: Minigames": "O'ynash: Mini o'yinlar",
-  "Small games with puzzles. In Night Flight you solve puzzles to reach the moon, and your own record flies beside you, exactly as you set it. At the end you can solve again what you missed.": "Masalali kichik o'yinlar. Tungi parvozda oyga yetish uchun masala yechasiz, yoningizda esa o'z rekordingiz uchadi, xuddi o'zingiz o'rnatgandek. Oxirida yecha olmaganlaringizni qayta yechishingiz mumkin.",
+  "Small games with puzzles. In Night Flight you solve puzzles to reach the moon, and your own record flies beside you, exactly as you set it. In Solo you also race against owls that keep pace with you. At the end you can solve again what you missed.": "Masalali kichik o'yinlar. Tungi parvozda oyga yetish uchun masala yechasiz, yoningizda esa o'z rekordingiz uchadi, xuddi o'zingiz o'rnatgandek. Yolg'iz o'ynaganda sur'atingizga moslashadigan boyo'g'lilarga qarshi ham uchasiz. Oxirida yecha olmaganlaringizni qayta yechishingiz mumkin.",
   "Wise Owl": "Dono boyo'g'li",
   "What is the best move?": "Eng yaxshi yurish qaysi?",
   "Question {n}": "{n}-savol",
@@ -1962,6 +1962,8 @@
   "Confirm my own move aloud": "O'z yurishimni ovozli tasdiqlash",
   "Number of puzzles": "Masalalar soni",
   "Puzzles:": "Masalalar:",
+  "Number of opponents": "Raqiblar soni",
+  "Opponents:": "Raqiblar:",
   "{n} puzzles": "{n} masala",
   "Live standings": "Jonli jadval",
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same {n} puzzles.": "Do'stlar hisobsiz brauzerdan yoki Ruru orqali qo'shiladi. Hamma bir xil {n} masalani yechadi.",
@@ -2114,6 +2116,7 @@
   "No answer": "Javob yo'q",
   "Answers": "Javoblar",
   "Try moves: the host sees your line with your answer": "Yurishlarni sinang: mezbon javobingiz bilan variantingizni ko'radi",
+  "Play one of the answers on the board, or press it": "Javoblardan birini taxtada bajaring yoki javobni bosing",
   "What did you think?": "Nima deb o'yladingiz?",
   "Sent": "Yuborildi",
   "If you like. Only the host sees it.": "Xohlasangiz. Buni faqat mezbon ko'radi.",
@@ -2126,7 +2129,7 @@
   "The host sees what you answer.": "Mezbon nima javob berganingizni ko'radi.",
   "Live chess quiz for friends or a class: 4 options, or a move to find": "Do'stlar yoki sinf uchun jonli shaxmat viktorinasi: 4 variant yoki topiladigan yurish",
   "You see what each one answered and thought": "Har kim nima javob berganini va nima o'ylaganini ko'rasiz",
-  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Istalgan pozitsiyadan yoki Taktikadan 4 variantli yoki yurishni topish savolini tuzing. Do'stlar havola orqali, hisobsiz kiradi va variantlarni o'z taxtasida dvigatelsiz sinaydi. Har kim nima javob berganini varianti bilan ko'rasiz.",
+  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and answer on a board of their own with no engine. You see what each one answered, with their line.": "Istalgan pozitsiyadan yoki Taktikadan 4 variantli yoki yurishni topish savolini tuzing. Do'stlar havola orqali, hisobsiz kiradi va o'z taxtasida dvigatelsiz javob beradi. Har kim nima javob berganini varianti bilan ko'rasiz.",
   "Paste them into the MCP file of the program, next to what it already has, and open it again:": "Ularni dasturning MCP fayliga, undagi mavjud yozuvlar yoniga joylang va dasturni qayta oching:",
   "Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.": "Keyin u yerda nima xohlashingizni yozing, masalan: “Ruru'da Karo-Kann bilan yutqazgan partiyalarimni top”.",
   "Copies whatever you play": "Nima o'ynasangiz, shuni takrorlaydi",
@@ -2251,5 +2254,6 @@
   "Add to the quiz": "Viktorinaga qo'shish",
   "Or add 5 puzzles from Tactics:": "Yoki Taktikadan 5 ta masala qo'shing:",
   "Only the host of the analysis can start the quiz.": "Viktorinani faqat tahlil mezboni boshlay oladi.",
-  "The shared analysis server does not have Wise Owl yet.": "Birgalikda tahlil serverida hali Dono boyo'g'li yo'q."
+  "The shared analysis server does not have Wise Owl yet.": "Birgalikda tahlil serverida hali Dono boyo'g'li yo'q.",
+  "The owls keep pace with you. To win, solve a little faster than usual.": "Boyo'g'lilar sizning sur'atingizga yaqin uchadi. Yutish uchun odatdagidan biroz tezroq yeching."
 }

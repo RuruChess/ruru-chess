@@ -1866,7 +1866,7 @@
   "Your mistakes again ({n})": "Repetir tus errores ({n})",
   "The flight": "El vuelo",
   "Play: Minigames": "Jugar: Minijuegos",
-  "Small games with puzzles. In Night Flight you solve puzzles to reach the moon, and your own record flies beside you, exactly as you set it. At the end you can solve again what you missed.": "Juegos pequeños con ejercicios. En Vuelo nocturno resuelves ejercicios para llegar a la luna, y tu propio récord vuela a tu lado, tal como lo lograste. Al final puedes volver a resolver los que fallaste.",
+  "Small games with puzzles. In Night Flight you solve puzzles to reach the moon, and your own record flies beside you, exactly as you set it. In Solo you also race against owls that keep pace with you. At the end you can solve again what you missed.": "Juegos pequeños con ejercicios. En Vuelo nocturno resuelves ejercicios para llegar a la luna, y tu propio récord vuela a tu lado, tal como lo lograste. A solas también vuelas contra búhos que siguen tu ritmo. Al final puedes volver a resolver los que fallaste.",
   "Wise Owl": "Búho sabio",
   "What is the best move?": "¿Cuál es la mejor jugada?",
   "Question {n}": "Pregunta {n}",
@@ -1962,6 +1962,8 @@
   "Confirm my own move aloud": "Confirmar mi propia jugada en voz alta",
   "Number of puzzles": "Número de problemas",
   "Puzzles:": "Problemas:",
+  "Number of opponents": "Número de rivales",
+  "Opponents:": "Rivales:",
   "{n} puzzles": "{n} problemas",
   "Live standings": "Clasificación en directo",
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same {n} puzzles.": "Los amigos se unen desde su navegador sin cuenta o desde Ruru. Todos resuelven los mismos {n} problemas.",
@@ -2114,6 +2116,7 @@
   "No answer": "Sin respuesta",
   "Answers": "Respuestas",
   "Try moves: the host sees your line with your answer": "Prueba jugadas: el anfitrión ve tu variante con tu respuesta",
+  "Play one of the answers on the board, or press it": "Juega una de las respuestas en el tablero o púlsala",
   "What did you think?": "¿Qué pensaste?",
   "Sent": "Enviado",
   "If you like. Only the host sees it.": "Si quieres. Solo lo ve el anfitrión.",
@@ -2126,7 +2129,7 @@
   "The host sees what you answer.": "El anfitrión ve lo que respondes.",
   "Live chess quiz for friends or a class: 4 options, or a move to find": "Quiz de ajedrez en vivo para amigos o una clase: 4 opciones o una jugada que encontrar",
   "You see what each one answered and thought": "Ves qué respondió y qué pensó cada uno",
-  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Crea una pregunta de 4 opciones o de encontrar la jugada desde cualquier posición o desde Táctica. Los amigos entran con un enlace y sin cuenta, y prueban variantes en su propio tablero sin motor. Ves qué respondió cada uno, con su variante.",
+  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and answer on a board of their own with no engine. You see what each one answered, with their line.": "Crea una pregunta de 4 opciones o de encontrar la jugada desde cualquier posición o desde Táctica. Los amigos entran con un enlace y sin cuenta, y responden en su propio tablero sin motor. Ves qué respondió cada uno, con su variante.",
   "Paste them into the MCP file of the program, next to what it already has, and open it again:": "Pégalos en el archivo MCP del programa, junto a lo que ya tenga, y vuelve a abrirlo:",
   "Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.": "Después escribe allí lo que quieras, por ejemplo: «Busca en Ruru las partidas que perdí con la Caro-Kann».",
   "Copies whatever you play": "Copia todo lo que juegas",
@@ -2251,5 +2254,6 @@
   "Add to the quiz": "Añadir al quiz",
   "Or add 5 puzzles from Tactics:": "O añade 5 problemas de táctica:",
   "Only the host of the analysis can start the quiz.": "Solo el anfitrión del análisis puede empezar el quiz.",
-  "The shared analysis server does not have Wise Owl yet.": "El servidor del análisis compartido aún no tiene el Búho sabio."
+  "The shared analysis server does not have Wise Owl yet.": "El servidor del análisis compartido aún no tiene el Búho sabio.",
+  "The owls keep pace with you. To win, solve a little faster than usual.": "Los búhos vuelan más o menos a tu ritmo. Para ganar, resuelve un poco más rápido que de costumbre."
 }

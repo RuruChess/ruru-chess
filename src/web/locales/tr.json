@@ -1866,7 +1866,7 @@
   "Your mistakes again ({n})": "Hatalarını tekrar çöz ({n})",
   "The flight": "Uçuş",
   "Play: Minigames": "Oyna: Mini oyunlar",
-  "Small games with puzzles. In Night Flight you solve puzzles to reach the moon, and your own record flies beside you, exactly as you set it. At the end you can solve again what you missed.": "Bulmacalarla küçük oyunlar. Gece uçuşunda aya ulaşmak için bulmaca çözersin ve kendi rekorun, tam kırdığın gibi, yanında uçar. Sonunda kaçırdıklarını yeniden çözebilirsin.",
+  "Small games with puzzles. In Night Flight you solve puzzles to reach the moon, and your own record flies beside you, exactly as you set it. In Solo you also race against owls that keep pace with you. At the end you can solve again what you missed.": "Bulmacalarla küçük oyunlar. Gece uçuşunda aya ulaşmak için bulmaca çözersin ve kendi rekorun, tam kırdığın gibi, yanında uçar. Tek başınayken tempona ayak uyduran baykuşlara karşı da uçarsın. Sonunda kaçırdıklarını yeniden çözebilirsin.",
   "Wise Owl": "Bilge Baykuş",
   "What is the best move?": "En iyi hamle hangisi?",
   "Question {n}": "Soru {n}",
@@ -1962,6 +1962,8 @@
   "Confirm my own move aloud": "Kendi hamlemi sesli onayla",
   "Number of puzzles": "Bulmaca sayısı",
   "Puzzles:": "Bulmacalar:",
+  "Number of opponents": "Rakip sayısı",
+  "Opponents:": "Rakipler:",
   "{n} puzzles": "{n} bulmaca",
   "Live standings": "Canlı sıralama",
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same {n} puzzles.": "Arkadaşlar hesap açmadan tarayıcıdan veya Ruru üzerinden katılır. Herkes aynı {n} bulmacayı çözer.",
@@ -2114,6 +2116,7 @@
   "No answer": "Cevap yok",
   "Answers": "Cevaplar",
   "Try moves: the host sees your line with your answer": "Hamleleri dene: ev sahibi varyantını cevabınla birlikte görür",
+  "Play one of the answers on the board, or press it": "Cevaplardan birini tahtada oyna ya da cevaba tıkla",
   "What did you think?": "Ne düşündün?",
   "Sent": "Gönderildi",
   "If you like. Only the host sees it.": "İstersen yaz. Yalnızca ev sahibi görür.",
@@ -2126,7 +2129,7 @@
   "The host sees what you answer.": "Ev sahibi ne cevap verdiğini görür.",
   "Live chess quiz for friends or a class: 4 options, or a move to find": "Arkadaşlar ya da bir sınıf için canlı satranç yarışması: 4 seçenek ya da bulunacak bir hamle",
   "You see what each one answered and thought": "Herkesin ne cevap verdiğini ve ne düşündüğünü görürsün",
-  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Herhangi bir konumdan ya da Taktiklerden 4 seçenekli veya hamleyi bul sorusu hazırla. Arkadaşlar hesap açmadan bağlantıyla katılır ve varyantları kendi tahtalarında motorsuz dener. Herkesin ne cevap verdiğini varyantıyla birlikte görürsün.",
+  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and answer on a board of their own with no engine. You see what each one answered, with their line.": "Herhangi bir konumdan ya da Taktiklerden 4 seçenekli veya hamleyi bul sorusu hazırla. Arkadaşlar hesap açmadan bağlantıyla katılır ve kendi tahtalarında motorsuz cevap verir. Herkesin ne cevap verdiğini varyantıyla birlikte görürsün.",
   "Paste them into the MCP file of the program, next to what it already has, and open it again:": "Bunları programın MCP dosyasına, içindekilerin yanına yapıştır ve programı yeniden aç:",
   "Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.": "Sonra orada ne istediğini yaz, örneğin: “Ruru'da Caro-Kann ile kaybettiğim oyunları bul”.",
   "Copies whatever you play": "Ne oynarsan onu taklit eder",
@@ -2251,5 +2254,6 @@
   "Add to the quiz": "Teste ekle",
   "Or add 5 puzzles from Tactics:": "Veya Taktiklerden 5 bulmaca ekle:",
   "Only the host of the analysis can start the quiz.": "Testi yalnızca analizin ev sahibi başlatabilir.",
-  "The shared analysis server does not have Wise Owl yet.": "Ortak analiz sunucusunda henüz Bilge Baykuş yok."
+  "The shared analysis server does not have Wise Owl yet.": "Ortak analiz sunucusunda henüz Bilge Baykuş yok.",
+  "The owls keep pace with you. To win, solve a little faster than usual.": "Baykuşlar senin tempona yakın uçar. Kazanmak için her zamankinden biraz daha hızlı çöz."
 }

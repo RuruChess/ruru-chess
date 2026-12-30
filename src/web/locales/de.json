@@ -1866,7 +1866,7 @@
   "Your mistakes again ({n})": "Deine Fehler noch einmal ({n})",
   "The flight": "Der Flug",
   "Play: Minigames": "Spielen: Minispiele",
-  "Small games with puzzles. In Night Flight you solve puzzles to reach the moon, and your own record flies beside you, exactly as you set it. At the end you can solve again what you missed.": "Kleine Spiele mit Aufgaben. Im Nachtflug löst du Aufgaben, um den Mond zu erreichen, und dein eigener Rekord fliegt neben dir, genau so, wie du ihn aufgestellt hast. Am Ende kannst du noch einmal lösen, was du verpasst hast.",
+  "Small games with puzzles. In Night Flight you solve puzzles to reach the moon, and your own record flies beside you, exactly as you set it. In Solo you also race against owls that keep pace with you. At the end you can solve again what you missed.": "Kleine Spiele mit Aufgaben. Im Nachtflug löst du Aufgaben, um den Mond zu erreichen, und dein eigener Rekord fliegt neben dir, genau so, wie du ihn aufgestellt hast. Allein fliegst du auch gegen Eulen, die sich deinem Tempo anpassen. Am Ende kannst du noch einmal lösen, was du verpasst hast.",
   "Wise Owl": "Weise Eule",
   "What is the best move?": "Was ist der beste Zug?",
   "Question {n}": "Frage {n}",
@@ -1962,6 +1962,8 @@
   "Confirm my own move aloud": "Eigenen Zug laut bestätigen",
   "Number of puzzles": "Anzahl der Aufgaben",
   "Puzzles:": "Aufgaben:",
+  "Number of opponents": "Anzahl der Gegner",
+  "Opponents:": "Gegner:",
   "{n} puzzles": "{n} Aufgaben",
   "Live standings": "Live-Rangliste",
   "Friends join from their browser with no account, or from Ruru. Everyone solves the same {n} puzzles.": "Freunde treten ohne Konto im Browser oder über Ruru bei. Alle lösen dieselben {n} Aufgaben.",
@@ -2114,6 +2116,7 @@
   "No answer": "Keine Antwort",
   "Answers": "Antworten",
   "Try moves: the host sees your line with your answer": "Züge ausprobieren: der Gastgeber sieht deine Variante mit deiner Antwort",
+  "Play one of the answers on the board, or press it": "Spiele eine der Antworten auf dem Brett oder wähle sie aus",
   "What did you think?": "Was hast du gedacht?",
   "Sent": "Gesendet",
   "If you like. Only the host sees it.": "Wenn du magst. Nur der Gastgeber sieht es.",
@@ -2126,7 +2129,7 @@
   "The host sees what you answer.": "Der Gastgeber sieht, was du antwortest.",
   "Live chess quiz for friends or a class: 4 options, or a move to find": "Live-Schachquiz für Freunde oder eine Klasse: 4 Antworten oder ein Zug, den man finden muss",
   "You see what each one answered and thought": "Du siehst, was jeder geantwortet und gedacht hat",
-  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and try lines on a board of their own with no engine. You see what each one answered, with their line.": "Erstelle eine Frage mit 4 Antworten oder „Finde den Zug“ aus jeder Stellung oder aus der Taktik. Freunde kommen per Link ohne Konto dazu und probieren Varianten auf einem eigenen Brett ohne Engine aus. Du siehst, was jeder geantwortet hat, mit seiner Variante.",
+  "Create a 4-option or find-the-move question from any position or from Tactics. Friends join with a link and no account, and answer on a board of their own with no engine. You see what each one answered, with their line.": "Erstelle eine Frage mit 4 Antworten oder „Finde den Zug“ aus jeder Stellung oder aus der Taktik. Freunde kommen per Link ohne Konto dazu und antworten auf einem eigenen Brett ohne Engine. Du siehst, was jeder geantwortet hat, mit seiner Variante.",
   "Paste them into the MCP file of the program, next to what it already has, and open it again:": "Füge sie in die MCP-Datei des Programms ein, neben dem, was schon darin steht, und öffne es neu:",
   "Then write there what you want, for example: “In Ruru, find the games I lost with the Caro-Kann”.": "Schreib dort dann, was du möchtest, zum Beispiel: „Finde in Ruru die Partien, die ich mit Caro-Kann verloren habe“.",
   "Copies whatever you play": "Macht dir alles nach",
@@ -2251,5 +2254,6 @@
   "Add to the quiz": "Zum Quiz hinzufügen",
   "Or add 5 puzzles from Tactics:": "Oder 5 Taktikaufgaben hinzufügen:",
   "Only the host of the analysis can start the quiz.": "Nur der Gastgeber der Analyse kann das Quiz starten.",
-  "The shared analysis server does not have Wise Owl yet.": "Der Server der gemeinsamen Analyse kennt die Weise Eule noch nicht."
+  "The shared analysis server does not have Wise Owl yet.": "Der Server der gemeinsamen Analyse kennt die Weise Eule noch nicht.",
+  "The owls keep pace with you. To win, solve a little faster than usual.": "Die Eulen fliegen ungefähr in deinem Tempo. Um zu gewinnen, löse die Aufgaben etwas schneller als sonst."
 }
