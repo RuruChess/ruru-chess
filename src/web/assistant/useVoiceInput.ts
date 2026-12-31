@@ -12,6 +12,7 @@ import { isVoiceStopCommand, normalizeSpokenChessInPrompt, parseSpokenMoves } fr
 import { bytesToBase64, encodePcm16kWav } from '../../core/assistant/wav.ts';
 import { api } from '../api.ts';
 import { L, language } from '../i18n.ts';
+import { neverSilent } from './moveMic.ts';
 
 export type VoiceState = 'idle' | 'listening' | 'speaking' | 'transcribing';
 export type VoiceEngineKind = 'whisper' | 'browser' | 'cloud' | 'none';
@@ -268,6 +269,7 @@ export function useVoiceInput(opts: {
       src.connect(processor);
       processor.connect(silentGain);
       silentGain.connect(ctx.destination);
+      neverSilent(ctx);
       processorRef.current = processor;
 
       const maxPreRollChunks = Math.max(3, Math.ceil(((PRE_ROLL_MS / 1000) * sampleRate) / bufSize));

@@ -18,6 +18,17 @@ export interface MoveMic {
   close: () => void;
 }
 
+/**
+ * Keeps the sound of `ctx` from being silent, with something nobody can hear. After 30 s of silence Chromium leaves the
+ * loudspeaker and runs the sound of the page with a timer, and on a Mac half of what the microphone hears is then lost.
+ */
+export function neverSilent(ctx: AudioContext): void {
+  const source = ctx.createConstantSource();
+  source.offset.value = 1e-9;
+  source.connect(ctx.destination);
+  source.start();
+}
+
 /** `onEnd`: unplugged, or taken away by the system. Throws a message for the user when there is no microphone to use. */
 export async function openMoveMic(onSound: (block: Float32Array) => void, onEnd: () => void): Promise<MoveMic> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error(L('Δεν βρέθηκε μικρόφωνο', 'No microphone found'));
@@ -58,6 +69,7 @@ export async function openMoveMic(onSound: (block: Float32Array) => void, onEnd:
   ctx.createMediaStreamSource(stream).connect(node);
   // (a node that leads nowhere may not run)
   node.connect(ctx.destination);
+  neverSilent(ctx);
   for (const t of stream.getAudioTracks()) {
     t.onended = () => {
       close();
