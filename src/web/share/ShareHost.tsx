@@ -306,9 +306,11 @@ function ShareLive({
     return () => setActivity(source, null);
   }, [room.id, room.server, title, tabId]);
 
-  // broadcast our engine output to others (throttled to avoid saturating the connection), unless the host hides it
+  // broadcast our engine output to others, unless the host hides it. The lines change many times a second: the first of a
+  // position go at once, then one message every 1.5 seconds (none for 600 ms: the engine stopped)
   const engineHidden = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.shareHideEngine === true);
   const sent = useRef('');
+  const sentAt = useRef(0);
   const open = conn.status === 'open';
   const quizLocked = conn.quiz?.phase === 'open' || conn.quiz?.phase === 'closed';
   useEffect(() => {
@@ -317,13 +319,15 @@ function ShareLive({
       sent.current = '';
       return;
     }
+    const wait = engineHidden ? 0 : lines?.length ? Math.max(50, sentAt.current + 1500 - Date.now()) : 600;
     const t = setTimeout(() => {
       const info = lines?.length && !engineHidden ? { fen, depth: lines[0].depth, lines: lines.slice(0, 3).map((l) => ({ cp: l.cp, mate: l.mate, san: l.san.slice(0, 10) })) } : null;
       const key = JSON.stringify(info);
       if (key === sent.current) return;
       sent.current = key;
+      sentAt.current = Date.now();
       conn.send({ t: 'engine', info });
-    }, engineHidden ? 0 : 600);
+    }, wait);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lines, fen, open, conn.role, quizLocked, engineHidden]);
