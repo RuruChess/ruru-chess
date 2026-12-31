@@ -1,4 +1,4 @@
-# Termos de uso — funções online do Ruru Chess
+# Termos de uso: funções online do Ruru Chess
 
 Esta é uma tradução para o português do Brasil. Em caso de divergência, vale o texto em inglês.
 

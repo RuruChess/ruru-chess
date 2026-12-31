@@ -1,8 +1,8 @@
-# Política de privacidade — Ruru Chess
+# Política de privacidade do Ruru Chess
 
 Esta é uma tradução para o português do Brasil. Em caso de divergência, vale o texto em inglês.
 
-Versão 5.0.0 · 30 de dezembro de 2026
+Versão 5.0.0 · 31 de dezembro de 2026
 
 ## Quem é o responsável
 
@@ -10,7 +10,7 @@ Evangelos Polymeras, Grécia. Contato e denúncias: ruruchessofficial@gmail.com
 
 ## Em resumo
 
-- Uma conta só se você quiser usar Amigos (um apelido, sem e-mail nem senha). Sem anúncios, sem estatísticas de uso, sem cookies nas nossas páginas. A página de um link guarda seu nome, idioma e chave da sala naquele navegador.
+- Uma conta só se você quiser usar Amigos (um apelido, sem e-mail nem senha). Sem anúncios, sem estatísticas de uso, sem cookies nas nossas páginas. A página de um link guarda seu nome, idioma, chave da sala e escolhas de exibição naquele navegador.
 - Seus bancos de dados, livros, torneios privados e turmas, configurações e progresso nos treinos ficam no seu computador.
 - O Assistente de IA e a conexão para outros programas de IA ficam desligados até você ativá-los. A partir daí, partes das suas partidas e livros podem ir para o serviço de IA que você escolheu.
 - A internet é usada apenas pelas funções online listadas abaixo. Algumas vêm ativadas por padrão e podem ser desativadas em Configurações.
