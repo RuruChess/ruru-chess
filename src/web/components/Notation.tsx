@@ -35,9 +35,11 @@ interface Props {
   showEvals?: boolean;
   /** classification of each move from full analysis (node id → color); otherwise, color comes from the NAG symbol */
   marks?: ReadonlyMap<number, MoveMark> | null;
+  /** the page around the moves scrolls too (as on a phone): a new move scrolls only their box, so that the board stays in sight */
+  onlyBox?: boolean;
 }
 
-export function Notation({ ctrl, style, onMoveContext, onEditComment, hideFuture, revealPly, showClocks = true, showEvals = true, marks }: Props) {
+export function Notation({ ctrl, style, onMoveContext, onEditComment, hideFuture, revealPly, showClocks = true, showEvals = true, marks, onlyBox = false }: Props) {
   useController(ctrl);
   const game = ctrl.game;
   const current = ctrl.node;
@@ -69,8 +71,12 @@ export function Notation({ ctrl, style, onMoveContext, onEditComment, hideFuture
 
   useEffect(() => {
     const el = ref.current?.querySelector('.move.current');
-    el?.scrollIntoView({ block: 'nearest' });
-  }, [current]);
+    const box = ref.current?.parentElement;
+    if (el && box && onlyBox) {
+      const [m, b] = [el.getBoundingClientRect(), box.getBoundingClientRect()];
+      box.scrollTop += Math.min(0, m.top - b.top) + Math.max(0, m.bottom - b.bottom);
+    } else el?.scrollIntoView({ block: 'nearest' });
+  }, [current, onlyBox]);
 
   const moveSpan = (n: GameNode, force: boolean): ReactNode => {
     const white = n.whiteMoved(game.startTurn);

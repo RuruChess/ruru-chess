@@ -8,7 +8,7 @@ Evangelos Polymeras, Greece. Contact and reports: ruruchessofficial@gmail.com
 
 ## In short
 
-- An account only if you want Friends (a nickname, no email or password). No adverts, no usage statistics, no cookies on our pages. The page of a link keeps your name, language and room key in that browser.
+- An account only if you want Friends (a nickname, no email or password). No adverts, no usage statistics, no cookies on our pages. The page of a link keeps your name, language, room key and display choices in that browser.
 - Your databases, books, private tournaments and classes, settings and training progress stay on your computer.
 - The AI Assistant and the connection for other AI programs are off until you turn them on. Then parts of your games and books may go to the AI service you chose.
 - The internet is used only by the online functions listed below. Some are on by default and can be turned off in Settings.
@@ -146,7 +146,7 @@ Evangelos Polymeras, Ελλάδα. Επικοινωνία και αναφορέ�
 
 ## Με λίγα λόγια
 
-- Λογαριασμός μόνο αν θέλεις τους Φίλους (ψευδώνυμο, χωρίς email και κωδικό). Χωρίς διαφημίσεις, στατιστικά χρήσης και cookies στις σελίδες μας. Η σελίδα ενός link κρατά στον browser το όνομά σου, τη γλώσσα και το κλειδί του δωματίου.
+- Λογαριασμός μόνο αν θέλεις τους Φίλους (ψευδώνυμο, χωρίς email και κωδικό). Χωρίς διαφημίσεις, στατιστικά χρήσης και cookies στις σελίδες μας. Η σελίδα ενός link κρατά στον browser το όνομά σου, τη γλώσσα, το κλειδί του δωματίου και τις επιλογές εμφάνισης.
 - Οι βάσεις, τα βιβλία, τα ιδιωτικά τουρνουά και οι τάξεις, οι ρυθμίσεις και η πρόοδός σου μένουν στον υπολογιστή σου.
 - Ο Βοηθός AI και η σύνδεση για άλλα προγράμματα AI είναι κλειστά ώσπου να τα ανοίξεις. Τότε μέρη από τις παρτίδες και τα βιβλία σου μπορεί να πάνε στην υπηρεσία AI που διάλεξες.
 - Το διαδίκτυο το χρησιμοποιούν μόνο οι online λειτουργίες παρακάτω. Μερικές είναι ανοιχτές από την αρχή και κλείνουν από τις Ρυθμίσεις.

@@ -274,11 +274,30 @@
   align-items: center;
   gap: 2px;
 }
+/* one column: people, engine, moves, chat */
 .sa-side {
   display: grid;
   gap: 10px;
   align-content: start;
   min-width: 0;
+}
+.sa-side * {
+  scrollbar-width: thin;
+}
+.sa-study,
+.sa-talk {
+  display: contents;
+}
+.sa-study > * {
+  order: 1;
+}
+.sa-chat-card {
+  order: 2;
+}
+/* a class: the list of names scrolls, so that it does not push the moves out of the window */
+.sa-side .sm-list:has(> :nth-child(5)) {
+  max-height: 162px;
+  overflow: auto;
 }
 .sa-card {
   border: 1px solid var(--line);
@@ -303,6 +322,11 @@
 }
 .sa-hide {
   flex-wrap: wrap;
+}
+.sa-cols {
+  --sm-line: var(--line);
+  flex: none;
+  margin-left: 8px;
 }
 .sa-hide-btn {
   display: inline-flex;
@@ -387,11 +411,65 @@
     padding: 12px;
   }
 }
+/* two columns, as in the program: engine and moves beside the board, people and chat in a column of their own */
+.sa-main.two {
+  --B: min(calc(100vh - var(--topbar-h, 52px) - 90px), calc(100vw - 712px));
+  grid-template-columns: var(--B) minmax(300px, 560px) minmax(300px, 360px);
+}
+.two .sa-side {
+  display: contents;
+}
+.two .sa-study,
+.two .sa-talk {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  height: calc(100vh - var(--topbar-h, 52px) - 32px);
+}
+.two .sa-talk {
+  overflow: auto;
+}
+/* in a low window the people scroll, and the field of the chat stays in sight */
+.two .sa-panel {
+  min-height: 150px;
+  overflow: auto;
+}
+.two .sa-notes {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.two .sa-notes .notation-wrap {
+  max-height: none;
+}
+.two .sa-side .sm-list:has(> :nth-child(5)) {
+  max-height: max(126px, calc(100vh - 590px));
+}
+.two .sa-chat-card {
+  flex: 1 0 auto;
+  display: flex;
+}
+.two .sa-chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.two .sa-chat-list {
+  flex: 1 1 60px;
+  max-height: none;
+}
 
 /* ---- friend page ---- */
 .ol-page {
   height: 100%;
   overflow: auto;
+  /* .tx has its own; the shared analysis and the top bar are outside it */
+  --line: var(--border);
+  --surface: var(--panel);
+  --surface-2: var(--panel-2);
   --topbar-h: 52px;
   --statusbar-h: 0px;
   /* the same as --topbar-h, which .tx sets for the app */

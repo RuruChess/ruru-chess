@@ -41,6 +41,8 @@ const write = (k: string, v: string) => {
 };
 
 const LANG_KEY = 'kb.online.lang';
+/** one or two columns beside the board of a shared analysis */
+const COLS_KEY = 'kb.online.cols';
 const saved = read(LANG_KEY);
 const detectBrowserLang = (): AppLang => {
   for (const tag of navigator.languages ?? [navigator.language]) {
@@ -192,6 +194,7 @@ function Join({ id, kind }: { id: string; kind: 'game' | 'analysis' | 'race' }) 
   const [token] = useState(() => read(tokenKey));
   const [name, setName] = useState(() => read('kb.online.name') ?? '');
   const [joined, setJoined] = useState(Boolean(token));
+  const [cols, setCols] = useState<1 | 2>(() => (read(COLS_KEY) === '1' ? 1 : 2));
 
   if (!joined) {
     // (kept as it is typed: another language starts the page over)
@@ -233,7 +236,13 @@ function Join({ id, kind }: { id: string; kind: 'game' | 'analysis' | 'race' }) 
     );
   }
   const who = name.trim() || L('Φίλος', 'Friend');
-  if (kind === 'analysis') return <AnalysisPage id={id} token={token} name={who} onToken={(t) => write(tokenKey, t)} />;
+  if (kind === 'analysis') {
+    const pickCols = (n: 1 | 2) => {
+      setCols(n);
+      write(COLS_KEY, String(n));
+    };
+    return <AnalysisPage id={id} token={token} name={who} cols={cols} onCols={pickCols} onToken={(t) => write(tokenKey, t)} />;
+  }
   if (kind === 'race')
     return (
       <div className="tx">
