@@ -523,6 +523,7 @@
   "Header: the next rectangle is the players, place and year of the game, for the “Import”": "对局头：下一个框选将提取“导入”所需的棋手、地点和年份",
   "Help & shortcuts": "帮助与快捷键",
   "Hide": "隐藏",
+  "Hide engine from viewers": "对观众隐藏引擎",
   "Hide header": "隐藏标题",
   "Hide header (larger board)": "隐藏标题（更大棋盘）",
   "Hide notation from viewers": "对观众隐藏棋谱",

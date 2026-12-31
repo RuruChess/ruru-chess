@@ -306,7 +306,8 @@ function ShareLive({
     return () => setActivity(source, null);
   }, [room.id, room.server, title, tabId]);
 
-  // broadcast our engine output to others (throttled to avoid saturating the connection)
+  // broadcast our engine output to others (throttled to avoid saturating the connection), unless the host hides it
+  const engineHidden = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.shareHideEngine === true);
   const sent = useRef('');
   const open = conn.status === 'open';
   const quizLocked = conn.quiz?.phase === 'open' || conn.quiz?.phase === 'closed';
@@ -317,15 +318,15 @@ function ShareLive({
       return;
     }
     const t = setTimeout(() => {
-      const info = lines?.length ? { fen, depth: lines[0].depth, lines: lines.slice(0, 3).map((l) => ({ cp: l.cp, mate: l.mate, san: l.san.slice(0, 10) })) } : null;
+      const info = lines?.length && !engineHidden ? { fen, depth: lines[0].depth, lines: lines.slice(0, 3).map((l) => ({ cp: l.cp, mate: l.mate, san: l.san.slice(0, 10) })) } : null;
       const key = JSON.stringify(info);
       if (key === sent.current) return;
       sent.current = key;
       conn.send({ t: 'engine', info });
-    }, 600);
+    }, engineHidden ? 0 : 600);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lines, fen, open, conn.role, quizLocked]);
+  }, [lines, fen, open, conn.role, quizLocked, engineHidden]);
 
   // Watch Live state: host sends it to the room, guests receive it for live clocks
   const sentLive = useRef('');
@@ -515,7 +516,15 @@ function ShareLive({
 
   return (
     <div className="sa-panel">
-      <ShareHead conn={conn} link={shareLink(room)} video={video} onStop={stop} onAskQuiz={() => setAskOpen(true)} />
+      <ShareHead
+        conn={conn}
+        link={shareLink(room)}
+        video={video}
+        onStop={stop}
+        engineHidden={engineHidden}
+        onHideEngine={(on) => void useApp.getState().saveUi({ shareHideEngine: on }).catch(() => {})}
+        onAskQuiz={() => setAskOpen(true)}
+      />
       <QuizStage conn={conn} link={shareLink(room)} total={inRun?.total} onNext={askNext} more={Boolean(inRun?.next)} onAnswers={sheet ? () => setSheetOpen(sheet.id) : undefined} />
       {waiting && (
         <QuizLobby

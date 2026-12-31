@@ -36,7 +36,24 @@ function statusText(c: ShareConn): string | null {
 }
 
 /** Header: link, participant list, "sync position". */
-export function ShareHead({ conn, link, video, onStop, onAskQuiz }: { conn: ShareConn; link?: string; video?: ShareVideoControl; onStop?: () => void; onAskQuiz?: () => void }) {
+export function ShareHead({
+  conn,
+  link,
+  video,
+  onStop,
+  engineHidden = false,
+  onHideEngine,
+  onAskQuiz,
+}: {
+  conn: ShareConn;
+  link?: string;
+  video?: ShareVideoControl;
+  onStop?: () => void;
+  /** the host keeps their engine to themselves (only in Ruru: the friend page has no engine) */
+  engineHidden?: boolean;
+  onHideEngine?: (hidden: boolean) => void;
+  onAskQuiz?: () => void;
+}) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -96,6 +113,12 @@ export function ShareHead({ conn, link, video, onStop, onAskQuiz }: { conn: Shar
             <EyeOff size={14} aria-hidden />
             {L('Απόκρυψη παρτιτούρας από θεατές', 'Hide notation from viewers')}
           </button>
+          {onHideEngine && (
+            <button type="button" className={`sa-btn sa-hide-btn${engineHidden ? ' on' : ''}`} aria-pressed={engineHidden} onClick={() => onHideEngine(!engineHidden)}>
+              <EyeOff size={14} aria-hidden />
+              {L('Απόκρυψη μηχανής από θεατές', 'Hide engine from viewers')}
+            </button>
+          )}
           {onAskQuiz && conn.v >= 4 && (
             <button
               type="button"
@@ -113,9 +136,9 @@ export function ShareHead({ conn, link, video, onStop, onAskQuiz }: { conn: Shar
   );
 }
 
-/** Host engine lines (shown on the guest page). */
+/** Host engine lines (shown on the guest page), when the host sends any. */
 export function ShareEngine({ info, fen }: { info: EngineInfo | null; fen: string }) {
-  if (!info || !info.lines.length) return <div className="sa-engine muted small">{L('Η μηχανή του οικοδεσπότη δεν τρέχει.', 'The host’s engine is not running.')}</div>;
+  if (!info?.lines.length) return null;
   const same = info.fen.split(' ').slice(0, 4).join(' ') === fen.split(' ').slice(0, 4).join(' ');
   if (!same) return <div className="sa-engine muted small">{L('Η μηχανή του οικοδεσπότη αναλύει άλλη θέση.', 'The host’s engine is analysing another position.')}</div>;
   const p = Position.fromFen(info.fen);

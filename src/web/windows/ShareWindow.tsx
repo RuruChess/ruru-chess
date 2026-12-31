@@ -299,8 +299,8 @@ export function ShareWindow({ active }: { active: boolean }) {
             </h1>
             <p className="kb-sub">
               {L(
-                'Αναλύστε μαζί μια παρτίδα, ζωντανά. Ο άλλος ανοίγει το link στον browser του και βλέπει ό,τι βλέπεις: βαριάντες, σχόλια, βέλη και τη μηχανή σου.',
-                'Analyse a game together, live. The other person opens the link in their browser and sees what you see: variations, comments, arrows and your engine.',
+                'Αναλύστε μαζί μια παρτίδα, ζωντανά. Ο άλλος ανοίγει το link στον browser του και βλέπει ό,τι βλέπεις: βαριάντες, σχόλια, βέλη και, αν θέλεις, τη μηχανή σου.',
+                'Analyse a game together, live. The other person opens the link in their browser and sees what you see: variations, comments, arrows and, if you want, your engine.',
               )}
             </p>
           </div>

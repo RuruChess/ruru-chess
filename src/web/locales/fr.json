@@ -523,6 +523,7 @@
   "Header: the next rectangle is the players, place and year of the game, for the “Import”": "En-tête : le prochain rectangle capture les joueurs, le lieu et l’année pour l’« Import »",
   "Help & shortcuts": "Aide et raccourcis",
   "Hide": "Masquer",
+  "Hide engine from viewers": "Masquer le moteur aux spectateurs",
   "Hide header": "Masquer l’en-tête",
   "Hide header (larger board)": "Masquer l’en-tête (échiquier plus grand)",
   "Hide notation from viewers": "Masquer la notation aux spectateurs",
