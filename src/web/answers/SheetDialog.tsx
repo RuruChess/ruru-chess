@@ -112,17 +112,17 @@ export function SheetDialog({ id, sheet: live, onClose, onDeleted }: { id: strin
         s && sheetPlayers(s).length > 0 && (
           <>
             {onDeleted && (
-              <button type="button" className="btn btn-ghost" style={{ marginRight: 'auto' }} onClick={() => void remove()}>
-                <Trash2 className="ic" aria-hidden />
+              <button type="button" style={{ marginRight: 'auto' }} onClick={() => void remove()}>
+                <Trash2 size={14} aria-hidden />
                 {L('Διαγραφή', 'Delete')}
               </button>
             )}
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void toFolder()}>
-              <FolderDown className="ic" aria-hidden />
+            <button type="button" disabled={busy} onClick={() => void toFolder()}>
+              <FolderDown size={15} aria-hidden />
               {L('Αρχεία στον φάκελο', 'Save to a folder')}
             </button>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void toDatabase()}>
-              <Database className="ic" aria-hidden />
+            <button type="button" className="primary" disabled={busy} onClick={() => void toDatabase()}>
+              <Database size={15} aria-hidden />
               {L('Άνοιγμα ως βάση', 'Open as a database')}
             </button>
           </>
@@ -246,11 +246,11 @@ function Sheet({ s }: { s: AnswerSheet }) {
             <Board fen={fen} orientation={start.turn === 1 ? 'black' : 'white'} movable="none" lastMove={last || undefined} shapes={arrows} animationMs={160} />
           </div>
           <div className="ans-steps">
-            <button type="button" className="btn btn-ghost btn-icon btn-sm" disabled={step === 0} aria-label={L('Πίσω (←)', 'Back (←)')} title={L('Πίσω (←)', 'Back (←)')} onClick={() => go(-1)}>
-              <ChevronLeft className="ic" aria-hidden />
+            <button type="button" className="icon-btn" disabled={step === 0} aria-label={L('Πίσω (←)', 'Back (←)')} title={L('Πίσω (←)', 'Back (←)')} onClick={() => go(-1)}>
+              <ChevronLeft size={18} aria-hidden />
             </button>
-            <button type="button" className="btn btn-ghost btn-icon btn-sm" disabled={step >= line.length} aria-label={L('Μπροστά (→)', 'Forward (→)')} title={L('Μπροστά (→)', 'Forward (→)')} onClick={() => go(1)}>
-              <ChevronRight className="ic" aria-hidden />
+            <button type="button" className="icon-btn" disabled={step >= line.length} aria-label={L('Μπροστά (→)', 'Forward (→)')} title={L('Μπροστά (→)', 'Forward (→)')} onClick={() => go(1)}>
+              <ChevronRight size={18} aria-hidden />
             </button>
             <span className="faint">{pid && answer ? (s.names[pid] ?? pid) : L('Σωστή απάντηση', 'Right answer')}</span>
           </div>

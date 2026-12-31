@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, Check, Database, Feather, FileUp, ListPlus, Pencil, Play, Plus, Trash2 } from 'lucide-react';
+import { optionMove } from '../../core/answers.ts';
 import { Position, START_FEN } from '../../core/chess.ts';
 import { randomId } from '../../core/online.ts';
 import { parseGames } from '../../core/pgn.ts';
@@ -19,6 +20,7 @@ import { usePickPosition } from './GamePosition.tsx';
 import { bestMoveQuestion } from './Quiz.tsx';
 import { QuizAskDialog, TimeButtons, sanOf, timeLabel } from './QuizAsk.tsx';
 import { quizApi, quizError, tacticsQuestions } from './quizData.ts';
+import { figSan } from './SharePanel.tsx';
 import './quizSets.css';
 
 const questionCount = (n: number) => (n === 1 ? L('1 ερώτηση', '1 question') : Lv('{n} ερωτήσεις', '{n} questions', { n }));
@@ -66,7 +68,9 @@ export function QuizSets({ onStart }: { onStart: (id: string) => void }) {
 
 /** The right answers of a question, for whoever writes it. */
 function rightText(q: QuizQuestion): string {
-  return q.right.map((a) => (q.options.length ? `${'ABCD'[Number(a)]}: ${q.options[Number(a)]}` : sanOf(q.fen, a))).join(', ');
+  const pos = Position.fromFen(q.fen);
+  const option = (text: string) => (optionMove(pos, text) ? figSan(text) : text);
+  return q.right.map((a) => (q.options.length ? `${'ABCD'[Number(a)]}: ${option(q.options[Number(a)])}` : sanOf(q.fen, a))).join(', ');
 }
 
 /** The window that writes a quiz; `id` '': a new one. */
