@@ -63,7 +63,17 @@ const move = (uci, san, score = -1) => ({ kind: 'move', uci, san, score });
 const command = (c) => ({ kind: 'command', command: c, score: -1 });
 const [e4, d4] = [move('e2e4', 'e4'), move('d2d4', 'd4', -1.3)];
 
-export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys, clickMove, openGame, fen: FEN, dbName }) {
+export async function voiceChecks({ page, ok, check: run, assert, win, waitFen, keys, clickMove, openGame, fen: FEN, dbName }) {
+  /** what became of the last phrases, for a check that fails */
+  const trace = [];
+  const note = (what) => trace.push(`${(performance.now() / 1000).toFixed(2)} ${what}`);
+  const check = (name, fn) =>
+    run(name, () =>
+      fn().catch((e) => {
+        console.log(`    ${trace.slice(-24).join('\n    ')}`);
+        throw e;
+      }),
+    );
   const mic = (state) => win().locator(`.voice-mic${state ? `.${state}` : ''}`);
   const line = (text) => win().locator('.voice-line', { hasText: text }).waitFor();
   const moves = () => win().locator('.notation .move').count();
@@ -118,15 +128,44 @@ export async function voiceChecks({ page, ok, check, assert, win, waitFen, keys,
     return r.fulfill({ json: {} });
   });
   const given = new Map();
-  // On a busy computer the next tone may come before the answer: the page drops the request and asks about both tones
-  // together, and a real model would find the same move again.
-  page.on('requestfailed', (r) => given.has(r) && !given.get(r).until && answers.unshift(given.get(r)));
-  page.on('requestfinished', (r) => given.get(r)?.took());
+  const phrase = (r) => r.headers()['x-phrase'];
+  // When more sound comes before the page has used an answer (the next tone on a busy computer, what the noise filter of
+  // a Mac leaves behind), the page drops it and asks again about all of it: a real model would find the same move again.
+  const dropped = (id) => {
+    const a = given.get(id);
+    given.delete(id);
+    if (a && !a.until) answers.unshift(a);
+  };
+  const watchPage = () => {
+    const { fetch } = window;
+    window.fetch = (url, init) => {
+      if (!String(url).endsWith('/api/assistant/moves/hear')) return fetch(url, init);
+      const id = crypto.randomUUID();
+      init.signal?.addEventListener('abort', () => window.phraseDropped(id));
+      return fetch(url, { ...init, headers: { ...init.headers, 'x-phrase': id } });
+    };
+    let last = '';
+    setInterval(() => {
+      const text = document.querySelector('section.window.active .voice-line')?.textContent ?? '';
+      if (text !== last) window.voiceLine((last = text));
+    }, 50);
+  };
+  await page.exposeFunction('phraseDropped', (id) => {
+    note(`dropped ${id.slice(0, 4)}`);
+    dropped(id);
+  });
+  await page.exposeFunction('voiceLine', (text) => note(`the page says «${text}»`));
+  await page.addInitScript(watchPage);
+  await page.evaluate(watchPage);
+  page.on('requestfailed', (r) => dropped(phrase(r)));
+  page.on('requestfinished', (r) => given.get(phrase(r))?.took());
   await page.route('**/api/assistant/moves/hear', async (r) => {
     const a = answers.shift();
+    const id = phrase(r.request()) ?? '';
+    note(`phrase ${id.slice(0, 4)}: ${a ? JSON.stringify([a.said, a.maybe]) : 'noise'}`);
     if (a) {
       asked = r.request().postDataJSON();
-      given.set(r.request(), a);
+      given.set(id, a);
     }
     if (a?.until) a.took();
     await a?.until;
