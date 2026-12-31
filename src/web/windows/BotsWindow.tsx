@@ -18,6 +18,7 @@ import { LEELA_BOT, OWLS, customBot, nearestOwl, nextRival } from '../../core/pl
 import { useLc0 } from '../play/lc0.ts';
 import { fetchMaia2 } from '../play/maia2.ts';
 import { Maia2Install } from '../components/Maia2Install.tsx';
+import { StockfishInstall } from '../components/StockfishInstall.tsx';
 import { NO_HINTS, type BlindfoldMode, type PlayHints, type PlaySettings } from '../play/session.ts';
 import { unlockSpeech } from '../speech.ts';
 import { VoiceCalibrationDialog } from './VoiceCalibration.tsx';
@@ -427,6 +428,7 @@ function Lobby({ blindfoldPreset = false, onFriend, onStart }: { blindfoldPreset
         {noEngine ? (
           <div className="play-note">
             <span>{L('Για να παίξεις χρειάζεται μια μηχανή (π.χ. Stockfish).', 'You need an engine (e.g. Stockfish) to play.')}</span>
+            <StockfishInstall />
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openTab({ id: 'settings', kind: 'settings', title: 'Settings' })}>
               <SettingsIcon className="ic ic-sm" aria-hidden />
               {L('Ρυθμίσεις → Μηχανές', 'Settings → Engines')}

@@ -20,6 +20,7 @@ import type { BotSpec } from '../../core/play/bots.ts';
 import { LEELA_BOT, maiaBot, owl } from '../../core/play/owls.ts';
 import { useLc0 } from './lc0.ts';
 import { Lc0Install } from '../components/Lc0Install.tsx';
+import { StockfishInstall } from '../components/StockfishInstall.tsx';
 import { NO_HINTS, type PlaySettings } from './session.ts';
 import { PlayGame, eloTag, t2 } from './PlayGame.tsx';
 import { CAT_ORDER, MIXED, PLAYOUTS, catName, catTip, goalLine, materialLine, sideOf, sourceLine, type Playout, type PlayoutCat, type PlayoutRecord } from './playouts.ts';
@@ -314,7 +315,12 @@ function PlayoutList({ onStart, onExercises }: { onStart: (p: Playout, opp: Opp,
         ))}
       </div>
       )}
-      {noEngine && opp !== 'friend' && <div className="play-note">{L('Για να παίξεις με τη μηχανή χρειάζεται μια μηχανή (Ρυθμίσεις → Μηχανές). Με φίλο παίζεις και χωρίς.', 'To play the engine you need one (Settings → Engines). With a friend you can play without.')}</div>}
+      {noEngine && opp !== 'friend' && (
+        <div className="play-note">
+          <span>{L('Για να παίξεις με τη μηχανή χρειάζεται μια μηχανή (Ρυθμίσεις → Μηχανές). Με φίλο παίζεις και χωρίς.', 'To play the engine you need one (Settings → Engines). With a friend you can play without.')}</span>
+          <StockfishInstall />
+        </div>
+      )}
 
       {groups.map((g) => (
         <section key={g.c ?? 'all'} className="eg-group">
