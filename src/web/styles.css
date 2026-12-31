@@ -2448,8 +2448,9 @@ button:focus-visible,
   flex: 1 0 120px;
 }
 
-.bw-panes > .splitter.horizontal {
-  flex-basis: 5px;
+.bw-panes > .splitter.horizontal,
+.bw-right > .splitter.horizontal {
+  flex-basis: 7px;
 }
 
 /* two columns: moves | tabs */
@@ -2494,20 +2495,26 @@ button:focus-visible,
   container-type: inline-size;
 }
 
-@container (max-width: 520px) {
+@container (max-width: 680px) {
+  .bw-ptabs {
+    column-gap: 4px;
+  }
+
   .bw-ptabs > .bw-tb > span,
   .bw-ptabs > .bw-tb > .chev,
   .bw-ptabs > .kb-sgc > button > svg {
     display: none;
   }
 
-  /* four tabs: wrap into two rows instead of clipping the last one */
+  .bw-ptabs > .kb-sgc > button {
+    padding: 0 9px;
+  }
+}
+
+/* four tabs: wrap into two rows instead of clipping the last one */
+@container (max-width: 520px) {
   .bw-ptabs > .kb-sgc {
     flex-wrap: wrap;
-  }
-
-  .bw-ptabs > .kb-sgc > button {
-    padding: 0 10px;
   }
 }
 
@@ -2977,7 +2984,7 @@ button:focus-visible,
   touch-action: none;
 }
 
-.splitter.vertical::after {
+.splitter::after {
   content: '';
   position: absolute;
   top: 50%;
@@ -2991,14 +2998,19 @@ button:focus-visible,
   pointer-events: none;
 }
 
+.splitter.horizontal::after {
+  width: 36px;
+  height: 2px;
+}
+
 .splitter:hover,
 .splitter.active {
   opacity: 1;
   background: var(--accent);
 }
 
-.splitter.vertical:hover::after,
-.splitter.vertical.active::after {
+.splitter:hover::after,
+.splitter.active::after {
   background: #fff;
   opacity: 0.9;
 }
@@ -4187,6 +4199,22 @@ h3.sub {
   .bw-right {
     min-width: 0;
     border-left: none;
+  }
+
+  /* the window scrolls: nothing is squeezed into what the board leaves, and the panels with the moves fill one screen */
+  .bw-right:not(.bw-pdf-stack) {
+    flex: none;
+    overflow: visible;
+  }
+
+  .bw-right:not(.bw-pdf-stack) > .bw-panes {
+    flex: none;
+    height: max(460px, calc(100vh - 160px));
+  }
+
+  .board-window > .splitter.vertical::after {
+    width: 36px;
+    height: 2px;
   }
 
   .board-window.layout-below .bw-left {

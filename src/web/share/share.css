@@ -441,6 +441,19 @@
   --surface: var(--panel);
   --surface-2: var(--panel-2);
 }
+/* narrow window: above the game, with a divider below it. It gives way to the moves, and the link comes first (BoardWindow: shareOnTop) */
+.board-window .bw-right:not(.share-col):has(> .sa-panel) {
+  overflow-y: auto;
+}
+.board-window .bw-right:not(.share-col) > .sa-panel:not(.video-panel) {
+  flex: 0 1 auto;
+  height: var(--share-h, auto);
+  min-height: 44px;
+  overflow: auto;
+}
+.bw-right > .sa-panel > .sa-head > .sm {
+  order: 1;
+}
 /* wide window: in a third column (BoardWindow: shareW) */
 .board-window .bw-right.share-col {
   display: grid;
@@ -485,7 +498,6 @@
 }
 /* link and "Same position" first, then members (per mockup) */
 .share-col > .sa-panel > .sa-head > .sm {
-  order: 1;
   margin: 0 -16px;
   padding: 14px 16px 0;
   border-top: 1px solid var(--border);

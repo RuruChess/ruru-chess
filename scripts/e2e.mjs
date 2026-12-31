@@ -503,6 +503,40 @@ async function main() {
     await win().getByRole('dialog', { name: 'Παρτίδα' }).getByRole('button', { name: 'Όχι' }).click();
   });
 
+  await check('Μηχανή, αναφορά και κινήσεις: μεγαλώνουν με σύρσιμο, και με διπλό κλικ γυρίζουν όπως ήταν', async () => {
+    await keys('Control+n');
+    await waitFen(FEN.start);
+    const tabs = ['Μηχανή', 'Αναφορά'].map((name) => win().locator('.bw-ptabs').getByRole('button', { name, exact: true }));
+    const closed = [];
+    for (const t of tabs) {
+      if ((await t.getAttribute('aria-pressed')) === 'true') continue;
+      closed.push(t);
+      await t.click();
+    }
+    const lines = win().locator('.bw-panes > .splitter.horizontal');
+    const sizes = async () => {
+      await sleep(150);
+      const tall = async (sel) => (await win().locator(sel).boundingBox()).height;
+      return [await tall('.bw-eng'), await tall('.bw-panes > .bw-panel'), await tall('.bw-panes > .notation-wrap')];
+    };
+    const pull = async (n, by) => {
+      const b = await lines.nth(n).boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 + by, { steps: 4 });
+      await page.mouse.up();
+      return sizes();
+    };
+    const same = (now, want) => assert(now.every((h, i) => Math.abs(h - want[i]) <= 2), `ύψη ${now.map(Math.round)} αντί για ${want.map(Math.round)}`);
+    const [engine, panel, moves] = await sizes();
+    same(await pull(1, -60), [engine, panel - 60, moves + 60]);
+    same(await pull(0, 50), [engine + 50, panel - 110, moves + 60]);
+    await lines.first().dblclick();
+    same(await sizes(), [engine, panel, moves]);
+    for (const t of closed) await t.click();
+    await tabClose().click();
+  });
+
   await check('Κλείσιμο παρτίδας με αλλαγές: «Αποθήκευση;» Άκυρο / Όχι / Ναι', async () => {
     const prompt = win().getByRole('dialog', { name: 'Παρτίδα' });
     await drag('b1', 'c3');
@@ -642,7 +676,8 @@ async function main() {
 
   await check('Ο Βοηθός AI δεν φαίνεται πουθενά ώσπου να τον ανοίξω στις Ρυθμίσεις, και φεύγει με ένα κλικ', async () => {
     const dock = page.locator('.ra-launcher');
-    const onBoard = () => win().getByRole('button', { name: 'Βοηθός AI', exact: true });
+    // (beside a large board it shows only its icon)
+    const onBoard = () => win().getByTitle('Άνοιγμα Βοηθού AI για αυτή τη θέση');
     const onOff = async () => {
       await page.getByRole('button', { name: 'Ρυθμίσεις', exact: true }).click();
       await win().getByRole('checkbox', { name: /Ruru Assistant/ }).click();

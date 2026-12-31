@@ -24,6 +24,7 @@ import { liveError, liveRemaining, useLive, type LiveState } from '../watch/useL
 import { parseVideoUrl, type ShareLiveInfo } from '../../core/share.ts';
 import { analysisSaveKey } from '../../core/autosave.ts';
 import { autoSaveOn, saveFor, sendOnExit } from '../autosave.ts';
+import { moveDivider } from '../panes.ts';
 
 import { lichessLogin } from '../watch/account.ts';
 import { Position, START_FEN, F_CASTLE, F_NULL, NULL_MOVE, castleRookSquare, moveFrom, movePromo, moveTo } from '../../core/chess.ts';
@@ -62,6 +63,11 @@ import { type SaveOutcome, useAssistantStore } from '../assistant/store.ts';
 import { VoiceButton, VoiceCalibrateButton, VoiceLine, useVoiceMoves } from './voiceMoves.tsx';
 
 type GameTab = Extract<Tab, { kind: 'game' }>;
+/** least heights (px) when the dividers are dragged (the same as in styles.css and share.css) */
+const ENGINE_MIN = 84;
+const PANEL_MIN = 72;
+const MOVES_MIN = 120;
+const SHARE_MIN = 44;
 /** the same database game */
 const sameSource = (a: GameTab['source'], b: GameTab['source']): boolean => Boolean(a && b && a.dbId === b.dbId && a.gameId === b.gameId);
 
@@ -275,6 +281,8 @@ export function BoardWindow({
   playRef.current = play;
   const notationRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const engineRef = useRef<HTMLDivElement>(null);
+  const panesRef = useRef<HTMLDivElement>(null);
   const navGoalX = useRef<{ node: GameNode; x: number } | null>(null);
   const [, setTick] = useState(0);
   const ui = (settings?.ui ?? {}) as Record<string, unknown>;
@@ -311,7 +319,7 @@ export function BoardWindow({
   };
   // ---------------------------------------------------------------------
   // layout ("View") and splitter-dragged sizes
-  type Layout = { mode: 'full' | 'columns' | 'below' | 'moves' | 'board'; leftW?: number; bottomH?: number; sideW?: number; shareW?: number; pdfW?: number; boardH?: number };
+  type Layout = { mode: 'full' | 'columns' | 'below' | 'moves' | 'board'; leftW?: number; engineH?: number; bottomH?: number; sideW?: number; shareW?: number; shareH?: number; pdfW?: number; boardH?: number };
   const [layout, setLayout] = useState<Layout>(() => ({ mode: 'full', ...((ui.boardLayout as Layout | undefined) ?? {}) }));
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -358,37 +366,71 @@ export function BoardWindow({
       : clamp(layout.leftW ?? leftDefault, leftMin, leftMax);
   const restCount = (panes.tree ? 1 : 0) + (panes.review ? 1 : 0) + (panes.symbols ? 1 : 0);
   const defaultBottomRatio = pdfStack ? 0.22 : restCount > 1 ? 0.46 : 0.32;
-  const bottomHeight = clamp(layout.bottomH ?? Math.round((win.h - 200) * defaultBottomRatio), 110, Math.max(110, win.h - 300));
+  const bottomHeight = layout.bottomH ?? clamp(Math.round((win.h - 200) * defaultBottomRatio), 110, Math.max(110, win.h - 300));
   const extraW = shareW + pdfSpace;
   const twoCols = layout.mode === 'columns' && win.w - leftWidth - extraW >= 620;
   const sideWidth = clamp(layout.sideW ?? Math.max(380, win.w - leftWidth - extraW - 390), 240, Math.max(240, win.w - leftWidth - 260 - extraW));
+  /** the least that the tabs, the open panels and the moves need: a shared analysis above them (narrow window) gives way */
+  const panesMin = 94 + (belowMoves ? 0 : MOVES_MIN) + (layout.mode !== 'moves' ? (panes.engine ? ENGINE_MIN + 7 : 0) + (restCount ? PANEL_MIN + 7 : 0) : 0);
+  const shareOnTop = Boolean(share) && !shareW;
   const saveLayout = (l: Layout) => void useApp.getState().saveUi({ boardLayout: l }).catch(() => {});
   const setMode = (mode: Layout['mode']) => {
     const l = { ...layoutRef.current, mode };
     setLayout(l);
     saveLayout(l);
   };
-  const drag = (kind: 'left' | 'bottom' | 'side' | 'share' | 'pdf' | 'boardH') => (e: React.PointerEvent) => {
+  /** double click on a divider: back to the size the window chooses */
+  const automatic = (...sizes: Exclude<keyof Layout, 'mode'>[]) => () => {
+    const next = { ...layoutRef.current };
+    for (const s of sizes) delete next[s];
+    setLayout(next);
+    saveLayout(next);
+  };
+  const drag = (kind: 'left' | 'engine' | 'bottom' | 'side' | 'share' | 'shareH' | 'pdf' | 'boardH') => (e: React.PointerEvent) => {
     e.preventDefault();
-    const isY = kind === 'bottom' || kind === 'boardH';
+    const isY = kind === 'engine' || kind === 'bottom' || kind === 'shareH' || kind === 'boardH';
     const start = isY ? e.clientY : e.clientX;
-    const orig = kind === 'left' ? leftWidth : kind === 'bottom' ? Math.round(panelRef.current?.getBoundingClientRect().height ?? bottomHeight) : kind === 'boardH' ? stackBoardW : kind === 'share' ? shareW : kind === 'pdf' ? pdfW : sideWidth;
     const el = e.currentTarget as HTMLElement;
+    const tall = (x?: Element | null) => Math.round(x?.getBoundingClientRect().height ?? 0);
+    const orig = kind === 'left' ? leftWidth : kind === 'shareH' ? tall(el.previousElementSibling) : kind === 'boardH' ? stackBoardW : kind === 'share' ? shareW : kind === 'pdf' ? pdfW : sideWidth;
+    const shareHMax = orig + Math.max(0, tall(panesRef.current) - panesMin);
+    // engine, panel, moves: those that are open (the Coach view has the height of its text, and no divider)
+    const from = layoutRef.current;
+    const eng = engineRef.current;
+    const rows = [
+      { of: 'engine', el: eng, least: ENGINE_MIN },
+      { of: 'bottom', el: compactReview ? null : panelRef.current, least: PANEL_MIN },
+      { of: 'moves', el: notationRef.current, least: MOVES_MIN },
+    ].filter((r) => r.el);
+    const heights = rows.map((r) => tall(r.el));
+    // the engine follows its lines until it gets a size of its own (or it would take the room that the moves should get)
+    const sized = eng && (from.engineH !== undefined || eng.scrollHeight > eng.clientHeight + 1);
+    const moved = (d: number): Layout => {
+      const now = moveDivider(heights, rows.map((r) => r.least), rows.findIndex((r) => r.of === kind), d);
+      const next = { ...from };
+      rows.forEach((r, i) => {
+        if (r.of === 'engine' && (sized || now[i] !== heights[i])) next.engineH = now[i];
+        if (r.of === 'bottom') next.bottomH = now[i];
+      });
+      return next;
+    };
     el.classList.add('active');
     const move = (ev: PointerEvent) => {
       const d = (isY ? ev.clientY : ev.clientX) - start;
       setLayout((l) =>
         kind === 'left'
           ? { ...l, leftW: clamp(orig + d, leftMin, leftMax) }
-          : kind === 'bottom'
-            ? { ...l, bottomH: clamp(orig + d, 110, Math.max(110, win.h - 300)) }
-            : kind === 'boardH'
-              ? { ...l, boardH: clamp(orig + d, 220, stackBoardMax) }
-              : kind === 'share'
-                ? { ...l, shareW: clamp(orig - d, 300, shareMax) }
-                : kind === 'pdf'
-                  ? { ...l, pdfW: clamp(orig + d, 300, pdfMax) }
-                  : { ...l, sideW: clamp(orig - d, 240, Math.max(240, win.w - leftWidth - 260 - extraW)) },
+          : kind === 'engine' || kind === 'bottom'
+            ? moved(d)
+            : kind === 'shareH'
+              ? { ...l, shareH: clamp(orig + d, SHARE_MIN, shareHMax) }
+              : kind === 'boardH'
+                ? { ...l, boardH: clamp(orig + d, 220, stackBoardMax) }
+                : kind === 'share'
+                  ? { ...l, shareW: clamp(orig - d, 300, shareMax) }
+                  : kind === 'pdf'
+                    ? { ...l, pdfW: clamp(orig + d, 300, pdfMax) }
+                    : { ...l, sideW: clamp(orig - d, 240, Math.max(240, win.w - leftWidth - 260 - extraW)) },
       );
     };
     const up = () => {
@@ -2243,7 +2285,7 @@ export function BoardWindow({
     </>
   );
   const engineBody = panes.engine && (
-    <div className="bw-eng">
+    <div className="bw-eng" ref={engineRef} style={layout.engineH && !belowMoves && !twoCols ? { height: layout.engineH, minHeight: ENGINE_MIN, maxHeight: 'none', flexShrink: 1 } : undefined}>
       {engines.map((sid, i) => (
           <EnginePanel
             key={sid}
@@ -2627,12 +2669,7 @@ export function BoardWindow({
         <div
           className="splitter vertical"
           onPointerDown={drag('left')}
-          onDoubleClick={() => {
-            const next = { ...layoutRef.current };
-            delete next.leftW;
-            setLayout(next);
-            saveLayout(next);
-          }}
+          onDoubleClick={automatic('leftW')}
           title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')}
         />
       )}
@@ -2644,7 +2681,7 @@ export function BoardWindow({
 
       <div
         className={`bw-right${pdfStack ? ' bw-pdf-stack' : ''}${shareW ? ' share-col' : ''}${noMoves ? ' is-empty' : ''}`}
-        style={layout.mode === 'board' ? { display: 'none' } : shareW ? ({ '--share-w': `${shareW}px` } as React.CSSProperties) : undefined}
+        style={layout.mode === 'board' ? { display: 'none' } : shareW ? ({ '--share-w': `${shareW}px` } as React.CSSProperties) : shareOnTop && layout.shareH ? ({ '--share-h': `${layout.shareH}px` } as React.CSSProperties) : undefined}
       >
         <div className="bw-tools-wrap">
           <div className="bw-tools" role="toolbar" data-guide="board-tools">
@@ -2771,6 +2808,7 @@ export function BoardWindow({
             </div>
           )
         )}
+        {shareOnTop && <div className="splitter horizontal" onPointerDown={drag('shareH')} onDoubleClick={automatic('shareH')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />}
 
         {headerOn && (
           <div className="game-head">
@@ -2815,7 +2853,7 @@ export function BoardWindow({
           </>
         )}
 
-        <div className={`bw-panes ${pdfStack ? 'full pdf-stack' : belowMoves ? 'below' : twoCols ? 'columns' : layout.mode === 'columns' ? 'full' : layout.mode}`}>
+        <div ref={panesRef} className={`bw-panes ${pdfStack ? 'full pdf-stack' : belowMoves ? 'below' : twoCols ? 'columns' : layout.mode === 'columns' ? 'full' : layout.mode}`} style={shareOnTop ? { minHeight: panesMin } : undefined}>
           {belowMoves ? (
             <>
               {panelTabs}
@@ -2850,16 +2888,17 @@ export function BoardWindow({
             <>
               {panelTabs}
               {layout.mode !== 'moves' && engineBody}
+              {layout.mode !== 'moves' && panes.engine && <div className="splitter horizontal" onPointerDown={drag('engine')} onDoubleClick={automatic('engineH', 'bottomH')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />}
               {layout.mode !== 'moves' && restOpen && (
                 <>
                   <div
                     ref={panelRef}
                     className={`bw-panel${compactReview ? ' compact' : autoFitReview ? ' auto-fit' : ''}`}
-                    style={compactReview || autoFitReview ? undefined : { height: bottomHeight }}
+                    style={compactReview || autoFitReview ? undefined : { height: bottomHeight, minHeight: PANEL_MIN }}
                   >
                     {restBody}
                   </div>
-                  {!compactReview && <div className="splitter horizontal" onPointerDown={drag('bottom')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />}
+                  {!compactReview && <div className="splitter horizontal" onPointerDown={drag('bottom')} onDoubleClick={automatic('engineH', 'bottomH')} title={L('Σύρε για αλλαγή μεγέθους', 'Drag to resize')} />}
                 </>
               )}
               {notation}
