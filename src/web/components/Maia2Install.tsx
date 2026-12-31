@@ -1,6 +1,6 @@
 /**
  * The "Human play" pack (Maia-2): with it the owls play the moves, and make the mistakes, of people of their rating.
- * In Settings → Engines, and under the owls only until it is there.
+ * In Settings → Engines, and under the owls only until it is there. Nowhere when it came with the app.
  */
 import { Download, Trash2, X } from 'lucide-react';
 import { L, Lv, fmtNum } from '../i18n.ts';
@@ -16,7 +16,7 @@ const run = (action: () => Promise<unknown>, noHumanPack: boolean) => {
 
 export function Maia2Install({ compact = false }: { compact?: boolean }) {
   const s = useMaia2();
-  if (!s || (compact && s.installed)) return null;
+  if (!s || s.bundled || (compact && s.installed)) return null;
   const st = s.state;
   const busy = st?.status === 'downloading' || st?.status === 'installing';
   const btn = (kind: 'primary' | 'plain') => (compact ? `btn btn-sm ${kind === 'primary' ? 'btn-secondary' : 'btn-ghost'}` : kind === 'primary' ? 'primary' : '');

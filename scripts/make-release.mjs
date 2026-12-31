@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { rcedit } from 'rcedit';
+import { bundleMaia2 } from '../src/server/maia2Pack.ts';
 
 /** Bundled Node version shipped with the app (LTS, same major version as package.json "engines"). */
 const NODE_VERSION = '24.22.1';
@@ -199,6 +200,8 @@ await rcedit(path.join(stage, 'Ruru.exe'), {
 });
 // only what the server needs on Windows: 7-Zip for .7z / .zip / .gz ...
 copy('vendor/7zip/win-x64');
+// ... Maia-2, so that the owls play like people from the first game, with nothing to download
+await bundleMaia2(path.join(stage, 'vendor', 'maia2'), root);
 // ... and ts-fsrs for Tactics spaced repetition intervals (zero transitive dependencies)
 for (const f of ['package.json', 'LICENSE', 'dist/index.mjs', 'dist/index.cjs', 'dist/index.d.ts']) copy(`node_modules/ts-fsrs/${f}`);
 // ... and Mozilla's pdf.js (Apache-2.0) for "Book to Database": PDF text extraction only, no canvas, plus its

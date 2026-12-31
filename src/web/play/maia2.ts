@@ -1,12 +1,14 @@
 /**
  * "Human play" pack (Maia-2) on the server: status, download, cancel and removal, shared across all windows.
- * With it the owls play like people. It comes by itself the first time an owl is about to play.
+ * With it the owls play like people. It comes with the app, or by itself the first time an owl is about to play.
  */
 import { useEffect, useState } from 'react';
 import { api, onServerEvent, type Settings } from '../api.ts';
 
 export interface Maia2Status {
   installed: boolean;
+  /** it came with the app: nothing to download or remove */
+  bundled: boolean;
   /** size of the download */
   bytes: number;
   state: { status: 'downloading' | 'installing' | 'done' | 'error' | 'cancelled'; got: number; total: number; error?: string } | null;

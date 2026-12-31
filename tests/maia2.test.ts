@@ -8,7 +8,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { Position, START_FEN } from '../src/core/chess.ts';
 import type { AnalysisManager } from '../src/server/analysis.ts';
 import { Router } from '../src/server/http.ts';
-import { HumanMovePredictor, MAIA2_MOVES, decodeMaia2Policy, findMaia2, inOpening, maia2Status } from '../src/server/maia2.ts';
+import { BUNDLED_MAIA2, HumanMovePredictor, MAIA2_MOVES, decodeMaia2Policy, findMaia2, inOpening, maia2Dir, maia2Status } from '../src/server/maia2.ts';
 import { registerMaia2, type Maia2PackStatus } from '../src/server/maia2Pack.ts';
 
 /** answers of the official code (maia2/inference.py with the rapid checkpoint) in 12 positions */
@@ -75,6 +75,28 @@ describe('"Human play" pack', () => {
     expect((await human.predict(START_FEN, 1500)).source).toBe('none');
   });
 
+  it('is inside every package of the app, and is found there before a downloaded one', () => {
+    for (const f of ['make-release.mjs', 'make-release-linux.mjs', 'make-release-mac.mjs']) {
+      expect(fs.readFileSync(path.join('scripts', f), 'utf8'), f).toMatch(/await bundleMaia2\(path\.join\(\w+, 'vendor', 'maia2'\), root\)/);
+    }
+    expect(BUNDLED_MAIA2).toBe(path.resolve('vendor', 'maia2'));
+    const there = (...dirs: string[]) => vi.spyOn(fs, 'existsSync').mockImplementation((f) => dirs.some((d) => String(f).startsWith(d)));
+    const downloaded = path.join(tmp, 'downloaded');
+    try {
+      vi.stubEnv('KNIGHTBASE_MAIA2_DIR', '');
+      there(BUNDLED_MAIA2, maia2Dir());
+      expect(findMaia2()?.dir).toBe(BUNDLED_MAIA2);
+      there(maia2Dir());
+      expect(findMaia2()?.dir).toBe(maia2Dir());
+      // a folder given from outside goes before both
+      vi.stubEnv('KNIGHTBASE_MAIA2_DIR', downloaded);
+      there(BUNDLED_MAIA2, downloaded);
+      expect(findMaia2()?.dir).toBe(downloaded);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('refuses a file that is not the right one, and leaves nothing behind', async () => {
     const dir = path.join(tmp, 'engines', 'maia2');
     vi.stubEnv('KNIGHTBASE_MAIA2_DIR', dir);
@@ -88,7 +110,7 @@ describe('"Human play" pack', () => {
     await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const get = async () => (await (await fetch(`${base}/api/maia2`)).json()) as Maia2PackStatus;
-    expect(await get()).toEqual({ installed: false, bytes: 14, state: null });
+    expect(await get()).toEqual({ installed: false, bundled: false, bytes: 14, state: null });
     await fetch(`${base}/api/maia2/install`, { method: 'POST' });
     await vi.waitFor(async () => expect((await get()).state?.status).toBe('error'), { timeout: 5000 });
     expect((await get()).state?.error).toContain('SHA-256');

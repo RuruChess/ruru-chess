@@ -1,7 +1,7 @@
 /**
  * Human move prediction engine:
- * - Tier 1: Optional Maia-2 (CSSLab/maia2, MIT License), one network for every rating from below 1100 to above 2000, from
- *   the pack of `maia2Pack.ts` (model and ONNX runtime), in a process of its own (`maia2-worker.ts`).
+ * - Tier 1: Maia-2 (CSSLab/maia2, MIT License), one network for every rating from below 1100 to above 2000, from the pack
+ *   of `maia2Pack.ts` (model and ONNX runtime), in a process of its own (`maia2-worker.ts`).
  * - Tier 2: Automatic fallback to installed Maia-1 weights (1100-1900 via Lc0), with smooth interpolation
  *   between adjacent levels and Leela policy blending above 1950 Elo.
  * - Tier 3: Leela policy prior fallback if Leela is installed without Maia weights.
@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { BISHOP, BLACK, FILES, KING, KNIGHT, PAWN, Position, QUEEN, ROOK, squareName } from '../core/chess.ts';
 import type { AnalysisManager, HumanMove } from './analysis.ts';
 import type { EngineConfig } from './library.ts';
+import { APP_ROOT } from './paths.ts';
 import { appLocalDir } from './rename.ts';
 
 export type HumanMoveSource = 'maia2' | 'maia1' | 'leela-prior' | 'none';
@@ -191,11 +192,15 @@ export interface Maia2Files {
   runtime: string;
 }
 
-/** Where the pack goes (`KNIGHTBASE_MAIA2_DIR`: another folder, "off" = as if it were not installed). */
+/** The pack inside the app. A copy from source has none. */
+export const BUNDLED_MAIA2 = path.join(APP_ROOT, 'vendor', 'maia2');
+
+/** Where a downloaded pack goes (`KNIGHTBASE_MAIA2_DIR`: another folder, "off" = as if there were none). */
 export const maia2Dir = (): string => process.env.KNIGHTBASE_MAIA2_DIR?.trim() || path.join(appLocalDir(), 'engines', 'maia2');
 
-/** The installed pack, or null. */
-export function findMaia2(dir = maia2Dir()): Maia2Files | null {
+/** The pack in `dir`; without `dir` the one of the app, or else the downloaded one. */
+export function findMaia2(dir?: string): Maia2Files | null {
+  if (!dir) return (process.env.KNIGHTBASE_MAIA2_DIR?.trim() ? null : findMaia2(BUNDLED_MAIA2)) ?? findMaia2(maia2Dir());
   const files: Maia2Files = { dir, model: path.join(dir, 'maia2_rapid.onnx'), runtime: path.join(dir, 'node_modules', 'onnxruntime-web', 'dist', 'ort.node.min.js') };
   return dir !== 'off' && fs.existsSync(files.model) && fs.existsSync(files.runtime) ? files : null;
 }

@@ -31,6 +31,7 @@ import {
   thirdPartyNotices,
   walkFiles,
 } from './mac-release-lib.mjs';
+import { bundleMaia2 } from '../src/server/maia2Pack.ts';
 
 /** Bundled Node version shipped with the app (matches scripts/make-release.mjs). */
 const NODE_VERSION = '24.22.1';
@@ -199,7 +200,8 @@ fs.copyFileSync(path.join(electronDist, 'LICENSES.chromium.html'), path.join(app
 copy(`vendor/7zip/mac-${arch}`);
 const sevenZa = path.join(app, 'vendor', '7zip', `mac-${arch}`, '7zz');
 fs.chmodSync(sevenZa, 0o755);
-// ... ts-fsrs for Tactics and pdf.js (same as on Windows)
+// ... Maia-2, ts-fsrs for Tactics and pdf.js (same as on Windows)
+await bundleMaia2(path.join(app, 'vendor', 'maia2'), root);
 for (const f of ['package.json', 'LICENSE', 'dist/index.mjs', 'dist/index.cjs', 'dist/index.d.ts']) copy(`node_modules/ts-fsrs/${f}`);
 for (const f of ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs', 'legacy/image_decoders/pdf.image_decoders.mjs', 'cmaps', 'standard_fonts', 'wasm']) copy(`node_modules/pdfjs-dist/${f}`);
 

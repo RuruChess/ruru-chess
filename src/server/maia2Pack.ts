@@ -1,16 +1,17 @@
 /**
- * "Human play" pack, an optional download: Maia-2 (CSSLab/maia2, MIT), one network that plays like people of a given
- * rating, together with the ONNX runtime that runs it (onnxruntime-web, MIT). WebAssembly, so one archive serves every
- * system and nothing has to be installed. Built with `scripts/make-maia2-pack.mjs`. Checked with SHA-256, unpacked into
- * `maia2Dir`, tried once, and taken away again if it gives no move.
+ * "Human play" pack: Maia-2 (CSSLab/maia2, MIT), one network that plays like people of a given rating, together with the
+ * ONNX runtime that runs it (onnxruntime-web, MIT). WebAssembly, so one archive serves every system and nothing has to be
+ * installed. Built with `scripts/make-maia2-pack.mjs`. Every package of the app has it inside (`bundleMaia2`). A copy from
+ * source downloads it: checked with SHA-256, unpacked into `maia2Dir`, tried once, and taken away again if it gives no move.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { sha256 } from './about.ts';
 import type { Router } from './http.ts';
 import { HttpError } from './library.ts';
 import { runQuiet, sevenZipPath } from './db/importer.ts';
 import { fetchScanPack, type PackSource } from './books/scanpack.ts';
-import { findMaia2, maia2Dir, type HumanMovePredictor } from './maia2.ts';
+import { BUNDLED_MAIA2, findMaia2, maia2Dir, type HumanMovePredictor } from './maia2.ts';
 
 export const MAIA2_PACK: PackSource = {
   url: 'https://github.com/RuruChess/ruru-chess/releases/download/v5.0.0/Ruru-Chess-Human-Play-Pack.zip',
@@ -20,6 +21,8 @@ export const MAIA2_PACK: PackSource = {
 
 export interface Maia2PackStatus {
   installed: boolean;
+  /** it came with the app: nothing to download or remove */
+  bundled: boolean;
   bytes: number;
   state: { status: 'downloading' | 'installing' | 'done' | 'error' | 'cancelled'; got: number; total: number; error?: string } | null;
 }
@@ -42,12 +45,28 @@ export async function unpackMaia2(zip: string, dir: string): Promise<void> {
   }
 }
 
+/** For the scripts that make the packages of the app: the pack in `dir`, from the archive made in `root` or else the published one. */
+export async function bundleMaia2(dir: string, root: string): Promise<void> {
+  const name = path.basename(MAIA2_PACK.url);
+  const here = [path.join(root, 'release', 'maia2-pack', name), path.join(root, '.tools', '_downloads', name)];
+  let zip: string | undefined;
+  for (const f of here) if (!zip && fs.existsSync(f) && (await sha256(f)) === MAIA2_PACK.sha256) zip = f;
+  zip ??= await fetchScanPack(MAIA2_PACK, path.join(root, '.tools'), () => {}, new AbortController().signal);
+  await runQuiet(sevenZipPath(), ['x', '-y', `-o${dir}`, zip]);
+  if (!findMaia2(dir)) throw new Error('Το πακέτο δεν έχει τα αρχεία της Maia-2');
+  // about the download; what it says about the files is in licenses/NOTICES.txt
+  fs.rmSync(path.join(dir, 'README.txt'), { force: true });
+}
+
 /** `pack`: only the tests give another one */
 export function registerMaia2(r: Router, human: HumanMovePredictor, pack: PackSource = { ...MAIA2_PACK, url: process.env.KNIGHTBASE_MAIA2_URL || MAIA2_PACK.url }): void {
   let state: Maia2PackStatus['state'] = null;
   let abort: AbortController | null = null;
   const busy = () => state?.status === 'downloading' || state?.status === 'installing';
-  const status = (): Maia2PackStatus => ({ installed: !busy() && findMaia2() !== null, bytes: pack.bytes, state });
+  const status = (): Maia2PackStatus => {
+    const files = findMaia2();
+    return { installed: !busy() && files !== null, bundled: files?.dir === BUNDLED_MAIA2, bytes: pack.bytes, state };
+  };
   const emit = () => r.broadcast('maia2', status());
 
   r.get('/api/maia2', status);

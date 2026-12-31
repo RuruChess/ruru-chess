@@ -28,6 +28,7 @@ import {
   thirdPartyNotices,
   walkFiles,
 } from './linux-release-lib.mjs';
+import { bundleMaia2 } from '../src/server/maia2Pack.ts';
 
 /** Node version bundled with the app (same as Windows & macOS). */
 const NODE_VERSION = '24.22.1';
@@ -153,10 +154,11 @@ fs.writeFileSync(path.join(app, 'THIRD-PARTY-LICENSES.txt'), thirdPartyNotices(r
 fs.copyFileSync(path.join(electronDist, 'LICENSE'), path.join(app, 'LICENSE.electron.txt'));
 fs.copyFileSync(path.join(electronDist, 'LICENSES.chromium.html'), path.join(app, 'LICENSES.chromium.html'));
 
-// Only what the server needs on Linux: arch-specific 7-Zip (executable), ts-fsrs, pdfjs-dist
+// Only what the server needs on Linux: arch-specific 7-Zip (executable), Maia-2, ts-fsrs, pdfjs-dist
 copy(`vendor/7zip/linux-${arch}`);
 const sevenZa = path.join(app, 'vendor', '7zip', `linux-${arch}`, '7zzs');
 fs.chmodSync(sevenZa, 0o755);
+await bundleMaia2(path.join(app, 'vendor', 'maia2'), root);
 for (const f of ['package.json', 'LICENSE', 'dist/index.mjs', 'dist/index.cjs', 'dist/index.d.ts']) copy(`node_modules/ts-fsrs/${f}`);
 for (const f of ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs', 'legacy/image_decoders/pdf.image_decoders.mjs', 'cmaps', 'standard_fonts', 'wasm'])
   copy(`node_modules/pdfjs-dist/${f}`);

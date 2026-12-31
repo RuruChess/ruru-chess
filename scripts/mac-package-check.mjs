@@ -167,6 +167,12 @@ if (upd.status === 200) {
   console.warn(`! /api/update: ${upd.status} (π.χ. όριο αιτημάτων του GitHub): ο έλεγχος του πακέτου ενημέρωσης παραλείπεται`);
 }
 
+// Maia-2 inside the package: the owls play like people at once, with nothing to download
+const maia = await get('/api/maia2');
+check(maia.body?.installed === true && maia.body?.bundled === true, 'η Maia-2 είναι μέσα στο πακέτο', maia.text.slice(0, 180));
+const human = await post('/api/maia2/moves', { fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2PP1N2/PP3PPP/RNBQ1RK1 b kq - 0 6', elo: 1500 });
+check(human.status === 200 && human.body?.moves?.length > 20, `η Maia-2 δίνει κινήσεις (${human.body?.moves?.length ?? 0})`, human.text.slice(0, 180));
+
 // 3. Bundled 7-Zip + real .zip PGN import into SQLite database + game read
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ruru-mac-check-'));
 let dbId = '';
