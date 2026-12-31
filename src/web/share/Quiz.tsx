@@ -206,7 +206,7 @@ function Question({
   const turn = Position.fromFen(quiz.fen).turn === 1 ? 'black' : 'white';
   const orientation = flipped === (turn === 'white') ? 'black' : 'white';
   const players = conn.presence.online.filter((p) => p !== host);
-  const name = (p: Pid) => conn.presence.names[p] ?? p;
+  const name = conn.nameOf;
   const { answers = {}, ...asked } = quizSheetQuestion(quiz) ?? { fen: quiz.fen, text: '', options, right: [] };
   const wrote = Object.keys(quiz.notes ?? {}).filter((p) => quiz.notes![p]);
   const everyone = [...new Set([...Object.keys(answers), ...wrote, ...players])].map((p) => ({ pid: p, name: name(p) }));
@@ -397,7 +397,7 @@ function Question({
             <Standings conn={conn} quiz={quiz} />
           ) : (
             <div className="quiz-players">
-              {players.map((p) => {
+              {players.filter((p) => p === pid || !conn.namesHidden).map((p) => {
                 const done = quiz.answered.includes(p);
                 return (
                   <span key={p} className={`quiz-player${done ? ' is-done' : ''}`} title={name(p)}>
@@ -407,6 +407,9 @@ function Question({
                   </span>
                 );
               })}
+              {conn.namesHidden && (
+                <span className="faint small">{Lv('Απάντησαν {n} από {total}', '{n} of {total} answered', { n: players.filter((p) => quiz.answered.includes(p)).length, total: players.length })}</span>
+              )}
               {!players.length && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
                   <p className="muted" style={{ margin: 0 }}>{L('Κανείς δεν μπήκε ακόμη: στείλε το link.', 'Nobody is here yet: send the link.')}</p>
@@ -541,15 +544,15 @@ function Standings({ conn, quiz }: { conn: ShareConn; quiz: LiveQuiz }) {
     const a = quiz.who?.[p]?.a;
     return a === undefined ? '' : quiz.options.length ? LETTERS[Number(a)] : figSan(moveOf(quiz, a)?.san ?? a);
   };
-  // the first ones, and always the user
-  const list = rows.filter((r, i) => conn.isHost || i < 6 || r.pid === conn.pid);
+  // the first ones, and always the user; only the user when the host hides the names
+  const list = rows.filter((r, i) => conn.isHost || (i < 6 && !conn.namesHidden) || r.pid === conn.pid);
   return (
     <ol className="quiz-table">
       {list.map((r) => (
         <li key={r.pid} className={r.pid === conn.pid ? 'is-you' : undefined}>
           <span className="tnum">{r.place}</span>
           <Owl pid={r.pid} host={conn.host} mood={quiz.won?.[r.pid] ? 'happy' : 'calm'} />
-          <span className="ellipsis">{r.pid === conn.pid ? L('Εσύ', 'You') : (conn.presence.names[r.pid] ?? r.pid)}</span>
+          <span className="ellipsis">{r.pid === conn.pid ? L('Εσύ', 'You') : conn.nameOf(r.pid)}</span>
           <span className="faint">{said(r.pid)}</span>
           <span className="quiz-won tnum">{quiz.won?.[r.pid] ? `+${quiz.won[r.pid]}` : ''}</span>
           <b className="tnum">
@@ -564,7 +567,7 @@ function Standings({ conn, quiz }: { conn: ShareConn; quiz: LiveQuiz }) {
 
 function Podium({ conn, quiz, onAnswers }: { conn: ShareConn; quiz: LiveQuiz; onAnswers?: () => void }) {
   const rows = standings(quiz.scores, conn.presence.online.filter((p) => p !== conn.host));
-  const name = (p: Pid) => (p === conn.pid ? L('Εσύ', 'You') : (conn.presence.names[p] ?? p));
+  const name = (p: Pid) => (p === conn.pid ? L('Εσύ', 'You') : conn.nameOf(p));
   useEffect(() => playSound('success'), []);
   return (
     <div className="podium">
@@ -592,7 +595,7 @@ function Podium({ conn, quiz, onAnswers }: { conn: ShareConn; quiz: LiveQuiz; on
       </div>
       {rows.length > 3 && (
         <ol className="quiz-table">
-          {rows.slice(3).map((r) => (
+          {rows.slice(3).filter((r) => r.pid === conn.pid || !conn.namesHidden).map((r) => (
             <li key={r.pid} className={r.pid === conn.pid ? 'is-you' : undefined}>
               <span className="tnum">{r.place}</span>
               <Owl pid={r.pid} host={conn.host} />

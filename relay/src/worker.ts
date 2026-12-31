@@ -63,6 +63,7 @@ import {
   type ChatMsg,
   type EngineInfo,
   type Pid,
+  type Presence,
   type ShareClientMsg,
   type ShareLiveInfo,
   type ShareRules,
@@ -750,6 +751,9 @@ const UCI_RE = /^(?:[a-h][1-8][a-h][1-8][qrbn]?|0000)$/;
 /** each participant's position stays on their WebSocket (up to 2 KB) */
 const CURSOR_KEEP = 200;
 
+/** Instead of a hidden name (our page writes it in its own language). */
+const noName = (pid: Pid) => `Guest ${pid.slice(1)}`.trim();
+
 /** Messages that are only passed on to the others. The rest are also written to the storage, which costs more. */
 const PASSED_ON = new Set<string>(['cursor', 'rtc', 'engine', 'live', 'videoSync', 'voice', 'hand', 'emote'] satisfies ShareClientMsg['t'][]);
 
@@ -842,8 +846,8 @@ export class AnalysisRoom extends DurableObject<Env> {
     return this.meta?.host ?? 'h';
   }
 
-  private presence(except?: WebSocket) {
-    const online = [
+  private online(except?: WebSocket): Pid[] {
+    return [
       ...new Set(
         this.open()
           .filter((w) => w !== except)
@@ -851,7 +855,18 @@ export class AnalysisRoom extends DurableObject<Env> {
           .filter((p): p is Pid => Boolean(p)),
       ),
     ];
-    return { online, names: this.meta?.names ?? {} };
+  }
+
+  /** While the host hides the names, a guest gets only the host's and their own. */
+  private maySee(viewer: Pid, who: Pid): boolean {
+    const host = this.hostPid();
+    return !this.meta?.rules?.hideNames || viewer === host || who === host || who === viewer;
+  }
+  private presence(viewer: Pid, online = this.online()): Presence {
+    return { online, names: Object.fromEntries(Object.entries(this.meta?.names ?? {}).map(([p, name]) => [p, this.maySee(viewer, p) ? name : noName(p)])) };
+  }
+  private chatFor(viewer: Pid, m: ChatMsg): ChatMsg {
+    return this.maySee(viewer, m.by) ? m : { ...m, name: noName(m.by) };
   }
 
   /** Each participant's voice state (from their WebSocket currently in voice). */
@@ -914,6 +929,8 @@ export class AnalysisRoom extends DurableObject<Env> {
     }
     await this.save({ meta: true });
     this.syncRoles();
+    // (first the names: everyone may see the new host's, and the new host sees them all)
+    if (meta.rules?.hideNames) this.tellPresence(except, except);
     this.broadcast({ t: 'host', pid: next }, except);
     if (meta.rules) this.broadcast({ t: 'rules', rules: meta.rules }, except);
   }
@@ -969,6 +986,19 @@ export class AnalysisRoom extends DurableObject<Env> {
         // already closing
       }
     }
+  }
+
+  /** For what carries names: each one gets it as they may see it. */
+  private tell(make: (viewer: Pid) => ShareServerMsg, except?: WebSocket): void {
+    if (!this.meta?.rules?.hideNames) return this.broadcast(make(this.hostPid()), except);
+    for (const w of this.open()) {
+      const a = w.deserializeAttachment() as ShareAttach | null;
+      if (a && w !== except) this.send(w, make(a.pid));
+    }
+  }
+  private tellPresence(except?: WebSocket, gone?: WebSocket): void {
+    const online = this.online(gone);
+    this.tell((p) => ({ t: 'presence', presence: this.presence(p, online) }), except);
   }
 
   /** Everyone gets the question as they may see it. `only`: nothing changed for the others. */
@@ -1034,11 +1064,11 @@ export class AnalysisRoom extends DurableObject<Env> {
       // view-only participants cannot pull others to their position
       if (a?.cursor && canEdit(meta.rules, a.pid, host)) cursors[a.pid] = a.cursor;
     }
-    this.send(server, { t: 'welcome', pid, role, v: 4, ...(fresh ? { token: fresh } : {}) });
+    this.send(server, { t: 'welcome', pid, role, v: 5, ...(fresh ? { token: fresh } : {}) });
     const liveInit = this.currentLive();
     const syncInit = this.currentVideoSync();
-    this.send(server, { t: 'init', pgn: this.pgn, seq: meta.seq, chat: this.chat, presence: this.presence(), cursors, engine: this.engine, voice: this.voices(), hands: this.hands(), host, ...(liveInit ? { live: liveInit } : {}), ...(this.video ? { video: this.video } : {}), ...(syncInit ? { videoSync: syncInit } : {}), ...(meta.rules ? { rules: meta.rules } : {}), ...(this.quiz ? { quiz: quizView(this.quiz, pid, host, Date.now()) } : {}) });
-    this.broadcast({ t: 'presence', presence: this.presence() }, server);
+    this.send(server, { t: 'init', pgn: this.pgn, seq: meta.seq, chat: this.chat.map((m) => this.chatFor(pid, m)), presence: this.presence(pid), cursors, engine: this.engine, voice: this.voices(), hands: this.hands(), host, ...(liveInit ? { live: liveInit } : {}), ...(this.video ? { video: this.video } : {}), ...(syncInit ? { videoSync: syncInit } : {}), ...(meta.rules ? { rules: meta.rules } : {}), ...(this.quiz ? { quiz: quizView(this.quiz, pid, host, Date.now()) } : {}) });
+    this.tellPresence(server);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -1083,7 +1113,7 @@ export class AnalysisRoom extends DurableObject<Env> {
         const msg: ChatMsg = { by: at.pid, name: meta.names[at.pid] ?? at.pid, text, at: Date.now() };
         this.chat = [...this.chat, msg].slice(-SHARE_CHAT_KEEP);
         await this.save({ chat: true });
-        this.broadcast({ t: 'chat', msg });
+        this.tell((p) => ({ t: 'chat', msg: this.chatFor(p, msg) }));
         return;
       }
       case 'emote': {
@@ -1092,7 +1122,8 @@ export class AnalysisRoom extends DurableObject<Env> {
         const last = this.emoteAt.get(at.pid) ?? 0;
         if (now - last < EMOTE_RATE_MS) return;
         this.emoteAt.set(at.pid, now);
-        this.broadcast({ t: 'emote', by: at.pid, name: meta.names[at.pid] ?? at.pid, id: m.id, at: now });
+        const { id } = m;
+        this.tell((p) => ({ t: 'emote', by: at.pid, name: this.maySee(p, at.pid) ? (meta.names[at.pid] ?? at.pid) : '', id, at: now }));
         return;
       }
       case 'hand': {
@@ -1168,11 +1199,13 @@ export class AnalysisRoom extends DurableObject<Env> {
         return;
       }
       case 'lock':
-      case 'hideMoves': {
+      case 'hideMoves':
+      case 'hideNames': {
         if (!isHost || !meta.rules || typeof m.on !== 'boolean') return;
         meta.rules = applyRule(meta.rules, m, []);
         await this.save({ meta: true });
         this.broadcast({ t: 'rules', rules: meta.rules });
+        if (m.t === 'hideNames') this.tellPresence();
         return;
       }
       case 'transfer': {
@@ -1189,7 +1222,7 @@ export class AnalysisRoom extends DurableObject<Env> {
           this.liveAt = 0;
           this.broadcast({ t: 'engine', info: null }, ws);
           this.broadcast({ t: 'live', info: null }, ws);
-          const next = pickNextHost(this.presence(ws).online, host, meta.order ?? []);
+          const next = pickNextHost(this.online(ws), host, meta.order ?? []);
           if (next) await this.transferHost(next, false, ws);
           else await this.save({ meta: true });
         } else {
@@ -1218,7 +1251,7 @@ export class AnalysisRoom extends DurableObject<Env> {
       }
       case 'answer': {
         if (isHost || !this.quiz || m.n !== this.quiz.n) return;
-        const players = this.presence().online.filter((p) => p !== host);
+        const players = this.online().filter((p) => p !== host);
         const next = answerQuiz(this.quiz, at.pid, m.a, players, Date.now(), m.line);
         if (next) await this.setQuiz(next);
         return;
@@ -1240,7 +1273,7 @@ export class AnalysisRoom extends DurableObject<Env> {
       case 'kick': {
         if (!isHost || !meta.rules || typeof m.pid !== 'string' || m.pid === host) return;
         if ((m.t === 'perm' && typeof m.edit !== 'boolean') || ((m.t === 'silence' || m.t === 'cam') && typeof m.on !== 'boolean')) return;
-        const guests = this.presence().online.filter((p) => p !== host);
+        const guests = this.online().filter((p) => p !== host);
         meta.rules = applyRule(meta.rules, m, guests);
         if (m.t === 'kick') {
           const gone = Object.keys(meta.tokens).filter((k) => meta.tokens[k] === m.pid);
@@ -1262,14 +1295,14 @@ export class AnalysisRoom extends DurableObject<Env> {
           }
           this.broadcast({ t: 'voice', by: m.pid, state: null });
           this.broadcast({ t: 'hands', hands: this.hands() });
-          this.broadcast({ t: 'presence', presence: this.presence() });
+          this.tellPresence();
         }
         return;
       }
       case 'name': {
         meta.names[at.pid] = cleanName(m.name, meta.names[at.pid] ?? 'Guest');
         await this.save({ meta: true });
-        this.broadcast({ t: 'presence', presence: this.presence() });
+        this.tellPresence();
         return;
       }
       default:
@@ -1303,11 +1336,11 @@ export class AnalysisRoom extends DurableObject<Env> {
       this.liveAt = 0;
       this.broadcast({ t: 'engine', info: null }, ws);
       this.broadcast({ t: 'live', info: null }, ws);
-      const next = pickNextHost(this.presence(ws).online, at.pid, meta.order ?? []);
+      const next = pickNextHost(this.online(ws), at.pid, meta.order ?? []);
       if (next) await this.transferHost(next, false, ws);
       else await this.save({ meta: true });
     }
-    this.broadcast({ t: 'presence', presence: this.presence(ws) }, ws);
+    this.tellPresence(ws, ws);
   }
 }
 

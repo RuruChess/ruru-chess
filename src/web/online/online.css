@@ -297,7 +297,11 @@
   border-bottom: 0;
 }
 .sa-host-bar {
+  --sm-line: var(--line);
   padding-top: 2px;
+  flex-wrap: wrap;
+}
+.sa-hide {
   flex-wrap: wrap;
 }
 .sa-hide-btn {

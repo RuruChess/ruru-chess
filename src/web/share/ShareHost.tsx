@@ -264,7 +264,7 @@ function ShareLive({
   useEffect(() => {
     const online = conn.presence.online;
     if (!conn.pid || !online.includes(conn.pid)) return;
-    if (seen.current && !waiting && (!conn.quiz || conn.quiz.phase === 'over') && online.length <= 8) {
+    if (seen.current && !waiting && !conn.namesHidden && (!conn.quiz || conn.quiz.phase === 'over') && online.length <= 8) {
       for (const p of online) if (!seen.current.has(p)) toast(L(`Ο/Η ${conn.presence.names[p] ?? p} μπήκε στην κοινή ανάλυση.`, `${conn.presence.names[p] ?? p} joined the shared analysis.`), 'ok');
     }
     seen.current = new Set([...(seen.current ?? []), ...online]);
@@ -331,6 +331,14 @@ function ShareLive({
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lines, fen, open, conn.role, quizLocked, engineHidden]);
+
+  // whoever hid the names of a class once finds them hidden in every new room of theirs, before anyone comes in
+  const hideNames = useApp((s) => (s.settings?.ui as Record<string, unknown> | undefined)?.shareHideNames === true);
+  const newRoom = open && conn.isHost && conn.pid === 'h' && conn.v >= 5 && conn.rules !== null && conn.rules.hideNames === undefined;
+  useEffect(() => {
+    if (newRoom && hideNames) conn.send({ t: 'hideNames', on: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newRoom, hideNames]);
 
   // Watch Live state: host sends it to the room, guests receive it for live clocks
   const sentLive = useRef('');
@@ -527,6 +535,7 @@ function ShareLive({
         onStop={stop}
         engineHidden={engineHidden}
         onHideEngine={(on) => void useApp.getState().saveUi({ shareHideEngine: on }).catch(() => {})}
+        onHideNames={(on) => void useApp.getState().saveUi({ shareHideNames: on }).catch(() => {})}
         onAskQuiz={() => setAskOpen(true)}
       />
       <QuizStage conn={conn} link={shareLink(room)} total={inRun?.total} onNext={askNext} more={Boolean(inRun?.next)} onAnswers={sheet ? () => setSheetOpen(sheet.id) : undefined} />

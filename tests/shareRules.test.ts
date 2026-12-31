@@ -38,17 +38,23 @@ describe('shared analysis rules', () => {
     expect(r.hideMoves).toBe(true);
     expect(applyRule(r, { t: 'kick', pid: 'g2' }, ['g2']).hideMoves).toBe(true);
     expect(applyRule(r, { t: 'hideMoves', on: false }, []).hideMoves).toBe(false);
+    // so do the hidden names
+    expect(r.hideNames).toBeUndefined();
+    r = applyRule(r, { t: 'hideNames', on: true }, []);
+    expect(applyRule(r, { t: 'kick', pid: 'g2' }, ['g2'])).toMatchObject({ hideMoves: true, hideNames: true });
+    expect(applyRule(r, { t: 'hideNames', on: false }, []).hideNames).toBe(false);
   });
 
   it('sanitizes room rules including hideMoves while keeping legacy rooms valid', () => {
     expect(cleanRules(null)).toBeNull();
     expect(cleanRules('x')).toBeNull();
-    expect(cleanRules({ editors: ['g1', '<bad>', 'g1'], silenced: ['g2'], cams: ['h', 'g3'], locked: true, hideMoves: true })).toEqual({
+    expect(cleanRules({ editors: ['g1', '<bad>', 'g1'], silenced: ['g2'], cams: ['h', 'g3'], locked: true, hideMoves: true, hideNames: 1 })).toEqual({
       editors: ['g1'],
       silenced: ['g2'],
       cams: ['h', 'g3'],
       locked: true,
       hideMoves: true,
+      hideNames: true,
     });
     expect(cleanRules({ editors: [], silenced: [], hideMoves: false })).toEqual({
       editors: [],

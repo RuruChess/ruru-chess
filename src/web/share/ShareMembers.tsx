@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronDown, Crown, Eye, Hand, HeadphoneOff, Headphones, LoaderCircle, Mic, MicOff, Minus, MoreVertical, Pencil, PhoneOff, Pin, PinOff, TriangleAlert, Tv, UserX, Video, VideoOff, Volume2, VolumeX, X } from 'lucide-react';
 import { canCam, canEdit, type Pid } from '../../core/share.ts';
-import { L } from '../i18n.ts';
+import { L, Lv } from '../i18n.ts';
 import { VideoEmbed, type VideoScope } from '../components/VideoEmbed.tsx';
 import { playSound } from '../sounds.ts';
 import type { ShareConn } from './useShare.ts';
@@ -36,6 +36,8 @@ export function ShareMembers({ conn, video }: { conn: ShareConn; video?: ShareVi
     return p === hostPid ? 0 : p === conn.pid ? 1 : 2;
   }
   const editors = guests.filter((p) => canEdit(rules, p, hostPid)).length;
+  /** how many stay without a name here */
+  const nameless = conn.namesHidden ? order.filter((p) => rank(p) === 2).length : 0;
 
   // video in shared analysis:
   // - if a shared room video (conn.video) is active, show only that (no second local option)
@@ -256,7 +258,7 @@ export function ShareMembers({ conn, video }: { conn: ShareConn; video?: ShareVi
           </div>
           <div className="sm-hands-list">
             {conn.hands.map((p, idx) => {
-              const nm = presence.names[p] ?? p;
+              const nm = conn.nameOf(p);
               return (
                 <span key={p} className={`sm-hand-chip${p === conn.pid ? ' is-me' : ''}`}>
                   <span className="sm-hand-num tnum">{idx + 1}.</span>
@@ -279,9 +281,10 @@ export function ShareMembers({ conn, video }: { conn: ShareConn; video?: ShareVi
         </div>
       )}
       <ul className="sm-list">
-        {order.map((p) => (
+        {order.slice(0, order.length - nameless).map((p) => (
           <Member key={p} conn={conn} pid={p} />
         ))}
+        {nameless > 0 && <li className="sm-more">{Lv('και ακόμη {n}', 'and {n} more', { n: nameless })}</li>}
       </ul>
       {voice.supported && <VoiceBar conn={conn} />}
     </div>
@@ -292,7 +295,7 @@ function Member({ conn, pid }: { conn: ShareConn; pid: Pid }) {
   const { voice, rules } = conn;
   const hostPid = conn.host;
   const me = pid === conn.pid;
-  const name = conn.presence.names[pid] ?? pid;
+  const name = conn.nameOf(pid);
   const vs = conn.voices[pid];
   const silenced = !!rules?.silenced.includes(pid);
   const mutedByMe = !!voice.muted[pid];
@@ -614,7 +617,7 @@ function CameraTile({
     if (el && el.srcObject !== stream) el.srcObject = stream;
   });
 
-  const name = conn.presence.names[pid] ?? pid;
+  const name = conn.nameOf(pid);
   const me = pid === conn.pid;
   const label = me ? `${name} (${L('εσύ', 'you')})` : name;
   const speaking = Boolean(voice.speaking[pid] && !(me ? false : voice.muted[pid] || voice.deaf));
@@ -687,7 +690,7 @@ function ShareVideo({ conn }: { conn: ShareConn }) {
   if (!list.length) return null;
 
   const labelOf = (p: Pid) => {
-    const name = conn.presence.names[p] ?? p;
+    const name = conn.nameOf(p);
     return p === conn.pid ? `${name} (${L('εσύ', 'you')})` : name;
   };
 

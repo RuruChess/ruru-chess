@@ -514,6 +514,7 @@ body > .stage-float {
 .quiz-players {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   padding: 12px;
   border: 1px solid var(--border);

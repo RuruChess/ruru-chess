@@ -3,7 +3,7 @@
  * engine lines. Same components are used by the game window in Ruru and the /a/<id> page.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Crosshair, EyeOff, Feather, Send, Users, X } from 'lucide-react';
+import { Check, Copy, Crosshair, Feather, Send, Users, X } from 'lucide-react';
 import { Position } from '../../core/chess.ts';
 import { L } from '../i18n.ts';
 import { CONTACT_EMAIL } from '../../core/features.ts';
@@ -35,6 +35,15 @@ function statusText(c: ShareConn): string | null {
   return null;
 }
 
+/** One of the things that the host can keep from the others. */
+function Hide({ on, title, set, children }: { on: boolean; title: string; set: (on: boolean) => void; children: string }) {
+  return (
+    <button type="button" className={on ? 'on' : ''} aria-pressed={on} title={title} onClick={() => set(!on)}>
+      {children}
+    </button>
+  );
+}
+
 /** Header: link, participant list, "sync position". */
 export function ShareHead({
   conn,
@@ -43,6 +52,7 @@ export function ShareHead({
   onStop,
   engineHidden = false,
   onHideEngine,
+  onHideNames,
   onAskQuiz,
 }: {
   conn: ShareConn;
@@ -52,6 +62,8 @@ export function ShareHead({
   /** the host keeps their engine to themselves (only in Ruru: the friend page has no engine) */
   engineHidden?: boolean;
   onHideEngine?: (hidden: boolean) => void;
+  /** the host hid the names of the guests from each other, or shows them again */
+  onHideNames?: (hidden: boolean) => void;
   onAskQuiz?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -103,22 +115,31 @@ export function ShareHead({
       </label>
       {conn.isHost && conn.rules && (
         <div className="sa-row sa-host-bar">
-          <button
-            type="button"
-            className={`sa-btn sa-hide-btn${conn.rules.hideMoves ? ' on' : ''}`}
-            aria-pressed={Boolean(conn.rules.hideMoves)}
-            title={L('Απόκρυψη παρτιτούρας από θεατές', 'Hide notation from viewers')}
-            onClick={() => conn.setHideMoves(!conn.rules?.hideMoves)}
-          >
-            <EyeOff size={14} aria-hidden />
-            {L('Απόκρυψη παρτιτούρας από θεατές', 'Hide notation from viewers')}
-          </button>
-          {onHideEngine && (
-            <button type="button" className={`sa-btn sa-hide-btn${engineHidden ? ' on' : ''}`} aria-pressed={engineHidden} onClick={() => onHideEngine(!engineHidden)}>
-              <EyeOff size={14} aria-hidden />
-              {L('Απόκρυψη μηχανής από θεατές', 'Hide engine from viewers')}
-            </button>
-          )}
+          <span className="sm-all sa-hide" role="group" aria-labelledby="sa-hide">
+            <span className="faint" id="sa-hide">
+              {L('Απόκρυψη από θεατές:', 'Hide from viewers:')}
+            </span>
+            <Hide on={Boolean(conn.rules.hideMoves)} title={L('Απόκρυψη παρτιτούρας από θεατές', 'Hide notation from viewers')} set={conn.setHideMoves}>
+              {L('Παρτιτούρα', 'Notation')}
+            </Hide>
+            {onHideEngine && (
+              <Hide on={engineHidden} title={L('Απόκρυψη μηχανής από θεατές', 'Hide engine from viewers')} set={onHideEngine}>
+                {L('Μηχανή', 'Engine')}
+              </Hide>
+            )}
+            {conn.v >= 5 && (
+              <Hide
+                on={Boolean(conn.rules.hideNames)}
+                title={L('Κάθε θεατής βλέπει μόνο εσένα, τον εαυτό του και πόσοι είστε', 'Each viewer sees only you, themselves and how many you are')}
+                set={(on) => {
+                  conn.send({ t: 'hideNames', on });
+                  onHideNames?.(on);
+                }}
+              >
+                {L('Ονόματα', 'Names')}
+              </Hide>
+            )}
+          </span>
           {onAskQuiz && conn.v >= 4 && (
             <button
               type="button"
@@ -222,7 +243,7 @@ export function ShareChat({ conn }: { conn: ShareConn }) {
         {conn.chat.length === 0 && <div className="faint small">{L('Γράψτε εδώ ό,τι θέλετε να πείτε.', 'Write here whatever you want to say.')}</div>}
         {conn.chat.map((m, i) => (
           <div key={i} className={`sa-msg${m.by === conn.pid ? ' me' : ''}`}>
-            <b>{m.name}:</b> {m.text}
+            <b>{conn.nameOf(m.by)}:</b> {m.text}
           </div>
         ))}
       </div>

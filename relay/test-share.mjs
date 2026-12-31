@@ -137,6 +137,54 @@ async function quiz() {
   for (const x of [h2, b2, d]) x.close();
 }
 
+/** The host hides the names: a guest does not get the names of the other guests at all, in no message. */
+async function names() {
+  const room = await newRoom();
+  const h = await join(room, 'Teacher', room.token);
+  const a = await join(room, 'Anna');
+  ok(h.get('welcome').v >= 5 && h.init.rules && a.init.presence.names.h === 'Teacher', 'έκδοση του relay για τα ονόματα', h.get('welcome'));
+  a.send({ t: 'chat', text: 'first' });
+  await h.until('chat', (m) => m.msg.text === 'first');
+  a.send({ t: 'hideNames', on: true }); // (only the host may)
+  a.send({ t: 'chat', text: 'second' });
+  await h.until('chat', (m) => m.msg.text === 'second');
+  ok(!h.get('rules'), 'μόνο ο οικοδεσπότης κρύβει τα ονόματα', h.get('rules'));
+  h.send({ t: 'hideNames', on: true });
+  await a.until('rules', (m) => m.rules.hideNames === true);
+  a.msgs.length = 0;
+
+  const b = await join(room, 'Bill');
+  const c = await join(room, 'Cleo');
+  ok(b.init.presence.names.h === 'Teacher' && b.init.presence.names[b.pid] === 'Bill' && b.init.presence.names[a.pid] === 'Guest 1' && b.init.chat[0].name === 'Guest 1', 'όποιος έρχεται βλέπει μόνο τον οικοδεσπότη και τον εαυτό του', b.init);
+  b.send({ t: 'chat', text: 'hello' });
+  c.send({ t: 'emote', id: 'gg' });
+  c.send({ t: 'hand', up: true });
+  c.send({ t: 'name', name: 'Cleopatra' });
+  a.send({ t: 'chat', text: 'bye' });
+  const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4';
+  h.send({ t: 'ask', q: { fen: FEN, text: '', options: ['a', 'b'], right: ['0'], seconds: 0 } });
+  await b.until('quiz', (m) => m.quiz);
+  for (const x of [a, b, c]) x.send({ t: 'answer', n: 1, a: '0' });
+  await h.until('quiz', (m) => m.quiz.answered.length === 3);
+  h.send({ t: 'quiz', to: 'over' });
+  for (const x of [a, b, c]) await x.until('quiz', (m) => m.quiz.phase === 'over');
+  const all = h.get('presence').presence.names;
+  ok(all[a.pid] === 'Anna' && all[b.pid] === 'Bill' && all[c.pid] === 'Cleopatra' && h.msgs.some((m) => m.msg?.name === 'Bill') && h.get('emote').name === 'Cleo', 'ο οικοδεσπότης τα βλέπει όλα', all);
+  ok(a.get('presence').presence.online.length === 4 && a.get('hands').hands.join() === c.pid && a.get('emote').name === '', 'οι άλλοι βλέπουν πόσοι είναι', a.get('presence'));
+  const known = { Anna: a, Bill: b, Cleo: c };
+  const leaks = Object.entries(known).flatMap(([name, me]) => [a, b, c].filter((x) => x !== me && JSON.stringify(x.msgs).includes(name)).map((x) => [name, x.pid]));
+  ok(!leaks.length, 'κανένα μήνυμα δεν έχει όνομα άλλου μαθητή', leaks);
+
+  // another host: sees them all, and everyone sees who it is
+  h.send({ t: 'transfer', pid: b.pid });
+  await c.until('host', (m) => m.pid === b.pid);
+  ok(b.get('presence').presence.names[a.pid] === 'Anna' && c.get('presence').presence.names[b.pid] === 'Bill' && c.get('presence').presence.names[a.pid] === 'Guest 1', 'νέος οικοδεσπότης', c.get('presence'));
+  ok(h.get('presence').presence.names[a.pid] === 'Guest 1', 'ο παλιός οικοδεσπότης είναι τώρα όπως οι άλλοι', h.get('presence'));
+  b.send({ t: 'hideNames', on: false });
+  ok(await c.until('presence', (m) => m.presence.names[a.pid] === 'Anna'), 'τα ονόματα φαίνονται ξανά', c.get('presence'));
+  for (const x of [a, c, h, b]) x.close();
+}
+
 /** Whoever sends without a stop goes out and the room goes on. A busy hand is never taken for one. */
 async function flood() {
   const room = await newRoom();
@@ -166,6 +214,7 @@ async function knocks() {
 try {
   relay = await startRelay(dir);
   await quiz();
+  await names();
   await flood();
   await knocks();
 } catch (e) {

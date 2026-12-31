@@ -12,6 +12,7 @@ import { parseGames, writeGame } from '../../core/pgn.ts';
 import type { QuizView } from '../../core/quiz.ts';
 import { canEdit, cleanRules, nodeAt, pathOf, samePath, SHARE_ENDED, SHARE_KICKED, SHARE_LOCKED, type ChatMsg, type EngineInfo, type Pid, type Presence, type RtcSignal, type ShareClientMsg, type ShareLiveInfo, type ShareRules, type ShareServerMsg, type VideoSyncState, type VoiceState } from '../../core/share.ts';
 import type { GameController } from '../gameModel.ts';
+import { Lv } from '../i18n.ts';
 import { socketUrl } from '../online/useRoom.ts';
 import { useVoice, type VoiceConn } from './useVoice.ts';
 
@@ -33,6 +34,9 @@ export interface ShareConn {
   role: 'host' | 'guest' | null;
   isHost: boolean;
   presence: Presence;
+  /** the host keeps the names of the others from this screen */
+  namesHidden: boolean;
+  nameOf: (pid: Pid) => string;
   chat: ChatMsg[];
   engine: EngineInfo | null;
   live: ShareLiveInfo | null;
@@ -395,7 +399,9 @@ export function useShare(ctrl: GameController, server: string, id: string, token
     if (status === 'open') send({ t: 'lowerHand', pid: target });
   };
   const setHideMoves = (on: boolean) => send({ t: 'hideMoves', on });
+  const namesHidden = Boolean(rules?.hideNames && pid && pid !== host);
+  const nameOf = (p: Pid) => (namesHidden && p !== pid && p !== host ? Lv('Καλεσμένος {n}', 'Guest {n}', { n: p.slice(1) }).trim() : (presence.names[p] ?? p));
   const closeQuiz = () => setQuizState(null);
 
-  return { status, pid, host, role, isHost: role === 'host', presence, chat, engine, live, video, videoSync, cursors, follow, setFollow, setHideMoves, send, v, rules, canEdit: editable, blockedAt, voices, voice, hands, handUp, toggleHand, lowerHand, lastEmote, quiz, closeQuiz };
+  return { status, pid, host, role, isHost: role === 'host', presence, namesHidden, nameOf, chat, engine, live, video, videoSync, cursors, follow, setFollow, setHideMoves, send, v, rules, canEdit: editable, blockedAt, voices, voice, hands, handUp, toggleHand, lowerHand, lastEmote, quiz, closeQuiz };
 }

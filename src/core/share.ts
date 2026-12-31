@@ -63,6 +63,8 @@ export interface ShareRules {
   locked?: boolean;
   /** host hides the notation from viewers (board only) */
   hideMoves?: boolean;
+  /** guests get the names of the host and their own, of the others only how many they are (the relay leaves the rest out) */
+  hideNames?: boolean;
 }
 
 /**
@@ -105,6 +107,8 @@ export type ShareClientMsg =
   | { t: 'lock'; on: boolean }
   /** host hides or reveals the notation for viewers */
   | { t: 'hideMoves'; on: boolean }
+  /** host hides or reveals the names of the guests */
+  | { t: 'hideNames'; on: boolean }
   /** host transfers the host role to another participant */
   | { t: 'transfer'; pid: Pid }
   /** host leaves (transfers the role to the longest-present active participant) */
@@ -121,7 +125,7 @@ export type ShareClientMsg =
   | { t: 'ping' };
 
 export type ShareServerMsg =
-  /** `v` 2: the relay supports voice, permissions, and kicks; 3: also camera; 4: also the quiz */
+  /** `v` 2: the relay supports voice, permissions, and kicks; 3: also camera; 4: also the quiz; 5: also hidden names */
   | { t: 'welcome'; pid: Pid; role: 'host' | 'guest'; token?: string; v?: number }
   | { t: 'init'; pgn: string; seq: number; chat: ChatMsg[]; presence: Presence; cursors: Record<Pid, string[]>; engine: EngineInfo | null; live?: ShareLiveInfo | null; video?: string | null; videoSync?: VideoSyncState | null; host?: Pid; rules?: ShareRules; voice?: Record<Pid, VoiceState>; hands?: Pid[]; quiz?: QuizView }
   | { t: 'pgn'; pgn: string; seq: number; by: Pid }
@@ -170,12 +174,13 @@ export function pickNextHost(online: readonly Pid[], leavingHost: Pid, joinedOrd
 /** A host action on room rules (`guests`: currently connected guests, used for "all"). */
 export function applyRule(
   rules: ShareRules,
-  m: { t: 'perm'; pid: Pid | '*'; edit: boolean } | { t: 'silence'; pid: Pid; on: boolean } | { t: 'cam'; pid: Pid; on: boolean } | { t: 'kick'; pid: Pid } | { t: 'lock'; on: boolean } | { t: 'hideMoves'; on: boolean },
+  m: { t: 'perm'; pid: Pid | '*'; edit: boolean } | { t: 'silence'; pid: Pid; on: boolean } | { t: 'cam'; pid: Pid; on: boolean } | { t: 'kick'; pid: Pid } | { t: 'lock'; on: boolean } | { t: 'hideMoves'; on: boolean } | { t: 'hideNames'; on: boolean },
   guests: readonly Pid[],
 ): ShareRules {
   const set = (list: Pid[], pids: readonly Pid[], on: boolean) => (on ? [...new Set([...list, ...pids])] : list.filter((p) => !pids.includes(p)));
   if (m.t === 'lock') return { ...rules, locked: m.on };
   if (m.t === 'hideMoves') return { ...rules, hideMoves: m.on };
+  if (m.t === 'hideNames') return { ...rules, hideNames: m.on };
   if (m.t === 'perm') return { ...rules, editors: set(rules.editors, m.pid === '*' ? guests : [m.pid], m.edit) };
   if (m.t === 'silence') return { ...rules, silenced: set(rules.silenced, [m.pid], m.on) };
   if (m.t === 'cam') return { ...rules, cams: set(rules.cams ?? [], [m.pid], m.on) };
@@ -185,6 +190,7 @@ export function applyRule(
     cams: set(rules.cams ?? [], [m.pid], false),
     locked: true,
     ...(rules.hideMoves !== undefined ? { hideMoves: rules.hideMoves } : {}),
+    ...(rules.hideNames !== undefined ? { hideNames: rules.hideNames } : {}),
   };
 }
 
@@ -202,6 +208,7 @@ export function cleanRules(v: unknown): ShareRules | null {
     ...(Array.isArray(o.cams) ? { cams: pids(o.cams) } : {}),
     ...(o.locked !== undefined ? { locked: Boolean(o.locked) } : {}),
     ...(o.hideMoves !== undefined ? { hideMoves: Boolean(o.hideMoves) } : {}),
+    ...(o.hideNames !== undefined ? { hideNames: Boolean(o.hideNames) } : {}),
   };
 }
 /** Sanitized voice state from the network (or null). */

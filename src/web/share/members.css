@@ -312,6 +312,12 @@
   padding: 0;
   list-style: none;
 }
+/* how many more there are, when the host hides their names */
+.sm-more {
+  padding: 4px 4px 4px 36px;
+  color: var(--sm-muted);
+  font-size: 13px;
+}
 .sm-row {
   display: flex;
   align-items: center;
